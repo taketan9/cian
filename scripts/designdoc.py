@@ -2,8 +2,8 @@
 """設計書（`docs/*.ja.md`）が名乗る名前は、実在するか。
 
 crmaine の `TestDesignRulesPointAtRealThings` / `TestFeatureMapPointsAtRealCode`
-と同じ役目です。設計書は手で書くので、関数名を変えた日に誤った記述のまま残ります。
-**誤った記述になった瞬間に失敗するのが、この検査の仕事です。**
+と同じ役目である。設計書は手で書くので、関数名を変えた日に誤った記述のまま残る。
+**誤った記述になった瞬間に失敗するのが、この検査の仕事である。**
 
     python3 scripts/designdoc.py          通る／落ちる
     python3 scripts/designdoc.py --list   何を見たか
@@ -14,10 +14,10 @@ crmaine の `TestDesignRulesPointAtRealThings` / `TestFeatureMapPointsAtRealCode
   ② `パス` と書いたファイル・ディレクトリが実在すること
   ③ 文書どうしのリンク先が実在すること
   ④ **数えた件数が下限を下回らないこと。** 取りこぼして「所見なし」になるのを
-     防ぐためです（`keycover.py` が対象を取り落として2種しか見ないまま百分率を
+     防ぐためである（`keycover.py` が対象を取り落として2種しか見ないまま百分率を
      出し続けた型）
 
-③ の下限は、文書を1枚増やしたときに上げてください。
+③ の下限は、文書を1枚増やしたときに上げてすること。
 """
 
 from __future__ import annotations
@@ -60,12 +60,12 @@ def looks_like_func(tok: str) -> bool:
 
 
 def looks_like_path(tok: str) -> bool:
-    """`/` を含むものだけをパスとして見ます。
+    """`/` を含むものだけをパスとして見る。
 
-    **素のファイル名は場所を名乗っていません。** `keys.rs` は文中で短く呼ぶ
-    ための書き方で、`init.lua` は利用者が作る設定なのでリポジトリにありません。
-    どちらも「ここに在る」と言っていないので、実在を確認しません。場所を
-    名乗るなら `crates/cian-tui/src/keys.rs` の形で書いてください。
+    **素のファイル名は場所を名乗っていない。** `keys.rs` は文中で短く呼ぶ
+    ための書き方で、`init.lua` は利用者が作る設定なのでリポジトリにない。
+    どちらも「ここに在る」と言っていないので、実在を確認しない。場所を
+    名乗るなら `crates/cian-tui/src/keys.rs` の形で書くこと。
     """
     if tok.startswith(("http://", "https://")) or "/" not in tok:
         return False

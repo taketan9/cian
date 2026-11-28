@@ -949,11 +949,11 @@ function hideProg() {
 
 /// 経過の言い方。
 ///
-/// **ミリ秒は短い仕事のためのものです。** 2GB のチェックサムが終わったとき、
-/// 状態行は「チェックサム 1 件（103262 ms）」と言いました。正しい数ですが、
-/// 読める形ではありません。1秒を超えたら秒で、1分を超えたら
-/// 分と秒で言います。`always` は状態行の中の言い方で、始まったばかりでも
-/// 「0秒」と言います（刻みが ms と秒で跳ぶと、動いて見えないためです）。
+/// **ミリ秒は短い仕事のためのものである。** 2GB のチェックサムが終わったとき、
+/// 状態行は「チェックサム 1 件（103262 ms）」と言った。正しい数であるが、
+/// 読める形ではない。1秒を超えたら秒で、1分を超えたら
+/// 分と秒で言う。`always` は状態行の中の言い方で、始まったばかりでも
+/// 「0秒」と言いる（刻みが ms と秒で跳ぶと、動いて見えないためである）。
 function tookText(ms, always = false) {
     const n = Math.max(0, Math.round(ms || 0));
     if (!always && n < 1000) return `${n} ms`;
@@ -3238,7 +3238,7 @@ function viewerHelp() {
     // 前は逆で、キーを `n`（行番号のための右詰め 9ch の列）に入れ、説明を
     // `label` に入れていた。だから短いキーは右に寄り、長いキーは列から
     // はみ出し、`align` は説明のほうを揃えていた。届いた画像がそのまま
-    // 「ぐっちゃぐちゃ」で、そのとおりでした。
+    // 「ぐっちゃぐちゃ」で、そのとおりであった。
     const rows = (section ? section[1] : []).map(([k, what]) => ({ label: keyLabel(k), sub: what }));
     show(tr('The editor', 'エディタ'),
         tr('the keys in here. Esc goes back to the file', 'この中のキーです。Esc でファイルに戻ります'),
@@ -3800,15 +3800,15 @@ function keySpec(spec) {
 ///
 /// 「Windows で Ctrl+なにか としているショートカットを、Mac では
 /// Meta+なにか と一律読み替えて」── そのとおりで、`Ctrl+C` と `⌘C` は
-/// 二つの鍵ではなく、二つの機械が同じ鍵に付けている名前です。
+/// 二つの鍵ではなく、二つの機械が同じ鍵に付けている名前である。
 /// 23 箇所は既に両方を見ていて、残りが Ctrl だけを見ていた。つまり
 /// Mac では `⌘h` でペインが移らず、`Ctrl+n` だけが下に動いた。ばらついた
 /// のは、site ごとに書いていたから。**一つの関数にすれば、次に足すものも
 /// 迷わない。**
 ///
 /// **シェルパネルだけは別。** そこでの Ctrl は端末の制御文字（Ctrl+C は
-/// SIGINT）で、Mac の ⌘C は「コピー」です。名前が同じでも別のものなので、
-/// `shellBytes` は `ctrlKey` だけを見ます。
+/// SIGINT）で、Mac の ⌘C は「コピー」である。名前が同じでも別のものなので、
+/// `shellBytes` は `ctrlKey` だけを見る。
 function mod(e) {
     return e.ctrlKey || e.metaKey;
 }
@@ -7723,7 +7723,7 @@ let aiWaiting = null;
 /// 右クリックから選んだときは、**やりたいことを先に訊く。**
 ///
 /// メニューの行は `cmdAiCmd('')` を呼んでいて、エンジンが「やりたいことを
-/// 書いてください」と断る一行が状態行に出るだけだった。窓が開かないので、
+/// 書くこと」と断る一行が状態行に出るだけだった。窓が開かないので、
 /// 選んでも**何も起きないように見える**（本人が会社で）。
 /// 端末版は同じ項目で入力窓を開く（`MenuItem::AiShellCmd` →
 /// `start_ai_shell_prompt`）。`:aicmd` はパレットでも引数が必須で、
@@ -8793,7 +8793,7 @@ async function setEol(kind) {
 
 async function cmdSvn(what) {
     // **git の中では、無いのではなく入れていない。** エンジンは「svn の作業
-    // コピーではありません」としか言えず、それだと忘れられているのか断られて
+    // コピーではない」としか言えず、それだと忘れられているのか断られて
     // いるのかが分からない。端末版はここで理由を言う（gitui.rs `svn_update`）
     // ので、窓も同じことを言う。`:update` と `:resolve` は svn 専用だと
     // 決めたのであって、作り忘れではない。
@@ -9099,10 +9099,10 @@ async function cmdHash(kind) {
     const k = /md5/i.test(kind || '') ? 'md5' : 'sha256';
     const r = await ask('hash', { pane: state.focus, kind: k });
     if (!r) return;
-    // **動いている処理の進捗バーは奪いません。** 窓が追いかけられる仕事は1つで
+    // **動いている処理の進捗バーは奪わない。** 窓が追いかけられる仕事は1つで
     // （`running` は1枠）、コピーの最中にチェックサムを頼むと進捗バーがコピーの
-    // 進捗を映さなくなります。そのときは状態行で言うだけにし、結果はパネルが
-    // 開いたときに分かります。
+    // 進捗を映さなくなる。そのときは状態行で言うだけにし、結果はパネルが
+    // 開いたときに分かる。
     if (running) {
         say(tr(`computing ${k}…`, `${k} を計算しています`));
         return;
@@ -11173,7 +11173,7 @@ async function cmdState(arg = '') {
         { label: tr('Typeface', '書体'), sub: `${resolvedFace()}   ${FONT.at}px` },
         // **固まったという報告に、何が遅かったかを添えられるように。**
         // エンジンは要求を1本ずつ処理するので、固まっている間に走っている
-        // 1件が診断結果です。診断ログを事前に入れていなくても読めます。
+        // 1件が診断結果である。診断ログを事前に入れていなくても読める。
         {
             label: tr('Slow requests', '遅かった要求'),
             sub: (r.slow && r.slow.length)
@@ -11454,7 +11454,7 @@ function scanShortfall(partial) {
     if (!partial) return '';
     const bits = [];
     if (partial.stopped) {
-        // What *is* complete, not how much is missing. "42160 件が入りません
+        // What *is* complete, not how much is missing. "42160 件が入らない
         // でした" was true over a Rust checkout, useless, and alarming; the
         // walk had in fact listed the top two levels in full.
         bits.push(partial.whole_to

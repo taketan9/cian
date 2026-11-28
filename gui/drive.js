@@ -433,9 +433,9 @@ async function main() {
         'fn main() {\n    let x = (1 + 2);\n    println!("hi");\n}\n');
     // A binary, for the hex editor.
     fs.writeFileSync(path.join(sand, 'from', 'z.bin'), Buffer.from('HELLO WORLD\u0000\u0001', 'latin1'));
-    // 大きな疎ファイル。**既定では作りません。** 一巡やコマンドの全件検査が
-    // これに当たると、チェックサムや容量で何十秒も計算することになります。
-    // 進捗バーの画像を撮るときだけ `CIAN_DRIVE_BIG=2048`（MB）で作ります。
+    // 大きな疎ファイル。**既定では作らない。** 一巡やコマンドの全件検査が
+    // これに当たると、チェックサムや容量で何十秒も計算することになる。
+    // 進捗バーの画像を撮るときだけ `CIAN_DRIVE_BIG=2048`（MB）で作る。
     if (process.env.CIAN_DRIVE_BIG) {
         const fd = fs.openSync(path.join(sand, 'from', 'big.bin'), 'w');
         fs.ftruncateSync(fd, (Number(process.env.CIAN_DRIVE_BIG) || 0) * 1024 * 1024);
@@ -783,7 +783,7 @@ async function main() {
         // **右クリック ▸ AI の「説明からコマンド生成」は、やりたいことを訊く。**
         //
         // 行が `cmdAiCmd('')` を呼んでいて、エンジンの「やりたいことを書いて
-        // ください」が状態行に出るだけだった。窓が開かないので、選んでも何も
+        // すること」が状態行に出るだけだった。窓が開かないので、選んでも何も
  // 起きないように見える（本人が会社で）。端末版は同じ項目で
         // 入力窓を開く。**壊して確かめるには** renderer.js のその行を
         // `run: () => cmdAiCmd('')` に戻す。
@@ -1605,11 +1605,11 @@ async function main() {
             'cian.set_option("notify_min_secs", 7)\n', 'utf8');
     }
 
- // **エンジンを建ててから起こします**（足しました）。
-    // `gui/engine.js` は「いちばん新しい実行ファイル」を選びます。製品の
-    // 起こし方としては正しいのですが、検査がそれに乗ると、直した直後のコードで
-    // はなく前のビルドを測ります。`scripts/inject.py` で実際に2回踏み、「2.9 秒」
-    // と緑で答え続けました。変わっていなければ cargo は何もしません。
+ // **エンジンを建ててから起こす**（足した）。
+    // `gui/engine.js` は「いちばん新しい実行ファイル」を選ぶ。製品の
+    // 起こし方としては正しいのであるが、検査がそれに乗ると、直した直後のコードで
+    // はなく前のビルドを測る。`scripts/inject.py` で実際に2回踏み、「2.9 秒」
+    // と緑で答え続けた。変わっていなければ cargo は何もしない。
     const built = require('node:child_process').spawnSync(
         'cargo', ['build', '-q', '-p', 'cian-server'], { cwd: ROOT, stdio: 'inherit' });
     if (built.status !== 0) {

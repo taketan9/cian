@@ -5227,14 +5227,14 @@ impl App {
 fn run_loop<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()> {
     let mut needs_redraw = true;
     // 起動の表示が前の frame に出ていたか。**時計で消える絵は、誰かが塗り
-    // 直さないと消えません。**
+    // 直さないと消えない。**
     let mut splash_was_on = false;
     loop {
-        // **起動の表示は時計で出ています。** 塗り直しは入力・大きさの変化・
+        // **起動の表示は時計で出ている。** 塗り直しは入力・大きさの変化・
         // シェルの出力でしか起きないので、何も触らずにいると**6秒で消える
- // はずの表示が、最初の打鍵まで画面に残り続けました**（
+ // はずの表示が、最初の打鍵まで画面に残り続けた**（
         // 仮想環境の Windows で確認）。起動したばかりに見えるのではなく、
-        // **固まっているように見えます。**
+        // **固まっているように見える。**
         let splash_now = app.is_starting_up();
         if splash_now || splash_was_on {
             needs_redraw = true;

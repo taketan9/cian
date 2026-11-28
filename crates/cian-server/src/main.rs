@@ -273,10 +273,10 @@ struct Session {
     /// through the encoding that side arrived with.
     /// 時間のかかった要求を、新しい順に。
     ///
-    /// **窓が固まったという報告は、何が返らなかったのかが分からないまま届きます。**
+    /// **窓が固まったという報告は、何が返らなかったのかが分からないまま届く。**
     /// エンジンは要求を1本ずつ処理するので、固まっている間に走っている1件が
     /// そのまま診断結果である。診断ログを事前に入れていなくても `:log` で読めるよう、
-    /// しきい値を超えたものだけをここに持ちます。
+    /// しきい値を超えたものだけをここに持つ。
     slow: Vec<(String, u128)>,
     pair: Option<(std::path::PathBuf, cian_core::grepedit::TextFile)>,
     /// The file open in the viewer, as `view_file` read it — kept whether it
@@ -347,17 +347,17 @@ struct Session {
 }
 
 impl Session {
-    /// この時間を超えた要求だけを残します（ミリ秒）。
+    /// この時間を超えた要求だけを残す（ミリ秒）。
     ///
-    /// 5秒は本人が待てると答えた上限で、検査が失敗と見なす値です。ここは
-    /// その手前に置きます。5秒だけを記録すると、4秒の要求が毎回あっても
-    /// 記録に出ず、**遅くなっていく過程が見えません。**
+    /// 5秒は本人が待てると答えた上限で、検査が失敗と見なす値である。ここは
+    /// その手前に置く。5秒だけを記録すると、4秒の要求が毎回あっても
+    /// 記録に出ず、**遅くなっていく過程が見えない。**
     const SLOW_MS: u128 = 1_000;
 
-    /// 何件まで残すか。固まった直前の数件だけが読まれるためです。
+    /// 何件まで残すか。固まった直前の数件だけが読まれるためである。
     const SLOW_KEEP: usize = 10;
 
-    /// 要求1件の所要時間を受け取り、遅ければ残します。
+    /// 要求1件の所要時間を受け取り、遅ければ残す。
     fn note_slow(&mut self, method: &str, ms: u128) {
         if ms < Self::SLOW_MS {
             return;
@@ -1315,8 +1315,8 @@ impl Session {
             // Write the open file back, in the encoding it arrived in.
             "save" => {
  // **先頭しか読んでいないものは書かない**。窓版は編集させて
-                // いたので、6MB のログを1行直して保存すると、後ろの 2MB が消えました。
-                // 端末版は前から断っています
+                // いたので、6MB のログを1行直して保存すると、後ろの 2MB が消えた。
+                // 端末版は前から断っている
                 if self.open.is_none() {
                     if let Some((_, s)) = &self.shown {
                         if s.truncated {
@@ -2380,9 +2380,9 @@ impl Session {
                 if is_dir {
                     anyhow::bail!("{name} はディレクトリです");
                 }
-                // **大きさの上限では捕まりません。** 名前付きパイプも
+                // **大きさの上限では捕まらない。** 名前付きパイプも
                 // `/dev/zero` も「0 バイト」と答えるので上限を素通りし、
- // `fs::read` が返らなくなります（所見 S13・S14）。
+ // `fs::read` が返らなくなる（所見 S13・S14）。
                 if let Some(what) = cian_core::attrs::special(&path) {
                     return Err(special_refusal(&path, what));
                 }
@@ -4587,8 +4587,8 @@ impl Session {
                         if f["present"].as_bool().unwrap_or(false) { "" } else { "  (not present)" },
                     ));
                 }
-                // 遅かった要求 ── 送ってもらう診断ログにも入れます。固まったという
-                // 報告に、何が遅かったかが付いてくるようにするためです。
+                // 遅かった要求 ── 送ってもらう診断ログにも入れる。固まったという
+                // 報告に、何が遅かったかが付いてくるようにするためである。
                 let slow: Vec<serde_json::Value> = self
                     .slow
                     .iter()
@@ -5129,9 +5129,9 @@ impl Session {
             }
             "viewpath" => {
                 let path = std::path::PathBuf::from(arg(req, "path"));
-                // **「ありません」は誤りでした。** 名前付きパイプも `/dev/zero` も
-                // 実在します。読むと返らないだけで、消えているわけではない
- // （所見 S5・S6）。何であるかを言います。
+                // **「ありません」は誤りであった。** 名前付きパイプも `/dev/zero` も
+                // 実在する。読むと返らないだけで、消えているわけではない
+ // （所見 S5・S6）。何であるかを言う。
                 if let Some(what) = cian_core::attrs::special(&path) {
                     return Err(special_refusal(&path, what));
                 }
@@ -5544,8 +5544,8 @@ impl Session {
                 } else {
                     cian_core::inspect::End::Head
                 };
-                // 先頭だけ読む道でも、**開くところで止まります。** 名前付き
-                // パイプは `File::open` が書く側を待ちます（所見 S12）。
+                // 先頭だけ読む道でも、**開くところで止まる。** 名前付き
+                // パイプは `File::open` が書く側を待つ（所見 S12）。
                 if let Some(what) = cian_core::attrs::special(&path) {
                     return Err(special_refusal(&path, what));
                 }
@@ -5908,7 +5908,7 @@ impl Session {
                 }
                 let (from, _, _) = self.selected(&which)?;
                 let dest = from.with_file_name(&to);
-                // 既にある名前は core が断ります（大文字小文字だけの改名は通します）
+                // 既にある名前は core が断る（大文字小文字だけの改名は通す）
                 cian_core::ops::rename_in_place(&from, &to)
                     .map_err(|_| anyhow::anyhow!("{to} はすでにあります"))?;
                 self.did(Undo::Rename { from: from.clone(), to: dest });
@@ -6288,8 +6288,8 @@ fn main() -> anyhow::Result<()> {
         // for this to go wrong.
         match serde_json::from_str::<Request>(&line) {
             Ok(req) => {
-                // **固まりは、返らない1件として現れます。** 所要時間をここで
-                // 測るのは、要求を処理する道がここ1本しかないためです。
+                // **固まりは、返らない1件として現れる。** 所要時間をここで
+                // 測るのは、要求を処理する道がここ1本しかないためである。
                 let at = std::time::Instant::now();
                 let done = session.handle(&req);
                 session.note_slow(&req.method, at.elapsed().as_millis());
@@ -6567,8 +6567,8 @@ fn paths_of(req: &Request) -> Vec<std::path::PathBuf> {
 
 /// Why this path is not going to be read, in the reader's own language.
 ///
-/// **「ありません」は誤りでした。** 名前付きパイプも `/dev/zero` も実在します。
-/// 読むと返らないだけで、消えているわけではありません（所見 S5・S6）。
+/// **「ありません」は誤りであった。** 名前付きパイプも `/dev/zero` も実在する。
+/// 読むと返らないだけで、消えているわけではない（所見 S5・S6）。
 ///
 /// One function because there are now four doors onto the same room — the
 /// viewer, the bytes a window draws with, the first lines of a file, and the
@@ -6633,10 +6633,10 @@ fn connect_in_background(
 ) {
     std::thread::spawn(move || {
         let began = std::time::Instant::now();
-        // **誰に繋げなかったのかを言います。** 下から上がってくる理由は
+        // **誰に繋げなかったのかを言う。** 下から上がってくる理由は
         // `connect 127.0.0.1:1: Connection refused` のような英語の一行で、
-        // それだけが状態行に出ても、何をしようとして駄目だったのかが読め
-        // ません。主語をこちらで付けます。
+        // それだけが状態行に出ても、何をしようとして駄目だったのかが
+        // 読めない。主語をこちらで付ける。
         let fail = |what: String| {
             out.event(
                 "connected",

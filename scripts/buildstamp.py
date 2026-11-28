@@ -11,7 +11,7 @@
   * いまの `git rev-parse --short HEAD` と一致するか
   * **`-dirty` でも `unknown` でもないか**
 
-を確かめます。CI の、資材を staging した直後に置く検査です。
+を確かめる。CI の、資材を staging した直後に置く検査である。
 
 ## なぜ要るか
 
@@ -29,19 +29,19 @@
 Mac から `grep -a` で exe の中の文字列を読んだからで、Windows が無くても
 できる検査だった。だから機械にした。**Windows の exe を Mac から見られる**
 のがこの形の値段で、CI の中だけでなく、公開された資材を落としてそのまま
-当てられます:
+当てられる:
 
     gh release download v3.4.16 -D /tmp/r -p "cian-tui-win-x64.exe.zip"
     unzip -j /tmp/r/cian-tui-win-x64.exe.zip -d /tmp/r
     python3 scripts/buildstamp.py /tmp/r/cian-tui-win-x64.exe
 
 `cian-server` は `--version` を持たない（版は JSON の `version` で答える）ので、
-そちらはバイト列だけで見ます。
+そちらはバイト列だけで見る。
 
 ## 手元で走らせると落ちることがある（それが正しい）
 
-編集中の作業ツリーで建てたバイナリは `-dirty` と名乗り、この検査は落ちます。
-**それは誤検出ではありません。** これは「配るもの」に当てる測定方法で、
+編集中の作業ツリーで建てたバイナリは `-dirty` と名乗り、この検査は落ちる。
+**それは誤検出ではない。** これは「配るもの」に当てる測定方法で、
 手元で試すなら commit 済みの状態で建ててから。
 """
 

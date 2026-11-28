@@ -340,10 +340,10 @@ def main():
               sorted(x["name"] for x in r["pane"]["entries"] if not x.get("parent")),
               ["one.txt", "sub"])
 
-        # 窓版のパンくずは `pane.remote` と `pane.remote_path` を読みます。
-        # **ここが空だと、リモートペインの上部に手元のパスが出ます**（依頼 700）。
-        # 窓版の表示そのものは `gui/drive.js` が見ますが、**エンジンが本物の
-        # サーバ相手に何を返すか**を見られるのはこの検査だけです。
+        # 窓版のパンくずは `pane.remote` と `pane.remote_path` を読む。
+        # **ここが空だと、リモートペインの上部に手元のパスが出る**（依頼 700）。
+        # 窓版の表示そのものは `gui/drive.js` が見るが、**エンジンが本物の
+        # サーバ相手に何を返すか**を見られるのはこの検査だけである。
         print("リモートペインは、自分が今どこを見ているかを言う")
         check("接続先を名乗る", r["pane"]["remote"],
               f"{os.environ.get('USER') or os.environ.get('LOGNAME')}@127.0.0.1")

@@ -4,19 +4,19 @@
     python3 scripts/winstart.py <exe> [<exe>...]
     python3 scripts/winstart.py --list <exe>     読み取った取り込み先を全部出す
 
-**仮想環境の素の Windows 11 で `cian-tui-win-x64.exe` が起動しません
-でした。** 画面には何も出ず、終了コードだけが `-1073741515`（`0xC0000135` ＝
-DLL が見つかりません）でした。原因は `VCRUNTIME140.dll` で、これは Visual C++ の
-再頒布可能パッケージに入っているものです。**Windows の素の状態にはありません。**
-会社の PC では別のアプリが置いていったものが在るため、気づきませんでした。
+**仮想環境の素の Windows 11 で `cian-tui-win-x64.exe` が起動しない
+であった。** 画面には何も出ず、終了コードだけが `-1073741515`（`0xC0000135` ＝
+DLL が見つからない）であった。原因は `VCRUNTIME140.dll` で、これは Visual C++ の
+再頒布可能パッケージに入っているものである。**Windows の素の状態にはない。**
+会社の PC では別のアプリが置いていったものが在るため、気づきなかった。
 
-この検査は exe を**走らせずに**読みます。Windows でしか走らない物をこちらで
-確かめられる、数少ない道です（`scripts/buildstamp.py` と同じ作法です）。
+この検査は exe を**走らせずに**読む。Windows でしか走らない物をこちらで
+確かめられる、数少ない道である（`scripts/buildstamp.py` と同じ作法である）。
 
 ## 合格の条件
 
 1. 取り込み先（import）の DLL を1つ以上読み取れること ── 読み落として
-   「所見なし」と言わないためです
+   「所見なし」と言わないためである
 2. 再頒布可能パッケージの DLL を取り込んでいないこと
 """
 
@@ -38,10 +38,10 @@ for stream in (sys.stdout, sys.stderr):
     except (AttributeError, OSError):
         pass
 
-# 素の Windows に無いもの：入れるには再頒布可能パッケージが要ります。
+# 素の Windows に無いもの：入れるには再頒布可能パッケージが要る。
 REDIST = ("vcruntime", "msvcp", "concrt", "vcomp", "vcamp", "mfc")
 
-# 読み取れた取り込み先の下限。0 件を「きれい」と読まないためです。
+# 読み取れた取り込み先の下限。0 件を「きれい」と読まないためである。
 LEAST = 3
 
 
@@ -57,13 +57,13 @@ def imports(path: Path) -> list[str]:
     opt_size, = struct.unpack_from("<H", b, pe + 20)
     opt = pe + 24
     magic, = struct.unpack_from("<H", b, opt)
-    # 取り込み表は data directory の2番目。PE32+ と PE32 で頭の長さが違います。
+    # 取り込み表は data directory の2番目。PE32+ と PE32 で頭の長さが違う。
     dirs = opt + (112 if magic == 0x20B else 96)
     imp_rva, = struct.unpack_from("<I", b, dirs + 8)
     if not imp_rva:
         return []
 
-    # section をたどって RVA をファイルの位置に直します。
+    # section をたどって RVA をファイルの位置に直す。
     table = []
     at = opt + opt_size
     for i in range(sections):

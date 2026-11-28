@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """同じ機能を、両前端が同じ名前で呼んでいるか。
 
-`parity.py` は**画面に出る言葉**を見ます。これは**打つ名前**を見ます。
-二つ検知したので足しました:
+`parity.py` は**画面に出る言葉**を見る。これは**打つ名前**を見る。
+二つ検知したので足した:
 
   * `:history` が端末版ではコミットログ、窓版ではペインの移動履歴だった。
     同じ語、別の機能。画面の言葉は同じなので `parity.py` には映らない
@@ -15,9 +15,9 @@
   ② 片方にしか無い名前  打てば動くものが、もう片方では unknown command
   ③ 別名の落差       別名がどちらかにしか無い（手が覚えた綴りが片方で死ぬ）
 
-**①は 0 が天井です。** ②と③は「窓版にしか無い機能」「端末版にしか無い
+**①は 0 が天井である。** ②と③は「窓版にしか無い機能」「端末版にしか無い
 機能」があるぶん 0 にはならないので、いまの数を天井として書き、増えたら
-落とします（`i18n.py` と同じ作法）。
+落とす（`i18n.py` と同じ作法）。
 
     python3 scripts/names.py          # 数える
     python3 scripts/names.py --list   # 一つずつ出す
@@ -35,14 +35,14 @@ GUI = ROOT / "gui" / "renderer.js"
 PALETTE = ROOT / "crates" / "cian-tui" / "src" / "palette.rs"
 VIEWER = ROOT / "crates" / "cian-tui" / "src" / "viewer.rs"
 
-# ②③の天井。** 0 になりました**（依頼221）：窓版で打てる43語が
+# ②③の天井。** 0 になった**（依頼221）：窓版で打てる43語が
 # 端末版で打てなかったのを、一覧の `:` からビューアへ回す・機能はあるのに名前が
 # 無かったものに名前を付ける・本当に窓版だけのものは理由を言う、の3つで潰した。
-# 0 を割るには、どちらかにしか無い名前を足すことになります。
+# 0 を割るには、どちらかにしか無い名前を足すことになる。
 ONLY_ONE_SIDE_CEILING = 0
 ALIAS_GAP_CEILING = 0
 
-# 同じ機能の、意図した別名。ここに書いたものは③に数えません（理由つき）。
+# 同じ機能の、意図した別名。ここに書いたものは③に数えない（理由つき）。
 ALIAS_OK = {
     "chat": "`:ai` の別名。窓版だけが持つが、端末版の `:ai` と同じ機能",
 }
@@ -52,17 +52,17 @@ def tui_commands() -> list[list[str]]:
     """`run_command` の match の腕。各腕の名前を、書かれた順に。"""
     text = TUI.read_text(encoding="utf-8")
     start = text.index("match verb {")
-    # **文言ではなく「腕そのもの」で終わりを見つけます。** 以前は
+    # **文言ではなく「腕そのもの」で終わりを見つける。** 以前は
     # `other => self.message = Some(format!("unknown command` という1行に
     # 合わせていたので、その知らせを日本語でも言えるように直した日に、
- # この検査が例外で止まりました。知らせの書き方は変わる。
-    # 変わらないのは「`other =>` の腕がここで終わる」ことです。
+ # この検査が例外で止まった。知らせの書き方は変わる。
+    # 変わらないのは「`other =>` の腕がここで終わる」ことである。
     end = text.index("other =>", start)
     body = text[start:end]
     out = []
     for line in body.splitlines():
         # 腕は12桁の字下げ。入れ子の match（`:readonly` の on/off など）は
-        # もっと深いので、ここで落ちます。
+        # もっと深いので、ここで落ちる。
         if not line.startswith(" " * 12) or line.startswith(" " * 13):
             continue
         stripped = line.strip()
@@ -79,8 +79,8 @@ def viewer_verbs() -> list[list[str]]:
     """ビューアの `:` が答える語。
 
  端末版はこれらを**一覧の `:` からも**受ける（依頼221）ので、
-    「打てる名前」として数えます。`commands.rs` の腕は `VIEWER_VERBS` を
-    見るガードで、名前が直接書いていないため、表のほうを読みます。
+    「打てる名前」として数える。`commands.rs` の腕は `VIEWER_VERBS` を
+    見るガードで、名前が直接書いていないため、表のほうを読む。
     """
     text = VIEWER.read_text(encoding="utf-8")
     m = re.search(r"pub\(crate\) const VIEWER_VERBS: &\[&\[&str\]\] = &\[(.*?)\n\];", text, re.DOTALL)

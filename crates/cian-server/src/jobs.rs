@@ -273,9 +273,9 @@ impl Jobs {
                     .file_name()
                     .map(|s| s.to_string_lossy().into_owned())
                     .unwrap_or_else(|| path.display().to_string());
-                // **通常ファイル以外は、読む前に断ります。** 名前付きパイプは
-                // 書く側が現れるまで返らず、`/dev/zero` は終わりません。裏に
-                // 回したあとも、返らないものは返らないままです（所見 S1・S2）。
+                // **通常ファイル以外は、読む前に断る。** 名前付きパイプは
+                // 書く側が現れるまで返らず、`/dev/zero` は終わらない。裏に
+                // 回したあとも、返らないものは返らないままである（所見 S1・S2）。
                 if let Some(what) = special(path) {
                     rows.push(serde_json::json!({
                         "name": name,

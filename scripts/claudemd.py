@@ -112,28 +112,26 @@ def gate_exists(gate: str, tests: set[str]) -> tuple[bool, str]:
 
 
 # Windows のジョブが呼ぶ検査は、最低この数だけ見つかること。
-# 取り落として「所見なし」と言わないための下限です。
+# 取り落として「所見なし」と言わないための下限である。
 LEAST_WIN_SCRIPTS = 2
 
 
 def cp1252_deaths() -> list[str]:
     """Windows のジョブが呼ぶ Python が、cp1252 で落ちないか。
 
-    **Windows の runner の標準出力は cp1252 です。** 日本語を1行出した瞬間に
-    `UnicodeEncodeError` で落ち、「資材が悪い」ではなく**検査が壊れた**で
- ジョブが赤くなります。 `buildstamp.py` で踏み、直しをその
- ファイルに書きました。**新しい検査を足した日に同じ穴へ落ちま
-    した。** 直しを書き写す必要を、どの検査も監視していなかったためです。
+    **Windows の runner の標準出力は cp1252 である。** 日本語を1行出した瞬間に
+    `UnicodeEncodeError` で落ち、「資材が悪い」ではなく**検査が壊れた**でジョブが赤くなる。 `buildstamp.py` で踏み、直しをそのファイルに書いた。**新しい検査を足した日に同じ穴へ落ちま
+    した。** 直しを書き写す必要を、どの検査も監視していなかったためである。
 
-    見るのは「Windows で走るジョブが名指しした `scripts/*.py`」だけです。
-    手元でしか走らない検査に同じ作法を求めても、守る理由がありません。
+    見るのは「Windows で走るジョブが名指しした `scripts/*.py`」だけである。
+    手元でしか走らない検査に同じ作法を求めても、守る理由がない。
     """
     import re
 
     found, bad = 0, []
     for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         text = wf.read_text(encoding="utf-8")
-        # ジョブごとに切って、`windows-latest` で走るものだけを見ます。
+        # ジョブごとに切って、`windows-latest` で走るものだけを見る。
         for chunk in re.split(r"\n  (?=[A-Za-z][\w-]*:\n)", text):
             if "windows-latest" not in chunk:
                 continue

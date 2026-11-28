@@ -46,7 +46,7 @@ CONFIG_FILES_AT = ROOT / "crates" / "cian-lua" / "src" / "lib.rs"
 RENDERER = ROOT / "gui" / "renderer.js"
 SERVER = ROOT / "crates" / "cian-server" / "src" / "main.rs"
 
-# 画面に出さない API と、その理由。**理由が要ります。**
+# 画面に出さない API と、その理由。**理由が要る。**
 API_OK = {
     "set_option": "画面の本体。20 個ぜんぶ出ている",
     "ai": "AI の項目で出ている",
@@ -82,9 +82,9 @@ def api_names() -> list[str]:
 def where_files() -> list[str]:
     """cian が読む設定ファイルの全部（`:log` と `:where` が挙げるもの）。
 
- `actions.rs` に直書きされた配列を読んでいました。いまは
-    **`cian-lua` の `CONFIG_FILES` が正**で、端末版も engine もそこを歩きます
-    ── 一覧が2か所にあると、片方に足した日にこの検査が古いほうを数えます。
+    以前は `actions.rs` に直書きされた配列を読んでいた。いまは
+    **`cian-lua` の `CONFIG_FILES` が正**で、端末版も engine もそこを歩く
+    ── 一覧が2か所にあると、片方に足した日にこの検査が古いほうを数える。
     """
     text = CONFIG_FILES_AT.read_text(encoding="utf-8")
     m = re.search(r"pub const CONFIG_FILES: \[&str; \d+\] = \[([^\]]*)\]", text)
@@ -125,10 +125,10 @@ def main() -> int:
 
     # **下限。** 読めなくなったら「全部触れている」ではなく「読めていない」。
     #
- # ファイルの下限を 5 から 7 に上げました：一覧が
+ # ファイルの下限を 5 から 7 に上げた。一覧が
     # `cian-lua::CONFIG_FILES` に移った日に変異テストをして、**init.lua を
-    # 1行消しても 6/6 で緑のまま**だったからです。被覆率は「読んだ一覧の
-    # 何割か」しか答えないので、一覧そのものが縮んだことは数では出ません。
+    # 1行消しても 6/6 で緑のまま**だったからである。被覆率は「読んだ一覧の
+    # 何割か」しか答えないので、一覧そのものが縮んだことは数では出ない。
     if len(api) < 10 or len(files) < 7 or not touched:
         print("=" * 72)
         print(f"  数える元が読めていません。API {len(api)} 個 / ファイル {len(files)} 個"

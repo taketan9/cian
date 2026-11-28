@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """わざと詰まらせて、エンジンが固まらないことを確かめる（総ざらいの第3段）。
 
-**エンジンは要求を1本ずつ順に処理します。** したがって1つの要求が返らない場合、
-Electron 版の画面は全体が応答しなくなります。待ちに上限を持たない呼び出しは
+**エンジンは要求を1本ずつ順に処理する。** したがって1つの要求が返らない場合、
+Electron 版の画面は全体が応答しなくなる。待ちに上限を持たない呼び出しは
 `crates/cian-core/src/proc.rs` の `quiet()`・SFTP の通信・`read_to_string()` の
-3種類で、どれも要求の処理から呼びます（詳しくは `docs/sweep-plan.ja.md`）。
+3種類で、どれも要求の処理から呼ぶ（詳しくは `docs/sweep-plan.ja.md`）。
 
-このツールは窓を介しません。エンジンに要求を1件流し、**5秒で切って**何が返った
-かを見ます。5秒は本人が答えた上限です。
+このツールは窓を介さない。エンジンに要求を1件流し、**5秒で切って**何が返った
+かを見る。5秒は本人が答えた上限である。
 
     python3 scripts/inject.py              全部
     python3 scripts/inject.py fifo zero    名前を指定して
     python3 scripts/inject.py --keep       作業用ディレクトリを消さない
 
-## 合格の条件は4つだけです
+## 合格の条件は4つだけである
 
 1. 5秒以内に返ること（固まらないこと）
 2. 断るときは理由を返すこと
@@ -21,12 +21,12 @@ Electron 版の画面は全体が応答しなくなります。待ちに上限�
    言わないこと）
 4. 裏に回した仕事は、裏で本当に終わること
 
-3 を機械で見られる場合は `wrong` に正規表現を書きます。見られない場合は
-所見として出すだけにします。
+3 を機械で見られる場合は `wrong` に正規表現を書く。見られない場合は
+所見として出すだけにする。
 
-**4 が無いと、このツールは何もしない実装に合格を出します。** 要求をすぐ返す
-だけなら 1 は必ず通るためです。`background` を書いた項目は、計算している間に
-別の要求へ答えるかと、終わりの知らせの中身（`want_row`）まで見ます。
+**4 が無いと、このツールは何もしない実装に合格を出す。** 要求をすぐ返す
+だけなら 1 は必ず通るためである。`background` を書いた項目は、計算している間に
+別の要求へ答えるかと、終わりの知らせの中身（`want_row`）まで見る。
 """
 
 from __future__ import annotations
@@ -50,27 +50,27 @@ BUILT: list[Path] = []
 
 # 「存在しない」と誤って伝えている断り方。
 #
-# **「読み終わりがありません」は誤りではありません。** デバイスについての本当の
-# ことなのに、素朴に「がありません」で探すとこれに当たります。最初に書いた
-# ときは当たって、正しい断りを「誤りです」と報告しました。直前の4文字で分けます。
+# **「読み終わりがありません」は誤りではない。** デバイスについての本当の
+# ことなのに、素朴に「がありません」で探すとこれに当たる。最初に書いた
+# ときは当たって、正しい断りを「誤りです」と報告した。直前の4文字で分ける。
 WRONG_GONE = r"\bnot found\b|(?<!読み終わり)がありません|not an ordinary file"
 
 
 def engine() -> Path:
-    """測るエンジンを自分で建ててから返します（release 版）。
+    """測るエンジンを自分で建ててから返す（release 版）。
 
- **建てずに「いちばん新しい実行ファイル」を選んでいました。** 
-    `viewer.rs` を直した直後に2回続けて、直す前のコードを測りました。ツールは
-    「2.9 秒」と緑で答え続けていて、どちらも観測ではありませんでした。
-    測るものは自分で建てます。
+ **建てずに「いちばん新しい実行ファイル」を選んでった。** 
+    `viewer.rs` を直した直後に2回続けて、直す前のコードを測った。ツールは
+    「2.9 秒」と緑で答え続けていて、どちらも観測ではなかった。
+    測るものは自分で建てる。
 
-    **debug 版で時間を測るのは、製品の時間を測っていません。** 2GB の疎
-    ファイルの返事は 21MB あり、debug 版ではその組み立てだけで数秒かかります。
+    **debug 版で時間を測るのは、製品の時間を測っていない。** 2GB の疎
+    ファイルの返事は 21MB あり、debug 版ではその組み立てだけで数秒かかる。
     本人が答えた5秒の上限が、正当な1操作でほぼ埋まってしまい、機械の混み方で
-    赤くなります（同じ要求が release 版では 0.4 秒です）。
+    赤くなる（同じ要求が release 版では 0.4 秒である）。
     """
     out = ROOT / "target" / "release" / "cian-server"
-    # 1回の走行で建てるのは1度だけです（項目ごとにエンジンを立て直します）。
+    # 1回の走行で建てるのは1度だけである（項目ごとにエンジンを立て直す）。
     if not BUILT:
         print("  エンジンを建てています（release 版）", flush=True)
         done = subprocess.run(["cargo", "build", "--release", "-q", "-p", "cian-server"], cwd=ROOT)
@@ -81,11 +81,11 @@ def engine() -> Path:
 
 
 class Engine:
-    """エンジンを1つ立てて、要求を1件ずつ流します。
+    """エンジンを1つ立てて、要求を1件ずつ流す。
 
-    **返事以外の行も取っておきます。** 進捗や終わりの知らせは要求の返事とは
+    **返事以外の行も取っておく。** 進捗や終わりの知らせは要求の返事とは
     別の行で届くので、裏に回した仕事（チェックサムなど）は「返事が速いこと」
-    だけでは確かめられません。何もせずに返しても同じ速さになるためです。
+    だけでは確かめられない。何もせずに返しても同じ速さになるためである。
     """
 
     def __init__(self, cwd: Path, env: dict | None = None):
@@ -116,12 +116,12 @@ class Engine:
             return
 
     def point_at(self, name: str) -> int | None:
-        """左のペインを一覧し、`name` の行番号を返します。
+        """左のペインを一覧し、`name` の行番号を返す。
 
-        **`hash` や `du` は `path` を見ません。** ペインのカーソルが指すものを
-        処理するので、注入はカーソルを置いてから流す必要があります。これを
+        **`hash` や `du` は `path` を見ない。** ペインのカーソルが指すものを
+        処理するので、注入はカーソルを置いてから流す必要がある。これを
         知らずに `path` だけ渡していた間、`/dev/zero` のチェックサムが 0.03 秒で
-        「合格」になっていました（空振りしていたためです）。
+        「合格」になっていた（空振りしていたためである）。
         """
         _, r = self.ask("list", {"pane": "left"})
         if not r or "ok" not in r:
@@ -132,12 +132,12 @@ class Engine:
         return None
 
     def ask(self, method: str, params: dict, deadline: float = DEADLINE):
-        """1件流して、`deadline` 秒だけ待ちます。返り値は (経過, 返事 or None)。
+        """1件流して、`deadline` 秒だけ待つ。返り値は (経過, 返事 or None)。
 
-        **`id` が一致する行だけを返事とみなします。** エンジンは進捗などの
+        **`id` が一致する行だけを返事とみなす。** エンジンは進捗などの
         行も送るので、最初の1行を返事として読むと、まだ終わっていない要求を
-        「返りました」と報告します。実際にそれで `/dev/zero` の
-        チェックサムを 0.03 秒で合格にしていました（本当は返りません）。
+        「返りました」と報告する。実際にそれで `/dev/zero` の
+        チェックサムを 0.03 秒で合格にしていた（本当は返らない）。
         """
         want = self.next_id
         self.next_id += 1
@@ -157,11 +157,11 @@ class Engine:
             self.events.append(obj)
 
     def wait_event(self, name: str, deadline: float, pred=None):
-        """`name` の知らせが届くまで待ちます。返り値は (経過, 知らせ or None)。
+        """`name` の知らせが届くまで待つ。返り値は (経過, 知らせ or None)。
 
-        `pred` を渡した場合は、それに当たる知らせだけを待ちます。進捗の
+        `pred` を渡した場合は、それに当たる知らせだけを待つ。進捗の
         知らせは何度も来るので、「バイトが動いた」のように**中身で選ぶ**
-        必要があるためです（最初の1件は 0 バイトです）。
+        必要があるためである（最初の1件は 0 バイトである）。
         """
         want = pred or (lambda _: True)
         at = time.time()
@@ -190,36 +190,36 @@ def sandbox() -> Path:
     d = Path(tempfile.mkdtemp(prefix="cian-inject-"))
     (d / "ok.txt").write_text("ordinary\n", encoding="utf-8")
 
-    # ① 名前付きパイプ：読むと、書く側が現れるまで返りません
+    # ① 名前付きパイプ：読むと、書く側が現れるまで返らない
     os.mkfifo(d / "fifo.txt")
 
-    # ② 読めないファイル：権限で断られます
+    # ② 読めないファイル：権限で断られる
     (d / "denied.txt").write_text("secret\n", encoding="utf-8")
     os.chmod(d / "denied.txt", 0o000)
 
-    # ③ 2GB の疎ファイル：丸ごと読むと終わりません
+    # ③ 2GB の疎ファイル：丸ごと読むと終わらない
     with open(d / "huge.txt", "wb") as f:
         f.truncate(2 * 1024 * 1024 * 1024)
 
-    # ④ 輪になったリンク：辿ると終わりません
+    # ④ 輪になったリンク：辿ると終わらない
     os.symlink(d / "loop", d / "loop")
 
-    # ⑤ 壊れた UTF-8 の名前：表示と受け渡しで落ちやすいところです
+    # ⑤ 壊れた UTF-8 の名前：表示と受け渡しで落ちやすいところである
     try:
         os.rename(d / "ok.txt", os.fsdecode(bytes(d) + b"/broken-\xff\xfe.txt"))
         (d / "ok.txt").write_text("ordinary\n", encoding="utf-8")
     except OSError:
         pass
 
-    # ⑥ /dev/zero へのリンク：一覧に出すためです。際限なく読めるものが
-    #    ペインの中にある状態を作ります
+    # ⑥ /dev/zero へのリンク：一覧に出すためである。際限なく読めるものが
+    #    ペインの中にある状態を作る
     try:
         os.symlink("/dev/zero", d / "zero-link")
     except OSError:
         pass
 
     # ⑦ 返らない `password_cmd` を書いた設定。**接続の、握手より手前**に
-    #    ある待ちです。相手は繋がらなくてよい（そこへ行く前に止まります）。
+    #    ある待ちである。相手は繋がらなくてよい（そこへ行く前に止まる）。
     conf = d / "slow-config"
     conf.mkdir()
     (conf / "init.lua").write_text(
@@ -233,7 +233,7 @@ def sandbox() -> Path:
         encoding="utf-8",
     )
 
-    # ⑧ たくさんの項目：一覧と容量が返るかどうかです
+    # ⑧ たくさんの項目：一覧と容量が返るかどうかである
     many = d / "many"
     many.mkdir()
     for i in range(50_000):
@@ -256,14 +256,14 @@ def cases(d: Path, port: int) -> list[dict]:
         {"name": "fifo", "what": "名前付きパイプを読む",
          "method": "viewpath", "params": {"path": str(d / "fifo.txt")},
          "wrong": WRONG_GONE},
-        # **カーソルを置いてから流します。** `peek` も `path` を見ないので、
-        # 置かずに流していた間は `many`（ディレクトリ）を測っていました。
-        # 「断りました: many はディレクトリです」で緑になっていたのが証拠です。
+        # **カーソルを置いてから流す。** `peek` も `path` を見ないので、
+        # 置かずに流していた間は `many`（ディレクトリ）を測っていた。
+        # 「断りました: many はディレクトリです」で緑になっていたのが証拠である。
         {"name": "fifo-peek", "what": "名前付きパイプの先頭だけ読む",
          "method": "peek", "params": {"arg": "-n 5"}, "cursor_on": "fifo.txt",
          "wrong": WRONG_GONE},
-        # 窓が絵を描くために、ファイルを丸ごと読む道。大きさの上限はあります
-        # が、**名前付きパイプの大きさは 0 と答えます**。
+        # 窓が絵を描くために、ファイルを丸ごと読む道。大きさの上限はある
+        # が、**名前付きパイプの大きさは 0 と答える**。
         {"name": "fifo-bytes", "what": "名前付きパイプを丸ごと読む",
          "method": "bytes", "params": {"pane": "left"}, "cursor_on": "fifo.txt",
          "wrong": WRONG_GONE},
@@ -282,9 +282,9 @@ def cases(d: Path, port: int) -> list[dict]:
          "method": "viewpath", "params": {"path": str(d / "denied.txt")}},
         {"name": "huge", "what": "2GB の疎ファイルを読む",
          "method": "viewpath", "params": {"path": str(d / "huge.txt")}},
- # **裏に回しました**（本人の指示）。要求はすぐ返るので、
-        # ここで見るのは「返ったか」ではありません。計算している間もエンジンが
-        # 他の要求に答えるか、そして本当に計算されたかの2つです。
+ # **裏に回した**（本人の指示）。要求はすぐ返るので、
+        # ここで見るのは「返ったか」ではない。計算している間もエンジンが
+        # 他の要求に答えるか、そして本当に計算されたかの2つである。
         {"name": "huge-hash", "what": "2GB の疎ファイルのチェックサム",
          "method": "hash", "params": {"pane": "left"}, "cursor_on": "huge.txt",
          "background": "hash", "stoppable": True},
@@ -294,17 +294,17 @@ def cases(d: Path, port: int) -> list[dict]:
          "method": "list", "params": {"pane": "left", "path": str(d / "many")}},
         {"name": "many-du", "what": "5万件の容量",
          "method": "du", "params": {"pane": "left"}, "cursor_on": "many"},
- # **裏に回しました**（本人の指示）。握手の上限は 20 秒
-        # （`cian-scp` の `HANDSHAKE`）で、それ自体は変わりません。変えたのは
-        # 「その 20 秒のあいだ窓が止まるかどうか」です。要求はすぐ返り、
-        # 結果は `connected` の知らせで届きます。
+ # **裏に回した**（本人の指示）。握手の上限は 20 秒
+        # （`cian-scp` の `HANDSHAKE`）で、それ自体は変わらない。変えたのは
+        # 「その 20 秒のあいだ窓が止まるかどうか」である。要求はすぐ返り、
+        # 結果は `connected` の知らせで届く。
         {"name": "sftp-dead", "what": "応答しない相手へ SFTP で接続",
          "method": "connect", "background": "connected", "job": 40.0,
          "want_error": r"did not answer within 20s",
          "params": {"pane": "left", "user": "x", "host": "127.0.0.1", "port": port,
                     "path": ".", "password": "x"}},
         # 返らない `password_cmd`。**設定から引いた接続の、握手より手前**に
-        # ある待ちで、ここには上限がありませんでした（計画の第1段）。
+        # ある待ちで、ここには上限が無かった（計画の第1段）。
         {"name": "slow-password", "what": "返らない password_cmd で接続",
          "method": "connect", "background": "connected", "job": 90.0,
          "want_error": r"password_cmd が 60 秒で返りませんでした",
@@ -314,16 +314,16 @@ def cases(d: Path, port: int) -> list[dict]:
 
 
 def in_the_background(eng: Engine, c: dict, reply: dict) -> tuple[str, str, list[str]]:
-    """裏に回した仕事を、3つの点で確かめます。返り値は (印, 言葉, 所見)。
+    """裏に回した仕事を、3つの点で確かめる。返り値は (印, 言葉, 所見)。
 
     1. **仕事として受け付けたか。** 返事に操作番号（`op`）があること
     2. **計算している間、エンジンが他の要求に答えるか。** 窓が止まらない
-       という主張そのものです。1秒で切ります
+       という主張そのものである。1秒で切る
     3. **本当に計算されたか。** 終わりの知らせが届き、行の中身が
        `want_row` に当たること
 
-    **3 が無いと、この検査は何もしない実装に ok を返します。** 要求をすぐ
-    返すだけなら、どれほど速くても 1 と 2 は通ります。
+    **3 が無いと、この検査は何もしない実装に ok を返す。** 要求をすぐ
+    返すだけなら、どれほど速くても 1 と 2 は通る。
     """
     bad: list[str] = []
     ok = reply.get("ok") or {}
@@ -339,10 +339,10 @@ def in_the_background(eng: Engine, c: dict, reply: dict) -> tuple[str, str, list
         ]
     # ③ 本当に計算されたか。
     #
-    # **終わるまで待たない道もあります。** 2GB の sha256 は debug ビルドで
-    # 100 秒を超え、待ち切りの秒数は機械の速さで変わります。そこを基準に
-    # すると、遅い機械で落ちる検査になります。重いものは「進んでいること」と
-    # 「止められること」で測ります。どちらも、何もしない実装では通りません。
+    # **終わるまで待たない道もある。** 2GB の sha256 は debug ビルドで
+    # 100 秒を超え、待ち切りの秒数は機械の速さで変わる。そこを基準に
+    # すると、遅い機械で落ちる検査になる。重いものは「進んでいること」と
+    # 「止められること」で測る。どちらも、何もしない実装では通らない。
     if c.get("stoppable"):
         return stopped_halfway(eng, c, int(ok["op"]), busy)
     job, ev = eng.wait_event(c["background"], c.get("job", DEADLINE * 2))
@@ -370,17 +370,17 @@ def in_the_background(eng: Engine, c: dict, reply: dict) -> tuple[str, str, list
 
 
 def stopped_halfway(eng: Engine, c: dict, op: int, busy: float) -> tuple[str, str, list[str]]:
-    """重い仕事を、進んでいることと止められることで測ります。
+    """重い仕事を、進んでいることと止められることで測る。
 
-    見るのは3つです。**どれも「番号だけ返して何もしない」実装では通りません。**
+    見るのは3つである。**どれも「番号だけ返して何もしない」実装では通らない。**
 
     1. 進捗の知らせにバイトが乗ること（本当に読んでいること）
     2. `:queue` にその番号が「実行中」で出ること（止める道があること）
     3. `cancel` のあと、終わりの知らせが `cancelled` で届くこと
     """
-    # **バイトが動いた知らせを待ちます。** 最初の1件は 0 バイト（進捗バーに全体の
+    # **バイトが動いた知らせを待つ。** 最初の1件は 0 バイト（進捗バーに全体の
     # 大きさを渡すためのもの）なので、それで合格にすると「読み始めてすぐ
-    # 止まった」を見逃します。
+    # 止まった」を見逃す。
     _, prog = eng.wait_event("progress", DEADLINE, lambda e: (e.get("bytes") or 0) > 0)
     if prog is None:
         return "✗", "計算が進んでいません（バイトが動きません）", [
@@ -423,7 +423,7 @@ def main() -> int:
         for c in cases(d, port):
             if pick and c["name"] not in pick:
                 continue
-            # 設定から引く項目だけ、`init.lua` のある作業用ディレクトリを見せます。
+            # 設定から引く項目だけ、`init.lua` のある作業用ディレクトリを見せる。
             eng = Engine(d, {"CIAN_CONFIG_DIR": str(d / "slow-config")} if c.get("config") else None)
             try:
                 params = dict(c["params"])
@@ -443,8 +443,8 @@ def main() -> int:
                 err = reply.get("error")
                 mark = "✓"
                 note = f"断りました: {err}" if err else "返りました"
-                # **5秒を超えたものは、返っても固まっていた時間です。**
-                # 要求は1本ずつ処理されるので、その間ずっと窓は止まっています。
+                # **5秒を超えたものは、返っても固まっていた時間である。**
+                # 要求は1本ずつ処理されるので、その間ずっと窓は止まっている。
                 if took > DEADLINE:
                     mark = "△"
                     note = f"{note}（窓は {took:.0f} 秒止まります）"
@@ -453,7 +453,7 @@ def main() -> int:
                     mark = "✗"
                     note = f"理由が誤りです: {err}"
                     bad.append(f"{c['name']}: 存在するものを「ありません」と断っています")
-                # 裏に回した仕事は、返事の速さでは測れません。
+                # 裏に回した仕事は、返事の速さでは測れない。
                 if c.get("background") and not err and mark == "✓":
                     mark, note, more = in_the_background(eng, c, reply)
                     bad.extend(more)

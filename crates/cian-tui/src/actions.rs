@@ -8,8 +8,8 @@ use super::*;
 
 /// 通常ファイルでないものを読もうとしたときの知らせ。
 ///
-/// **「ありません」と言ってはいけません。** 名前付きパイプも `/dev/zero` も
-/// 実在していて、読むと返らないだけです（所見 S5・S6）。
+/// **「ありません」と言ってはいけない。** 名前付きパイプも `/dev/zero` も
+/// 実在していて、読むと返らないだけである（所見 S5・S6）。
 pub(crate) fn special_reason(lang: Lang, path: &Path, what: cian_core::attrs::Special) -> String {
     use cian_core::attrs::Special;
     let ja = lang == Lang::Ja;
@@ -30,10 +30,10 @@ pub(crate) fn special_reason(lang: Lang, path: &Path, what: cian_core::attrs::Sp
     format!("{} {}", path.display(), what)
 }
 
-/// クリップボードが使えなかったときの知らせ。3か所から呼びます。
+/// クリップボードが使えなかったときの知らせ。3か所から呼ぶ。
 ///
-/// **同じ失敗を同じ言葉で言うため**に1つにしました。各所にコピーすると、片方だけ
-/// 直して言葉が割れます。
+/// **同じ失敗を同じ言葉で言うため**に1つにした。各所にコピーすると、片方だけ
+/// 直して言葉が割れる。
 fn clipboard_failed(lang: Lang, why: &str) -> String {
     if lang == Lang::Ja {
         format!("クリップボードを操作できません: {why}")
@@ -1224,10 +1224,10 @@ impl App {
     /// Open the F3 viewer on `path`, with the cursor on `line0` (0-based). Used
     /// by F3 (line 0) and by "open a grep hit at its line".
     pub(crate) fn open_viewer_at(&mut self, path: &Path, title: &str, line0: usize) {
-        // **通常ファイル以外は、読む前に断ります。** 端末版の閲覧は画面を
-        // 描く側で読むので、名前付きパイプを開くと**そこで止まります**
-        // （書く側が現れるまで返りません）。断る理由は、何であるかを言う
-        // ものにします。「ありません」は誤りでした（所見 S5・S6）。
+        // **通常ファイル以外は、読む前に断る。** 端末版の閲覧は画面を
+        // 描く側で読むので、名前付きパイプを開くと**そこで止まる**
+        // （書く側が現れるまで返らない）。断る理由は、何であるかを言う
+        // ものにする。「ありません」は誤りであった（所見 S5・S6）。
         if let Some(what) = cian_core::attrs::special(path) {
             use cian_core::attrs::Special;
             if what != Special::Directory {
@@ -2160,9 +2160,9 @@ impl App {
             .unwrap_or_default()
             .into_iter()
             .collect();
-        // **選んだものが通常ファイルでないなら、そう言います。** 以前は通知なしに
+        // **選んだものが通常ファイルでないなら、そう言う。** 以前は通知なしに
         // 落として「ファイルが選択されていません」と言っていたので、選んだ
-        // 本人には何が起きたのか分かりませんでした。
+        // 本人には何が起きたのか分かりなかった。
         let (paths, dropped): (Vec<PathBuf>, Vec<PathBuf>) = paths
             .into_iter()
             .partition(|p| cian_core::attrs::special(p).is_none());
@@ -2184,10 +2184,10 @@ impl App {
                 if ctl.cancel.load(Ordering::Relaxed) {
                     break;
                 }
-                // **バイトでも言います。** 大きな1ファイルのチェックサムは、
-                // ファイルの数では1件のまま終わりまで動きません。進捗バーは
+                // **バイトでも言う。** 大きな1ファイルのチェックサムは、
+                // ファイルの数では1件のまま終わりまで動かない。進捗バーは
                 // バイトから割合を出すので（`render.rs`）、0% のまま数十秒
-                // 止まって見えていました。SFTP の転送と同じ形です。
+                // 止まって見えていた。SFTP の転送と同じ形である。
                 let cancel = ctl.cancel;
                 let shown = path.display().to_string();
                 let on = &mut *ctl.on_progress;

@@ -178,7 +178,7 @@ pub fn refuse(url: &str) -> Option<String> {
 /// page says "Edge で表示してください" and that is what success looks like.
 pub fn hint() -> &'static str {
     "（SharePoint に「つないでよい」と Windows がまだ覚えていないようです。\
-     **この接続はサインアウトや再起動で切れます。** \
+     **この接続はサインアウトや再起動で切れる。** \
      ① Edge でその資料の *ディレクトリ* を開く \
      ② そのタブを Internet Explorer モードで読み直す\
      （「Edge で表示してください」と出ますが、それで正しいです）\

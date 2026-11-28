@@ -1,34 +1,34 @@
 #!/usr/bin/env python3
 """動作検証を、1つのコマンドで走らせる。
 
-**このツールは新しい検査ではありません。** 既にある検査とツールを、順番と準備つきで
-まとめて走らせ、**走らせられなかったものを最後に名前で出します**。
+**このツールは新しい検査ではない。** 既にある検査とツールを、順番と準備つきで
+まとめて走らせ、**走らせられなかったものを最後に名前で出す**。
 
     python3 scripts/verify.py              準備してから全部
-    python3 scripts/verify.py --list       何を走らせるかだけ出します（走らせません）
+    python3 scripts/verify.py --list       何を走らせるかだけ出す（走らせない）
     python3 scripts/verify.py --prepare    準備だけ
     python3 scripts/verify.py kotoba 窓版  名前の一部を指定して
     python3 scripts/verify.py --self-test  わざと失敗する段を混ぜ、赤を赤と報告するか
 
-## 分類していない検査があると、このツールは失敗します
+## 分類していない検査があると、このツールは失敗する
 
-`scripts/*.py` を全部拾い、**どの段階で走らせるか分類済みかを確かめます**。
-分類していないものが1つでもあると、走る前に失敗します。足した検査が
-一覧から落ちて「所見なし」になるのを防ぐためです（実際に `settingscover.py` が
-片方の一覧から落ちていました）。
+`scripts/*.py` を全部拾い、**どの段階で走らせるか分類済みかを確かめる**。
+分類していないものが1つでもあると、走る前に失敗する。足した検査が
+一覧から落ちて「所見なし」になるのを防ぐためである（実際に `settingscover.py` が
+片方の一覧から落ちていた）。
 
-**勝手に拾って走らせることはしません。** `scripts/` には資材を公開するツールも
-あり（`release-asset.py`）、「見つけたから走らせる」は危険です。
+**勝手に拾って走らせることはしない。** `scripts/` には資材を公開するツールも
+あり（`release-asset.py`）、「見つけたから走らせる」は危険である。
 
-## 終了コードをパイプ越しに読みません
+## 終了コードをパイプ越しに読まない
 
-各段の出力はファイルに落とし、**終了コードは別に受け取ります**。
+各段の出力はファイルに落とし、**終了コードは別に受け取る**。
 `cargo test | tail` の 0 を cargo の 0 と読み、2件落ちていたのに「全部緑」と
-報告した事故があるためです。
+報告した事故があるためである。
 
 ## 記録の置き場は `~/.cache/cian-verify`
 
-`/tmp` は macOS の掃除で消えます（2回発生しています）。
+`/tmp` は macOS の掃除で消える（2回発生している）。
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ VENV = Path.home() / ".cache" / "cian-tui-env"
 MOCK = Path.home() / ".cache" / "cian-mock"
 LOGS = Path.home() / ".cache" / "cian-verify"
 
-# ── 機械による検査（②で走らせます。引数は要りません）────────────────────
+# ── 機械による検査（②で走らせる。引数は要らない）────────────────────
 GATES = {
     "audit.py": "死にコード・重複・名前の割れ（辿り着けない道を含みます）",
     "claudemd.py": "CLAUDE.md が名乗る検査が実在するか",
@@ -65,7 +65,7 @@ GATES = {
     "widths.py": "画面の幅を字数で測っているところ（日本語でずれます）",
 }
 
-# ── 検査でないもの（理由つきで外します）────────────────────────────────
+# ── 検査でないもの（理由つきで外す）────────────────────────────────
 NOT_A_CHECK = {
     "append_before_tests.py": "テストの手前に書き足すツールです",
     "fetch-vim.py": "同梱する vim を落としてくるツールです",
@@ -73,7 +73,7 @@ NOT_A_CHECK = {
     "verify.py": "このツールそのものです",
 }
 
-# ── 引数が要るもの（別に扱います）──────────────────────────────────────
+# ── 引数が要るもの（別に扱いる）──────────────────────────────────────
 NEEDS_ARG = {
     "buildstamp.py": "資材の版名乗りを見る検査です。配る資材を引数に取るため、"
                      "CI が staging の直後に当てます",
@@ -81,7 +81,7 @@ NEEDS_ARG = {
                    "exe を引数に取るため、CI が資材を上げる前に当てます",
 }
 
-# ── 本物で動かすもの（③で走らせます）────────────────────────────────────
+# ── 本物で動かすもの（③で走らせる）────────────────────────────────────
 HARNESS = {
     "tui-drive.py": "端末版を本物の pty で動かします",
     "sweep.py": "端末版の verb を一つずつ叩きます",
@@ -90,10 +90,10 @@ HARNESS = {
     "remote.py": "自分専用の sshd を立て、本物の SFTP で通します",
 }
 
-# ── ここから届かないもの（毎回最後に出します）──────────────────────────
-# 3つに減りました。仮想環境の Windows（`~/workspace/edge-vm`）と、
-# 手元で本物の答えを返す AI（Claude CLI・Ollama）が入ったためです。
-# **ここが正本です。** 説明は `docs/verify-plan.ja.md` にあります。
+# ── ここから届かないもの（毎回最後に出す）──────────────────────────
+# 3つに減った。仮想環境の Windows（`~/workspace/edge-vm`）と、
+# 手元で本物の答えを返す AI（Claude CLI・Ollama）が入ったためである。
+# **ここが正本である。** 説明は `docs/verify-plan.ja.md` にある。
 UNREACHED = [
     ("会社の環境そのもの", "社内の経路・共有フォルダ・権限。仮想環境は素の Windows です"),
     ("配る資材の版名乗り", "`scripts/buildstamp.py <資材>`。CI の成果物に当てます"),
@@ -104,8 +104,8 @@ UNREACHED = [
 def w(s: str) -> int:
     """その文字列が端末で占める桁数。
 
-    **字数で測ると日本語でずれます。** cian 自身で6回出たバグと同じ形なので、
-    このツールの出力も桁で揃えます（`scripts/widths.py` が見ているのと同じ話です）。
+    **字数で測ると日本語でずれる。** cian 自身で6回出たバグと同じ形なので、
+    このツールの出力も桁で揃える（`scripts/widths.py` が見ているのと同じ話である）。
     """
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
 
@@ -120,8 +120,8 @@ class Step:
         self.name, self.what, self.cmd = name, what, cmd
         self.timeout, self.env, self.note = timeout, env or {}, note
         # `when` は「走らせられるか」を返す関数。走らせられない理由を文字列で
-        # 返すと、その段は**理由つきで飛ばします。** 報告せずに抜けると、
-        # 走ったのか走らなかったのか後から分かりません。
+        # 返すと、その段は**理由つきで飛ばす。** 報告せずに抜けると、
+        # 走ったのか走らなかったのか後から分からない。
         self.when = when
         self.rc = None
         self.took = 0.0
@@ -155,11 +155,11 @@ def run(step: Step) -> bool:
 
 
 def sweep_leftovers() -> None:
-    """時間切れのあとに残った子を落とします。**この作業ツリーのものだけ**です。
+    """時間切れのあとに残った子を落とす。**この作業ツリーのものだけ**である。
 
-    直接の子は `subprocess` が落としますが、窓版の Electron と注入で立てた
-    エンジンは孫なので残ります。実際に `/dev/zero` を読み続けるエンジンが
-    1つ残り、メモリを使い続けたことがあります。
+    直接の子は `subprocess` が落とすが、窓版の Electron と注入で立てた
+    エンジンは孫なので残る。実際に `/dev/zero` を読み続けるエンジンが
+    1つ残り、メモリを使い続けたことがある。
     """
     for one in (f"{ROOT}/gui/node_modules/[e]lectron",
                 f"{ROOT}/target/debug/[c]ian-server",
@@ -196,13 +196,13 @@ def git_head() -> str:
 
 
 def stale_stamps() -> list[str]:
-    """検証に使う実行ファイルが、いまの HEAD のものかを見ます。
+    """検証に使う実行ファイルが、いまの HEAD のものかを見る。
 
-    **これが無いと、古い実行ファイルを測ったまま全部が緑になります。**
-    実際に端末版が3つ前のコミットのままでした。`-dirty` は許します。作業中は
-    木が汚れているのが普通で、ここで見たいのは**どのコミットか**だけです。
+    **これが無いと、古い実行ファイルを測ったまま全部が緑になる。**
+    実際に端末版が3つ前のコミットのままであった。`-dirty` は許す。作業中は
+    木が汚れているのが普通で、ここで見たいのは**どのコミットか**だけである。
     版そのものの名乗り（`-dirty` を許さない測定方法）は `scripts/buildstamp.py`
-    が配る資材に当てます。
+    が配る資材に当てる。
     """
     import importlib.util
 
@@ -231,7 +231,7 @@ def prepare(quiet=False) -> list[str]:
         if not quiet:
             print(f"  {'ok' if ok else '✗ '} {pad(what, 34)} {how}")
 
-    # ① pty の venv と pyte：端末版を本物の pty で動かすために要ります
+    # ① pty の venv と pyte：端末版を本物の pty で動かすために要る
     py = VENV / "bin" / "python"
     if not py.exists():
         subprocess.call([sys.executable, "-m", "venv", str(VENV)])
@@ -246,7 +246,7 @@ def prepare(quiet=False) -> list[str]:
     if not ok:
         missing.append("pty の venv（端末版の検査が走りません）")
 
-    # ② 窓版の依存：electron が無いと窓版は1行も動きません
+    # ② 窓版の依存：electron が無いと窓版は1行も動かない
     ok = (ROOT / "gui" / "node_modules" / "electron" / "package.json").exists()
     if not ok:
         subprocess.call(["npm", "install", "--silent"], cwd=ROOT / "gui")
@@ -255,7 +255,7 @@ def prepare(quiet=False) -> list[str]:
     if not ok:
         missing.append("窓版の依存（窓版の検査が走りません）")
 
-    # ③ AI の mock 設定：網も鍵も要らずに、AI の経路を端まで通せます
+    # ③ AI の mock 設定：網も鍵も要らずに、AI の経路を端まで通せる
     MOCK.mkdir(parents=True, exist_ok=True)
     (MOCK / "init.lua").write_text(
         'cian.ai {\n'
@@ -266,13 +266,13 @@ def prepare(quiet=False) -> list[str]:
         '}\n', encoding="utf-8")
     say(True, "AI の mock 設定", str(MOCK / "init.lua"))
 
-    # ④ エンジンと端末版：窓版・注入・リモートはビルド済みの実体を使います
+    # ④ エンジンと端末版：窓版・注入・リモートはビルド済みの実体を使う
     #
-    # **`-p cian-tui` では端末版の実行ファイルは建ちません。** `cian-tui` という
+    # **`-p cian-tui` では端末版の実行ファイルは建たない。** `cian-tui` という
     # 名前の実行ファイルは `cian-bin`（パッケージ名は `cian`）が作り、
-    # `cian-tui` はそれが使うライブラリです。取り違えると、検査は**古い実行
-    # ファイル**を相手にしたまま緑になります。実際にこのツールの最初の版が、
-    # 3つ前のコミットの端末版を測っていました。
+    # `cian-tui` はそれが使うライブラリである。取り違えると、検査は**古い実行
+    # ファイル**を相手にしたまま緑になる。実際にこのツールの最初の版が、
+    # 3つ前のコミットの端末版を測っていた。
     at = time.time()
     rc = subprocess.call(["cargo", "build", "-q", "-p", "cian-server"], cwd=ROOT)
     rc += subprocess.call(["cargo", "build", "-q", "-p", "cian", "--bin", "cian-tui"], cwd=ROOT)
@@ -286,8 +286,8 @@ def prepare(quiet=False) -> list[str]:
     if stale:
         missing.append("古い実行ファイルを測っています（" + "；".join(stale) + "）")
 
-    # ⑥ 窓版の Electron が残っていると互いを殺します。**この作業ツリーのものだけ**
-    #    を落とします（前に取り違えて、別のアプリの窓を落としました）。
+    # ⑥ 窓版の Electron が残っていると互いを殺す。**この作業ツリーのものだけ**
+    #    を落とす（前に取り違えて、別のアプリの窓を落とした）。
     subprocess.call(f'pkill -f "{ROOT}/gui/node_modules/[e]lectron"', shell=True)
     say(True, "居残りの Electron を落とす", "この作業ツリーのものだけ")
     return missing
@@ -326,15 +326,15 @@ def plan() -> list[tuple[str, list[Step]]]:
              ["node", "gui/drive.js", "--commands"], timeout=900),
         Step("窓版 値", "設定の値が画面に戻ってくるか",
              ["node", "gui/drive.js", "--values"], timeout=900),
-        # 裏に回した仕事は、返事ではなく知らせで返ります。ハンドラが無ければ
-        # パネルが空のまま開くので、窓の側でも一度通します。
+        # 裏に回した仕事は、返事ではなく知らせで返る。ハンドラが無ければ
+        # パネルが空のまま開くので、窓の側でも一度通す。
         Step("窓版 チェックサム", "裏の仕事から結果がパネルに表示されるまで",
              ["node", "gui/drive.js", "--hash"], timeout=900),
         Step("窓版 AI", "説明からコマンド生成を、答えが返る側まで",
              ["node", "gui/drive.js", "--ai"], timeout=900, env=mock,
              note="mock の設定で走ります（本物の接続先ではありません）"),
         # **本物のモデルに訊く2つ。** mock は質問をそのまま返すので、経路は
-        # 測れても答えは測れません。どちらも鍵も社内の経路も要りません。
+        # 測れても答えは測れない。どちらも鍵も社内の経路も要らない。
         Step("窓版 AI（CLI）", "本物の答えが返り、プロンプトに載るまで",
              ["node", "gui/drive.js", "--ai-real"], timeout=900,
              env={"CIAN_CONFIG_DIR": str(Path.home() / ".cache" / "cian-cli")},
@@ -371,7 +371,7 @@ def main() -> int:
 
     groups = plan()
     if a.self_test:
-        # **赤を赤と報告するか。** 検査を足したら、わざと壊して失敗することを確かめます。
+        # **赤を赤と報告するか。** 検査を足したら、わざと壊して失敗することを確かめる。
         groups.append(("わざと落とす（自己検査）", [
             Step("わざと失敗", "この段は必ず失敗します", [sys.executable, "-c", "raise SystemExit(3)"]),
             Step("わざと時間切れ", "この段は必ず時間切れです",
@@ -402,8 +402,8 @@ def main() -> int:
         for s in shown:
             why = s.when() if s.when else None
             if why:
-                # 飛ばしたことを**必ず出します。** 走らなかった段が通知なしに
-                # 消えると、全部緑に見えます。
+                # 飛ばしたことを**必ず出す。** 走らなかった段が通知なしに
+                # 消えると、全部緑に見える。
                 print(f"  {pad('飛ばす', 8)} {pad(s.name, 20)} {'':>6}   "
                       f"{pad(s.what[:34], 36)} {why}")
                 skipped.append(f"{s.name}: {why}")
@@ -412,7 +412,7 @@ def main() -> int:
             ran += 1
             tail = ""
             if s.rc != 0 and s.log:
-                # 先頭の `$ コマンド` は飛ばします。落ちた理由が読みたいためです。
+                # 先頭の `$ コマンド` は飛ばす。落ちた理由が読みたいためである。
                 lines = [x for x in s.log.read_text(encoding="utf-8", errors="replace")
                          .splitlines()[1:] if x.strip()]
                 tail = lines[-1][:48] if lines else ""

@@ -526,8 +526,8 @@ pub fn to_html(lines: &[String]) -> String {
             continue;
         }
 
-        // `>メモ` のように空白の無い引用も引用です（下の段落が `>` で止まるので、
-        // ここで拾わないと i が進まず、窓版のプレビューが止まりました）
+        // `>メモ` のように空白の無い引用も引用である（下の段落が `>` で止まるので、
+        // ここで拾わないと i が進まず、窓版のプレビューが止まった）
         if t.starts_with('>') {
             close_all_lists(&mut out, &mut open_lists, &mut li_open);
             let mut body = Vec::new();
@@ -584,7 +584,7 @@ pub fn to_html(lines: &[String]) -> String {
             let pt = p.trim();
             // **一行目は必ず取る。** 表にならない `| a | b |` や `\t|---|` は上の
             // どの形にも当たらず、ここでも `|` で止まると i が進まず、
-            // エンジンごと止まってメモリを食い続けました
+            // エンジンごと止まってメモリを食い続けた
             if !para.is_empty() && (pt.is_empty()
                 || heading(p).is_some()
                 || is_rule(p)
