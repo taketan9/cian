@@ -138,7 +138,7 @@ impl App {
         //
         // ここに同じ処理が手書きで在って、窓版には無かった。同じ操作が
         // 前端で違う結果になるので、core の1か所に出して両方から呼ぶ
-        // （2026-10-30）。断る条件（通行人の名前・同じ名前へ行く2件）も、
+ // 断る条件（通行人の名前・同じ名前へ行く2件）も、
         // 巻き戻しも、あちらが持っている。
         match cian_core::ops::rename_batch(dir, &pairs) {
             Ok(done) => {
@@ -323,7 +323,7 @@ pub(crate) fn tr_plan_error(lang: crate::Lang, e: &PlanError) -> String {
 pub(crate) fn resolve_editor(config: &cian_lua::Config) -> Option<Vec<String>> {
     // **判断は `cian_core::editor`。** ここに持っていたときは、窓版のエンジンが
     // `$VISUAL`/`$EDITOR` しか見ておらず、`cian.set_option("editor", …)` が
-    // 端末版でだけ効いていた（2026-09-06、`configcover.py` が見つけた）。
+ // 端末版でだけ効いていた（`configcover.py` が見つけた）。
     cian_core::editor::resolve(config.options.editor.as_deref())
 }
 

@@ -159,7 +159,7 @@ impl TextEncoding {
     /// encodings, so those two are written by hand.
     /// The characters this encoding cannot hold, in the order they first
     /// appear. encoding_rs writes them as `&#128512;` and reports success, so
-    /// a save that does not ask first leaves that text in the file (2026-10-30).
+ /// a save that does not ask first leaves that text in the file.
     pub fn cannot_hold(self, text: &str) -> Vec<char> {
         let mut out: Vec<char> = Vec::new();
         if self != TextEncoding::ShiftJis || !self.engine().encode(text).2 {
@@ -206,7 +206,7 @@ pub struct View {
     /// 書き戻すときに区別がつかない。端末版は `join(sep) + sep` で**必ず
     /// 足して**いて、改行で終わっていないファイルを開いて保存しただけで
     /// 1バイト増えていた（窓版は `grepedit::write_text` を通るので元のまま
-    /// で、前端どうしでずれていた。2026-10-30 に本人の裁定で「元のまま」に
+ /// で、前端どうしでずれていた。本人の裁定で「元のまま」に
     /// 揃えた）。見ただけのファイルが git の差分に出るのは、会社で困る。
     pub trailing_eol: bool,
     /// The raw prefix that was read, kept so [`View::redecode`] can rebuild
@@ -310,7 +310,7 @@ pub fn view_file(path: &Path) -> Result<View> {
     // alert logs, AIX batch output) are still written in it. Only a clean
     // SJIS decode wins; otherwise the U+FFFD-marked UTF-8 stands, which at
     // least shows *where* the bytes are broken.
-    // **A file cut at the limit is judged on whole lines** (2026-10-30). The
+ // **A file cut at the limit is judged on whole lines**. The
     // cut can land inside a two-byte Shift_JIS character, the SJIS decode
     // then fails on that last byte alone, and a whole 4MB log fell back to
     // UTF-8 and showed as nothing but U+FFFD.
@@ -371,7 +371,7 @@ impl View {
 ///
 /// **1行あたり 17 回の `format!` を呼んでいました。** 4MB の16進は 262,144 行
 /// なので、2GB のファイルを開くと ── 読むのは先頭 4MB だけなのに ──
-/// 組み立てだけで 1.8 秒かかっていました（所見 S7、2026-11-28）。
+/// 組み立てだけで 1.8 秒かかっていました（所見 S7）。
 /// 桁を自分で書き出します。出す字は1字も変えていません
 /// （`the_fast_hex_line_says_exactly_what_the_plain_one_said` が縛ります）。
 fn hex_dump_line(index: usize, chunk: &[u8]) -> String {

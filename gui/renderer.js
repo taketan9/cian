@@ -372,7 +372,7 @@ let zoomOn = false;
 /// **端末版がこれで**（`viewer_dock`）、ファイルを開くと一覧のあった場所に
 /// パネルが嵌まる。左に一覧・右に本文・下に一覧・本文・シェルの3つのパネルが残り、キーは
 /// そのあいだを行ったり来たりできる。窓版だけが窓全部を本文にしていて、
-/// 一覧にもシェルにも戻れなかった（本人、2026-10-02）。
+/// 一覧にもシェルにも戻れなかった（本人）。
 ///
 /// **`viewer` の中ではなくここ。** `markFocus()` は起動のいちばん早い段階から
 /// 呼ばれるのに、`const viewer` は 5000 行あとで、それまで触ると
@@ -521,7 +521,7 @@ function draw(which) {
     // **どちら側かは、下の状態行が示している。** 状態行の先頭に `L` / `R` が
     // 出ているのに、パンくずの頭にも `[左]` と書いていた。同じことを2回
     // 言っていて、しかも読む場所として悪い方（一番読まれる行の頭）を
-    // 使っていた。2026-09-05:「めっちゃダサい」。
+    // 使っていた。本人の評は「めっちゃダサい」。
     const lead = '';
     // A breadcrumb rather than a grey string: the parents dim, the folder you
     // are *in* in the text colour. It is the most-read line in the window and
@@ -917,7 +917,7 @@ const prog = { hidden: false, stalledAt: 0 };
 /// **桁で測る、UTF-16 の単位ではなく。** 端末版の `truncate_middle` は
 /// 「全角は2つぶん」で予算を切っていて、こちらは `text.length` で切っていた
 /// ── **同じパスを二つの前端が違う長さに詰めていた**（日本語のフォルダ名が
-/// あると窓版は倍近く残し、箱からはみ出す）。2026-09-06、`scripts/widths.py`。
+/// あると窓版は倍近く残し、箱からはみ出す）。`scripts/widths.py`。
 function truncateMiddle(text, max = 68) {
     if (cellWidth(text) <= max) return text;
     const keep = max - 1;
@@ -951,7 +951,7 @@ function hideProg() {
 ///
 /// **ミリ秒は短い仕事のためのものです。** 2GB のチェックサムが終わったとき、
 /// 状態行は「チェックサム 1 件（103262 ms）」と言いました。正しい数ですが、
-/// 読める形ではありません（2026-11-28）。1秒を超えたら秒で、1分を超えたら
+/// 読める形ではありません。1秒を超えたら秒で、1分を超えたら
 /// 分と秒で言います。`always` は状態行の中の言い方で、始まったばかりでも
 /// 「0秒」と言います（刻みが ms と秒で跳ぶと、動いて見えないためです）。
 function tookText(ms, always = false) {
@@ -1808,11 +1808,11 @@ function clearPalette() {
     delete document.documentElement.dataset.dark;
 }
 
-/// How the listing is laid out. **窓版だけの話。** 端末版は 2026-09-06 に
+/// How the listing is laid out. **窓版だけの話。** 端末版は 
 /// `:view` の引数ごと落とした（フラグを立てるだけで誰も読まなかった）。
-/// アイコンモードは 2026-09-02 に入口を閉じ、描く側も 2026-09-06 に消した。
+/// アイコンモードは 入口を閉じ、描く側も 消した。
 // モードの順番はここ一つ。`モード ▸` も T トグルの巡回も `表示 ▸` も
-// この順に従う（クラシック → 詳細一覧）。**amber モードは 2026-09-06 に
+// この順に従う（クラシック → 詳細一覧）。**amber モードは 
 // 出た。** ノートのアプリは `~/workspace/amber` で、cian は2画面ファイラ。
 const VIEWS = ['classic', 'details'];
 function viewName(mode) {
@@ -2164,7 +2164,7 @@ function setLook(i, remember = true) {
         // `setPalette` は逆向きに `gui_look` を白磁へ戻している。片側しか
         // やっていなかったので、白磁を選んだ人の state.toml は
         // `theme = "nord"` と `gui_look = "hakuji"` が同居し、**起動のたびに
-        // 残っていた配色が勝って**暗いまま開いていた（2026-09-14、実機。
+ // 残っていた配色が勝って**暗いまま開いていた（実機。
         // 「theme を選んでも次の起動で永続しない」の正体がこれ）。
         // 空で覚えさせる。`state_get` は空を「無い」と読む。
         ask('remember', { key: 'theme', value: '' });
@@ -2637,7 +2637,7 @@ function contextRows() {
 
     // ── first, because it is the switch reached for most ──
     //
-    // 2026-09-05: 「クラシックやアイコン・cian モードへの遷移はトグル・
+ // 「クラシックやアイコン・cian モードへの遷移はトグル・
     // メニューの最上位に移動してほしい」. It changes what the window *is* —
     // a file manager or a wall of tiles — and everything below is a thing to
     // do inside whichever one you are in.
@@ -2672,7 +2672,7 @@ function contextRows() {
         // The shell's own menu: what can be done to a terminal, not to a file.
         v.push({ label: tr("Paste", '貼り付け'), value: 'Ctrl+V', run: shellPaste });
         v.push({ label: tr("Copy the selection", '選択をコピー'), value: 'Ctrl+C', run: shellCopy });
-        // **Where Ctrl+C went.** 2026-09-05: the shell's Ctrl+C/X/V are the
+ // **Where Ctrl+C went.** the shell's Ctrl+C/X/V are the
         // clipboard now, which is what hands coming from Windows expect —
         // so the interrupt needs somewhere to live, and this is the menu
         // that is already one keystroke away. Right-click opens the same one.
@@ -2849,7 +2849,7 @@ function contextRows() {
         // cian-tui's ViewMenu, dotfiles, then the switches. Its glyphs too —
         // they are what the corner switcher shows.
         //
-        // **並びは一つに揃えた**（2026-09-05）: クラシック → 詳細一覧。
+ // **並びは一つに揃えた**: クラシック → 詳細一覧。
         // 最上位の `モード ▸` は `VIEWS` を並べ、ここは同じ順を写す。端末版の
         // `menu.rs` も同じ順 ── 順番が二つあるのは順番が無いのと同じで、
         // どちらが「正しい並び」か言えなくなる。
@@ -2884,7 +2884,7 @@ function contextRows() {
             return rows;
         }));
     }
-    // 設定。**右クリックと Shift+Enter から開ける**（2026-09-11 の依頼）──
+ // 設定。**右クリックと Shift+Enter から開ける**（依頼）──
     // コマンドを覚えないと開けない設定画面は、設定画面を必要とする人には
     // 開けない。
     v.push({ label: tr("Settings\u2026", '設定…'), value: ':settings', run: openSettings });
@@ -2976,7 +2976,7 @@ function openMenu(spec) {
     // いるマウスの下に現れる。それで `mouseenter` が走り、カーソルがマウスの
     // 乗っている行へ飛んでいた。`T` を押して Enter を叩くと、マウスがたまたま
     // 乗っている行が切り替わる。一周の最初の段がそれで「言語」を押し、画面が
-    // 英語になった（2026-09-22）。作り直しと巻き上げの2つは塞いであり
+ // 英語になった。作り直しと巻き上げの2つは塞いであり
     // （`paintMenuCursor` の註）、開くときが3つ目だった。マウスが本当に動けば
     // `mousemove` が返してくれる。
     menu.byKey = true;
@@ -3408,7 +3408,7 @@ function helpRows() {
         [tr("rectangle", '矩形'), tr("Alt+Shift+arrows selects; Alt+Shift+I/A/C/D for left edge / right edge / replace / delete", 'Alt+Shift+矢印 で選び、Alt+Shift+I/A/C/D で 左端/右端/置換/削除')],
         // **vim の人は Ctrl+V を先に押す。** ここでは貼り付けなので何も起きず、
         // 案内も出ないので止まる。crmaine の紹介動画を撮っていて分かった
-        // （2026-09-22）。monaco-vim は vim と同じく <C-q> でも矩形に入るので、
+ // monaco-vim は vim と同じく <C-q> でも矩形に入るので、
         // それを書く。Ctrl+C/X/V を貼り付けに回した結果、Ctrl+X の「引く」が
         // 消えていることも併せて書く（`cxvCXV` の註）。
         ['  Ctrl+Q', tr("vim's block selection (Ctrl+V stays paste)", 'vim の矩形選択（Ctrl+V は貼り付けのまま）')],
@@ -3448,7 +3448,7 @@ function helpRows() {
         ['Esc', tr("clear marks and filter \u2192 then stop what is running", 'マーク・フィルタ解除 → 実行中の操作を中止')],
         [':queue', tr("what is running. x stops one of them", '実行中の操作を見る。x で1つだけ止める')],
     ]],
-    // The window and how it looks. Absent until 2026-08-31, which is why the
+    // The window and how it looks. It was absent at first, which is why the
     // first person to run this asked whether themes could be chosen at all —
     // twenty-one of them, and `?` did not say the word once.
     [tr("The window and how it looks", 'ウィンドウと見た目'), [
@@ -3901,7 +3901,7 @@ document.addEventListener('keydown', (e) => {
     // でも `stopImmediatePropagation` でも、先に並んだここを止められない。
     // grep の結果で `r` を押し、式を打って Enter を1回 ── その打鍵が欄と
     // ここの両方に届き、後ろの結果の1件目が開いていた（crmaine の紹介動画、
-    // 2026-09-23）。止める側ではなく、出ない側で決める。
+    // 止める側ではなく、出ない側で決める。
     if (!el.ask.hidden) return;
     // The chat first, because it opens *over* the viewer (summarise the file
     // you are reading) as well as over the listing.
@@ -4169,7 +4169,7 @@ document.addEventListener('keydown', (e) => {
 /// asked: "summarise this file" reads better than the file, but a follow-up
 /// about line 30 needs the file. Showing the payload would make the transcript
 /// unreadable; sending the label would make the follow-up meaningless.
-/// 設定画面。**正は `init.lua` ひとつ**（2026-09-11、本人の判断）。ここで
+/// 設定画面。**正は `init.lua` ひとつ**（本人の判断）。ここで
 /// 直すのは、その `init.lua` そのものだ。別の設定ファイルを増やせば「どちらが
 /// 勝つか」が生まれ、cian で最頻のバグ（設定を直したのに効かない）に新しい
 /// 水源を足すことになる。
@@ -4334,7 +4334,7 @@ function drawSettings() {
         ? settings.touched.get(f.name) !== null && settings.touched.get(f.name) !== ''
         : f.written !== null && f.written !== undefined);
 
-    // **「（既定）」と書かない**（2026-09-11、本人）。
+ // **「（既定）」と書かない**（本人）。
     //
     // 既定が classic と分かっているものを「（既定）」と出すのは、答えを
     // 持っているのに何も表示しないのと同じ。決まっているならその値を選んだ形で
@@ -4725,7 +4725,7 @@ function drawSettingsFoot() {
     // **保存が断られたら、シートの中に残す。** 状態行は次の知らせで流れるし、
     // 設定の保存は「押したはずなのに効いていない」がいちばん起きる場所だ ──
     // 実機で書けないディレクトリに保存したとき、画パネルの下は「書きます」と
-    // 未来形のままだった（2026-09-20）。変更は消えずに残っているので、
+ // 未来形のままだった。変更は消えずに残っているので、
     // 直してもう一度押せば書ける。
     el.seFoot.textContent = settings.failed
         ? tr(`could not save: ${settings.failed}`, `保存できませんでした: ${settings.failed}`)
@@ -5158,7 +5158,7 @@ function growChatInput() {
 ///
 /// **`document.fonts.check()` cannot answer this.** It reports whether the
 /// *stack* can draw the text, so it says yes to a name no machine has ever
-/// heard of — measured 2026-09-06: `check('16px "Nonexistent Nerd Font XYZ"')`
+/// heard of — measured: `check('16px "Nonexistent Nerd Font XYZ"')`
 /// is `true`. Everything built on it was reporting the first name in the list
 /// and calling that the answer, which is the guess it was meant to replace.
 ///
@@ -5254,7 +5254,7 @@ function show(title, about, rows, opts = {}) {
     if (report.checks) for (const r of rows) if (r.on === undefined) r.on = true;
     // **開いた場所は「いま選ばれているもの」。** 既定の0行目のままだと、配色の
     // 一覧が白磁にカーソルを置いて開くのに画面は別の配色、という食い違いが
-    // 出る（2026-09-14、実機）。一覧の中で一度離れて戻らないと、自分が
+ // 出る（実機）。一覧の中で一度離れて戻らないと、自分が
     // どこに居るのか分からない。
     report.at = Math.max(0, Math.min(rows.length - 1, Number.isInteger(opts.at) ? opts.at : 0));
     report.pick = opts.pick || null;
@@ -5343,7 +5343,7 @@ function closeReport(abandoned = false) {
     // **比べるために落とした複製は、シートを閉じたときにも消す。**
     // 消していたのは並べた画パネルを閉じたときだけで、`=` が「2つは同一です」で
     // 終わったときや、一覧で見て閉じたときは誰も消していなかった。実機の
-    // 一時領域に、サーバから落とした CSV が残っていた（2026-09-28）。
+ // 一時領域に、サーバから落とした CSV が残っていた。
     // 並べた画面が開いているあいだは消さない（保存で上げ直す先だ）。
     if (comparing && !pair.on) {
         comparing = false;
@@ -6286,7 +6286,7 @@ async function showFile(f) {
     // would write the dump, so it opens read-only and says so.
     // A file shown only up to the limit is read-only too: saving it wrote back
     // only the part that was read, and the rest of the file was gone
-    // (2026-10-30). The terminal front end has always refused it.
+ // The terminal front end has always refused it.
     viewer.readOnly = !!f.binary || !!f.truncated;
     viewer.name = f.name;
     // Where it came from, so the gutter can ask the engine what is on disk.
@@ -6367,7 +6367,7 @@ function setStyle(i, remember = true) {
 ///
 /// ふつうのエディタで vim を立てたときにだけ登録していたので、起動して
 /// いきなり `=` で並べると、並べた側の vim には `:w` も `cit` も無かった
-/// （2026-09-23、並べた画面に vim を付けたときに気づいた）。どちらの道から
+/// （並べた画面に vim を付けたときに気づいた）。どちらの道から
 /// 先に来ても、ここを通る。
 let vimGrammarArmed = false;
 function armVimGrammar() {
@@ -6395,7 +6395,7 @@ function armVimGrammar() {
     ex.defineEx('theme', 'theme', (_cm, p) => cmdTheme((p.args || [])[0]));
     // `argString` だけ。`args` は同じものを分割したもので、足すと
     // `:combine 3` が "33" になり、数として読めずに既定の2行に落ちる
-    // ── 2026-09-20 に `:%!` を入れたとき、同じ書き方で `sort` が
+ // ── `:%!` を入れたとき、同じ書き方で `sort` が
     // `sortsort` になって見つかった。**この行はずっとそうだった。**
     ex.defineEx('combine', 'combine', (_cm, p) => cmdCombine(((p.argString || (p.args || []).join(' ')) || '').trim()));
     // The line operations, which until now could not be reached at all:
@@ -6534,7 +6534,7 @@ async function saveFile() {
     // **並べた画面を先に見る。** 並べた画面は `viewer.ed` を捨てて作る
     // （同じ要素に Monaco を2つ立てられない）ので、先に `viewer.ed` を見ると
     // 必ず「開いていない」で戻り、**保存も言い訳もせずに**終わっていた
-    // （crmaine の紹介動画、2026-09-23）。
+ // （crmaine の紹介動画）。
     if (pair.on) return savePair();
     if (!viewer.ed) return false;
     if (scratch.on) { return saveScratch(); }
@@ -6663,7 +6663,7 @@ async function closeView(ask_first = true) {
     scratch.on = false;
     if (pair.vims) { for (const v of pair.vims) v.dispose(); pair.vims = null; }
     if (pair.ed) { pair.ed.dispose(); pair.ed = null; }
-    // **落とした複製は、閉じたら消す**（本人、2026-09-23）。大きさに関係なく。
+ // **落とした複製は、閉じたら消す**（本人）。大きさに関係なく。
     // 保存せずに閉じたなら複製ごと捨てる。単体で開いたリモートのファイルも同じ。
     if (pair.base || remoteMember.on || comparing) ask('dropfetched', {}).catch(() => {});
     comparing = false;
@@ -7030,10 +7030,10 @@ document.addEventListener('keydown', (e) => {
     // protecting.
     //
     // **vim が何かの途中なら、Esc はそちらのもの。** 並べた画面にも vim を
-    // 付けた（2026-09-23）ので、挿入を抜ける Esc・ビジュアルを抜ける Esc・
+ // 付けたので、挿入を抜ける Esc・ビジュアルを抜ける Esc・
     // `c` の打ちかけを取り消す Esc・`:` の入力を閉じる Esc で比較ごと閉じて
     // しまう。何もしていないノーマルモードなら、今までどおり1回で閉じる
-    // （本人の確認項目「`=` の比較を Esc 一回で閉じられる」、2026-09-01）。
+ // （本人の確認項目「`=` の比較を Esc 一回で閉じられる」）。
     if (e.key === 'Escape' && pair.on && !pairVimBusy(e)) {
         e.stopPropagation();
         e.preventDefault();
@@ -7128,7 +7128,7 @@ function buildCommands() {
     { name: 'targz', alias: ['tar.gz'], about: tr("tar.gz the marks", 'マークを tar.gz にまとめる'), run: () => cmdCompress('targz') },
     { name: 'unzip', alias: ['extract', 'untar'], about: tr("extract the archive under the cursor, here", 'カーソルのアーカイブをここに展開'), run: cmdExtract },
     { name: 'lsar', about: tr("list an archive\u2019s contents", 'アーカイブの中身を見る'), run: cmdArchiveList },
-    // `:log` went to diagnostics (2026-09-20), so the commit log took the
+ // `:log` went to diagnostics, so the commit log took the
     // name a person says out loud. Both spellings reach one function: which
     // VCS answers is the directory's business, not the verb's.
     { name: 'gitlog', alias: ['svnlog'], about: tr("the commit log (git / svn)", 'コミットログ（git / svn）'), run: () => cmdLog(false) },
@@ -7158,7 +7158,7 @@ function buildCommands() {
     // asking one question: `:ai` on its own is cian-tui's `new_ai_chat`, an
     // empty window with the caret in it. It was required, so `:ai` stopped to
     // demand a question before it would show you the place to type one.
-    // **AI の入口は2語**（2026-09-20）。`:ai` が引数で振り分け、`:aicmd` だけは
+ // **AI の入口は2語**。`:ai` が引数で振り分け、`:aicmd` だけは
     // 別に残る（シェル向けで、答えが会話ではなく一行のコマンドだから）。
     // 古い名前（`:aierror` `:aidiff` `:ailog` `:aicommit`）は通るが一覧には
     // 出さない。説明が「ローカルモデル」だったのは誤りで、既定は社内の endpoint。
@@ -7169,7 +7169,7 @@ function buildCommands() {
     { name: 'office', about: tr("open the cloud copy of an Office document", 'Office 文書のクラウド側を開く'), run: () => cmdOffice('office') },
     { name: 'officelink', about: tr("write a .url to the cloud copy (this is the one to paste in a mail)", 'クラウド側への .url を作る（メールに貼るのはこれ）'), run: () => cmdOffice('officelink') },
     // `:source` はここ ── 端末版がその意味で持っている語で、窓版では
-    // Markdown のプレビューに付いていた（2026-09-20 に外した）。**消すだけ
+ // Markdown のプレビューに付いていた（外した）。**消すだけ
     // では端末版で打てる語が窓版で死ぬ**ので、端末版の意味でこちらへ。
     { name: 'reload', alias: ['source'], about: tr("reload init.lua", 'init.lua を読み直す'), run: cmdReload },
     { name: 'key', about: tr("report each key as received (again stops)", '受け取ったキーをそのまま表示（もう一度で止める）'), run: toggleKeyEcho },
@@ -7208,7 +7208,7 @@ function buildCommands() {
     { name: 'limit', alias: ['speed', 'ratelimit'], about: tr("cap the transfer rate. :limit 2m / 500k / off", '転送の速さの上限。:limit 2m / 500k / off'), arg: '2m / 500k / off', optional: true, run: cmdLimit },
     { name: 'summary', alias: ['summarize', 'summarise'], about: tr("AI: summarise the open file", 'AI: 開いているファイルを要約'), run: cmdSummary },
     { name: 'aicommit', alias: ['commitmsg'], hidden: true, about: tr("AI: a commit message from the staged diff (:ai commit)", 'AI: ステージ済みの差分からコミットメッセージを作る（:ai commit）'), run: cmdAiCommit },
-    // 一語で両方（2026-09-20）。どちらのリポジトリかはディレクトリが知っている。
+ // 一語で両方。どちらのリポジトリかはディレクトリが知っている。
     { name: 'commit', alias: ['svncommit'], about: tr("commit. git records it here, svn sends it to the server", 'コミット。git は手元に、svn はサーバに届きます'), run: cmdCommit },
     { name: 'aierror', alias: ['explain'], hidden: true, about: tr("AI: explain the shell's last error (:ai error)", 'AI: シェルの直近のエラーを説明する（:ai error）'), run: cmdAiError },
     { name: 'ime', alias: ['inputmethod'], about: tr("input method. off in vim's normal mode (cian.ime)", 'IME 連携。vim のノーマルモードで自動オフ（cian.ime）'), run: cmdIme },
@@ -7228,7 +7228,7 @@ function buildCommands() {
     // make one big enough to read — so the verb exists here too, and does the
     // same thing.
     { name: 'mermaid', alias: ['diagram'], about: tr("draw the mermaid diagrams (:mermaid! for a browser)", 'mermaid 図を描く（:mermaid! でブラウザ）'), run: (a, as_) => (as_ === 'mermaid!' ? cmdMermaidOut() : cmdMermaid()), alias: ['mermaid!'] },
-    // **`:source` は外した**（2026-09-20）。端末版ではそれが init.lua の
+ // **`:source` は外した**。端末版ではそれが init.lua の
     // 読み直しで、設定を直して `:source` と打った人にここで Markdown が
     // 組まれるのは、同じ語が前端で別の機能を指す `:history` と同じ事故。
     { name: 'render', about: tr("set the Markdown (also Ctrl+E)", 'Markdown を組んで表示（Ctrl+E でも）'), run: togglePreview2 },
@@ -7264,7 +7264,7 @@ function buildCommands() {
     { name: 'crlf', about: tr("line endings to CRLF", '改行を CRLF にする'), run: () => setEol('crlf') },
     { name: 'update', alias: ['svnupdate'], about: tr("svn update the working copy. svn only", 'svn update で作業コピーを更新。svn のみ'), run: () => cmdSvn('update') },
     { name: 'resolve', alias: ['svnresolve'], about: tr("svn resolve --accept working. svn only", 'svn resolve --accept working。svn のみ'), run: () => cmdSvn('resolve') },
-    // **`:select` は外した**（2026-09-20）。端末版ではマーク（`:mark` の別名）で、
+ // **`:select` は外した**。端末版ではマーク（`:mark` の別名）で、
     // cian の語彙では「選択」はビジュアル選択ではなくマークのこと。
     { name: 'visual', about: tr("visual selection (also v)", 'ビジュアル選択（v でも）'), run: startVisual },
     // `:back` is cian-tui's name for the history popup (commands.rs:248), not
@@ -7334,7 +7334,7 @@ async function cmdMkdir(spec) {
 /// `:touch` — `touch(1)` の二つの半分を、名前の有無で分ける。
 ///
 /// **名前なし: 選んでいるもの（マーク、無ければカーソル）の日時をいまに。**
-/// **名前あり: そのファイルを作る。** 2026-09-20、本人の指定。それまで後者
+/// **名前あり: そのファイルを作る。** 本人の指定。それまで後者
 /// しか無く、選択に新しい日時を打つ道だけが無かった。
 /// `:mirror` — 反対のペインが同じ動きをする。
 ///
@@ -7724,7 +7724,7 @@ let aiWaiting = null;
 ///
 /// メニューの行は `cmdAiCmd('')` を呼んでいて、エンジンが「やりたいことを
 /// 書いてください」と断る一行が状態行に出るだけだった。窓が開かないので、
-/// 選んでも**何も起きないように見える**（2026-11-27、本人が会社で）。
+/// 選んでも**何も起きないように見える**（本人が会社で）。
 /// 端末版は同じ項目で入力窓を開く（`MenuItem::AiShellCmd` →
 /// `start_ai_shell_prompt`）。`:aicmd` はパレットでも引数が必須で、
 /// 引数を省ける `:ai` とはそこが違う。
@@ -7773,7 +7773,7 @@ async function cmdAiLog() {
 /// `:ai <質問>` — 会話を開いて、質問を**打ち込む**。送らない。
 ///
 /// 送るのは Enter を押したとき。何がこの機械から出ていくかを最後に見るのは
-/// 本人で、それは F3 の要約を鍵の後ろに置いてあるのと同じ理由だ（2026-09-20）。
+/// 本人で、それは F3 の要約を鍵の後ろに置いてあるのと同じ理由だ。
 /// 端末版も同じ（`new_ai_chat_with`）。ここだけ即送信だと、同じ一行が前端に
 /// よって「下書き」だったり「送信」だったりすることになる。
 async function cmdAiAsk(question) {
@@ -8343,7 +8343,7 @@ async function transfer() {
     // 呼んでおらず、転送が終わっても窓が「100%」のまま残っていた。そして
     // ウィンドウ版のハンドラは `running` が空になると何も報告しないので、Esc も b も後ろの一覧へ
     // 抜けていた（Esc で接続が切れる）。ほかの2か所は呼んでいる
-    // （crmaine の紹介動画、2026-09-23）。
+ // （crmaine の紹介動画）。
     hideProg();
     if (!r) return;
     state.left = r.left;
@@ -8476,7 +8476,7 @@ async function cmdOutline() {
 ///
 /// vim では `ciwfoo<Esc>` の後の `u` は1回で元の単語に戻る。`.` で繰り返せる
 /// 単位と同じで、「消す」と「打つ」は1つの変更だ。monaco-vim はここを2つに
-/// 割っていた（2026-09-22、`cit` を直したときに一周で気づいた）。
+/// 割っていた（`cit` を直したときに一周で気づいた）。
 ///
 /// **区切りを消すのではなく、取り消し方を合わせる。** 割れている理由は2つ
 /// あって、monaco-vim の adapter が `replaceRange` のたびに区切りを打つことと、
@@ -8499,7 +8499,7 @@ let innerBlockMapped = false;
 /// 1つを記録したら残りを読み飛ばす仕掛け（`ignoreCount`）を持っていて、届く数が
 /// 足りないので**引かれないまま残る**。残った数だけ、その後の打鍵が記録から
 /// 消える。矩形で6行に足した後にマクロを録ると、` // NOT NULL` が
-/// `OT NULL` になった（crmaine の紹介動画、2026-09-23）。同じ挿入の中でも
+/// `OT NULL` になった（crmaine の紹介動画）。同じ挿入の中でも
 /// 起きて、矩形で `XY` と入れた後の `.` は `X` しか繰り返さなかった。
 ///
 /// 前提が成り立たない以上、数える仕掛けごと止めるのが正しい。常に 0 を返し、
@@ -8564,7 +8564,7 @@ function noteVimMode(e, ed = viewer.ed) {
     // **挿入を抜けたら手を区切る。** vim ではそこで1つの変更が終わる。区切らない
     // と、次の変更の「消す」がこの挿入の「打つ」と同じ手に混ざり、`u` を重ねても
     // 「この挿入の後」の版を一度も通らない。止まる場所を見失って、仕込みより
-    // 前まで戻った（一周の⑦、2026-09-22）。
+ // 前まで戻った（一周の⑦）。
     if (!inserting && vimInsert) ed.pushUndoStop();
     vimInsert = inserting;
 }
@@ -8593,7 +8593,7 @@ function vimStepTo(to, how, ed = viewer.ed) {
 ///
 /// **monaco-vim は括弧を1行につないでいた。** `joined() {` / `return …;` / `}`
 /// の中で `ci{` を打つと `joined() {X}` になる。本物の vim（9.1 で確かめた）は
-/// `{` と `}` を元の行に残し、間の1行に打つ（crmaine の紹介動画、2026-09-22）。
+/// `{` と `}` を元の行に残し、間の1行に打つ（crmaine の紹介動画）。
 /// monaco-vim の内側は「開きの直後から閉じの手前まで」で、開きが行末にあると
 /// 行末の改行から始まる。それが括弧をつなげていた。
 ///
@@ -8672,7 +8672,7 @@ function innerBlock(cm, head, motionArgs, vim) {
 /// xml-fold（`findMatchingTag` / `findEnclosingTag`）に任せていて、Monaco の上
 /// にはそれが無い。無いと長さ0の範囲が返り、`cit` は「カーソルの位置で挿入に
 /// 入る」だけになる。**中身が消えず、打った字がそこに入る**。crmaine の紹介
-/// 動画を撮っていて見つかった（2026-09-22）。`ci{` や `ci"` は別の道で
+/// 動画を撮っていて見つかった。`ci{` や `ci"` は別の道で
 /// 探しているので効いていて、仕組みが無いのではなく、ここだけ空だった。
 ///
 /// 探し方は vim と同じ ── **カーソルを含む、いちばん内側の要素**。開きタグの
@@ -8996,7 +8996,7 @@ async function runCommand(cmd, arg, invokedAs) {
 function openPalette() {
     // **使うときだけ生えてくる。** `cian.ai{}` を書いていない機械では、一覧の
     // 先頭に AI が並んでいた。いちばんよく開く窓の、いちばん上に、その機械では
-    // 何もできないものが（2026-09-20）。打てば今までどおり「未設定です」と
+ // 何もできないものが。打てば今までどおり「未設定です」と
     // 答えるので、道は塞いでいない。`hidden` は `:ai` の引数に畳んだ古い名前。
     const rows = commands()
         .filter((c) => !c.hidden && !(c.needsAi && !cfg.ai))
@@ -9128,7 +9128,7 @@ async function cmdSearch(mode, needle) {
     hits.needle = needle;
     // **「探しています…」を置き換える。** 終わっても状態行がそう言い続けていて、
     // 「まだ探している」のか「終わって何も出なかった」のか読めなかった
-    // （crmaine の紹介動画、2026-09-23）。数はシートの見出しにも出るが、
+ // （crmaine の紹介動画）。数はシートの見出しにも出るが、
     // 状態行は前の言葉を抱えたままになる。
     say(rows.length
         ? tr(`${rows.length} found`, `${rows.length} 件見つかりました`)
@@ -9730,7 +9730,7 @@ async function cmdDiffEdit(agreed = false) {
     pair.base = [m.original.getAlternativeVersionId(), m.modified.getAlternativeVersionId()];
     // **左右とも、ふつうのエディタと同じ手で。** これまでは素の Monaco で、
     // vim の流儀でも vim のキーが無く、焦点もどこにも無かった。開いた直後に
-    // 打った `$ b ciw` は後ろへ抜けていた（crmaine の紹介動画、2026-09-23）。
+ // 打った `$ b ciw` は後ろへ抜けていた（crmaine の紹介動画）。
     const sides = [pair.ed.getOriginalEditor(), pair.ed.getModifiedEditor()];
     for (const ed of sides) ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveFile());
     if (STYLES[style][0] === 'vim') {
@@ -9958,8 +9958,8 @@ async function cmdDedup() {
 async function cmdView(arg, invokedAs) {
     const mode = (arg || invokedAs || '').trim();
     // `grid` と `icons` はアイコンモードのこと。**引退させたのは彼の判断**
-    // （2026-09-05）。クラシックが基本、Explorer/Finder ふうが要るなら詳細
-    // 一覧で足りる。描く側も 2026-09-06 に消したので、もう戻せる分岐は無い。
+ // クラシックが基本、Explorer/Finder ふうが要るなら詳細
+ // 一覧で足りる。描く側も 消したので、もう戻せる分岐は無い。
     // それでも打った人を「そんなモードは無い」で突き放さず、詳細一覧へ案内する。
     const map = { grid: 'details', icons: 'details', finder: 'details' };
     if (!mode || mode === 'view') {
@@ -10381,7 +10381,7 @@ function cmdPaneTheme() {
 ///
 /// **表は手で書かない。** ここは長いこと East Asian Width の主な範囲を手で
 /// 並べていて、**端末版の `unicode-width` と 11350 個の符号点で食い違って
-/// いた**（2026-09-15 に全符号点を突き合わせて数えた）。目に見えたのは2つ:
+/// いた**（全符号点を突き合わせて数えた）。目に見えたのは2つ:
 ///
 ///   ・`ｶﾞ`：半角カナの濁点 `U+FF9E` を1桁と数えていた。エンジンは0桁
 ///     （前の字にくっつく印）なので、シェルのカーソルが**打った字の途中**
@@ -10769,7 +10769,6 @@ document.addEventListener('keydown', (e) => {
 /// monaco-vim disagrees — it wants Ctrl+V for visual block, Ctrl+C for
 /// "back to normal" and Ctrl+X for decrement — so in the window, vim style
 /// silently had no clipboard while notepad style did. Reported from Windows,
-/// 2026-08-31.
 ///
 /// `stopPropagation` and *not* `preventDefault`: the point is to keep the
 /// editor's own handler from seeing the chord while leaving the browser free
@@ -10811,7 +10810,7 @@ document.addEventListener('keydown', (e) => {
         if (model.getAlternativeVersionId() === from) book.redo.set(from, now);
         // monaco-vim 自身の `u` と同じく、選択を起点へ畳む。Monaco の取り消しは
         // 戻した字を選択した形で返すので、畳まないとカーソルが選択の終わり ──
-        // 行末の外に残り、そこで `x` を押すと行ごと消えた（2026-09-22）。
+ // 行末の外に残り、そこで `x` を押すと行ごと消えた。
         vim.setCursor(vim.getCursor('anchor'));
     } else if (e.ctrlKey && !e.shiftKey && e.key === 'r' && book.redo.has(now)) {
         vimStepTo(book.redo.get(now), 'redo', ed);
@@ -11140,7 +11139,7 @@ async function cmdWc() {
 /// answers.
 /// `:log` — the one thing to type when something is wrong.
 ///
-/// 「ログをとってくれ」 is the sentence, so this is the verb (2026-09-20).
+/// 「ログをとってくれ」 is the sentence, so this is the verb.
 /// It answers what `:version`, `:where` and `:ime` answered separately, and
 /// it is the only way to start a diagnostic log without restarting.
 ///
@@ -11361,7 +11360,7 @@ async function cmdLimit(spec) {
 ///
 /// **同じ語だが、取り返しのつかなさが違う。** git のコミットはこの機械の中で
 /// 終わる。svn のコミットは成功した瞬間にサーバへ届く。名前を揃えたので、
-/// その差は訊く画面が言う（2026-09-20、本人）。
+/// その差は訊く画面が言う（本人）。
 async function cmdCommit() {
     const kind = repo[state.focus] && repo[state.focus].v && repo[state.focus].v.kind;
     if (kind === 'svn') { await cmdSvn('commit'); return; }
@@ -11776,7 +11775,7 @@ function placeGrips() {
     //
     // F12 で1つのペインがウィンドウを埋めているとき、動かす境界はもう画面に無い。それでも
     // 掴めたままで、シェルを広げると `#panes` は `display: none` なのに、その
-    // 上を縦の掴み手が横切っていた（2026-09-14、実機）。見えない境界を
+ // 上を縦の掴み手が横切っていた（実機）。見えない境界を
     // 動かすと、戻したときに知らない割り方になっている。
     const zoomed = !!el.work.dataset.zoom;
     el.gripPanes.hidden = zoomed || el.panes.classList.contains('one');
@@ -11822,7 +11821,7 @@ function startGripDrag(which, e) {
 /// makes the key mean "make the thing I am looking at bigger" in both places.
 ///
 /// **Every arrow, not two.** With no inner split, Left/Right used to do
-/// nothing from the shell — reported on 2026-09-06 as「シェルパネルで
+/// nothing from the shell — reported as「シェルパネルで
 /// Meta+Shift+矢印で窓サイズの変更ができなかった。ファイラパネルではできる」。
 /// The panel's own capture handler was calling `shellresizepane` directly and
 /// stopping the event, so this function was never reached at all: a second
@@ -12174,7 +12173,7 @@ function drawShell(screen, into) {
         // （全角は2桁、続きのセルは飛ばす）、カーソルの位置も桁で来る。ここが
         // `text.length`（UTF-16 の単位）で歩いていたので、行に全角があると
         // その字数ぶんカーソルが右へずれた。日本語を含むパスを貼り付けると
-        // 目に見えてずれる（2026-09-15、実機）。`cellWidth` は端末版の
+ // 目に見えてずれる（実機）。`cellWidth` は端末版の
         // `unicode-width` に当たるもので、この窓ではもう1か所で使っている。
         let col = 0;
         for (const run of runs) {
@@ -12293,7 +12292,7 @@ document.addEventListener('mouseup', () => {
 /// 端末の画面は桁で区切った升目なので、`selection.toString()` は見たままを
 /// 返す。長い1行は画面の桁で切られ、改行が挿し込まれ、短い行は右端まで
 /// 空白で埋まっている。実機で測ると、600 字の1行が `[149,149,149,149,4]` の
-/// 5つに割れて戻った（2026-10-17）。字は1つも失われていないが、拾った道や
+/// 5つに割れて戻った。字は1つも失われていないが、拾った道や
 /// SQL を他所へ貼ると切れた形で届く。「コピーすると文字がロストする」の
 /// 正体はこれだった。
 ///
@@ -12389,7 +12388,7 @@ document.addEventListener('keydown', (e) => {
     if (!term.on || !term.focused) return;
     // **Ctrl+C / X / V are the clipboard here, not control characters.**
     //
-    // 2026-09-05: 「Shell パネルで Ctrl+c/x/v などの Ctrl シリーズを許可して
+ // 「Shell パネルで Ctrl+c/x/v などの Ctrl シリーズを許可して
     // ほしい。デフォルトの Ctrl+C のキャンセルは右クリックおよび Shift+Enter
     // で表示できる中に含めて」. So the interrupt moved to the menu and these
     // three do what they do everywhere else in the window.
@@ -12483,7 +12482,7 @@ document.addEventListener('keydown', (e) => {
     }
     // **F11 も窓の話。** F12 はここに書いてあったのに F11 は無く、シェルに
     // キーがあるあいだ全画面にできなかった。そのまま子プロセスへ流れて
-    // いた（2026-09-14、実機）。窓そのものを動かすキーは、どちらのペインに
+ // いた（実機）。窓そのものを動かすキーは、どちらのペインに
     // キーがあっても同じように効く、が筋。
     if (e.key === 'F11') {
         e.stopPropagation();
@@ -12501,7 +12500,7 @@ document.addEventListener('keydown', (e) => {
         return;
     }
     // **Ctrl+Q は中断。** `Ctrl+C` をコピーに割り当てた人は、走っているものを
-    // 止める手が右クリックのメニューしか無くなる（2026-09-15、本人）。
+ // 止める手が右クリックのメニューしか無くなる（本人）。
     // 送るのは `Ctrl+C` と同じ `\x03`：シェルにとっては同じ1バイトで、
     // 端末が持つ「止めろ」はこれひとつ。
     //
@@ -13077,7 +13076,7 @@ new ResizeObserver(() => {
 /// not fit are clipped by `.sgrid`'s `overflow: hidden`, and the row that
 /// gets clipped is the last one — the one being typed on.
 ///
-/// Reported from a Windows machine on 2026-08-31, where the font takes longer
+/// Reported from a Windows machine, where the font takes longer
 /// to arrive and the software renderer changes when layout settles. Not
 /// reproduced on a Mac, where it loads before anything asks.
 document.fonts.ready.then(() => {
@@ -13107,7 +13106,7 @@ drawHints();
 /// which is before `fonts.ready` and before the config has arrived — so it
 /// measured the fallback, named it as the answer, and was then painted over
 /// by the `refresh()` that `fonts.ready` runs. Written, correct-looking in the
-/// source, and never once on screen. Measured 2026-09-06.
+/// source, and never once on screen.
 function greet() {
     if (keymapErrors.length) {
         say(tr(`init.lua keymap: ${keymapErrors.join('  /  ')}`, `init.lua の keymap: ${keymapErrors.join('  /  ')}`), true);

@@ -96,7 +96,7 @@ pub struct Options {
     pub show_hidden: Option<bool>,
     /// Use Nerd Font glyphs (file-type icons, the branch/disk symbols).
     ///
-    /// **Default false since 2026-09-11** — "無い人の方が多いと思うからね".
+ /// **Default false** — "無い人の方が多いと思うからね".
     /// A terminal without the font draws a column of tofu where the icons go,
     /// and that is the state most terminals are in. The window ships its own
     /// Nerd Font and never reads this.
@@ -213,7 +213,7 @@ pub const PASSWORD_CMD_SECONDS: u64 = 60;
 /// wait: the terminal build runs it while answering a key, the engine ran it
 /// while answering a request, and the engine answers one request at a time —
 /// so `password_cmd = "sleep 600"` was ten minutes of frozen window
-/// (2026-11-28, 所見 S11). One function, so both builds have the same
+/// (所見 S11). One function, so both builds have the same
 /// deadline rather than one of them having none.
 pub fn run_password_cmd(cmd: &str) -> Result<String, String> {
     let mut run = cian_core::proc::quiet(if cfg!(windows) { "cmd" } else { "sh" });
@@ -1369,7 +1369,7 @@ pub fn state_get_in(text: &str, key: &str) -> Option<String> {
 /// **通知なしに捨てない。** ここは長いあいだ「best-effort、書けなければ選択が
 /// 残らないだけ」だった。そして実機で「`:theme` が次の起動で戻る」が出た
 /// とき、**書けなかったのか、読めていないのか、誰にも分からなかった**
-/// （2026-09-14）。書けなかったことは、書けなかったと言えるようにする。
+/// 書けなかったことは、書けなかったと言えるようにする。
 /// 呼ぶ側が何も報告しないのは自由だが、何も報告しないと決められるのは呼ぶ側だけだ。
 pub fn state_set(key: &str, value: &str) -> Result<PathBuf, String> {
     let Some(path) = config_write_path(STATE_FILE) else {
@@ -1397,7 +1397,7 @@ pub fn state_set(key: &str, value: &str) -> Result<PathBuf, String> {
     // **切り詰めてから書く**ので、その一瞬に当たると弾かれる。
     //
     // マップはすぐ放されるので、待てば通る。**それでも駄目なら取りこぼしを報告する**。
-    // 書けなかったことは書けなかったと言う（2026-09-14 の約束）。
+ // 書けなかったことは書けなかったと言う（約束）。
     let mut last = String::new();
     let mut held = false;
     for attempt in 0..5 {
@@ -1457,7 +1457,7 @@ mod tests {
 
     /// **同じ値なら書かない。** 書かなければ、掴まれている隙に当たることもない
     /// ── Windows の実機で `os error 1224`（誰かがファイルをメモリにマップして
-    /// いる）が出たのがきっかけ（2026-09-24）。書けない場所に置いて確かめる:
+ /// いる）が出たのがきっかけ。書けない場所に置いて確かめる:
     /// 変わらない値なら通り、変わる値なら「書けません」と言う。
     #[test]
     fn the_state_file_is_left_alone_when_nothing_changed() {

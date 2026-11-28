@@ -228,7 +228,7 @@ pub(crate) fn border_type() -> BorderType {
 
 /// Whether Nerd Font glyphs may be used (file icons, branch/disk symbols). Set
 /// once at startup from `cian.set_option("nerd_fonts", …)`; defaults to **false**
-/// (2026-09-11) — more terminals lack a Nerd Font than have one.
+/// — more terminals lack a Nerd Font than have one.
 static NERD: OnceLock<bool> = OnceLock::new();
 
 pub(crate) fn nerd_fonts() -> bool {
@@ -291,7 +291,7 @@ pub(crate) fn host_is_legacy(class: &str) -> bool {
 /// Windows Terminal and sets nothing. So the one notice a Windows user sees
 /// first said "this looks like the legacy Windows console" in a real Windows
 /// Terminal, and told them to run `wt cian-tui` to fix what was not broken
-/// (seen 2026-11-28 in the virtual machine, where `WT_SESSION`,
+/// (seen in the virtual machine, where `WT_SESSION`,
 /// `WT_PROFILE_ID` and `TERM_PROGRAM` were all empty).
 ///
 /// The window class answers it: ask the console for its window and read the

@@ -228,7 +228,7 @@ impl Jobs {
     /// **The engine answers one request at a time.** Computing a sha256 of
     /// two gigabytes inside the handler held that thread for as long as the
     /// disk took, and for all of it the window was unanswerable — the cursor
-    /// did not move and the other pane did not read (2026-11-28、所見 S3).
+ /// did not move and the other pane did not read (所見 S3).
     /// So this returns an operation number at once, as a copy does, and the
     /// rows arrive afterwards in a `hash` event carrying that number. The
     /// terminal build has run its own checksums on a worker since it grew
@@ -445,7 +445,7 @@ fn run(inner: Arc<Inner>, job: Pending) {
         // 消えるので画面では一瞬だが、`done` が「もう並んでいない」の保証に
         // なっていない、ということでもある。`jobs::tests::
         // a_second_operation_waits_its_turn_and_then_runs` が CI の macOS で
-        // ときどき落ちていたのはこれで（2026-09-10）、負荷が高いと `done` と
+ // ときどき落ちていたのはこれで、負荷が高いと `done` と
         // 実行枠を空ける間に thread が降ろされる。
         //
         // `Drop` ではなくここに書くのは、次の仕事がこの thread の持つ lock の
@@ -826,7 +826,7 @@ mod tests {
         // The failure this pins: a checksum computed inside the request
         // handler held the engine, and the engine answers one request at a
         // time — so the whole window stopped for as long as the disk took
-        // (2026-11-28). Moved to a worker, the rows have to come back by
+ // Moved to a worker, the rows have to come back by
         // event, and they have to be the real sums: a job that returns an
         // operation number and nothing else would look identical from the
         // call side.

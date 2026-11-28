@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """設定画面が、cian の設定の**どこまで**を触れているか。
 
-本人の心配（2026-09-11）:「実装とずれた設定画面になっていないか心配だ」。
+本人の心配:「実装とずれた設定画面になっていないか心配だ」。
 もっともで、`ssh.lua` の行き先を間違えたのはその日のうちだった。
 
 **画面に出ないものは、無いことにされる。** `Options` の 20 個と `cian.ai{}` と
@@ -41,7 +41,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LUA = ROOT / "crates" / "cian-lua" / "src" / "lib.rs"
 SCHEMA = ROOT / "crates" / "cian-lua" / "src" / "settings_schema.rs"
-# cian が読む設定ファイルの一覧。端末版も engine もここを歩く（2026-09-20）。
+# cian が読む設定ファイルの一覧。端末版も engine もここを歩く。
 CONFIG_FILES_AT = ROOT / "crates" / "cian-lua" / "src" / "lib.rs"
 RENDERER = ROOT / "gui" / "renderer.js"
 SERVER = ROOT / "crates" / "cian-server" / "src" / "main.rs"
@@ -82,7 +82,7 @@ def api_names() -> list[str]:
 def where_files() -> list[str]:
     """cian が読む設定ファイルの全部（`:log` と `:where` が挙げるもの）。
 
-    2026-09-20 まで `actions.rs` に直書きされた配列を読んでいました。いまは
+ `actions.rs` に直書きされた配列を読んでいました。いまは
     **`cian-lua` の `CONFIG_FILES` が正**で、端末版も engine もそこを歩きます
     ── 一覧が2か所にあると、片方に足した日にこの検査が古いほうを数えます。
     """
@@ -125,7 +125,7 @@ def main() -> int:
 
     # **下限。** 読めなくなったら「全部触れている」ではなく「読めていない」。
     #
-    # ファイルの下限を 5 から 7 に上げました（2026-09-20）：一覧が
+ # ファイルの下限を 5 から 7 に上げました：一覧が
     # `cian-lua::CONFIG_FILES` に移った日に変異テストをして、**init.lua を
     # 1行消しても 6/6 で緑のまま**だったからです。被覆率は「読んだ一覧の
     # 何割か」しか答えないので、一覧そのものが縮んだことは数では出ません。

@@ -166,7 +166,7 @@ pub fn shell_filter(
 /// always waiting on it.** `password_cmd` is the one most likely to do it —
 /// a password manager putting up a prompt nobody answers, a `vault` waiting
 /// on a network that is not there — and the engine ran it while answering a
-/// request, which is the thread the whole window waits on (2026-11-28, the
+/// request, which is the thread the whole window waits on (the
 /// sweep's first stage).
 ///
 /// The child is killed when the time is up, and the message says how long it

@@ -29,7 +29,7 @@ const CRMAINE: Color = Color::Rgb(214, 45, 70);
 /// keys wears this in the ordinary mode, in every one of the eighteen
 /// palettes.
 ///
-/// 2026-09-06:「どんなテーマでも同じ枠色にしてほしい。シアンっぽい色に
+/// 本人の指定は「どんなテーマでも同じ枠色にしてほしい。シアンっぽい色に
 /// なっていたはずだ」。It was `theme().accent`, so the frame was a different
 /// colour in each palette — and the one thing the frame says (**this side has
 /// the keys**) is the same sentence in all of them. The four mode colours
@@ -153,7 +153,7 @@ fn draw_split(f: &mut Frame, main_area: Rect, app: &mut App, ov: AnimOverride) {
     // 表示切替がこの上端の枠に乗っていた。**押しても何も起きない
     // ボタンだった**。`view_request` を立てるだけで、それを読むのは winit 版
     // だけだったので、あの窓が出た時点で見えるだけの飾りになっていた
-    // （2026-09-06 に撤去）。押せないものを画面に出さない。
+ // （撤去）。押せないものを画面に出さない。
     let log_border = recording_pulse(app.started.elapsed());
     if app.preview_on && app.focused != FocusedPane::Shell {
         draw_preview_panel(f, shell_area, app);
@@ -289,7 +289,7 @@ fn draw_zoomed(f: &mut Frame, area: Rect, app: &mut App, ov: AnimOverride) {
 
 /// 一枚の画面。描いたあと、**前の画面で全角だった桁を失った行**を送り直させる。
 ///
-/// **観測**（2026-09-10、本物の pty）: `?` でマニュアルを開いて Esc で閉じると、
+/// **観測**（本物の pty）: `?` でマニュアルを開いて Esc で閉じると、
 /// その文字が一覧の上に残った。j も k も **F5 も**動かせず、そのセルに何か
 /// 書かれるまで居座る。翌日、151 個のコマンドを一つずつ叩いたら、同じものが
 /// **ポップアップ以外でも**出た。`:shell` でシェル枠へ移ると、後ろにあった
@@ -447,7 +447,7 @@ fn draw_frame(f: &mut Frame, app: &mut App) {
         f.render_widget(Clear, rect);
         draw_pane_zoom_overlay(f, rect, app);
     // ここにアイコンビューと詳細ビュー（Finder ふう）の枝があった。
-    // 2026-09-06 に撤去。どちらも winit 版の窓が出していた見せ方で、端末版は
+ // 撤去。どちらも winit 版の窓が出していた見せ方で、端末版は
     // クラシックだけ（`:view` 自身が「その表示は窓版のものです」と答えていた）。
     // 窓版（Electron）の詳細一覧は JS の別実装なので、そちらは無関係。
     } else if app.zoomed {
@@ -2236,7 +2236,7 @@ fn draw_shell_inner(
         } else if shell.is_starting() {
             "starting shell…".to_string()
         } else {
-            // **日本語で言う。** ここは既定の画面（2026-09-06 にプレビューを
+ // **日本語で言う。** ここは既定の画面（プレビューを
             // 既定で切にしたので、起動して最初に目に入る枠がこれになった）。
             // 周りが全部日本語で、この一行だけ英語だった。**`tr()` の外に
             // あったので、句点の検査（`nothing_cian_says_ends_in_a_full_stop`）
@@ -2257,7 +2257,7 @@ fn draw_shell_inner(
         // in a dark terminal profile is light on light. The other placeholder
         // below states its colour (`theme().dim`); this one never did.
         //
-        // Found on 2026-09-06 by `every_popup_reads_on_the_theme_it_is_drawn_on`,
+ // Found by `every_popup_reads_on_the_theme_it_is_drawn_on`,
         // the day the preview stopped covering this panel by default — until
         // then the panel was almost never the thing on screen.
         if let Some(bg) = theme().base_bg {
@@ -2531,7 +2531,7 @@ fn draw_prompt_line(f: &mut Frame, area: Rect, left: &str, right: &str) {
     let style = prompt_style();
     f.render_widget(Paragraph::new(left).style(style), area);
     // 桁で。いまの `right` は英数字だけだが、測定方法を字数にしておくと
-    // 日本語を1語入れた瞬間に右端がずれる（2026-09-06 に4か所やっている）。
+ // 日本語を1語入れた瞬間に右端がずれる（4か所やっている）。
     let w = crate::util::width(right) as u16 + 1;
     if area.width > w {
         let hint = Rect::new(area.x + area.width - w, area.y, w, 1);
@@ -2627,7 +2627,7 @@ fn focus_badge_color(mode: Mode) -> Color {
         Mode::Search => Color::Rgb(80, 200, 120),
         Mode::Command => Color::Rgb(200, 100, 200),
         Mode::Filter => Color::Rgb(80, 200, 120),
-        // **The shell is a surface too.** It used to be gold; 2026-09-06:
+        // **The shell is a surface too.** It used to be gold; his call:
         // 「シェルパネルに焦点があたったときは、金じゃなくシアンにして
         // ほしい。アクティブパネルはシアンにしたい」。The frame answers
         // "which surface has the keys", and an answer that changes colour
@@ -5436,7 +5436,7 @@ fn draw_simple_dialog(
     // 空白の無い長い一語 ── 300 文字の名前を付けたときの
     // `touch /長い/パス/xxxxx…`：は、どこにも折れずに消えた。お知らせに
     // 出るのは `touch` の4文字だけで、断られた理由も対象も見えない
-    // （2026-09-11、意地の悪い名前の全件検査で出た）。
+ // （意地の悪い名前の全件検査で出た）。
     //
     // 測る関数と描く関数を同じにすれば、食い違いようが無い。
     // **入力欄は除く。** あちらは `caret_lines` が自分で折っていて、

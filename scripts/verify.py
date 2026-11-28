@@ -91,7 +91,7 @@ HARNESS = {
 }
 
 # ── ここから届かないもの（毎回最後に出します）──────────────────────────
-# 2026-11-28 に3つに減りました。仮想環境の Windows（`~/workspace/edge-vm`）と、
+# 3つに減りました。仮想環境の Windows（`~/workspace/edge-vm`）と、
 # 手元で本物の答えを返す AI（Claude CLI・Ollama）が入ったためです。
 # **ここが正本です。** 説明は `docs/verify-plan.ja.md` にあります。
 UNREACHED = [

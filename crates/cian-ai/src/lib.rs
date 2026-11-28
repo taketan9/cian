@@ -88,7 +88,7 @@ struct Message<'a> {
 /// `[system, user]` and nothing else, so a chat window that showed six
 /// exchanges was six unrelated questions to a model that had been told none of
 /// them. On screen it looked exactly like a conversation; "as I said above"
-/// was answered by a stranger. Found 2026-09-06 by reading, because the one
+/// was answered by a stranger. Found by reading, because the one
 /// thing this cannot be caught by is looking at the transcript.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Turn {

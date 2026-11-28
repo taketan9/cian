@@ -6,7 +6,7 @@
 //! running cian. When neither has happened (the normal case) every call is a
 //! cheap no-op.
 //!
-//! **It can be turned on without restarting** (2026-09-20). The path used to
+//! **It can be turned on without restarting**. The path used to
 //! be resolved once, from the environment, which meant the answer to "take a
 //! log of that" was "quit, set a variable, and make it happen again" — and
 //! the faults worth logging are the ones that do not happen again.

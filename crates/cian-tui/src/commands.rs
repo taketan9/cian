@@ -392,7 +392,7 @@ impl App {
             // movement, so it needs a name you can reach.
             //
             // `:history` is an alias here rather than on the commit log
-            // (2026-09-20). It meant the commit log in this build and the
+ // It meant the commit log in this build and the
             // directory history in the window — **the same word, two
             // features, depending on which front end you were looking at**.
             // `parity.py` reads the words on screen, not what a verb does, so
@@ -408,7 +408,7 @@ impl App {
             // protocol. `scp` named the fallback rather than the thing, and
             // `browse`/`remotepane` named an action and a piece of the UI.
             "remote" | "sftp" => self.start_scp(ScpDir::BrowsePane),
-            // **AI の入口は2語**（2026-09-20、本人: 実務ではほぼ使わない、たまに
+ // **AI の入口は2語**（本人: 実務ではほぼ使わない、たまに
             // コマンドを訊くくらい）。`:ai` が引数で振り分け、`:aicmd` だけ別に
             // 残る。あれはシェル向けで、返るのが会話ではなく一行のコマンドだ
             // から。古い名前（`:aierror` `:aidiff` `:ailog` `:aicommit`）は
@@ -442,7 +442,7 @@ impl App {
             // work away. A name that means something else somewhere else, on a
             // command that cannot be undone, is not a convenience.
             "discard" | "revert" | "svnrevert" => self.git_discard_prompt(),
-            // **`:log` went to diagnostics** (2026-09-20, his call: 「ログを
+ // **`:log` went to diagnostics** (his call: 「ログを
             // とってくれ」が一番自然), so the commit log took the name a
             // person says out loud — "git のログ" — and svn's spelling of the
             // same sentence. Both reach one function, which reads whichever
@@ -460,13 +460,13 @@ impl App {
             // SVN-only working-copy operations.
             // svn-only, so it says so in the name. `:up` in a file manager
             // reads as "go to the parent", which is not what it did.
-            // **一語で両方**（2026-09-20）。svn にしか無い概念なので svn 専用の
+ // **一語で両方**。svn にしか無い概念なので svn 専用の
             // ままだが、名前から `svn` を落とした。git のディレクトリで叩いた
             // ときは、無いのではなく入れていないことを理由つきで言う。
             "update" | "svnupdate" => self.svn_update(),
             // Likewise. `:svncommit` names svn's, and the bare `:commit`
-            // below is git's — the verb was left free for it (2026-09-10).
-            // **`:commit` は git と svn のどちらでも同じ語**（2026-09-20、本人）。
+ // below is git's — the verb was left free for it.
+ // **`:commit` は git と svn のどちらでも同じ語**（本人）。
             // どちらのリポジトリかはディレクトリが知っていて、バッジも状態行も
             // すでにそう言っている。`:svncommit` は手が覚えているので残すが、
             // 一覧には出さない。取り返しのつかなさの差は訊く画面が言う。
@@ -561,7 +561,7 @@ impl App {
             "chmod" => self.set_attr_command(rest),
             // Bare toggles, like `:hidden` beside it. `true`/`1`/`false`/`0`
             // were also taken, which is four more spellings to read and none
-            // of them is what a person types (2026-09-20, his call: 「短すぎる
+ // of them is what a person types (his call: 「短すぎる
             // し意味がわからない」).
             "readonly" => match rest {
                 "" => self.toggle_readonly_command(),
@@ -598,7 +598,7 @@ impl App {
             // about, and `:unar` is another program's name.
             "unzip" | "extract" | "untar" => self.extract_selected(),
 
-            // **窓版で打てるものは、端末版でも打てる**（2026-09-21、本人）。
+ // **窓版で打てるものは、端末版でも打てる**（本人）。
             //
             // ここから下は「機能は両方にあるが、端末版では打つ場所が違った」
             // ものたち。窓版の `:` はパネルが一つなので一覧からでもエディタの語が
@@ -776,7 +776,7 @@ impl App {
     ///
     /// **No name: move the clock on what is selected** (the marks, or the file
     /// under the cursor) to now. **A name: make that file.** Which is what
-    /// `touch(1)` does, and the shape his hand already knows (2026-09-20, his
+ /// `touch(1)` does, and the shape his hand already knows (his
     /// call). Until then only the second half was here, so the one thing the
     /// selection could not have was a fresh timestamp.
     ///
@@ -933,7 +933,7 @@ impl App {
         };
         // **先頭だけ読む道でも、開くところで止まります。** 名前付きパイプは
         // `File::open` が書く側を待ち、`/dev/zero` には終わりがありません
-        // （2026-11-28、所見 S12）。閲覧と同じ理由で、同じ言い方で断ります。
+ // （所見 S12）。閲覧と同じ理由で、同じ言い方で断ります。
         if let Some(what) = cian_core::attrs::special(&path) {
             self.message = Some(crate::actions::special_reason(self.lang, &path, what));
             return;

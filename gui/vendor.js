@@ -95,7 +95,7 @@ for (const [from, to] of WANTED) copy(path.join(MODULES, from), path.join(OUT, t
 // and this takes it from there.
 //
 // **It used to live in `crates/cian-gui/fonts/`**, fetched for the winit
-// build and borrowed by this one. That crate left on 2026-09-06 and the
+// build and borrowed by this one. That crate left and the
 // borrow would have gone with it — the release's "the font, or stop" guard
 // would have caught it, loudly, in CI. Moved somewhere that belongs to
 // nobody instead.

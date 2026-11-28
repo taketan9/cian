@@ -18,7 +18,7 @@ impl App {
     /// so in a shell with no split half the key did nothing — and "nothing"
     /// from inside a panel reads as "this key is not for here", which is the
     /// wrong lesson: the key is about the window's layout wherever it is
-    /// pressed. 2026-09-06: 「シェルパネルで Meta+Shift+矢印で窓サイズの変更が
+ /// pressed. 「シェルパネルで Meta+Shift+矢印で窓サイズの変更が
     /// できなかった。ファイラパネルでは変更できるぞ」
     pub(crate) fn resize_split(&mut self, dir: KeyCode) {
         const STEP: i16 = 4;
@@ -157,7 +157,7 @@ impl App {
             // **`:keys` ではない。** 止めるのは `:key`（もう一度）で、
             // `:keys` は「そんなコマンドはありません」と返る。キーを見に
             // 来た人に、出口として存在しない名を教えていた。151 個の verb を
-            // 一つずつ叩いていて見つけた（2026-09-11）。
+ // 一つずつ叩いていて見つけた。
             self.message = Some(format!(
                 "{}: {what}  {mods}   {}",
                 tr(self.lang, "key", "キー"),
@@ -1923,7 +1923,7 @@ impl App {
             KeyCode::Delete => {
                 crate::delete_at(&mut self.command_buffer, &mut self.command_cursor)
             }
-            // **Where the caret goes.** Until 2026-09-20 there was nowhere for
+            // **Where the caret goes.** Before the `:` line could scroll, there was nowhere for
             // it to go: a path typed with a typo in the middle had to be
             // backspaced away to reach the mistake.
             KeyCode::Left => self.command_cursor = self.command_cursor.saturating_sub(1),

@@ -147,7 +147,6 @@ fn same_file(a: &Path, b: &Path) -> bool {
 /// guards and `progress::copy_many` / `move_many` — the ones `c` and `m`
 /// actually use — did not: two panes on one folder turned a copy into a
 /// zero-byte file and a move into a deletion, both reported as success
-/// (2026-10-30).
 pub fn cannot_place(src: &Path, dest_dir: &Path) -> Option<String> {
     if same_file(src, &dest_for(src, dest_dir)) {
         return Some(format!("{} is already there — a file cannot be copied onto itself", src.display()));
@@ -315,7 +314,7 @@ pub fn rename_in_place(src: &Path, new_name: &str) -> Result<PathBuf> {
     // overwrites without asking, and the four places that rename disagreed
     // about it: `r` replaced the other file and could not undo it, a swap in
     // the window's bulk rename lost one of the two, and the window's own
-    // check refused `Report.txt` → `report.txt` (2026-10-30).
+ // check refused `Report.txt` → `report.txt`.
     if dest.symlink_metadata().is_ok() && !same_file(src, &dest) {
         anyhow::bail!("{} already exists", dest.display());
     }
@@ -359,7 +358,7 @@ impl std::fmt::Display for Refused {
 /// 下ろせば、順番も巡回も関係なくなる。
 ///
 /// **端末版は前からこれをやっていて、窓版だけが素朴な繰り返しだった**
-/// （2026-10-30）。同じ操作が前端で違う結果になるのは、どちらが正しいかを
+/// 同じ操作が前端で違う結果になるのは、どちらが正しいかを
 /// 人に覚えさせることになる。だからここへ出して、両方から呼ぶ。
 ///
 /// 断るのは2つ: **巡回の外に既にある名前**（通せば通行人が消える）と、

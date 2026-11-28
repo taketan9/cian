@@ -4,7 +4,7 @@
     python3 scripts/winstart.py <exe> [<exe>...]
     python3 scripts/winstart.py --list <exe>     読み取った取り込み先を全部出す
 
-**2026-11-28、仮想環境の素の Windows 11 で `cian-tui-win-x64.exe` が起動しません
+**仮想環境の素の Windows 11 で `cian-tui-win-x64.exe` が起動しません
 でした。** 画面には何も出ず、終了コードだけが `-1073741515`（`0xC0000135` ＝
 DLL が見つかりません）でした。原因は `VCRUNTIME140.dll` で、これは Visual C++ の
 再頒布可能パッケージに入っているものです。**Windows の素の状態にはありません。**
@@ -28,8 +28,8 @@ from pathlib import Path
 
 # **Windows の runner の標準出力は cp1252。** 日本語を1行出した瞬間に
 # `UnicodeEncodeError` で落ち、「資材が悪い」ではなく「検査が壊れた」で
-# ジョブが赤くなる。`scripts/buildstamp.py` が 2026-10-31 に発生した同じ原因に、
-# **この検査を足した日にもう一度落ちた**（2026-11-28）：同じ直しを別の
+# ジョブが赤くなる。`scripts/buildstamp.py` が 発生した同じ原因に、
+# **この検査を足した日にもう一度落ちた**：同じ直しを別の
 # ファイルに書き写す必要があることを、どの検査も監視していなかった。
 # いまは `scripts/claudemd.py` が監視する。
 for stream in (sys.stdout, sys.stderr):

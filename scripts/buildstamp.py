@@ -54,7 +54,7 @@ from pathlib import Path
 
 # **Windows の runner の標準出力は cp1252。** 日本語を1行出した瞬間に
 # `UnicodeEncodeError` で落ち、検査が「資材が悪い」のではなく「検査が壊れた」で
-# ジョブを赤くする（2026-10-31、実際にそうなった）。環境変数で直すと、次に
+# ジョブを赤くする（実際にそうなった）。環境変数で直すと、次に
 # 誰かが別のジョブから呼んだときに再発するので、ここで直す。
 for stream in (sys.stdout, sys.stderr):
     try:

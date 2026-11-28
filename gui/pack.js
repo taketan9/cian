@@ -158,7 +158,7 @@ function engineFile(platform) {
 ///
 /// **順番の話だ。** 写すのは `layApp`、つまり出力先をまるごと消したあと ──
 /// 道が1文字違うと「前のビルドは消えた、新しいものは出来ていない」で終わる。
-/// 実機で起きた（2026-10-06、会社の Windows）。Electron の在り処は前から
+/// 実機で起きた（会社の Windows）。Electron の在り処は前から
 /// ここで見ていたのに、エンジンだけ素通りだった。
 ///
 /// 出す言葉は `state.toml` のときと同じ作法で ── **解決した絶対パスを見せ、
@@ -170,7 +170,7 @@ function checkEngine(platform) {
     const at = path.resolve(given);
     if (fs.existsSync(at)) return;
     console.error(`NG: エンジンが見つかりません: ${at}`);
-    // **在るものを言う。** 実機で起きたのはこれだった（2026-10-06）。落とした
+ // **在るものを言う。** 実機で起きたのはこれだった。落とした
     // ものが `cian-server-win-x64.exe.zip` のままで、`.exe` はまだ中に居た。
     // 「無い」とだけ言われた人は道を疑うが、答えは「隣に在る」だった。
     // 機械が知っていることを報告しないのがいちばん高くつく。
@@ -226,7 +226,7 @@ function layApp(appDir, platform) {
 
 /// **出口の検証。** 欠けたまま配ると、気づくのは向こうの机の上になる。
 /// `vendor.js` は写せなくても続けるので、フォントが抜けた 6MB 軽い zip が
-/// 一度そのまま出ている（2026-09-06）。だから「無ければ落とす」をここに置く。
+/// 一度そのまま出ている。だから「無ければ落とす」をここに置く。
 function checkOut(target, appDir, platform) {
     const bad = [];
     const need = ['main.js', 'renderer.js', 'index.html', 'engine.js', 'preload.js',
@@ -433,7 +433,7 @@ function installMac(target, to) {
     if (!has('dock')) return;
     // **`killall Dock` は Dock がまだ書いていない分を捨てる。** 書くのは
     // `defaults`、読むのは起動時の Dock で、間に cfprefsd のキャッシュが挟まる。
-    // だから入れたあとに読み直して、入っているかを確かめる（2026-09-10）。
+ // だから入れたあとに読み直して、入っているかを確かめる。
     const inDock = () => {
         try {
             const out = execFileSync('/bin/sh', ['-c',
@@ -505,7 +505,7 @@ function main() {
     console.log(`Electron: ${dist}`);
     // `force` は「無いときに怒らない」だけで、掴まれているものには効かない。
     // Windows では前に組んだ `cian.exe` が走っていると、その実体ファイルが
-    // ロックされていて消せない（EBUSY）。実機で発生した（2026-10-06）。
+ // ロックされていて消せない（EBUSY）。実機で発生した。
     // 数回待てば解けることが多いので待ち、それでも駄目なら**誰が掴んで
     // いそうか**を言う。node の生のスタックには、それが書いていない。
     try {

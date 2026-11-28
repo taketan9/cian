@@ -83,7 +83,7 @@ impl Hasher {
 ///
 /// **It is not "missing".** A named pipe and `/dev/zero` both exist; cian's
 /// own refusal said they did not, which sent the reader looking for a file
-/// that was right there (2026-11-28, findings S5 and S6). The difference
+/// that was right there (findings S5 and S6). The difference
 /// matters more than it looks: one of these is a typo, the others are a
 /// program that never returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,7 +156,7 @@ pub fn hash_file(path: &Path, kind: HashKind, cancel: &AtomicBool) -> Result<Opt
 /// behind a progress bar is concerned, so without this it reads "0 / 1" for
 /// as long as the disk takes and then jumps to the end — which is
 /// indistinguishable from a freeze, and freezing is the thing this was moved
-/// off the request thread to stop (2026-11-28).
+/// off the request thread to stop.
 pub fn hash_file_watching(
     path: &Path,
     kind: HashKind,
@@ -383,7 +383,7 @@ mod tests {
     /// **「ありません」と言っていたものは、全部そこに在った。**
     ///
     /// 名前付きパイプと `/dev/zero` を「ありません」と断っていたので、読む人は
-    /// 在るファイルを探しにいくことになる（2026-11-28、所見 S5・S6）。
+ /// 在るファイルを探しにいくことになる（所見 S5・S6）。
     #[test]
     fn what_is_not_an_ordinary_file_says_what_it_is() {
         let d = tempfile::tempdir().unwrap();

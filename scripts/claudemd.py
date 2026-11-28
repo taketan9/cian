@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Does CLAUDE.md's rules table name gates that actually exist?
 
-The failure this exists for, from 2026-10-30: the rule "put the pty venv in
+The failure this exists for, from the rule "put the pty venv in
 `~/.cache`, never `/tmp` — the cleaner eats it" had been written down after
 being hit twice, and was still true. But the four places that actually *hand
 out the instruction* — both skills, and the error messages of `tui-drive.py`
@@ -121,8 +121,8 @@ def cp1252_deaths() -> list[str]:
 
     **Windows の runner の標準出力は cp1252 です。** 日本語を1行出した瞬間に
     `UnicodeEncodeError` で落ち、「資材が悪い」ではなく**検査が壊れた**で
-    ジョブが赤くなります。2026-10-31 に `buildstamp.py` で踏み、直しをその
-    ファイルに書きました。**2026-11-28、新しい検査を足した日に同じ穴へ落ちま
+ ジョブが赤くなります。 `buildstamp.py` で踏み、直しをその
+ ファイルに書きました。**新しい検査を足した日に同じ穴へ落ちま
     した。** 直しを書き写す必要を、どの検査も監視していなかったためです。
 
     見るのは「Windows で走るジョブが名指しした `scripts/*.py`」だけです。

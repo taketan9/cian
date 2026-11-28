@@ -9,7 +9,7 @@ use super::*;
 /// 通常ファイルでないものを読もうとしたときの知らせ。
 ///
 /// **「ありません」と言ってはいけません。** 名前付きパイプも `/dev/zero` も
-/// 実在していて、読むと返らないだけです（2026-11-28、所見 S5・S6）。
+/// 実在していて、読むと返らないだけです（所見 S5・S6）。
 pub(crate) fn special_reason(lang: Lang, path: &Path, what: cian_core::attrs::Special) -> String {
     use cian_core::attrs::Special;
     let ja = lang == Lang::Ja;
@@ -64,7 +64,7 @@ fn copy_failed(lang: Lang, why: &str) -> String {
 /// ギャラリーの2か所で同じことを言うので、片方だけ直すと食い違う。
 ///
 /// **「保存しました」と言い切れるのは、書けたときだけ。** 書けなかったのに
-/// 書けたと言うのがいちばん高くつく（2026-09-14、実機で「選んでも次の起動で
+/// 書けたと言うのがいちばん高くつく（実機で「選んでも次の起動で
 /// 戻る」が出て、書けていないのか読めていないのかが分からなかった）。
 fn theme_said(lang: Lang, name: &str, why: Option<String>) -> String {
     match why {
@@ -404,7 +404,7 @@ impl App {
     /// `:log` — the one thing to type when something is wrong.
     ///
     /// **「ログをとってくれ」that is the sentence**, so this is the verb
-    /// (2026-09-20, his call). It used to take seven: `:where` `:version`
+ /// (his call). It used to take seven: `:where` `:version`
     /// `:key` `:ime` `:image` `:legacy` `:enhanced`, each answering a third of
     /// the question, and knowing which one to type was the hard part. They
     /// still work — a hand that knows `:where` should not be told it is wrong
@@ -1280,7 +1280,7 @@ impl App {
                 // hex (overwrite-only), under the same truncation rule.
                 // Nor one that did not decode cleanly: EUC-JP (old AIX settings and
                 // logs) reads as U+FFFD, and `:w` wrote the U+FFFD back — every
-                // Japanese byte replaced (2026-10-30). The window refuses these
+ // Japanese byte replaced. The window refuses these
                 // already ("neither UTF-8 nor Shift_JIS").
                 let misread = matches!(view.kind, cian_core::viewer::ViewKind::Text)
                     && view.lines.iter().any(|l| l.contains('\u{FFFD}'));
@@ -1439,7 +1439,7 @@ impl App {
             self.message = Some(tr(self.lang, "select a file (or a folder) in each pane to compare", "比較するには各ペインでファイル（またはディレクトリ）を選んでください").into());
             return;
         };
-        // **サーバのものは落としてから比べる**（2026-09-23）。道をそのまま
+ // **サーバのものは落としてから比べる**。道をそのまま
         // 読んでいたころは、サーバの中の道が手元に無く「開けません」で終わって
         // いた。落として比べ、閉じたら消す。読むだけなので書き戻しは無い。
         if self.remote_targets.iter().any(|t| t.is_some()) && self.start_remote_diff(&a, &b) {
@@ -2343,7 +2343,7 @@ impl App {
                     );
                 }
             }
-            // **Said, not skipped** (2026-09-20, his call). A mirror that
+ // **Said, not skipped** (his call). A mirror that
             // quietly stops following looks exactly like one that broke.
             cian_core::ops::MirrorStep::Missing(target) => {
                 self.message = Some(if self.lang == crate::theme::Lang::Ja {
@@ -3130,7 +3130,7 @@ impl App {
                     }
                     self.theme_name = name.to_string();
                     // 「(saved)」と言い切らない。書けていないのに書けたと
-                    // 言うのがいちばん高くつく（2026-09-14、実機）。
+ // 言うのがいちばん高くつく（実機）。
                     let why = save_theme_pref(name);
                     self.message = Some(theme_said(self.lang, name, why));
                 }

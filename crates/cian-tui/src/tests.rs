@@ -3327,7 +3327,7 @@ use crate::ai::StoredChatExt;
     /// ここは `join(sep) + sep` で必ず改行を足していて、改行で終わって
     /// いないファイルを開いて保存しただけで1バイト増えた。窓版は
     /// `grepedit::write_text` を通るので元のままで、**同じファイルを2つの
-    /// 前端で保存すると結果が違った**（2026-10-30、本人の裁定で「元のまま」）。
+ /// 前端で保存すると結果が違った**（本人の裁定で「元のまま」）。
     ///
     /// 1バイトの差は画面に出ない。git の差分で初めて出る種類なので、
     /// **バイトで確かめる**。
@@ -4428,7 +4428,7 @@ use crate::ai::StoredChatExt;
             pane.cursor = pane.entries.iter().position(|e| e.name == name).unwrap();
         };
 
-        app.preview_on = true;   // 既定は切（2026-09-06）。この検査はプレビューそのものを見る
+        app.preview_on = true;   // 既定は切。この検査はプレビューそのものを見る
         // A small text file is read at once, as it always was.
         go(&mut app, "small.txt");
         let out = render(&mut app, 100, 30).join("\n");
@@ -5819,7 +5819,7 @@ use crate::ai::StoredChatExt;
         std::fs::write(d.path().join("b-short.txt"), "SHORTFILE only line\n").unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
-        // 既定は切（2026-09-06 に窓版へ揃えた）。この検査が見たいのは
+ // 既定は切（窓版へ揃えた）。この検査が見たいのは
         // 「出したときに何が出るか」なので、ここで入れる。
         assert!(!app.preview_on, "the preview is off by default");
         app.preview_on = true;
@@ -6979,7 +6979,7 @@ use crate::ai::StoredChatExt;
     /// name" actually hurts.** The reason to open a history is to find
     /// something you asked before, and "before" does not know which build you
     /// were in. So the bytes here are the bytes the window really wrote
-    /// (driven at the real window, 2026-09-06), not a hand-made sample that
+ /// (driven at the real window), not a hand-made sample that
     /// agrees with this build by construction.
     #[test]
     fn a_conversation_the_window_wrote_reads_here() {
@@ -9053,7 +9053,7 @@ use crate::ai::StoredChatExt;
     /// **この機械のペーストボードに何が載っているか**で通ったり落ちたり
     /// する。`drive.js` を一周させるとコピーが走って実際にファイルが載るので、
     /// `cargo test` → `drive.js` → `cargo test` の順に実行すると「さっきまで
-    /// 緑だったテストが落ちた」に見える（2026-09-16 に実際にそうなった）。
+ /// 緑だったテストが落ちた」に見える（実際にそうなった）。
     ///
     /// 自前の register を埋めておけば OS 側は**引かれない**（`plan` は
     /// `own` が空のときだけ `os()` を呼ぶ）。行き先に既にある1本を入れて、
@@ -10902,7 +10902,7 @@ use crate::ai::StoredChatExt;
         // **`truncate_middle` のほうの組も同じ。** パレット・書庫・`:du`・
         // `git log` の4つは `format!("{:<w$}", truncate*(…), w = …)` で書かれて
         // いて、**切るのは桁・詰めるのは字**という食い違いを持っていた
-        // （2026-09-16）。`{:<w$}` は `{:<14}` と同じで字で詰めるのに、
+ // `{:<w$}` は `{:<14}` と同じで字で詰めるのに、
         // `scripts/widths.py` は数字の形しか見ていなかったので素通りしていた。
         //
         // ここで押さえるのは組の約束 ── 「切ってから詰めたものは、ちょうど
@@ -12333,7 +12333,7 @@ use crate::ai::StoredChatExt;
         std::fs::write(d.path().join("after.txt"), "plain text after the picture\n").unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
-        app.preview_on = true;   // 既定は切（2026-09-06）
+        app.preview_on = true;   // 既定は切
 
         let go = |app: &mut App, name: &str| {
             let pane = app.active_pane_mut().unwrap();
@@ -12488,7 +12488,7 @@ use crate::ai::StoredChatExt;
     //
     // **どちらも日本語でしか出ない。** 英語なら字数と桁数が同じなので、
     // `chars().count()` で作った箱はぴったり合う。実際に見つかったのは
-    // 2026-09-06、端末版を本物の pty で動かしたとき。
+ // 端末版を本物の pty で動かしたとき。
 
     /// ポップアップのボタンは**描かれた桁数**の箱に入る。
     ///
@@ -12590,7 +12590,7 @@ use crate::ai::StoredChatExt;
     }
 
     /// **All four arrows, not two.** With no inner split, Left/Right used to
-    /// do nothing at all from the shell — reported on 2026-09-06 as「シェル
+ /// do nothing at all from the shell — reported as「シェル
     /// パネルで Meta+Shift+矢印で窓サイズの変更ができなかった」. The outer
     /// divider along the same axis is the answer, exactly as Up/Down already
     /// had it.
@@ -13368,7 +13368,7 @@ use crate::ai::StoredChatExt;
         }
         app.popup = Popup::None;
 
-        // **`:commit` is one word for both** (2026-09-20). Here it has to
+ // **`:commit` is one word for both**. Here it has to
         // reach svn's prompt: routing it to git's would say "not a git
         // repository" in a directory that plainly is under version control.
         app.active_pane_mut().unwrap().marks.clear();
@@ -13399,14 +13399,14 @@ use crate::ai::StoredChatExt;
     /// branch can be tested for the price of `mkdir`.
     /// `:ai` is the only word: the four things that had their own verb are
     /// arguments now, and a typed question lands in the chat without being
-    /// sent (2026-09-20).
+ /// sent.
     ///
     /// **And on a machine with no `cian.ai{…}`, the palette does not carry
     /// it.** Six AI rows sat at the top of the most-opened window in cian on
     /// a machine that could not run any of them.
     /// `:touch` with no name stamps what is selected; with a name it makes
-    /// that file (2026-09-20). Until then only the second half existed.
-    /// `:%!cmd` — vi's filter, in the viewer (2026-09-20).
+ /// that file. Until then only the second half existed.
+ /// `:%!cmd` — vi's filter, in the viewer.
     ///
     /// The three spellings, the encoding, the undo, and the one that matters
     /// most: **a command that fails must not touch the file.** An empty
@@ -13480,7 +13480,7 @@ use crate::ai::StoredChatExt;
         );
     }
 
-    /// The `:` line, which until 2026-09-20 could only grow and shrink at the
+    /// The `:` line, which once could only grow and shrink at the
     /// end: a caret that moves, the lines already run, and Tab.
     #[test]
     fn the_command_line_has_a_caret_a_history_and_a_tab() {
@@ -13555,14 +13555,14 @@ use crate::ai::StoredChatExt;
     }
 
     /// `:mirror` — the other pane makes the same *step*, and says so when it
-    /// cannot (2026-09-20, his call).
+ /// cannot (his call).
     /// **サーバを見ているペインの枠は、焦点があってもカーマイン。**
     ///
-    /// 窓版で 2026-09-20 に壊れていた（焦点の3px枠がリモートの2px枠を覆って
+ /// 窓版で 壊れていた（焦点の3px枠がリモートの2px枠を覆って
     /// いて、リモートペインはたいてい焦点を持っているので実質いつもシアン
     /// だった）。端末版は焦点の分岐より後にリモートの分岐が来るので正しい。
     /// **正しいことを、正しいと書いておく。**
-    /// **窓版で打てるものは、端末版でも打てる**（2026-09-21、依頼221）。
+ /// **窓版で打てるものは、端末版でも打てる**（依頼221）。
     ///
     /// 窓版の `:` はパネルが一つなので `:sort` も `:blame` も一覧から通る。端末版は
     /// ビューアの中の `:` にしか無く、43語が「窓では打てるのに端末では打てない」
@@ -13574,7 +13574,7 @@ use crate::ai::StoredChatExt;
         // 起きない」になる。
         // **表そのものを除いてから探す。** viewer.rs の中で viewer.rs を
         // 探すと、表に誤った語を足してもその表自身に当たって緑のままになる
-        // （2026-09-21 に変異テストで見た。`cellWidth` が自分を測って
+ // （変異テストで見た。`cellWidth` が自分を測って
         // いた件と同じ形）。
         let whole = include_str!("viewer.rs");
         let table_at = whole.find("pub(crate) const VIEWER_VERBS").expect("表がある");
@@ -13982,7 +13982,7 @@ use crate::ai::StoredChatExt;
 
     /// **`c` の「消す」と「打つ」は1つの変更。** vim では `ciwX<Esc>` の後の
     /// `u` は1回で元の単語に戻る。窓版の monaco-vim はここを2手に割っていて、
-    /// 2026-09-22 に揃えた（renderer.js `vimUndo`）。端末版が正なので、こちらも
+ /// 揃えた（renderer.js `vimUndo`）。端末版が正なので、こちらも
     /// 同じ形で縛る。2つ重ねてから戻し、行き過ぎないことまで見る。
     #[test]
     fn a_change_and_what_is_typed_after_it_undo_as_one() {
@@ -14006,7 +14006,7 @@ use crate::ai::StoredChatExt;
     /// **複数行の `ci{` は、括弧を元の行に残して間の1行に打つ。** 本物の vim
     /// （9.1）で確かめた答え ── `{` が行末、`}` が行頭のとき、内側は行単位に
     /// なる。窓版の monaco-vim はここで括弧を1行につないでいた（crmaine の
-    /// 紹介動画、2026-09-22）。`di{` は間の行を消して括弧だけを残す。
+ /// 紹介動画）。`di{` は間の行を消して括弧だけを残す。
     #[test]
     fn a_multiline_inner_block_keeps_its_braces_on_their_own_lines() {
         let (_d, mut app) = viewer_on("String joined() {\n    return joinedCache;\n}\n");
@@ -15304,7 +15304,7 @@ mod advice_is_for_terminals {
     /// **The environment alone answered this wrongly.** Windows 11 hands a
     /// console off to Windows Terminal without setting `WT_SESSION`, so a
     /// real Windows Terminal was being told it was the legacy console and
-    /// sent to run `wt cian-tui` (seen 2026-11-28 in the virtual machine:
+    /// sent to run `wt cian-tui` (seen in the virtual machine:
     /// `WT_SESSION`, `WT_PROFILE_ID` and `TERM_PROGRAM` were all empty).
     /// The window class is what actually distinguishes them.
     #[test]
@@ -16955,7 +16955,7 @@ mod ctrl_r_redoes {
 /// （空白でしか折らない）に任せていたので、**測ったものと描くものが違った**。
 /// 折れない一語は、どこにも置けずに消える。
 ///
-/// 2026-09-11、意地の悪い名前の全件検査（`sweep.py --names`）で出た。
+/// 意地の悪い名前の全件検査（`sweep.py --names`）で出た。
 #[test]
 fn a_notice_with_one_very_long_word_still_shows_the_rest() {
     let (_d, mut app) = app_with(&["a.txt"]);
@@ -16977,7 +16977,7 @@ fn a_notice_with_one_very_long_word_still_shows_the_rest() {
 /// `theme::action_from_name` のほうなので、**二つがずれないことをここで見る**
 /// ── 動作を1つ足した日に、設定画面から縛れないまま気づかない、を防ぐ。
 ///
-/// 本人（2026-09-11）:「実装とずれた設定画面になっていないか心配だ」。
+/// 本人:「実装とずれた設定画面になっていないか心配だ」。
 #[test]
 fn the_settings_keymap_table_matches_the_actions_cian_accepts() {
     let src = include_str!("theme.rs");
@@ -17031,7 +17031,7 @@ fn the_settings_keymap_table_matches_the_actions_cian_accepts() {
 /// 「お知らせ」 dialog said `rename /長い/パス/a.txt -> /長い/パス/a.txtx`
 /// and nothing more — two paths, no verb of failure, and no `Permission
 /// denied` anywhere. It reads as a report that the rename happened. Found on
-/// 2026-09-10 by driving the terminal build at a directory with the write bit
+/// Found by driving the terminal build at a directory with the write bit
 /// off; `tui-drive.py` の⑦ presses the keys, and this holds the shape of the
 /// answer without a filesystem.
 #[test]

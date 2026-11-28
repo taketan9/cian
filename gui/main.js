@@ -33,7 +33,7 @@ let engine = null;
 ///     GpuControl.CreateCommandBuffer
 ///
 /// and the window arrives and then will not go away. That is what the first
-/// Windows machine to run this did, 2026-08-31.
+/// Windows machine to run this did.
 ///
 /// Turning acceleration off costs this program nothing worth measuring. It is
 /// a listing, a status line and a text editor: DOM and text, no canvas, no
@@ -261,7 +261,7 @@ app.whenReady().then(async () => {
     // empty with the reason only in a stream nobody was reading.
     // **場所を渡さないときは、渡さない。** `os.homedir()` を埋めていたので、
     // `cian.set_option("home", …)` はエンジンに届く前に上書きされて消えて
-    // いた（2026-09-06、`scripts/configcover.py` が見つけた）。引数が無ければ
+ // いた（`scripts/configcover.py` が見つけた）。引数が無ければ
     // エンジンが init.lua の `home` → ホーム、の順で決める。端末版の
     // `default_home` と同じ判断が、同じ1か所にある。
     const where = process.argv.slice(2).find((a) => !a.startsWith('-'));

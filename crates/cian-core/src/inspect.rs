@@ -202,7 +202,7 @@ pub fn peek(path: &Path, end: End, n: usize) -> Result<Vec<String>> {
     // first lines is no protection: `File::open` on a named pipe waits for a
     // writer before a single byte is asked for, and the tail end reads to the
     // end of something that has none. The callers say so in the reader's own
-    // language before getting here; this is the backstop (2026-11-28, 所見
+ // language before getting here; this is the backstop (所見
     // S12), the same one `hash_file` carries.
     if let Some(what) = crate::attrs::special(path) {
         anyhow::bail!("not an ordinary file ({what:?}): {}", path.display());
@@ -393,7 +393,7 @@ mod peek_refuses {
     /// The failure this pins: `head` on a named pipe never came back. It is
     /// not the reading that blocks — it is `File::open`, before a byte has
     /// been asked for — so "only the first few lines" was no protection at
-    /// all (2026-11-28, 所見 S12). The test would hang rather than fail if
+ /// all (所見 S12). The test would hang rather than fail if
     /// the guard went, which is the honest shape for this one.
     #[test]
     fn peeking_refuses_what_never_opens() {

@@ -33,7 +33,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 ///
 /// **比べるために落とすのは、頼まれていない転送だ。** サーバのファイルを
 /// 手元へ複製するので、回線が細ければ待たされる。どこから「待たされる」かの
-/// 線を1本引いて、それを超えたら先に訊く（本人、2026-09-23）。
+/// 線を1本引いて、それを超えたら先に訊く（本人）。
 ///
 /// **8MB より下に置いてある。** 比べるために落としたものはエディタが読むが、
 /// そちらの天井が 8MB（grep と同じ線）なので、それより上で訊いても「落として
@@ -582,7 +582,7 @@ async fn sftp_upload(
     let mut src = tokio::fs::File::open(local)
         .await
         .with_context(|| format!("open {}", local.display()))?;
-    // **Written beside the file, then renamed over it** (2026-10-30). Creating
+ // **Written beside the file, then renamed over it**. Creating
     // the target directly truncated it first, so a cancelled or dropped upload
     // left the server's copy at zero bytes.
     let part = format!("{remote_path}.cian-part");
@@ -687,7 +687,7 @@ async fn sftp_download(
         .open(remote_path)
         .await
         .with_context(|| format!("open remote {}", remote_path))?;
-    // **Written beside the file, then renamed over it** (2026-10-30). Creating
+ // **Written beside the file, then renamed over it**. Creating
     // the target directly emptied it first, and a cancel then removed it: a
     // file that was already there before the download was gone.
     let part = partial(local);

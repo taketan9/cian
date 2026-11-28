@@ -2360,7 +2360,7 @@ pub struct App {
     /// Where the caret sits in [`Self::command_buffer`], as a **char** index
     /// (CJK is one char and two columns; the edit helpers all count chars).
     ///
-    /// The `:` line had no cursor at all until 2026-09-20: it grew at the end
+ /// The `:` line had no cursor at all until it grew at the end
     /// and shrank from the end, and a mistyped path had to be backspaced away
     /// in full. The window's `:` is an `<input>` and had every one of these
     /// for free, which is how a difference this large stayed invisible —
@@ -3053,7 +3053,7 @@ impl App {
             // over is a lot of disk for a feature you want on the ten seconds
             // you are looking for something"), and this said the opposite —
             // so the same init.lua, with nothing written in it, gave two
-            // different windows. 2026-09-06, his call: match the window.
+            // different windows. his call: match the window.
             // `:preview` and the T menu turn it on, and `cian.set_option
             // ("preview", true)` makes that the default again.
             preview_on: config.options.preview.unwrap_or(false),
@@ -3683,7 +3683,7 @@ fn load_saved_theme() -> Option<String> {
 ///
 /// **書けなかったら言う。** 以前は何も表示せず、「選んだのに次の起動で戻る」が
 /// 出たときに、書けていないのか読めていないのかが誰にも分からなかった
-/// （2026-09-14）。返すのは知らせの一行で、呼ぶ側が状態行に混ぜる。
+/// 返すのは知らせの一行で、呼ぶ側が状態行に混ぜる。
 pub(crate) fn save_theme_pref(name: &str) -> Option<String> {
     state_set("theme", name).err()
 }
@@ -4811,7 +4811,7 @@ fn prepare_app(
     let theme_errors = theme::install(
         &config.theme,
         config.options.borders.as_deref(),
-        // **既定は切**（2026-09-11、本人）。「無い人の方が多いと思うからね」──
+ // **既定は切**（本人）。「無い人の方が多いと思うからね」──
         // Nerd Font を持っていない端末で既定を入にすると、アイコンの桁に
         // 豆腐が並ぶ。窓版は書体を同梱しているので、この設定を読まない。
         config.options.nerd_fonts.unwrap_or(false),
@@ -5232,7 +5232,7 @@ fn run_loop<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()>
     loop {
         // **起動の表示は時計で出ています。** 塗り直しは入力・大きさの変化・
         // シェルの出力でしか起きないので、何も触らずにいると**6秒で消える
-        // はずの表示が、最初の打鍵まで画面に残り続けました**（2026-11-28、
+ // はずの表示が、最初の打鍵まで画面に残り続けました**（
         // 仮想環境の Windows で確認）。起動したばかりに見えるのではなく、
         // **固まっているように見えます。**
         let splash_now = app.is_starting_up();
@@ -5257,7 +5257,7 @@ fn run_loop<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()>
                 // **cian はサーバ相手に使うツール**なので、画面を消せないことが
                 // 終了の理由になってはいけない。消せなければ塗り直す。
                 //
-                // 2026-09-11、151 個の verb を一つずつ叩いていて `:redraw` で
+ // 151 個の verb を一つずつ叩いていて `:redraw` で
                 // 落ちた（`:refresh!` と `:image` も同じ道を通る）。
                 if let Err(e) = terminal.clear() {
                     app.message = Some(format!(

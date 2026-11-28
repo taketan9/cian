@@ -7,7 +7,7 @@ Electron 版の画面は全体が応答しなくなります。待ちに上限�
 3種類で、どれも要求の処理から呼びます（詳しくは `docs/sweep-plan.ja.md`）。
 
 このツールは窓を介しません。エンジンに要求を1件流し、**5秒で切って**何が返った
-かを見ます。5秒は本人が答えた上限です（2026-11-28）。
+かを見ます。5秒は本人が答えた上限です。
 
     python3 scripts/inject.py              全部
     python3 scripts/inject.py fifo zero    名前を指定して
@@ -59,7 +59,7 @@ WRONG_GONE = r"\bnot found\b|(?<!読み終わり)がありません|not an ordin
 def engine() -> Path:
     """測るエンジンを自分で建ててから返します（release 版）。
 
-    **建てずに「いちばん新しい実行ファイル」を選んでいました。** 2026-11-28、
+ **建てずに「いちばん新しい実行ファイル」を選んでいました。** 
     `viewer.rs` を直した直後に2回続けて、直す前のコードを測りました。ツールは
     「2.9 秒」と緑で答え続けていて、どちらも観測ではありませんでした。
     測るものは自分で建てます。
@@ -282,7 +282,7 @@ def cases(d: Path, port: int) -> list[dict]:
          "method": "viewpath", "params": {"path": str(d / "denied.txt")}},
         {"name": "huge", "what": "2GB の疎ファイルを読む",
          "method": "viewpath", "params": {"path": str(d / "huge.txt")}},
-        # **裏に回しました**（2026-11-28、本人の指示）。要求はすぐ返るので、
+ # **裏に回しました**（本人の指示）。要求はすぐ返るので、
         # ここで見るのは「返ったか」ではありません。計算している間もエンジンが
         # 他の要求に答えるか、そして本当に計算されたかの2つです。
         {"name": "huge-hash", "what": "2GB の疎ファイルのチェックサム",
@@ -294,7 +294,7 @@ def cases(d: Path, port: int) -> list[dict]:
          "method": "list", "params": {"pane": "left", "path": str(d / "many")}},
         {"name": "many-du", "what": "5万件の容量",
          "method": "du", "params": {"pane": "left"}, "cursor_on": "many"},
-        # **裏に回しました**（2026-11-28、本人の指示）。握手の上限は 20 秒
+ # **裏に回しました**（本人の指示）。握手の上限は 20 秒
         # （`cian-scp` の `HANDSHAKE`）で、それ自体は変わりません。変えたのは
         # 「その 20 秒のあいだ窓が止まるかどうか」です。要求はすぐ返り、
         # 結果は `connected` の知らせで届きます。

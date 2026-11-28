@@ -6,7 +6,7 @@
 「設定を直したのに効かない」は cian の最頻のバグで、renderer.js には
 その顛末が書いてある。*the window was ignoring seventeen of the twenty
 settings cian-tui reads — silently, which is the worst way to ignore a config*。
-17 個は直った。**そして 2026-09-06 に、同じものが3つ残っていた**
+17 個は直った。**そして 同じものが3つ残っていた**
 （`tab_width` `editor` `home`）。エンジンは送っていて、窓版は一度も読んで
 いなかった。
 

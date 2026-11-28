@@ -12,7 +12,7 @@ use ratatui::layout::{Position, Rect};
 /// reached the 「お知らせ」 dialog as `rename /長い/パス/a.txt -> /長い/パス/a.txtx`
 /// and nothing else. **Two paths and no verb of failure** — it reads like a
 /// report that the rename happened. The reason (`Permission denied`) was in
-/// the chain the whole time and never left it. Found on 2026-09-10, driving
+/// the chain the whole time and never left it. Found, driving
 /// the terminal build at a directory with the write bit off; the person on the
 /// other side of that dialog is being told a file operation failed and not
 /// told why, which on a managed Windows machine is the difference between
@@ -622,7 +622,7 @@ pub(crate) fn column_gap(line: &str) -> Option<(usize, usize)> {
 /// way puts the next field somewhere different on every row — which is the
 /// whole of what "the menu is ragged" means, and **it cannot be seen in an
 /// English screenshot**. That is how fourteen call sites went around this
-/// function without anyone noticing (2026-09-10); `scripts/widths.py` now
+/// function without anyone noticing; `scripts/widths.py` now
 /// counts them.
 ///
 /// Something already wider than `w` is returned unchanged rather than cut: a

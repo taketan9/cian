@@ -285,7 +285,7 @@ fn extract_tar(
         //
         // ここは「ディレクトリか否か」しか見ていなかったので、tar の中の
         // シンボリックリンクは**空のファイル**として展開されていた。行き先が
-        // 通知なしに失われ、展開したものを見ても気づけない（2026-10-30 に crmaine
+ // 通知なしに失われ、展開したものを見ても気づけない（crmaine
         // が見つけた）。
         //
         // **行き先が外へ出るリンクは作らない。** 作ること自体は書き込みでは
@@ -807,7 +807,7 @@ pub fn zip_modify(
         p.current = name.clone();
         (ctl.on_progress)(&p);
         // **The file is opened before its entry is started**, and a failure
-        // abandons the whole rewrite (2026-10-30). Started first, an unreadable
+ // abandons the whole rewrite. Started first, an unreadable
         // replacement left the member at zero bytes — and the original had
         // already been left out, so the archive was rewritten without it.
         let mut src_f = match fs::File::open(path) {
@@ -1142,7 +1142,7 @@ pub fn members_under<'a>(members: &'a [Member], prefix: &str) -> Vec<&'a Member>
 }
 
 
-/// One rule for both front ends (2026-10-30): the window extracted straight
+/// One rule for both front ends: the window extracted straight
 /// into the current folder and overwrote what was there with the same name.
 ///
 /// The base name of an archive without its extension, handling the two-part
@@ -1182,7 +1182,7 @@ pub fn unique_dir(parent: &Path, stem: &str) -> PathBuf {
 /// A zip made by Explorer on a Japanese Windows writes names in CP932 and does
 /// not set the UTF-8 flag, so the zip crate reads them as CP437:
 /// `日本語.txt` arrived as `ô·û{îΩ.txt` — listed, extracted and matched by that
-/// name (2026-10-30). Valid UTF-8 is taken as it is (that covers every name
+/// name. Valid UTF-8 is taken as it is (that covers every name
 /// with the flag set, and plain ASCII); otherwise a clean CP932 decode wins;
 /// otherwise the zip crate's reading stands. One function, because the name is
 /// also the key a member is found by when extracting or rewriting.
@@ -1220,7 +1220,7 @@ mod tests {
 
     /// tar の中のリンクは、リンクとして展開される。
     ///
-    /// **空のファイルになっていた**（2026-10-30）。ここは「ディレクトリか
+ /// **空のファイルになっていた**。ここは「ディレクトリか
     /// 否か」しか見ておらず、中身の無いエントリは中身の無いファイルとして
     /// 置かれ、行き先は通知なしに失われていた。展開したものを見ても気づけない形
     /// なので、**行き先まで読んで**確かめる。

@@ -187,7 +187,7 @@ pub fn copy_many(
             continue;
         }
         let mut failed = false;
-        // **A folder that cannot be read is an error, not nothing** (2026-10-30).
+ // **A folder that cannot be read is an error, not nothing**
         // It was skipped and the copy reported success — and a move, which
         // removes the source after a clean copy, then deleted what it had not
         // copied. AVD's ACLs make this an everyday shape.
@@ -224,7 +224,7 @@ pub fn copy_many(
         if !failed && !ctl.stopped() {
             for rel in dirs_deepest_first(src) {
                 // Empty folders are part of the tree too; nothing was written
-                // inside them, so nothing made them (2026-10-30).
+ // inside them, so nothing made them.
                 let _ = fs::create_dir_all(root.join(&rel));
                 crate::ops::copy_times(&src.join(&rel), &root.join(&rel));
             }
@@ -540,7 +540,7 @@ mod tests {
 #[cfg(test)]
 mod placing {
     //! Two panes on one folder, and a folder moved into itself: what `c` and
-    //! `m` used to turn into a zero-byte file and a deletion (2026-10-30).
+ //! `m` used to turn into a zero-byte file and a deletion.
     use super::*;
     use crate::ops::Conflict;
 

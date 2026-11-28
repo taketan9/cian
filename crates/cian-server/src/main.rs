@@ -452,7 +452,7 @@ impl Session {
     ///
     /// **比べる二つは、どちらも手元のものとして読んでいる。** サーバに繋いだ
     /// ペインの道はサーバの中の道で、手元には無い。読もうとして
-    /// `stat /opt/…` が赤く出るだけだった（crmaine の紹介動画、2026-09-23）。
+ /// `stat /opt/…` が赤く出るだけだった（crmaine の紹介動画）。
     /// 落としてから比べる道はまだ無いので、**何をすればいいかを言って断る**。
     /// 比べる側のファイルを、手元の道にして返す。
     ///
@@ -510,7 +510,7 @@ impl Session {
         Ok(Ok(at))
     }
 
-    /// 落とした複製を片付ける。**閉じたら消す**（本人、2026-09-23）。保存せずに
+ /// 落とした複製を片付ける。**閉じたら消す**（本人）。保存せずに
     /// 閉じたなら複製ごと捨てる。大きさに関係なく残さない。
     fn drop_fetched(&mut self) {
         for at in self.fetched.keys() {
@@ -673,7 +673,7 @@ impl Session {
     ///
     /// 書き込みはいまの行の後ろに足すので、打ちかけの字が残っていればその後ろに
     /// 繋がる。`clear` と打ったまま「右クリック ▸ SSH接続」を選ぶと
-    /// `clearssh user@host` が走った（2026-11-27、本人が会社で。本物の pty で
+ /// `clearssh user@host` が走った（本人が会社で。本物の pty で
     /// 再現した）。**コマンドを打ち込む道は全部ここを通す。** 貼り付けと生の
     /// バイト（`shellinput`）は通さない。あれは行を置き換える話ではない。
     fn write_command(&mut self, line: &str) -> anyhow::Result<()> {
@@ -1314,7 +1314,7 @@ impl Session {
             }
             // Write the open file back, in the encoding it arrived in.
             "save" => {
-                // **先頭しか読んでいないものは書かない**（2026-10-30）。窓版は編集させて
+ // **先頭しか読んでいないものは書かない**。窓版は編集させて
                 // いたので、6MB のログを1行直して保存すると、後ろの 2MB が消えました。
                 // 端末版は前から断っています
                 if self.open.is_none() {
@@ -1451,7 +1451,7 @@ impl Session {
                 Ok(serde_json::json!({ "changed": paths.len(), "on": on }))
             }
             // `:touch` with no name: the clock on what is selected, moved to
-            // now (2026-09-20). Making a file is the `create` op with
+ // now. Making a file is the `create` op with
             // `touch: true`, the other half of the same verb — which half you
             // get depends on whether a name was typed, as in `touch(1)`.
             "touchnow" => {
@@ -1751,7 +1751,7 @@ impl Session {
                 // 時点で `b` がまだ在るので断られた。断るのは正しい（以前は
                 // 通知なしに上書きして片方が消えていた）が、一括では巡回を解く道が
                 // 要る。端末版は前から二段でやっていて、窓版だけ素朴な繰り返し
-                // だった（2026-10-30）。`ops::rename_batch` に出して両方から呼ぶ。
+ // だった。`ops::rename_batch` に出して両方から呼ぶ。
                 let mut by_dir: std::collections::BTreeMap<std::path::PathBuf, Vec<(String, String)>> =
                     Default::default();
                 for row in &rows {
@@ -1866,7 +1866,7 @@ impl Session {
                 };
                 // **The whole archive goes into a new folder**, as the terminal
                 // front end does: into the current folder, a `README.md` in the
-                // archive silently overwrote the one already there (2026-10-30).
+ // archive silently overwrote the one already there.
                 let into = if members.is_empty() {
                     cian_core::archive::unique_dir(&cwd, &cian_core::archive::archive_stem(&name))
                 } else {
@@ -2382,7 +2382,7 @@ impl Session {
                 }
                 // **大きさの上限では捕まりません。** 名前付きパイプも
                 // `/dev/zero` も「0 バイト」と答えるので上限を素通りし、
-                // `fs::read` が返らなくなります（2026-11-28、所見 S13・S14）。
+ // `fs::read` が返らなくなります（所見 S13・S14）。
                 if let Some(what) = cian_core::attrs::special(&path) {
                     return Err(special_refusal(&path, what));
                 }
@@ -3433,7 +3433,7 @@ impl Session {
                 // **書けなかったら、そう言う。** 通知なしに捨てていたので、
                 // 「配色を選んでも次の起動で戻る」を実機で出したとき、
                 // 書けていないのか読めていないのかが分からなかった
-                // （2026-09-14）。`ask()` は失敗をそのまま状態行に出す。
+ // `ask()` は失敗をそのまま状態行に出す。
                 let where_ = cian_lua::state_set(key, value).map_err(anyhow::Error::msg)?;
                 Ok(serde_json::json!({
                     "key": key, "value": value, "wrote": where_.display().to_string(),
@@ -4087,7 +4087,7 @@ impl Session {
             // ---- 設定画面 ----
             //
             // **正は `init.lua` ひとつ。** 画面はそれを読んで並べ、保存も
-            // そこへ書く（2026-09-11、本人の判断）。設定ファイルを増やせば
+ // そこへ書く（本人の判断）。設定ファイルを増やせば
             // 「どちらが勝つか」が生まれ、cian で最頻のバグ（設定を直したのに
             // 効かない）に新しい水源を足すことになる。
             //
@@ -4527,7 +4527,7 @@ impl Session {
             })),
             // What `:log` shows: "what is this build and where does it read
             // from", and turning the diagnostic log on and off without a
-            // restart (2026-09-20). The window used to need three commands to
+ // restart. The window used to need three commands to
             // ask this, and none of them could start a log at all.
             //
             // **Named `diag`, not `log`** — the op called `log` above is the
@@ -5131,7 +5131,7 @@ impl Session {
                 let path = std::path::PathBuf::from(arg(req, "path"));
                 // **「ありません」は誤りでした。** 名前付きパイプも `/dev/zero` も
                 // 実在します。読むと返らないだけで、消えているわけではない
-                // （2026-11-28、所見 S5・S6）。何であるかを言います。
+ // （所見 S5・S6）。何であるかを言います。
                 if let Some(what) = cian_core::attrs::special(&path) {
                     return Err(special_refusal(&path, what));
                 }

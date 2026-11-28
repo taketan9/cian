@@ -93,7 +93,7 @@ impl App {
     /// Open the command palette (`C` / `:palette`).
     pub(crate) fn start_command_palette(&mut self) {
         let ja = self.lang == Lang::Ja;
-        // **使うときだけ生えてくる**（2026-09-20）。`cian.ai{}` を書いていない
+ // **使うときだけ生えてくる**。`cian.ai{}` を書いていない
         // 機械では、この一覧の先頭に AI が6つ並んでいた。いちばんよく開く
         // 窓の、いちばん上に、その機械では何もできないものが。打てば今までどおり
         // 「未設定です」と答えるので、道は塞いでいない。

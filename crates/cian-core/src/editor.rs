@@ -4,7 +4,7 @@
 //! `cian.set_option("editor", …)` since it had one; the window's `:edit` asked
 //! the engine, and the engine read only `$VISUAL` / `$EDITOR` — so the same
 //! init.lua opened `code` in the terminal and `vi` in the window, silently.
-//! Found on 2026-09-06 by `scripts/configcover.py`, which counts the settings
+//! Found by `scripts/configcover.py`, which counts the settings
 //! the engine sends that nobody acts on.
 //!
 //! The decision is here rather than in either front end for the usual reason:
