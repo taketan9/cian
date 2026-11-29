@@ -611,8 +611,35 @@ DICT_SPANS = (
 )
 
 
+# **規則そのものを書いた行は、規則の対象外である。** 使わない言葉を挙げるには、
+# その言葉を書くしかない。囲む目印は下の2つの値で、Markdown では HTML のコメント
+# として書く。**この説明の中に目印の字を書いてはいけない。** 書くと、そこから
+# 免除が始まってファイルの残りが読まれなくなる。
+RULE_FROM = "規則の本文（この検査の対象外）"
+RULE_TO = "規則の本文（ここまで）"
+
+
+def without_rule_text(text: str) -> str:
+    """目印で囲んだ範囲を落とす。行数は保つ。"""
+    if RULE_FROM not in text:
+        return text
+    out, inside = [], False
+    for line in text.splitlines():
+        if RULE_FROM in line and "RULE_FROM" not in line:
+            inside = True; out.append(""); continue
+        if RULE_TO in line and "RULE_TO" not in line:
+            inside = False; out.append(""); continue
+        out.append("" if inside else line)
+    return "\n".join(out)
+
+
 def without_dictionary(rel: str, text: str) -> str:
-    """`kotoba.py` から辞書の範囲だけを落とす。ほかのファイルはそのまま返す。"""
+    """検査の対象から外す範囲を落とす。
+
+    外すのは2つである。どのファイルでも、目印で囲んだ規則の本文を落とす。
+    `kotoba.py` では、それに加えて辞書と正規表現の範囲を落とす。
+    """
+    text = without_rule_text(text)
     if not rel.endswith("scripts/kotoba.py"):
         return text
     for begin, end in DICT_SPANS:
@@ -700,6 +727,7 @@ PROSE_OK = (
     "~ ──",            # 記録ファイルの検査の正規表現（文ではなく探す形）
     "command line in vim style",  # キー一覧の中の罫線
     "identical lines",  # 差分で省いた行の印
+    "で文をつながない",  # 規則そのものを書いている行（字を挙げないと規則が読めない）
 )
 
 # 1,473 件を 0 にした。**増えた日に失敗する。** 文ではないものは `PROSE_OK` に
