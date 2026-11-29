@@ -839,6 +839,50 @@ def polite_comments():
     return out
 
 
+# ── 項目⑨ エンジンが返す断り文 ────────────────────────────────────
+#
+# **エンジンの断り文は、そのまま画面に出る。** 窓版は返事の `error` を状態行に
+# 出し、端末版も同じ文を出す。①は `tr()` と `self.message` だけを見ていたため、
+# `anyhow::bail!` で書いた文は一度も数えていなかった。
+#
+# **`cian-core` は英語のままでよい。** core は画面を持たない純ロジックで、
+# 「何が起きたかは core が知っていて、どう言うかは画面が決める」境目がそこに
+# ある（`cian_core::ops::Refused` がその形である）。ただし**増えてはいけない**
+# ので、いまの数を天井に書く。
+#
+# `cian-core` 以外（エンジン・SFTP・pty・端末版）は、利用者が読む文なので
+# 日本語で書く。天井は 0 である。
+ENG_BAIL = re.compile(r'\b(?:anyhow::)?(?:bail!|anyhow!)\s*\(\s*"((?:[^"\\]|\\.)*)"')
+ENG_WORDS = re.compile(r"[A-Za-z]{3,}\s+[A-Za-z]{2,}")
+
+CORE_BAIL_CEILING = 29
+OTHER_BAIL_CEILING = 0
+
+
+def engine_refusals():
+    """エンジンが返す断り文のうち、日本語で言えないもの。試験の中は見ない。"""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("deadline", ROOT / "scripts" / "deadline.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    core, other = [], []
+    for rel in tracked_text_files():
+        if not (rel.startswith("crates/") and rel.endswith(".rs")):
+            continue
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        for n, line in mod.alive(text):
+            if line.lstrip().startswith(("//", "///", "//!")):
+                continue
+            for m in ENG_BAIL.finditer(line):
+                lit = m.group(1)
+                if len(lit) < 6 or JA.search(lit) or not ENG_WORDS.search(lit):
+                    continue
+                row = (rel, n, lit)
+                (core if rel.startswith("crates/cian-core/") else other).append(row)
+    return core, other
+
+
 def show(rows, listing, limit=20):
     for r in rows if listing else rows[:limit]:
         print(f"    {r[0]}:{r[1]}")
@@ -972,6 +1016,23 @@ def main() -> int:
             print(f"      {line[:80]}")
     if len(polite) > POLITE_CEILING:
         bad.append(f"⑧ コメントの敬体が {len(polite)} 件に増えました（天井 {POLITE_CEILING}）")
+
+    core_bail, other_bail = engine_refusals()
+    print(f"\n  ⑨ エンジンが返す断り文     cian-core {len(core_bail)} 件"
+          f"（天井 {CORE_BAIL_CEILING}）  それ以外 {len(other_bail)} 件"
+          f"（天井 {OTHER_BAIL_CEILING}）")
+    print("     返事の error は状態行にそのまま出る。core は英語のままでよい")
+    if other_bail:
+        for rel, n, lit in other_bail:
+            print(f"    {rel}:{n}")
+            print(f"      {lit[:80]}")
+    if listing:
+        for rel, n, lit in core_bail:
+            print(f"    （core）{rel}:{n}  {lit[:70]}")
+    if len(core_bail) > CORE_BAIL_CEILING:
+        bad.append(f"⑨ cian-core が {len(core_bail)} 件に増えました（天井 {CORE_BAIL_CEILING}）")
+    if len(other_bail) > OTHER_BAIL_CEILING:
+        bad.append(f"⑨ core 以外が {len(other_bail)} 件あります（天井 {OTHER_BAIL_CEILING}）")
 
     print()
     print("=" * 72)

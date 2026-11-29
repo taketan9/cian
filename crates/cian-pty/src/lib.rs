@@ -228,7 +228,7 @@ impl PtySession {
         let argv = split_command(shell);
         let (program, args) = argv
             .split_first()
-            .ok_or_else(|| anyhow::anyhow!("no shell configured"))?;
+            .ok_or_else(|| anyhow::anyhow!("シェルが設定されていません"))?;
         let mut cmd = CommandBuilder::new(program);
         for arg in args {
             cmd.arg(arg);

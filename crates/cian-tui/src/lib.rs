@@ -2890,7 +2890,7 @@ impl App {
             let (l, r) = std::thread::scope(|s| {
                 let h = s.spawn(|| Pane::new(right));
                 let l = Pane::new(left);
-                (l, h.join().unwrap_or_else(|_| Err(anyhow::anyhow!("pane thread panicked"))))
+                (l, h.join().unwrap_or_else(|_| Err(anyhow::anyhow!("ペインの処理が異常終了しました"))))
             });
             (l?, r?)
         };

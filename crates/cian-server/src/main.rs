@@ -618,7 +618,7 @@ impl Session {
         let pane = match which {
             "left" => self.left.get(),
             "right" => self.right.get(),
-            other => anyhow::bail!("no such pane: {other}"),
+            other => anyhow::bail!("そのペインはありません: {other}"),
         };
         let marked: Vec<_> = pane
             .entries
@@ -775,7 +775,7 @@ impl Session {
         match which {
             "left" => Ok(&mut self.left),
             "right" => Ok(&mut self.right),
-            other => Err(anyhow::anyhow!("no such pane: {other}")),
+            other => Err(anyhow::anyhow!("そのペインはありません: {other}")),
         }
     }
 
@@ -900,7 +900,7 @@ impl Session {
                                 cian_core::sharepoint::hint()
                             );
                         }
-                        anyhow::bail!("not a directory: {}", p.display());
+                        anyhow::bail!("{} はディレクトリではありません", p.display());
                     }
                     // `go_to`, not `Pane::new` — see its doc comment. Building
                     // a fresh pane here discarded the history, the marks, the
@@ -1027,7 +1027,7 @@ impl Session {
                 let named = paths_of(req);
                 let paths = if named.is_empty() { self.targets(&which)? } else { named };
                 if paths.is_empty() {
-                    anyhow::bail!("nothing to operate on");
+                    anyhow::bail!("対象がありません");
                 }
                 // **Does this cross the local/remote boundary?** A remote
                 // pane's `cwd` still points at the directory it walked in
@@ -6221,7 +6221,7 @@ impl Session {
                 let op = req.params["op"].as_u64().unwrap_or(0);
                 Ok(serde_json::json!({ "stopping": self.jobs.cancel(op) }))
             }
-            other => Err(anyhow::anyhow!("no such method: {other}")),
+            other => Err(anyhow::anyhow!("その要求は受け付けていません: {other}")),
         }
     }
 }

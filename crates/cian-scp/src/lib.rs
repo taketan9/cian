@@ -324,7 +324,7 @@ pub fn plan_upload(src: &Path, dest_dir: &str) -> Result<Plan> {
     let name = src
         .file_name()
         .and_then(|n| n.to_str())
-        .ok_or_else(|| anyhow!("{}: unusable name", src.display()))?;
+        .ok_or_else(|| anyhow!("{} は名前に使えない字を含んでいます", src.display()))?;
     let meta = std::fs::symlink_metadata(src)
         .with_context(|| format!("read {}", src.display()))?;
     if meta.file_type().is_symlink() {
@@ -376,7 +376,7 @@ pub fn plan_download(target: &Target, src: &str, dest_dir: &Path) -> Result<Plan
     let mut plan = Plan::default();
     let name = src.rsplit('/').next().unwrap_or(src).to_string();
     if name.is_empty() {
-        return Err(anyhow!("{src}: unusable name"));
+        return Err(anyhow!("{src} は名前に使えない字を含んでいます"));
     }
     // Is it a directory at all? `list_dir` on a file fails, and that failure is
     // the answer rather than an error to report.
@@ -478,7 +478,7 @@ pub fn make_file(target: &Target, path: &str) -> Result<()> {
         let sftp = open_sftp(&handle).await.context("SFTP subsystem unavailable")?;
         let r = async {
             if sftp.metadata(path).await.is_ok() {
-                anyhow::bail!("{path} already exists");
+                anyhow::bail!("{path} はすでにあります");
             }
             sftp.create(path).await.with_context(|| format!("touch {path}"))?;
             Ok(())
@@ -765,7 +765,7 @@ async fn read_ack<S: AsyncReadExt + Unpin>(stream: &mut S) -> Result<()> {
         0 => Ok(()),
         code => {
             let msg = read_line(stream).await.unwrap_or_default();
-            Err(anyhow!("scp remote {}: {}", if code == 1 { "warning" } else { "error" }, msg.trim()))
+            Err(anyhow!("向こうの scp が{}を返しました: {}", if code == 1 { "警告" } else { "エラー" }, msg.trim()))
         }
     }
 }
@@ -920,8 +920,8 @@ where
                 stream.write_all(&[0u8]).await.ok(); // ack mtime line, keep going
                 stream.flush().await.ok();
             }
-            Some(1) | Some(2) => return Err(anyhow!("scp remote: {}", l[1..].trim())),
-            _ => return Err(anyhow!("unexpected scp reply: {:?}", l)),
+            Some(1) | Some(2) => return Err(anyhow!("向こうの scp がエラーを返しました: {}", l[1..].trim())),
+            _ => return Err(anyhow!("scp の返事が読めません: {:?}", l)),
         }
     };
     // C<mode> <size> <name>
@@ -942,7 +942,7 @@ where
         let want = ((total - done) as usize).min(buf.len());
         let n = stream.read(&mut buf[..want]).await.context("read remote bytes")?;
         if n == 0 {
-            return Err(anyhow!("scp: connection closed mid-file"));
+            return Err(anyhow!("ファイルの途中で接続が切れました"));
         }
         dst.write_all(&buf[..n]).await.context("write local")?;
         done += n as u64;
@@ -1044,7 +1044,7 @@ async fn connect_now(target: &Target) -> Result<client::Handle<BlindClient>> {
     {
         AuthResult::Success => {}
         AuthResult::Failure { .. } => {
-            return Err(anyhow!("authentication failed (wrong password?)"))
+            return Err(anyhow!("認証できませんでした（パスワードが違う可能性があります）"))
         }
     }
     Ok(handle)
