@@ -198,7 +198,7 @@ pub fn extract(
 /// Stream a tarball (optionally gunzipped), writing the wanted members. Tar is
 /// sequential, so this walks the whole archive once, skipping over anything not
 /// requested. A first header-only pass gives the progress bar its totals.
-/// シンボリックリンクを作る。**OS の違いはここだけ。**
+/// シンボリックリンクを作る。**OS の違いはここだけである。**
 ///
 /// Windows の `symlink_file` は既定の権限では失敗する（開発者モードか管理者が
 /// 要る）。失敗を文字にして返し、呼ぶ側が報告へ載せる。通知なしに空のファイルを
@@ -318,7 +318,7 @@ fn extract_tar(
             let made = if kind.is_symlink() {
                 link_to(&to, &target)
             } else {
-                // 固いリンクの行き先は、同じ書庫の中の**すでに展開した**もの。
+                // 固いリンクの行き先は、同じ書庫の中の**すでに展開した**ものである。
                 fs::hard_link(dest.join(&to), &target).map_err(|e| e.to_string())
             };
             match made {

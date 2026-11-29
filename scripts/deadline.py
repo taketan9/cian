@@ -46,15 +46,15 @@ CRATES = ROOT / "crates"
 # ここに出てくるものは**すべて上限がない**。
 WAITS = re.compile(r"\.(output|status|wait|wait_with_output)\(\)")
 
-# 読む前に種類を見てほしいところ：利用者が名前を言ったものを開く道。
+# 読む前に種類を見てほしいところ：利用者が名前を言ったものを開く道である。
 OPENS = re.compile(r"(fs::read_to_string\(|fs::read\(|File::open\()")
 
-# 上限が無くてよいもの。**理由を書く。** 書けないものは天井の側に残す。
+# 上限が無くてよいものである。**理由を書く。** 書けないものは天井の側に残す。
 #
 # 鍵は「ファイル:関数名」である。行番号にしないのは、1行足すたびに一覧が
 # 誤った記述になるためである。
 WAIT_OK = {
-    # 利用者がその場にいて、終わるまで待つのが仕事のもの。
+    # 利用者がその場にいて、終わるまで待つのが仕事のものである。
     "crates/cian-tui/src/lib.rs:suspend_and_edit":
         "外部エディタ。利用者がそれを閉じるまで待つのが正しい動き",
     "crates/cian-core/src/elevate.rs:run_elevated":
@@ -62,13 +62,13 @@ WAIT_OK = {
     # ビルドの中。走るのは cargo の中で、窓はまだ無い。
     "crates/cian-tui/build.rs:main": "ビルド時。窓はまだ存在しない",
     "crates/cian-server/build.rs:main": "ビルド時。窓はまだ存在しない",
-    # 自分で上限を持っているもの。
+    # 自分で上限を持っているものである。
     "crates/cian-core/src/proc.rs:output_within": "これが上限そのもの",
     "crates/cian-core/src/proc.rs:shell_filter":
         "`:%!cmd` の実装。利用者が自分で打った1本で、終わるまでが仕事",
 }
 
-# 読む前の種類判定が要らないもの。**設定や自分の資材**で、利用者が名前を
+# 読む前の種類判定が要らないものである。**設定や自分の資材**で、利用者が名前を
 # 言ったものではない。
 OPEN_OK_FILES = {
     "crates/cian-lua/src/lib.rs",
@@ -80,11 +80,11 @@ OPEN_OK_FILES = {
     "crates/cian-server/build.rs",
 }
 
-# いまの数。**増やさないための天井**である。
+# いまの数である。**増やさないための天井**である。
 WAIT_CEILING = 23
 OPEN_CEILING = 49
 
-# 取りこぼし防止の下限。
+# 取りこぼし防止の下限である。
 LEAST_FILES = 80
 LEAST_WAITS = 25
 LEAST_OPENS = 40

@@ -980,7 +980,7 @@ impl App {
         true
     }
 
-    /// 取り寄せが終わったら差分を開く。`poll_remote_view` と同じ形。
+    /// 取り寄せが終わったら差分を開く。`poll_remote_view` と同じ形である。
     pub(crate) fn poll_remote_diff(&mut self) -> bool {
         let Some(rd) = &self.remote_diff else { return false };
         match rd.rx.try_recv() {

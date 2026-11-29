@@ -35,7 +35,7 @@ GUI = ROOT / "gui" / "renderer.js"
 PALETTE = ROOT / "crates" / "cian-tui" / "src" / "palette.rs"
 VIEWER = ROOT / "crates" / "cian-tui" / "src" / "viewer.rs"
 
-# ②③の天井。** 0 になった**（依頼221）：窓版で打てる43語が
+# ②③の天井である。** 0 になった**（依頼221）：窓版で打てる43語が
 # 端末版で打てなかったのを、一覧の `:` からビューアへ回す・機能はあるのに名前が
 # 無かったものに名前を付ける・本当に窓版だけのものは理由を言う、の3つで潰した。
 # 0 を割るには、どちらかにしか無い名前を足すことになる。
@@ -121,7 +121,7 @@ def main() -> int:
     tui_of = {n: arm for arm in tui for n in arm}
     gui_of = {n: arm for arm in gui for n in arm}
 
-    # ① 本名の食い違い。両前端が知っている名前を手がかりに機能を突き合わせ、
+    # ① 本名の食い違いである。両前端が知っている名前を手がかりに機能を突き合わせ、
     #    その機能の「先頭の名前」が違うものを出す。
     primary_clash = []
     seen = set()

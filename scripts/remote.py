@@ -292,7 +292,7 @@ def main():
     server = Server(home)
     server.start()
 
-    # `init.lua` から引いた接続：窓の `:remote` が使う道。手で打つ形
+    # `init.lua` から引いた接続：窓の `:remote` が使う道である。手で打つ形
     # （`host=`/`key=` をそのまま渡す）だけを通していたので、**設定に鍵を書いた
     # ユーザ**という一番普通の形が一度も走っていなかった。
     who = os.environ.get("USER") or os.environ.get("LOGNAME")
@@ -376,7 +376,7 @@ def main():
         users = hosts[0]["users"]
         check("鍵のユーザは「入る物がある」", [u["stored"] for u in users], [True, True, False])
         check("鍵と保存パスワードを取り違えない", [u["keyed"] for u in users], [True, True, False])
-        # パスワードを **渡さずに** 繋ぐ。窓は欄を出さないので、これが窓の送る形。
+        # パスワードを **渡さずに** 繋ぐ。窓は欄を出さないので、これが窓の送る形である。
         # **`r` を潰さないこと**：上の接続の返事を後の検査がまだ読んでいる。
         keyed = e.connect(pane="right", preset_host=0, preset_user=0, path=root)
         check("パスワード無しで繋がる", keyed.get("need_password"), None)

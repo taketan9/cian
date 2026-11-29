@@ -36,7 +36,7 @@
 
 use crate::config_read_path;
 
-/// `cian.set_option("name", …)` の行を探すときの、1行ぶんの見立て。
+/// `cian.set_option("name", …)` の行を探すときの、1行ぶんの見立てである。
 #[derive(Debug, PartialEq)]
 struct Seen {
     /// 何行目か（0 始まり）。
@@ -195,7 +195,7 @@ pub fn get_option_in(text: &str, name: &str) -> Option<String> {
     Some(value.trim().to_string())
 }
 
-/// ブロックの中に**実際に書いてある**値。無ければ `None`。
+/// ブロックの中に**実際に書いてある**値である。無ければ `None`。
 pub fn get_field_in(text: &str, call: &str, key: &str) -> Option<String> {
     let lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
     let (from, to) = live_block(&lines, call)?;
@@ -269,7 +269,7 @@ pub fn set_field_in(text: &str, call: &str, key: &str, value: Option<&str>) -> S
     s
 }
 
-/// 有効な（コメントアウトされていない）`cian.<call> {` の行範囲。
+/// 有効な（コメントアウトされていない）`cian.<call> {` の行範囲である。
 ///
 /// 同じ呼び出しが何度も有効なら**最後のもの**。Lua は上から実行するので、
 /// あとの呼び出しが前のものを上書きする。
@@ -597,7 +597,7 @@ cian.set_option(\"shell\", \"/bin/zsh\")
         assert_eq!(out, "cian.set_option(\"preview_skip\", { \"bak\", \"dmp\" })\n");
     }
 
-    /// **改行は元のまま。** `\\r\\n` のファイルを `\\n` にすると、git が全行を
+    /// **改行は元のままである。** `\\r\\n` のファイルを `\\n` にすると、git が全行を
     /// 変更として出す。会社の Windows で使うものなので、通知なしに揃えない。
     #[test]
     fn crlf_stays_crlf() {
@@ -827,7 +827,7 @@ cian.ai {
             .join("examples/init.lua");
         let before = std::fs::read_to_string(&path).expect("the sample init.lua");
         // 数ではなく**中身**で見る。数だけだと、1行消えて1行増えたときに
-        // 釣り合って通る。cian の検査が何も報告しない形。
+        // 釣り合って通る。cian の検査が何も報告しない形である。
         let prose = |s: &str| -> Vec<String> {
             s.lines()
                 .map(|l| l.trim().to_string())
@@ -854,7 +854,7 @@ cian.ai {
         for line in &a {
             assert!(b.contains(line), "説明が消えた: {line}");
         }
-        // 増えたのは、設定画面が書いたセクションの見出しだけ。
+        // 増えたのは、設定画面が書いたセクションの見出しだけである。
         let added: Vec<_> = b.iter().filter(|l| !a.contains(l)).collect();
         assert_eq!(added, vec![&ADDED_HEAD.to_string()], "見出し以外を足さない");
         // 中身も減らない。

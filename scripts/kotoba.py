@@ -84,7 +84,7 @@ JS = ROOT / "gui" / "renderer.js"
 LUA = ROOT / "crates" / "cian-lua" / "src"
 LUA_FILES = ("settings_schema.rs", "settings_keymap.rs")
 # 窓版が画面に出す断りの言葉の**半分はエンジンが書いている。** `say()` に
-# そのまま流れるので、これもユーザが読む画面。`zip へはコピー（追加）のみ`
+# そのまま流れるので、これもユーザが読む画面である。`zip へはコピー（追加）のみ`
 # は端末版と窓版の両方で直したのに、ここに三つ目のコピーが残っていた
 # **入口は `bail!` / `anyhow!` / `format!` の三つだけ**にして、
 # 検査の中の文字列は入れない。
@@ -124,7 +124,7 @@ DASH_CEILING_RS = 0        # 端末版。`tr()` の両方の言葉ぶんを数�
 DASH_CEILING_JS = 0        # 窓版
 # 156 → 155。`vim（既定）／ メモ帳。…` を `notepad / vim` に
 #   書き直したときにダッシュが1本減った。**直したら天井も下げる**
-# 硬い言い方。**ここは 0 を目指す。** 数が少なく、直し方が一つに決まる。
+# 硬い言い方である。**ここは 0 を目指す。** 数が少なく、直し方が一つに決まる。
 STIFF_CEILING = 0
 
 
@@ -161,7 +161,7 @@ def balanced(text: str, i: int, oc: str, cc: str) -> int:
 # もう片方が何も報告しない。定義はここ1つ:
 #
 #   * `tr(…)` の引数（両前端。端末版の固定文言はすべてここを通る）
-#   * `entry(…)` の引数（`?` のキー一覧。**ここは `tr()` を通らない。**
+#   * `entry(…)` の引数（`?` のキー一覧である。**ここは `tr()` を通らない。**
 #     `tr()` を通らないので、ダッシュでつないだ一文が 21 行残っていた）
 #   * `self.message = Some(…)` / `Popup::Notice { lines: […] }`（端末版）
 #   * `say(…)`（窓版）
@@ -241,7 +241,7 @@ def _msg_spans(text):
             start = m.end() - 1
             spans.append((start, balanced(text, start, "(", ")")))
         else:
-            # `lines:` の**すぐ次**が `[` のときだけ。離れた `[` を拾うと、
+            # `lines:` の**すぐ次**が `[` のときだけである。離れた `[` を拾うと、
             # 無関係な行のリテラルまで一つの報せとして数える。`lines:` に
             # 関数の戻り値を渡す形（`crate::util::why(&e)`）に変えた日、
             # 3件そうやって増えた。
@@ -310,10 +310,10 @@ def english_only_js():
 
 # ── 項目② ダッシュでつないだ一文 ────────────────────────────────────────
 #
-# 前後に空白のあるダッシュだけを見る。`read-only` の `-` や `→` は別の話。
+# 前後に空白のあるダッシュだけを見る。`read-only` の `-` や `→` は別の話である。
 DASH = re.compile(r"[ 　](?:──|—|―)[ 　]")
 
-# **ダッシュが区切りとして正しいもの。理由が要る。**
+# **ダッシュが区切りとして正しいものである。理由が要る。**
 WAIVED = {
     # タイトルの中の区切り。二つの文ではなく、一つの名前と、その状態。
     " コミットメッセージ生成 — 編集中 ",
@@ -372,7 +372,7 @@ STIFF = {
     "窓の見た目": "ウィンドウの見た目",
     "窓版": "ウィンドウ版",
  # ひと通り。**読めるが、その人が声に出して言わない言い方**が
-    # 出どころで、上の一字漢語と同じ癖。直した先を鍵にして、戻ったら失敗させる。
+    # 出どころで、上の一字漢語と同じ癖である。直した先を鍵にして、戻ったら失敗させる。
     "この機械": "このパソコン",
     "この端末を経由": "このパソコンを経由",   # 「端末」そのものは cian の言葉
     "見捨て": "強制終了",
@@ -424,7 +424,7 @@ STIFF = {
     #
     # **`無題` と `鳴ります` は入れない**（残すと決まっている）。
     # `無題` はふつうの日本語アプリがそう書く（Word も macOS もそう）。
-    # `鳴ります` は本物のベルの話で、鳴るのが仕事。
+    # `鳴ります` は本物のベルの話で、鳴るのが仕事である。
     #
     # **註とコミット文は掃かない**（そう決まっている）。`形`・`黙`・
     # `基準` はユーザの目に触れないので、そのままでよい。揃えると
@@ -589,7 +589,7 @@ COINED = {
     "方がまし": "事実で理由を書く",
 }
 
-# 指摘しないもの。**消すのではなく、なぜ指摘しないのかを残す。**
+# 指摘しないものである。**消すのではなく、なぜ指摘しないのかを残す。**
 COINED_OK = {
     "docs/kotoba-rewrite.ja.md": "言い換えの記録である",
 }
@@ -605,7 +605,7 @@ COINED_OK = {
 DICT_SPANS = (
     ("COINED = {", "COINED_FILES = ("),
     ("STIFF = {", "def doc_words"),
-    # ②と⑥が探す正規表現そのもの。ダッシュの字を持っていなければ探せない。
+    # ②と⑥が探す正規表現そのものである。ダッシュの字を持っていなければ探せない。
     ("DASH = re.compile", "WAIVED = {"),
     ("PROSE_JOIN = re.compile", "def prose_dashes"),
 )
@@ -727,7 +727,7 @@ PROSE_JOIN = re.compile(r"(?<![──])[──]{2}(?![──])")
 PROSE_DECO = re.compile(r"[──]{7,}")
 PROSE_BANNER = re.compile(r"^\s*(?://+!?|///|#|--|\*|<!--)\s*[──]{2}\s")
 PROSE_DATA = re.compile(r'(?:format!\(|== )"[^"]*[──]{2}|"\s*[──]{2}')
-# 文ではないもの。**理由を書いて外す。**
+# 文ではないものである。**理由を書いて外す。**
 PROSE_OK = (
     "──▶",            # mermaid の矢印そのもの
     "──label",         # 同じ矢印の書式の説明
@@ -770,7 +770,7 @@ def prose_dashes():
 # ように、**日付そのものが仕様である**ものは残す。
 DATE_IN_SRC = re.compile(r"20\d\d-\d\d-\d\d")
 DATE_SRC_FILES = (".rs", ".py", ".js")
-# 日付が値そのものである行。**理由を書いて外す。**
+# 日付が値そのものである行である。**理由を書いて外す。**
 #   * `2021-01-01`：UTC と JST の差を説明する定数
 #   * `+0900`：SVN のログの書式の見本
 #   * `api_version`：Azure OpenAI が受け取る版の名前
@@ -881,6 +881,66 @@ def engine_refusals():
                 row = (rel, n, lit)
                 (core if rel.startswith("crates/cian-core/") else other).append(row)
     return core, other
+
+
+# ── 項目⑩ コメントの体言止め ──────────────────────────────────────
+#
+# **コメントは述語で終わる。** 体言止めは表の中と見出しだけである。名詞で
+# 終わる文は、誰が何をするのかを書かずに済ませてしまう（正本の決まり1と2）。
+#
+# **行ではなくブロックで見る。** コメントは行をまたぐので、行ごとに見ると文の
+# 途中を文末と読む。同じ印の連続する行をつないでから「。」で切る。1行だけの
+# 注記は見ない（設定名・画面名で書く注記は名詞で終わってよい）。
+#
+# **この数には測り方の癖が混じる。** 英語の文、行をまたいだままの文、括弧の
+# 釣り合いが取れない文が入る。したがって**増えないことだけを見る**。減らすのは
+# ファイルを読んで書き直したときである。
+TAIGEN_MARK = re.compile(r"^(\s*)(///?!?|#|\*)\s?(.*)$")
+TAIGEN_CODE = re.compile(r"`[^`]*`")
+TAIGEN_PRED = re.compile(r"(?:る|た|い|う|く|ぐ|す|ず|つ|ぬ|ぶ|む|ない|だ|ます|ません"
+                         r"|です|でした|こと|ため|から|ので|か|ね|よ|？|\?)$")
+
+TAIGEN_CEILING = 345
+
+
+def taigen_comments():
+    """述語で終わらないコメントの文。"""
+    out = []
+    for rel in tracked_text_files():
+        if not rel.endswith((".rs", ".py", ".js")):
+            continue
+        try:
+            lines = (ROOT / rel).read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        i = 0
+        while i < len(lines):
+            m = TAIGEN_MARK.match(lines[i])
+            if not m:
+                i += 1
+                continue
+            start, kind, buf = i, m.group(2), []
+            while i < len(lines):
+                m2 = TAIGEN_MARK.match(lines[i])
+                if not m2 or m2.group(2) != kind:
+                    break
+                buf.append(m2.group(3).rstrip())
+                i += 1
+            if len(buf) < 2:
+                continue
+            text = " ".join(x for x in buf if x)
+            if "|" in text or not JA.search(text):
+                continue
+            for sent in text.split("。"):
+                said = TAIGEN_CODE.sub("X", sent).strip(" *　「」『』:：,、-")
+                if len(said) < 14 or len(JA.findall(said)) < 5:
+                    continue
+                if said.count("（") + said.count("(") != said.count("）") + said.count(")"):
+                    continue
+                said = said.strip("（）()")
+                if not TAIGEN_PRED.search(said):
+                    out.append((rel, start + 1, said[:66]))
+    return out
 
 
 def show(rows, listing, limit=20):
@@ -1033,6 +1093,15 @@ def main() -> int:
         bad.append(f"⑨ cian-core が {len(core_bail)} 件に増えました（天井 {CORE_BAIL_CEILING}）")
     if len(other_bail) > OTHER_BAIL_CEILING:
         bad.append(f"⑨ core 以外が {len(other_bail)} 件あります（天井 {OTHER_BAIL_CEILING}）")
+
+    taigen = taigen_comments()
+    print(f"\n  ⑩ コメントの体言止め       {len(taigen)} 件（天井 {TAIGEN_CEILING}）")
+    print("     コメントは述語で終わる。測り方に癖があるので、増えないことを見る")
+    if taigen and listing:
+        for rel, n, said in taigen[:40]:
+            print(f"    {rel}:{n}  {said}")
+    if len(taigen) > TAIGEN_CEILING:
+        bad.append(f"⑩ 体言止めが {len(taigen)} 件に増えました（天井 {TAIGEN_CEILING}）")
 
     print()
     print("=" * 72)

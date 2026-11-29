@@ -23,7 +23,7 @@
 //! 3 が `init.lua` だった日がある。**`ssh.lua` は SSH ホストの置き場として
 //! 用意された別ファイル**で、同梱の見本も「init.lua を表示 / Git・SVN / AI
 //! まわりに集中させておくための分割である」と書いている。そこへ置かずに
-//! `init.lua` を太らせるのは、この分割を無かったことにするのと同じ。
+//! `init.lua` を太らせるのは、この分割を無かったことにするのと同じである。
 //!
 //! 画面はどのファイルに書くかを出す。
 //!
@@ -314,7 +314,7 @@ cian.ssh {
         assert_eq!(rows[0].port, "");
         assert_eq!(rows[1].port, "2222");
         assert_eq!(rows[2].name, "stage");
-        // **users は字面のまま。** 畳むと鍵やパスワードの形が失われる。
+        // **users は字面のままである。** 畳むと鍵やパスワードの形が失われる。
         assert!(rows[2].users.contains("password_cmd"), "{:?}", rows[2].users);
         assert!(rows[0].users.is_empty());
     }
@@ -409,7 +409,7 @@ cian.ssh {
     /// `init.lua` を既定にすると、書いた場所と違う場所へ書くことになる。
     /// `ssh.lua` は
     /// SSH ホストの置き場として用意された別ファイルで、そこへ置かずに
-    /// `init.lua` を太らせるのは、この分割を無かったことにするのと同じ。
+    /// `init.lua` を太らせるのは、この分割を無かったことにするのと同じである。
     #[test]
     fn new_hosts_go_to_the_file_that_is_for_them() {
         // 何も無いところである。**`ssh.lua` を作る。**

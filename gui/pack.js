@@ -48,7 +48,7 @@ const version = (() => {
     return m ? m[1] : '0.0.0';
 })();
 
-/// `gui/` から**持っていかない**もの。
+/// `gui/` から**持っていかない**ものである。
 ///
 /// `node_modules` は 508MB あり、その中で実際に要るものは `vendor.js` が
 /// `gui/vendor/` にコピーし終えている。残りはツールと読み物で、動くのに要らない
@@ -61,7 +61,7 @@ const SKIP_IN_GUI = new Set([
     'REQUESTS.ja.md', 'ROADMAP.ja.md',        // 読み物
 ]);
 
-/// 上の階から持っていくもの。`[元, 先]`。
+/// 上の階から持っていくものである。`[元, 先]`。
 function topFiles(platform) {
     const win = platform === 'win32';
     const rows = [
@@ -73,7 +73,7 @@ function topFiles(platform) {
     if (win) {
         // **同梱版は読む順が違う。** `START.ja.txt` が「cian.exe を叩く」の
         // 一枚で、`GUI.txt` は Electron を自分で用意する道（前面だけの zip）
-        // の説明。両方入れておくと、社内で Electron を共用したくなった日に
+        // の説明である。両方入れておくと、社内で Electron を共用したくなった日に
         // 読むものが手元にある。
         rows.push(['packaging/windows/START.ja.txt', 'START.ja.txt']);
         rows.push(['packaging/windows/GUI.txt', 'GUI.txt']);

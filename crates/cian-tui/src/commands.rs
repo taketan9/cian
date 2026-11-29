@@ -633,7 +633,7 @@ impl App {
                     );
                 }
             }
-            // 機能はあるのに名前が無かったもの。キーは今までどおり効く。
+            // 機能はあるのに名前が無かったものである。キーは今までどおり効く。
             "branch" => self.toggle_branch_view(),
             "bookmark" => self.start_shortcuts(),
             "visual" => self.visual_start(),
@@ -650,7 +650,7 @@ impl App {
             "diffedit" => self.open_diff(),
             "lsar" => self.look_inside(),
             "filelog" => self.start_git_log(),
-            // **端末版には無いもの。** 名前が通らないのではなく、そのパネルが無い。
+            // **端末版には無いものである。** 名前が通らないのではなく、そのパネルが無い。
             // 通知なしに unknown command と言うより、どこで同じことができるかを言う。
             "settings" | "prefs" => {
                 self.message = Some(

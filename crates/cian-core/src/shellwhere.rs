@@ -103,7 +103,7 @@ pub fn shell_looks_unix(screen: &str) -> Option<bool> {
 }
 
 
-/// 打ちかけの行を消すバイト列である。**コマンドを打ち込む前に送るもの。**
+/// 打ちかけの行を消すバイト列である。**コマンドを打ち込む前に送るものである。**
 ///
 /// cian がシェルにコマンドを書くとき、プロンプトに**打ちかけの字が残っている**
 /// ことがある。書き込みはいまの行の後ろに足すので、`clear` と打って Enter を
@@ -198,7 +198,7 @@ mod tests {
         assert!(!line_clear("cmd.exe", None).contains(&0x03));
     }
 
-    /// `ssh` した先が相手。手元が `cmd.exe` でも、向こうが Unix なら Unix の鍵。
+    /// `ssh` した先が相手である。手元が `cmd.exe` でも、向こうが Unix なら Unix の鍵。
     #[test]
     fn the_far_shell_wins_over_the_one_cian_started() {
         let kill = b"\x05\x15".as_slice();

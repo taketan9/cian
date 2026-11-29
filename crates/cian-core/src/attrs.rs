@@ -406,7 +406,7 @@ mod tests {
     /// **読み始めたら返らないものは、読み始めない。**
     ///
     /// エンジンは要求を1本ずつ処理するので、ここで返らないことは窓が二度と
-    /// 描かれないことと同じ。呼ぶ側も断るが、これは最後の砦。
+    /// 描かれないことと同じである。呼ぶ側も断るが、これは最後の砦。
     #[cfg(unix)]
     #[test]
     fn hashing_refuses_what_never_ends() {
@@ -417,7 +417,7 @@ mod tests {
             return; // mkfifo が無い環境では測れない
         }
         let cancel = AtomicBool::new(false);
-        // 返ること自体が答え。固まるなら、ここでテストが終わらない。
+        // 返ること自体が答えである。固まるなら、ここでテストが終わらない。
         assert!(hash_file(&fifo, HashKind::Sha256, &cancel).is_err());
         assert!(hash_file(Path::new("/dev/zero"), HashKind::Sha256, &cancel).is_err());
     }

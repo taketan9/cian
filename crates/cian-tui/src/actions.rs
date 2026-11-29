@@ -6,7 +6,7 @@
 //! lib.rs as an `impl App` block.
 use super::*;
 
-/// 通常ファイルでないものを読もうとしたときの知らせ。
+/// 通常ファイルでないものを読もうとしたときの知らせである。
 ///
 /// **「ありません」と言ってはいけない。** 名前付きパイプも `/dev/zero` も
 /// 実在していて、読むと返らないだけである（所見 S5・S6）。
@@ -30,7 +30,7 @@ pub(crate) fn special_reason(lang: Lang, path: &Path, what: cian_core::attrs::Sp
     format!("{} {}", path.display(), what)
 }
 
-/// クリップボードが使えなかったときの知らせ。3か所から呼ぶ。
+/// クリップボードが使えなかったときの知らせである。3か所から呼ぶ。
 ///
 /// **同じ失敗を同じ言葉で言うため**に1つにした。各所にコピーすると、片方だけ
 /// 直して言葉が割れる。
@@ -42,7 +42,7 @@ fn clipboard_failed(lang: Lang, why: &str) -> String {
     }
 }
 
-/// ショートカットを開けなかったときの知らせ。
+/// ショートカットを開けなかったときの知らせである。
 fn shortcut_failed(lang: Lang, why: &str) -> String {
     if lang == Lang::Ja {
         format!("ショートカットを開けません: {why}")
@@ -51,7 +51,7 @@ fn shortcut_failed(lang: Lang, why: &str) -> String {
     }
 }
 
-/// コピーできなかったときの知らせ。
+/// コピーできなかったときの知らせである。
 fn copy_failed(lang: Lang, why: &str) -> String {
     if lang == Lang::Ja {
         format!("コピーできません: {why}")
@@ -60,10 +60,10 @@ fn copy_failed(lang: Lang, why: &str) -> String {
     }
 }
 
-/// 配色を覚えた／覚えられなかった、の一行。**経路は1つにまとめる。** `:theme` と
+/// 配色を覚えた／覚えられなかった、の一行である。**経路は1つにまとめる。** `:theme` と
 /// ギャラリーの2か所で同じことを言うので、片方だけ直すと食い違う。
 ///
-/// **「保存しました」と言い切れるのは、書けたときだけ。** 書けなかったのに
+/// **「保存しました」と言い切れるのは、書けたときだけである。** 書けなかったのに
 /// 書けたと言うのがいちばん高くつく（「選んでも次の起動で戻る」が
 /// 起きたときに、書けていないのか読めていないのかが分からない）。
 fn theme_said(lang: Lang, name: &str, why: Option<String>) -> String {
@@ -1466,7 +1466,7 @@ impl App {
         lname: &str,
         rname: &str,
     ) {
-        /// 見せる名前と、実際に読む道。落としてきた複製では二つが食い違う。
+        /// 見せる名前と、実際に読む道である。落としてきた複製では二つが食い違う。
         struct Named {
             path: std::path::PathBuf,
             name: String,

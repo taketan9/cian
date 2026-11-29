@@ -29,7 +29,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Where to connect and who as. The password is resolved by the caller (from
 /// the configured value or `password_cmd`) before we get here.
-/// 通知なしに落としてよい大きさの上限。
+/// 通知なしに落としてよい大きさの上限である。
 ///
 /// **比べるために落とすのは、頼まれていない転送だ。** サーバのファイルを
 /// 手元へ複製するので、回線が細ければ待たされる。どこから「待たされる」かの

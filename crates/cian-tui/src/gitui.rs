@@ -195,7 +195,7 @@ impl App {
     /// 側には最初から素のコミットがある。
     ///
     /// 開く枠は `:aicommit` と同じもので、違うのは中身が空で編集中から始まる
-    /// ことだけ。入力 → Esc で編集終了 → Enter でコミット。
+    /// ことだけである。入力 → Esc で編集終了 → Enter でコミット。
     pub(crate) fn start_commit(&mut self) {
         let Some(dir) = self.cwd() else { return };
         let Some(diff) = cian_core::git::staged_diff(&dir) else {

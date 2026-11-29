@@ -748,7 +748,7 @@ mod tests {
         let out = to_html(&lines("<span onclick=\"x\">あ</span>"));
         assert!(out.contains("&lt;span"), "{out}");
         assert!(!out.contains("onclick=\"x\""), "{out}");
-        // 色でない span も字のまま。
+        // 色でない span も字のままである。
         let out = to_html(&lines("<span class=\"x\">あ</span>"));
         assert!(out.contains("&lt;span"), "{out}");
     }

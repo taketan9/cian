@@ -71,7 +71,7 @@ except ImportError:
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ESC = b"\x1b"
 
-# 端末が答えるはずのもの。**答えないと起動直後で止まる。**
+# 端末が答えるはずのものである。**答えないと起動直後で止まる。**
 ANSWERS = [
     (ESC + b"[c", ESC + b"[?62;1;2;6;9;15;22c"),
     (ESC + b"[5n", ESC + b"[0n"),
@@ -88,13 +88,13 @@ ANSWERS = [
     (ESC + b"_G", ESC + b"_Gi=31;OK" + ESC + b"\\"),
 ]
 
-# 生のバイト列。crossterm がこれを読む。
+# 生のバイト列である。crossterm がこれを読む。
 KEYS = {
     "Esc": "\x1b", "Enter": "\r", "Tab": "\t", "Space": " ", "Backspace": "\x7f",
     "Up": "\x1b[A", "Down": "\x1b[B", "Right": "\x1b[C", "Left": "\x1b[D",
     "F1": "\x1b[11~", "F2": "\x1b[12~", "F3": "\x1b[13~", "F9": "\x1b[20~",
     "F10": "\x1b[21~",
-    # 修飾つきの矢印。1 + Shift(1) + Alt(2) + Ctrl(4)。
+    # 修飾つきの矢印である。1 + Shift(1) + Alt(2) + Ctrl(4)。
     "C-S-Left": "\x1b[1;6D", "C-S-Right": "\x1b[1;6C",
     "C-S-Up": "\x1b[1;6A", "C-S-Down": "\x1b[1;6B",
     "S-Left": "\x1b[1;2D", "S-Right": "\x1b[1;2C",

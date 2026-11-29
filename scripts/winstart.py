@@ -41,7 +41,7 @@ for stream in (sys.stdout, sys.stderr):
 # 素の Windows に無いもの：入れるには再頒布可能パッケージが要る。
 REDIST = ("vcruntime", "msvcp", "concrt", "vcomp", "vcamp", "mfc")
 
-# 読み取れた取り込み先の下限。0 件を「きれい」と読まないためである。
+# 読み取れた取り込み先の下限である。0 件を「きれい」と読まないためである。
 LEAST = 3
 
 

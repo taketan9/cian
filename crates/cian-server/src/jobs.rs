@@ -449,7 +449,7 @@ fn run(inner: Arc<Inner>, job: Pending) {
         // 実行枠を空ける間に thread が降ろされる。
         //
         // `Drop` ではなくここに書くのは、次の仕事がこの thread の持つ lock の
-        // 上で始まってはいけないからである。その理由は前と同じ。
+        // 上で始まってはいけないからである。その理由は前と同じである。
         *inner.running.lock().unwrap() = None;
         out.event(
             "done",
@@ -732,7 +732,7 @@ impl Jobs {
             }
             let stopped = cancel.load(Ordering::Relaxed);
             report(ok, total, "", 0, 0, true);
-            // 実行枠を空けてから `done`。理由は上の経路と同じ。
+            // 実行枠を空けてから `done`。理由は上の経路と同じである。
             {
                 let mut running = inner.running.lock().unwrap();
                 if running.as_ref().map(|j| j.op) == Some(op) {

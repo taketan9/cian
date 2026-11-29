@@ -7934,7 +7934,7 @@ use crate::ai::StoredChatExt;
     /// これが無いあいだ、git へのコミットは `:aicommit` の中にしか無かった。
     /// AI に届かない機械では git にコミットできない、ということでもあったので、
     /// **AI を一切用意していない App** で通す。その状態で通ることが、この
-    /// 機能の言いたいことそのもの。
+    /// 機能の言いたいことそのものである。
     #[test]
     fn commit_writes_the_message_you_typed_without_asking_the_ai() {
         let d = tempfile::tempdir().unwrap();
@@ -7952,7 +7952,7 @@ use crate::ai::StoredChatExt;
         std::fs::write(dir.join("a.txt"), "hello\n").unwrap();
         cian_core::git::stage(&dir, &[dir.join("a.txt")]).unwrap();
 
-        // AI の設定は入れない。`config.ai` は None のまま。
+        // AI の設定は入れない。`config.ai` は None のままである。
         let mut app = App::new(dir.clone(), dir.clone(), en_config()).unwrap();
         app.start_commit();
 
@@ -8715,13 +8715,13 @@ use crate::ai::StoredChatExt;
     /// 鍵にくっつく。**英語の画面ではどちらも起きない**（字数と桁数が同じなので）、
     /// だから目でも `cargo test` でも通っていた。
     ///
-    /// 見るのは出来上がった行そのもの。許すのは2つの形だけ:
+    /// 見るのは出来上がった行そのものである。許すのは2つの形だけ:
     ///
     ///   桁 21 が空白・桁 22 が字     ふつうの行
     ///   桁 21 に鍵の字が来ている     溢れた鍵。次の行が桁 22 から始まる説明
     #[test]
     fn manual_descriptions_all_start_in_the_same_column() {
-        /// `line` の表示桁 `col` を占めている文字。全角ならその後半に当たった
+        /// `line` の表示桁 `col` を占めている文字である。全角ならその後半に当たった
         /// ときも同じ文字を返す。行が短ければ `None`。
         fn char_at_column(line: &str, col: usize) -> Option<char> {
             let mut at = 0usize;
@@ -10899,7 +10899,7 @@ use crate::ai::StoredChatExt;
             assert_eq!(width(&fit(name, 12)), 12, "column width for {name}");
         }
 
-        // **`truncate_middle` のほうの組も同じ。** パレット・書庫・`:du`・
+        // **`truncate_middle` のほうの組も同じである。** パレット・書庫・`:du`・
         // `git log` の4つは `format!("{:<w$}", truncate*(…), w = …)` で書かれて
         // いて、**切るのは桁・詰めるのは字**という食い違いを持っていた
  // `{:<w$}` は `{:<14}` と同じで字で詰めるのに、
@@ -10915,7 +10915,7 @@ use crate::ai::StoredChatExt;
             );
         }
 
-        // 混ざっていても同じ。半角カナ・その濁点（0桁）・全角・半角英数。
+        // 混ざっていても同じである。半角カナ・その濁点（0桁）・全角・半角英数である。
         assert_eq!(width(&fit("ｱｲｳ ｶﾞｷﾞ あaＡ1 の長い名前", 16)), 16);
     }
 
@@ -12488,7 +12488,7 @@ use crate::ai::StoredChatExt;
     //
     // **どちらも日本語でしか出ない。** 英語なら字数と桁数が同じなので、
     // `chars().count()` で作った箱はぴったり合う。実際に見つかったのは
- // 端末版を本物の pty で動かしたとき。
+ // 端末版を本物の pty で動かしたときである。
 
     /// ポップアップのボタンは**描かれた桁数**の箱に入る。
     ///
@@ -12505,7 +12505,7 @@ use crate::ai::StoredChatExt;
         // 全角の2セル目が空白で戻るので、`contains("[ コピー ]")` は正しく
         // 描けていても外れる。押せる範囲は箱で決まるので、箱を測る。
         let widths: Vec<u16> = app.popup_zones.iter().map(|z| z.rect.width).collect();
-        // `[ コピー ]` は7字・10桁（`[`+空白+全角3つ+空白+`]`）。`[ 閉じる ]` も同じ。
+        // `[ コピー ]` は7字・10桁（`[`+空白+全角3つ+空白+`]`）。`[ 閉じる ]` も同じである。
         assert_eq!(widths, vec![10, 10], "字数(7)ではなく桁数(10)で測ること");
     }
 
@@ -13603,7 +13603,7 @@ use crate::ai::StoredChatExt;
         assert!(said.contains("Enter"), "開き方を言う: {said:?}");
         assert!(!said.contains("unknown"), "unknown command とは言わない: {said:?}");
 
-        // 機能はあったのに名前が無かったもの。ブランチビューは worker が
+        // 機能はあったのに名前が無かったものである。ブランチビューは worker が
         // 走るので、ここで見るのは「仕事が始まったか」までである。中身は
         // `find_job` を回す別の検査の持ち場だ。
         run_cmd(&mut app, "branch");
@@ -13628,7 +13628,7 @@ use crate::ai::StoredChatExt;
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
         terminal.draw(|f| crate::render::draw(f, &mut app)).unwrap();
         let buf = terminal.backend().buffer().clone();
-        // 左ペインの左上の角。枠の色そのもの。
+        // 左ペインの左上の角。枠の色そのものである。
         let corner = buf[(0, 0)].fg;
         assert_eq!(
             corner,

@@ -17,7 +17,7 @@
 //!
 //! ## どのファイルに書くか
 //!
-//! `ssh.lua` と同じ三つの規則。`keymap.lua` は `SPLIT_CONFIG_FILES` の一員で、
+//! `ssh.lua` と同じ三つの規則である。`keymap.lua` は `SPLIT_CONFIG_FILES` の一員で、
 //! cian が init.lua の直後に同じ設定として読む。
 //!
 //! 1. `keymap.lua` に `cian.set_keymap(…)` があれば、そこ
@@ -33,7 +33,7 @@ use std::path::PathBuf;
 /// 既定は `?` のキー一覧が答える。
 #[derive(Debug, Clone, Copy)]
 pub struct Bind {
-    /// `cian.set_keymap("j", …)` の第二引数。
+    /// `cian.set_keymap("j", …)` の第二引数である。
     pub action: &'static str,
     pub label_en: &'static str,
     pub label_ja: &'static str,
@@ -93,7 +93,7 @@ pub fn binds() -> &'static [Bind] {
     ]
 }
 
-/// どのファイルに書くか。`settings_ssh::pick_target` と同じ三つの規則。
+/// どのファイルに書くか。`settings_ssh::pick_target` と同じ三つの規則である。
 pub fn pick_target(keymap_has: bool, init_has: bool) -> &'static str {
     if keymap_has {
         "keymap.lua"
@@ -216,7 +216,7 @@ pub fn set_keymap_in(text: &str, action: &str, key: Option<&str>) -> String {
     out
 }
 
-/// 読む場所と書く場所。
+/// 読む場所と書く場所である。
 pub fn keymap_files() -> (Option<PathBuf>, Option<PathBuf>) {
     let has = |name: &str| {
         crate::config_read_path(name)
@@ -287,7 +287,7 @@ cian.set_keymap(\"l\", \"enter\")   -- 入る
         assert!(got.iter().any(|(k, a)| k == "alt+g" && a == "jump_path"), "{got:?}");
     }
 
-    /// **どのファイルに書くか。** `ssh.lua` と同じ三つの規則。
+    /// **どのファイルに書くか。** `ssh.lua` と同じ三つの規則である。
     #[test]
     fn new_bindings_go_to_the_file_that_is_for_them() {
         assert_eq!(pick_target(false, false), "keymap.lua");

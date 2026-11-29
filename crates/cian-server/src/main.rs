@@ -347,7 +347,7 @@ struct Session {
 }
 
 impl Session {
-    /// この時間を超えた要求だけを残す（ミリ秒）。
+    /// この時間を超えた要求だけを記録に残す。単位はミリ秒である。
     ///
     /// 5秒は待てる上限であり、検査が失敗と見なす値である。ここは
     /// その手前に置く。5秒だけを記録すると、4秒の要求が毎回あっても
@@ -527,7 +527,7 @@ impl Session {
     }
 
     /// 保存した先がサーバから落としたものなら、上げ直す。
-    /// サーバから落としたものなら、向こうでの名前。
+    /// 保存した先がサーバから落としたものなら、向こうでの名前を返す。
     fn remote_name(&self, at: &std::path::Path) -> Option<String> {
         let (_, remote) = self.fetched.get(at)?;
         Some(remote.rsplit('/').next().unwrap_or(remote).to_string())
@@ -1365,7 +1365,7 @@ impl Session {
                 let path = path.clone();
                 self.open = Some((path.clone(), file, st));
                 // 比べるために落としてきたものなら、同じ手でサーバへ戻す。
-                // **名乗るのは向こうの名前。** 一時ファイルの名前を出しても、
+                // **名乗るのは向こうの名前である。** 一時ファイルの名前を出しても、
                 // どのファイルを保存したのか読む人には分からない。
                 let name = self.remote_name(&path).unwrap_or(name);
                 self.put_back(&path)?;
@@ -2380,7 +2380,7 @@ impl Session {
                     anyhow::bail!("{name} はディレクトリです");
                 }
                 // **大きさの上限では捕まらない。** 名前付きパイプも
-                // `/dev/zero` も「0 バイト」と答えるので上限を素通りし、
+                // `/dev/zero` も大きさを「0 バイト」と答えるため、上限を素通りし、
  // `fs::read` が返らなくなる（所見 S13・S14）。
                 if let Some(what) = cian_core::attrs::special(&path) {
                     return Err(special_refusal(&path, what));
@@ -2469,7 +2469,7 @@ impl Session {
             // **Named `shellfilter`, not `filter`** — that one is the listing's
             // `/`, and two things called filter in one dispatcher is how the
             // wrong one gets called.
-            // `:vi` / `:vim` / `:nvim`：名指しされたエディタの居場所。
+            // `:vi` / `:vim` / `:nvim`：名指しされたエディタの居場所である。
             //
             // 窓版はこれまで `vim %f` という文字列をシェルに打つだけで、
             // vim が入っていない機械では `command not found` で終わっていた。
@@ -4121,9 +4121,9 @@ impl Session {
                             "name": f.name,
                             "kind": kind,
                             "choices": choices,
-                            // 既定が**一つの値に決まる**なら、その値。決まる
-                            // ものに「（既定）」とは書かない。
-                            // 答えを持っているのに何も表示しないのと同じ。
+                            // 既定が**一つの値に決まる**なら、その値を返す。決まる
+                            // ものに「（既定）」とは書かない。答えを持っているのに
+                            // 何も表示しないのと同じになるためである。
                             "default_value": f.default_value,
                             "applies": match f.applies {
                                 Applies::Both => "both",
@@ -4134,7 +4134,7 @@ impl Session {
                             "category": { "en": f.category_en, "ja": f.category_ja },
                             "label": { "en": f.label_en, "ja": f.label_ja },
                             "help": { "en": f.help_en, "ja": f.help_ja },
-                            // **ファイルに実際に書いてある字面。** 読み込んだ
+                            // **ファイルに実際に書いてある字面を返す。** 読み込んだ
                             // あとの値ではない。そこには計算で埋めた既定が
                             // 混じっていて、何も書いていないのに「設定済み」
                             // と数えてしまう。
@@ -4181,9 +4181,9 @@ impl Session {
                     "portable": cian_lua::is_portable(),
                     "elsewhere": elsewhere,
                     "exists": path.as_ref().map(|p| p.exists()).unwrap_or(false),
-                    // Lua として読めないなら、その訳。**画面はこのとき保存
-                    // させない。** 壊れたファイルを塗り潰すのが、設定画面の
-                    // いちばん高くつく。
+                    // Lua として読めないなら、その理由を返す。**設定画面は、この
+                    // ときに保存させない。** 壊れたファイルを既定値で塗り潰すのが、
+                    // 設定画面でいちばん高くつく失敗である。
                     "error": bad,
                     "text": text,
                     "fields": rows,
@@ -4334,7 +4334,7 @@ impl Session {
                         anyhow::bail!("知らない動作です: {action}");
                     }
                     let key = change["key"].as_str().filter(|k| !k.trim().is_empty());
-                    // `cian.set_keymap` が受け取るのは「1文字」か「修飾+1文字」。
+                    // `cian.set_keymap` が受け取るのは「1文字」か「修飾+1文字」である。
                     // 受け取らない綴りを書き込むと、起動時に苦情が出るだけで
                     // **効かない設定**になる。ここで断る。
                     if let Some(k) = key {
@@ -4385,7 +4385,7 @@ impl Session {
                                 "host": h.host,
                                 "port": h.port,
                                 "notes": h.notes,
-                                // 字面のまま。画面は読めるように出すだけで
+                                // 字面のままである。画面は読めるように出すだけで
                                 // 書き換えない。鍵やパスワードの形が
                                 // 畳まれて失われる。
                                 "users": h.users,
@@ -4482,7 +4482,7 @@ impl Session {
                     out = cian_lua::settings_edit::set_option_in(&out, name, lua.as_deref());
                 }
                 // AI のブロック。字面は画面が渡す型ではなく、ここで文字列と
-                // して包む。endpoint も鍵も、Lua から見れば文字列。
+                // して包む。endpoint も鍵も、Lua から見れば文字列である。
                 for change in req.params["ai"].as_array().cloned().unwrap_or_default() {
                     let Some(key) = change["key"].as_str() else { continue };
                     let lua = change["value"].as_str().and_then(|v| {
@@ -5544,7 +5544,7 @@ impl Session {
                     cian_core::inspect::End::Head
                 };
                 // 先頭だけ読む道でも、**開くところで止まる。** 名前付き
-                // パイプは `File::open` が書く側を待つ（所見 S12）。
+                // パイプでは `File::open` が書く側を待つ（所見 S12）。
                 if let Some(what) = cian_core::attrs::special(&path) {
                     return Err(special_refusal(&path, what));
                 }
@@ -6121,8 +6121,8 @@ impl Session {
                 pane.set_mask(spec);
                 self.view(&which)
             }
-            // `:mirror` の入り切り。状態はここ（engine）が持つ。両方のペインを
-            // 持っているのはこちらで、窓は結果を描くだけ。
+            // `:mirror` の入り切りを切り替える。状態はエンジンが持つ。両方の
+            // ペインを持っているのはエンジンで、窓版は結果を描くだけである。
             "mirror" => {
                 self.mirror = !self.mirror;
                 Ok(serde_json::json!({ "on": self.mirror }))
@@ -6226,7 +6226,7 @@ impl Session {
     }
 }
 
-/// 「大きいけれど落とすか」を窓に訊かせる返事。
+/// 「大きいけれど落とすか」を窓版に訊かせる返事を組む。
 ///
 /// エンジンは訊けない（画面を持たない）ので、**訊くべきだという事実**を返して
 /// 窓に決めさせる。承知したら `ok: true` を付けて同じ操作を呼び直す。
@@ -6266,11 +6266,11 @@ fn sweep_old_fetches() {
 
 fn main() -> anyhow::Result<()> {
     sweep_old_fetches();
-    // 開く場所。**引数が無いときは init.lua の `home`。** 端末版の
+    // 開く場所である。**引数が無いときは init.lua の `home`。** 端末版の
     // `default_home` と同じ順で、書いてあるものが先。窓版は場所を渡さずに
     // 起こすことがあり（`main.js` がフォルダを与えられなかったとき）、
     // そこで `home` が通知なしに落ちていた。無ければホーム、それも無ければ
-    // いま居るところ。
+    // いま居るところである。
     let start = match std::env::args().nth(1) {
         Some(p) => std::path::PathBuf::from(p),
         None => cian_lua::load()

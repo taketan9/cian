@@ -51,7 +51,7 @@ URL = (
     f"/v{VERSION}/gvim_{VERSION}_x64.zip"
 )
 
-# 実行に要るもの。`vim64.dll` が本体で、`vim.exe` はその入口。
+# 実行に要るものである。`vim64.dll` が本体で、`vim.exe` はその入口である。
 # `xxd` と `diff` は vim が自分で呼ぶ（`:%!xxd`、`vimdiff`）。
 BINARIES = [
     "vim.exe",

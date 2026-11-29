@@ -4252,7 +4252,7 @@ impl App {
     /// `:g/re/d` — drop every line that matches (or, for `:v`, every line
     /// that does not). One undo step, and it says how many went.
     /// `:g <正規表現>` / `:v <正規表現>`：一致した行を消す／一致した行だけ
-    /// 残す。窓版が名前で持っているもので、ビューアの中の `g/…/d` と同じ仕事。
+    /// 残す。窓版が名前で持っているもので、ビューアの中の `g/…/d` と同じ仕事である。
     pub(crate) fn viewer_line_filter(&mut self, pattern: &str, keep: bool) {
         if pattern.trim().is_empty() {
             self.message = Some(
@@ -5095,7 +5095,7 @@ pub(crate) const VIEWER_VERBS: &[&[&str]] = &[
     &["ruler", "cross"],
     &["mermaid", "diagram"],
     &["summary", "summarise", "summarize"],
-    // `render` だけ。`preview` `source` `md` は**一覧の `:` では別の意味**
+    // `render` だけである。`preview` `source` `md` は**一覧の `:` では別の意味**
     // （カーソル追従プレビュー・init.lua 再読込・mkdir）なので、ビューアの中
     // でしか通さない。窓版も同じ割り当てだ。
     &["render"],
@@ -5125,9 +5125,9 @@ pub(crate) enum FilterScope {
 /// range that gets typed wrong. A bare `:!cmd` is deliberately absent too:
 /// that one means "run and show me" in vi, and in cian it already means
 /// something else at the pane's command line.
-/// 失敗した filter の一行。
+/// 失敗した filter の一行である。
 ///
-/// **頭にコマンドを足すのは、相手が名乗っていないときだけ。** シェルの
+/// **頭にコマンドを足すのは、相手が名乗っていないときだけである。** シェルの
 /// `command not found: xyz` に `xyz:` を被せると、同じ名前が1行に二度出る。
 /// 逆に終了コードしか返さない相手（`grep` が1を返して何も報告しないなど）では、
 /// **何が失敗したのかがこの行にしか無い**ので足す。

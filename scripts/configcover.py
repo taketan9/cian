@@ -18,9 +18,9 @@ settings cian-tui reads — silently, which is the worst way to ignore a config*
 
 ## 何と何を比べているか
 
-* **送る側。** `crates/cian-server/src/main.rs` の `"cfg": { … }`。窓版が
+* **送る側である。** `crates/cian-server/src/main.rs` の `"cfg": { … }`。窓版が
   設定について知れることの全部で、ここに無いものは窓版には届かない
-* **読む側。** `gui/renderer.js` の中の `c.<名前>`（`const c = s.cfg` の
+* **読む側である。** `gui/renderer.js` の中の `c.<名前>`（`const c = s.cfg` の
   `c`）と、`cfg.<名前>`（menu の出し分けに使う保存先）
 
 **下限を書いてある。** 数える対象を取り落とすと、件数が減ったまま百分率を
@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "crates" / "cian-server" / "src" / "main.rs"
 RENDERER = ROOT / "gui" / "renderer.js"
 
-# **窓版が読まなくて正しいもの。**
+# **窓版が読まなくて正しいものである。**
 #
 # 免除は「窓が読み忘れている」ではなく「**エンジンが自分で使う**」という判断。
 # だから**裏を取る。** ここに名前を書くだけでは通らず、エンジンの中に
@@ -51,7 +51,7 @@ ENGINE_SIDE = {
     "editor": "外部エディタを起こすのはエンジン（`editexternal` → `cian_core::editor::resolve`）",
 }
 
-# 送る側の下限。`"cfg": { … }` から名前が拾えなくなったら、検査ではなく
+# 送る側の下限である。`"cfg": { … }` から名前が拾えなくなったら、検査ではなく
 # 読み取りが壊れている。
 FLOOR = 14
 

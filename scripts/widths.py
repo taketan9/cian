@@ -22,7 +22,7 @@
 
 ## 何を疑っているか
 
-* **Rust**：`chars().count()` を `u16` にしているもの。ratatui の座標は
+* **Rust**：`chars().count()` を `u16` にしているものである。ratatui の座標は
   `u16` なので、そのキャストは「これは画面の桁だ」と言っているのと同じ。
   高さは `Vec::len()` で数えるので、ここには出てこない
 * **JS**：`padEnd` / `padStart` で見た目を揃えているものと、`.length` を
@@ -44,13 +44,13 @@ ROOT = Path(__file__).resolve().parent.parent
 RUST = sorted((ROOT / "crates").glob("*/src/*.rs"))
 JS = ROOT / "gui" / "renderer.js"
 
-# 桁の話ではないもの。**行そのもの**を書く。「この関数は除く」にすると、
+# 桁の話ではないものである。**行そのもの**を書く。「この関数は除く」にすると、
 # 中身が変わっても免除が残る。
 WAIVED = {
     # 数字の0詰め。文字幅ではなく桁揃えの話で、どちらも半角。
     "const one = (x, y) => Math.round(x + (y - x) * t).toString(16).padStart(2, '0');",
     "const p = (n) => String(n).padStart(2, '0');",
-    # 詰めている中身が**作りからして半角**のもの。日本語が入る道が無い。
+    # 詰めている中身が**作りからして半角**のものである。日本語が入る道が無い。
     'format!("{:<10}: {}", "state", state),',            # 見出しは英字の即値
     'format!("{:<10}: {}", "remembered", remembered),',
     'format!("{:<10}: {}", "query", cfg.query_cmd().unwrap_or_else(|| dash.clone())),',
@@ -63,17 +63,17 @@ WAIVED = {
     # どれも「画面の何桁目か」ではなく「文字列の何文字目か」。桁に直すと
     # 逆に壊れる。カーソルは文字の上に乗るもので、桁の上には乗らない。
     #
-    # 伏字。1文字を1つの `•` に置き換えている。数えているのは字の数そのもの。
+    # 伏字である。1文字を1つの `•` に置き換えている。数えているのは字の数そのものである。
     'let shown: String = if secret { "•".repeat(buffer.chars().count()) } else { buffer.to_string() };',
     # カーソルの位置を、その行の文字数で止める。
     "let cur = cursor.min(shown.chars().count());",
     "*col = (*col).min(view.lines.get(*line).map(|l| l.chars().count()).unwrap_or(0));",
     # 行末の空白がどこから始まるか。空白は半角なので桁と字が一致する。
     "l.chars().count() - l.chars().rev().take_while(|c| *c == ' ').count()",
-    # 選択範囲の長さ。`sel_cols` に渡すのは文字の添字。
+    # 選択範囲の長さ。`sel_cols` に渡すのは文字の添字である。
     "let len = l.chars().count();",
     "if marks && len == l.chars().count() {",
-    # 桁の目盛りそのもの。中身は数字と `|` だけなので字数＝桁数。
+    # 桁の目盛りそのものである。中身は数字と `|` だけなので字数＝桁数である。
     "while scale.chars().count() < avail {",
     "let c = scale.chars().count() + 1; // 1-based, as the corner reads",
     'let badge = format!("{:<6} ", c.mode().badge());',  # badge() は "simple" だけ
@@ -84,7 +84,7 @@ WAIVED = {
  # 幅を変数で渡す形も見るようにした。実際に崩れていた6か所は
     # 直したが、この2つは中身が動かない。
     #
-    # マーメイドの定義行。詰めているのは即値の英字で、`lang` すら通らない。
+    # マーメイドの定義行である。詰めているのは即値の英字で、`lang` すら通らない。
     'format!("{:<w$}", " mermaid flow ", w = width),',
     # 差分の「N 行同じ」。英字と数字だけで、`tr()` を通っていない。`⋯` は
     # East Asian Width が曖昧で `unicode-width` は1桁と答えるので、字＝桁。
@@ -93,13 +93,13 @@ WAIVED = {
 
 RUST_SUSPECT = re.compile(
     r"chars\(\)\.count\(\)\s+as\s+u16"
- # **`{:<9}` は9桁ではなく9字。** 14か所見つかった。`:count` の
+ # **`{:<9}` は9桁ではなく9字である。** 14か所見つかった。`:count` の
     # `行`（1字2桁）と `ファイル`（4字8桁）が同じ9字に詰められて、数字の列が
     # 5通りにばらけていた。ヘルプは `drag in from Finder` が上限を超えて説明が
     # 鍵にくっついていた。**英語では字数と桁数が同じ**なので、目でも
     # `cargo test` でも通る。右詰め `{:>N}` は数字に使う形なので見ない。
     r"|\{:[<^]\d+\}"
-    # **幅を変数で渡す形も同じ。** `{:<w$}` は `{:<14}` と一字も違わない
+    # **幅を変数で渡す形も同じである。** `{:<w$}` は `{:<14}` と一字も違わない
     # 振る舞いで、**字**で詰める。ここを見ていなかったので、`render.rs` の
     # 4か所と `markdown.rs` の2か所が、この検査の目の前を素通りしていた
  # （別のセッションがソースを読んで見つけた。**機械が
@@ -108,7 +108,7 @@ RUST_SUSPECT = re.compile(
     # 揃えるには `fit()`（= `pad_to(&truncate(s, w), w)`）を使う。
     r"|\{:[<^][A-Za-z_][A-Za-z0-9_]*\$\}"
 )
-# **`as u16` が同じ行に無い字数。** この形で2件出た:
+# **`as u16` が同じ行に無い字数である。** この形で2件出た:
 #
 #   * トグルのメニュー：`pad = w - (2 + label.chars().count() + …)` で右詰めして
 #     いたので、**日本語ではどのスイッチも ON / OFF が一つも見えていなかった**

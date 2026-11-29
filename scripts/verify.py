@@ -119,7 +119,7 @@ class Step:
     def __init__(self, name, what, cmd, timeout=600, env=None, note="", when=None):
         self.name, self.what, self.cmd = name, what, cmd
         self.timeout, self.env, self.note = timeout, env or {}, note
-        # `when` は「走らせられるか」を返す関数。走らせられない理由を文字列で
+        # `when` は「走らせられるか」を返す関数である。走らせられない理由を文字列で
         # 返すと、その段は**理由つきで飛ばす。** 報告せずに抜けると、
         # 走ったのか走らなかったのか後から分からない。
         self.when = when

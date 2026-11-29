@@ -41,12 +41,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LUA = ROOT / "crates" / "cian-lua" / "src" / "lib.rs"
 SCHEMA = ROOT / "crates" / "cian-lua" / "src" / "settings_schema.rs"
-# cian が読む設定ファイルの一覧。端末版も engine もここを歩く。
+# cian が読む設定ファイルの一覧である。端末版も engine もここを歩く。
 CONFIG_FILES_AT = ROOT / "crates" / "cian-lua" / "src" / "lib.rs"
 RENDERER = ROOT / "gui" / "renderer.js"
 SERVER = ROOT / "crates" / "cian-server" / "src" / "main.rs"
 
-# 画面に出さない API と、その理由。**理由が要る。**
+# 画面に出さない API と、その理由である。**理由が要る。**
 API_OK = {
     "set_option": "画面の本体。20 個ぜんぶ出ている",
     "ai": "AI の項目で出ている",
@@ -64,7 +64,7 @@ API_OK = {
     "spawn": "設定ではなく、init.lua から外部コマンドを起こすためのツール",
 }
 
-# 画面に出さないファイルと、その理由。
+# 画面に出さないファイルと、その理由である。
 FILE_OK = {
     "init.lua": "画面の本体",
     "ssh.lua": "SSH の項目が読み書きする",
@@ -123,7 +123,7 @@ def main() -> int:
     touched = screen_touches()
     named = named_in_screen()
 
-    # **下限。** 読めなくなったら「全部触れている」ではなく「読めていない」。
+    # **下限である。** 読めなくなったら「全部触れている」ではなく「読めていない」。
     #
  # ファイルの下限を 5 から 7 に上げた。一覧が
     # `cian-lua::CONFIG_FILES` に移った日に変異テストをして、**init.lua を

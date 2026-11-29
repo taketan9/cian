@@ -271,7 +271,7 @@ class Cdp {
         }
         // `raw:{"key":"(","code":"Key(","vk":40,"text":"("}`：送るものを
         // そのまま指定する。**ほかのツールが cian に何を送っているか**を再現する
-        // ための段。録画のツールは `(` を番号 40（＝↓）で送ることがあり、
+        // ための段である。録画のツールは `(` を番号 40（＝↓）で送ることがあり、
  // `ci(` が「c i ↓」になっていた。人の手では起きない形を、
         // 手元で起こして確かめるのに使う。
         if (spec.startsWith('raw:')) {
@@ -491,7 +491,7 @@ async function main() {
     //   前後の空白 … 落とされると別の値になる
     //
     // 見るのは「保存が通ったか」ではなく、**読み直して同じか**。通ったのに
-    // 中身が変わっているのが、いちばん質の悪い壊れ方。
+    // 中身が変わっているのが、いちばん質の悪い壊れ方である。
     const NASTY = [
         ['引用符', 'a"b'],
         ['バックスラッシュ', 'C:\\Users\\you\\x'],
@@ -528,7 +528,7 @@ async function main() {
             const al = /alias:\s*\[([^\]]*)\]/.exec(m[2]);
             if (al) for (const a of al[1].matchAll(/'([^']+)'/g)) names.add(a[1]);
         }
-        // このツールでは見られないもの。**「危ないから」ではなく「見られない
+        // このツールでは見られないものである。**「危ないから」ではなく「見られない
         // から」。** 別の見方があるものは、そちらで見る。
         const skip = new Set([
             'q', 'quit',                                  // 窓を閉じる
@@ -820,7 +820,7 @@ async function main() {
         ['want:(()=>{const v=document.getElementById("s-preview");const was=v.hidden;v.hidden=false;const o=parseFloat(getComputedStyle(v).opacity);v.hidden=was;return o===1;})()', '追従表示は退かない'],
         ['Shift+J', 'シェルへ'], ['wait:700', ''],
         ['want:parseFloat(getComputedStyle(document.getElementById("s-panes")).opacity) === 1', 'キーが来たシェルは満額に戻る'],
-        // **満額はキーのあるパネルだけ。** `.active` は「2つのうちどちらの一覧か」
+        // **満額はキーのあるパネルだけである。** `.active` は「2つのうちどちらの一覧か」
         // の答えで、「キーがそこにあるか」の答えではない。シェルへ移った
  // あとも直前の一覧が満額で残っていた。
         ['want:(()=>{const off=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--off-tone"));return [el.left,el.right].every((p)=>parseFloat(getComputedStyle(p.querySelector(".rows")).opacity)===off);})()', 'シェルにキーがあるときは一覧が両方とも退く'],
@@ -842,7 +842,7 @@ async function main() {
         ['Esc', 'ファイルへ戻る'], ['wait:500', ''],
 
         // AI の会話窓。**AI が設定されていなくても開く。** パネルとキーと重なりは
-        // モデルと無関係で、それがここで見たいもの。実際に答えが返るところは
+        // モデルと無関係で、それがここで見たいものである。実際に答えが返るところは
         // `CIAN_CONFIG_DIR` に mock を書いた別走行で見る（`[mock +2]` が
         // 会話を運べている証拠になる）。
         //
@@ -903,7 +903,7 @@ async function main() {
         // した日だった。ペインから F3 で開く道は上の `land:d1.txt` が見ている。
         ['land:c.rs', 'c.rs の行へ'], ['Enter', 'ファイルを読む'], ['wait:3000', ''],
         ['top:#view', 'エディタが最前面'],
-        // `?` のキー一覧は、エディタの**上**に出なければ出ていないのと同じ。
+        // `?` のキー一覧は、エディタの**上**に出なければ出ていないのと同じである。
         ['?', 'キー一覧'], ['wait:600', ''], ['top:#report', '一覧が最前面'],
         ['shot:help-editor@#report', 'エディタのキー表'],
         ['Esc', 'ファイルへ戻る'], ['wait:400', ''],
@@ -968,7 +968,7 @@ async function main() {
         // キーで渡る道は挿入中には開かない（`vimTyping()` を見ている）ので、
         // 焦点を手放す仕掛けを外しても `j` では失敗しない。一覧が
         // `stopPropagation` して、もともと届かないからだ。**何も検知しない検査は
-        // 無いのと同じ。** 外して確かめたら `AA;;1 行目` になった。
+        // 無いのと同じである。** 外して確かめたら `AA;;1 行目` になった。
         // 挿入に入った直後に打たない。一度だけ、Monaco が隠し textarea を
         // 握るのを待つ。待たずに打って、一周の中で1回だけ字が入らなかった。
         ['i', '挿入へ'], ['wait:400', ''], ['type:AA', '打つ'], ['wait:300', ''],
@@ -1104,7 +1104,7 @@ async function main() {
         // エディタ
         // 中へ戻る。上で親へ上がったままなので、`b.md` はここには無い。
         // 「その行が無い」と「そのキーが効かない」は別のことで、`land:` は
-        // 前者を「なし」と言って落ちるが、区別は書いた側の仕事。
+        // 前者を「なし」と言って落ちるが、区別は書いた側の仕事である。
         // 素の `l` は「入る」ではない。ヘルプが `Enter/l` と書くのは
         // アーカイブの中の行だけで、普通の一覧では割り当てが無い。
         // 押して何も起きないのを「効かない」と読むところだった。
@@ -1248,7 +1248,7 @@ async function main() {
         // しか届けない**ので数が減らず、残った数だけ**その後の打鍵が記録から
         // 消える。** 矩形で6行に足した後にマクロを録ると ` // NOT NULL` が
  // `OT NULL` になった。
-        // renderer.js `neutraliseIgnoreCount` の註。
+        // renderer.js `neutraliseIgnoreCount` の註である。
         ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'aa\\nbb\\ncc\\ndd\\nee\\nff'}]);viewer.ed.pushUndoStop();window.__m=viewer.ed.getValue();viewer.ed.setPosition({lineNumber:1,column:1});return '6行を仕込んだ';})()", ''],
         ['Esc', ''], ['Ctrl+q', '矩形'], ['type:jjjjj', ''], ['type:$', ''],
         ['type:A', '右端に足す'], ['type:,', ''], ['Esc', ''], ['wait:600', ''],
@@ -1481,7 +1481,7 @@ async function main() {
         // 全符号点で確かめる。こちらは**画面に出た結果**を見る。
         //
         // 混ぜてあるものである。半角カナ（`ｱ`）/ 半角カナの濁点（`ｶﾞ` は2符号点
-        // で1桁）/ 絵文字（`✅` は1符号点で2桁）/ 全角（`あ` `Ａ`）/ 半角英数。
+        // で1桁）/ 絵文字（`✅` は1符号点で2桁）/ 全角（`あ` `Ａ`）/ 半角英数である。
         // **この5つが同じ行に居ることが要点**で、どれか1つだけの行は
         // 壊れた版でも通ってしまう。
         ['read:(async()=>{const q=String.fromCharCode(39);const bs=String.fromCharCode(92);'
@@ -1510,7 +1510,7 @@ async function main() {
         // **F12 で広げたパネルは、キーと一緒に動く。**
         //
         // 広げるのは「どのパネルか」ではなく「いまキーのあるパネル」である。端末版の
-        // `draw_zoomed` が毎フレーム `focused` を見るのと同じ規則。窓版は
+        // `draw_zoomed` が毎フレーム `focused` を見るのと同じ規則である。窓版は
         // F12 を押した押した時点のパネルを固定していたので、一覧を広げてから Shift+J
         // すると **キーはシェルに入るのに画面は一覧のまま**だった。
         // `display:none` のパネルに打ち込んでいる状態で、状態行にも出ない。
@@ -1555,7 +1555,7 @@ async function main() {
         ['read:\'コピー後の行き先 → \' + (state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length + \' 行\'', ''],
         ['Mod+z', 'コピーを取り消す'], ['wait:2000', ''],
         ['read:\'Ctrl+z のあと → \' + (state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length + \' 行\'', ''],
-        // **コピーはやり直せる。** 元は動いていないので、もう一度写すだけ。
+        // **コピーはやり直せる。** 元は動いていないので、もう一度写すだけである。
         // 「元の場所を覚えていない」を理由に断る必要はない。覚えて
         // いないのは作った側の話で、元は最初からそこに在る。
         ['Mod+Shift+z', 'コピーをやり直す'], ['wait:2000', ''],
@@ -1823,7 +1823,7 @@ async function main() {
                 continue;
             }
             // `hover:<css>`：マウスを要素の真ん中へ動かすだけで、押さない。
-            // **止まっているマウスの下に何かが現れる**形を作るための段。
+            // **止まっているマウスの下に何かが現れる**形を作るための段である。
             // メニューを開いた瞬間、マウスの下に現れた行がカーソルを奪い、
             // `T` → Enter が「マウスの乗っている行」を切り替えていた
  // 押す段しか無いと、この形は作れない。

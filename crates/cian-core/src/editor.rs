@@ -59,7 +59,7 @@ pub fn beside_exe() -> Option<PathBuf> {
     beside(std::env::current_exe().ok()?.parent()?)
 }
 
-/// `start` から上へ登って探す。[`beside_exe`] の、`current_exe` を要らない半分。
+/// `start` から上へ登って探す。[`beside_exe`] の、`current_exe` を要らない半分である。
 ///
 /// **隣から、上へ3階まで。** 窓版のエンジンは `resources/app/` に埋まって
 /// いて、人が `vim/` を置く自然な場所（`cian.exe` の隣）はその2階上だ。
@@ -114,7 +114,7 @@ pub fn shell_word(w: &str) -> String {
 
 /// 名指しされたエディタの、実際に起動できる姿。
 ///
-/// PATH にあればその名前。無ければ、`vi` と `vim` に限って[隣に置いたもの]
+/// PATH にあればその名前である。無ければ、`vi` と `vim` に限って[隣に置いたもの]
 /// (beside_exe) を答える。`nvim` は別のもので、名指ししたのと違うものが
 /// 開くほうが悪い。どちらも無ければ `None`。
 ///
@@ -126,7 +126,7 @@ pub fn named(name: &str) -> Option<String> {
     choose(name, on_path, beside)
 }
 
-/// [`named`] の、PATH もファイルシステムも要らない半分。[`pick`] と同じ形で
+/// [`named`] の、PATH もファイルシステムも要らない半分である。[`pick`] と同じ形で
 /// 切ってある。**世界を触る側と、何を選ぶかを決める側は別**にしておかないと、
 /// vim の入っている機械では同梱の枝を一度も通せない。
 pub fn choose(name: &str, found: impl Fn(&str) -> bool, beside: Option<&str>) -> Option<String> {
@@ -200,7 +200,7 @@ mod tests {
         // `editor = ""` in init.lua must not become an empty command line.
         assert_eq!(pick(Some("   "), None, None, |n| n == "vi", None), Some(vec!["vi".into()]));
     }
-    /// 会社の Windows に vim が無い機械の話。**PATH に何も無いときだけ**
+    /// 会社の Windows に vim が無い機械の話である。**PATH に何も無いときだけ**
     /// 隣のものに落ちる。自分で入れた vim があるなら、自分の `_vimrc` が
     /// 効くほうが勝つ。
     #[test]

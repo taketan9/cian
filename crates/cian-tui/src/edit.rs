@@ -327,7 +327,7 @@ pub(crate) fn resolve_editor(config: &cian_lua::Config) -> Option<Vec<String>> {
     cian_core::editor::resolve(config.options.editor.as_deref())
 }
 
-/// エディタの語とファイルから、シェルに渡す1行。
+/// エディタの語とファイルから、シェルに渡す1行である。
 ///
 /// **語ごとに括る。** まとめて括ると `code -w` のような設定が「`code -w` と
 /// いう名前の1つの実行ファイル」になり、語ごとに括らないと

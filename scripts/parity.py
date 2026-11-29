@@ -67,7 +67,7 @@ def labels_in(text):
     return {re.sub(r"\s+", " ", x).strip() for x in out}
 
 
-# ① メニュー ② スイッチ ③ 並び替え — 窓版の側も、その画面を組んでいる場所だけ。
+# ① メニュー ② スイッチ ③ 並び替え — 窓版の側も、その画面を組んでいる場所だけである。
 MENU_WORDS = labels_in(region("function viewerRows()", "const cfg = {"))
 MENU_WORDS |= labels_in(region("function contextRows()", "/// A row that opens a submenu"))
 MENU_WORDS |= labels_in(region("function aiRows()", "const CONTEXT = {"))
@@ -77,7 +77,7 @@ TOGGLE_WORDS = labels_in(region("const TOGGLES = {", "const SORT_MENU = {"))
 # 言語を切り替えても変わらないため。scripts/i18n.py がその検査を持っている）。
 SORT_WORDS = labels_in(region("function sorts()", "async function applySort"))
 
-# 退いた言い方。**どちらの前端にも、画面に出す文字列としては残らない。**
+# 退いた言い方である。**どちらの前端にも、画面に出す文字列としては残らない。**
 #
 # 語を揃えるとき、メニューだけ直してヘルプとコマンド辞書を置き去りにすると、
 # 同じ窓の中で二通りの呼び方が並ぶ（実際、メニューを「ゴミファイル検出」に
@@ -97,7 +97,7 @@ RETIRED = {
     "重複を探す": "重複ファイルを検出",
 }
 
-# 語を数える対象。コメントは読まない。経緯としてわざと書いてあるので。
+# 語を数える対象である。コメントは読まない。経緯としてわざと書いてあるので。
 TEXTS = ["gui/renderer.js", "crates/cian-tui/src/lib.rs",
          "crates/cian-tui/src/palette.rs", "crates/cian-tui/src/toggles.rs",
          "crates/cian-tui/src/render.rs", "crates/cian-tui/src/commands.rs"]
@@ -114,7 +114,7 @@ def speech(path):
     return out
 
 
-# 窓版にまだ無いもの。「無い」ことを覚えておく表で、免除の理由が要る。
+# 窓版にまだ無いものである。「無い」ことを覚えておく表で、免除の理由が要る。
 KNOWN = {
 }
 

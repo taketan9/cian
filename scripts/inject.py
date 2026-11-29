@@ -290,7 +290,7 @@ def cases(d: Path, port: int) -> list[dict]:
         {"name": "fifo-peek", "what": "名前付きパイプの先頭だけ読む",
          "method": "peek", "params": {"arg": "-n 5"}, "cursor_on": "fifo.txt",
          "wrong": WRONG_GONE},
-        # 窓が絵を描くために、ファイルを丸ごと読む道。大きさの上限はある
+        # 窓が絵を描くために、ファイルを丸ごと読む道である。大きさの上限はある
         # が、**名前付きパイプの大きさは 0 と答える**。
         {"name": "fifo-bytes", "what": "名前付きパイプを丸ごと読む",
          "method": "bytes", "params": {"pane": "left"}, "cursor_on": "fifo.txt",
@@ -318,7 +318,7 @@ def cases(d: Path, port: int) -> list[dict]:
          "background": "hash", "stoppable": True},
         {"name": "loop", "what": "輪になったリンクの容量",
          "method": "du", "params": {"pane": "left"}, "cursor_on": "loop"},
-        # 第6段。会社の経路を手元に寄せた2件である。
+        # 第6段である。会社の経路を手元に寄せた2件である。
         {"name": "long-path", "what": "400 字を超えるパスの一覧",
          "method": "list", "params": {"pane": "left", "path": str(longest(d))}},
         {"name": "long-view", "what": "400 字を超えるパスのファイルを閲覧",

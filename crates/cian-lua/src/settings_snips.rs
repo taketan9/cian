@@ -40,7 +40,7 @@ pub struct Snip {
     pub wrote_confirm: bool,
 }
 
-/// `cian.snippets{ … }` の中身の行範囲。
+/// `cian.snippets{ … }` の中身の行範囲である。
 fn snips_span(lines: &[String]) -> Option<(usize, usize)> {
     live_block(lines, "snippets")
 }
@@ -63,7 +63,7 @@ pub fn snips_in(text: &str) -> Vec<Snip> {
             Snip {
                 name: field_of(&lines, from, to, "name"),
                 cmd: field_of(&lines, from, to, "cmd"),
-                // 書いていなければ既定。
+                // 書いていなければ既定である。
                 enter: enter.is_empty() || enter == "true",
                 confirm: confirm == "true",
                 wrote_enter: !enter.is_empty(),
@@ -81,7 +81,7 @@ fn render(s: &Snip, indent: &str) -> String {
     // だけで触っていない見た目まで変わる。
     let mut parts =
         vec![format!("name = {}", quote(&s.name)), format!("cmd = {}", quote_block(&s.cmd))];
-    // 既定と違うときと、もとから書いてあったときだけ。
+    // 既定と違うときと、もとから書いてあったときだけである。
     if !s.enter || s.wrote_enter {
         parts.push(format!("enter = {}", s.enter));
     }
@@ -143,7 +143,7 @@ pub fn set_snip_in(text: &str, name: &str, row: Option<&Snip>) -> String {
     out
 }
 
-/// 読む場所と書く場所。**分割ファイルは無い**ので、どちらも `init.lua`。
+/// 読む場所と書く場所である。**分割ファイルは無い**ので、どちらも `init.lua`。
 pub fn snip_files() -> (Option<PathBuf>, Option<PathBuf>) {
     let read = crate::config_read_path("init.lua").filter(|p| {
         std::fs::read_to_string(p)
@@ -327,7 +327,7 @@ two
         assert_eq!(crate::settings_edit::syntax_error(&out), None, "{out}");
         // 書かれた字面は長括弧。**逃がし字に畳まない。**
         assert!(out.contains("cmd = [[\ncd /var/log\ntail -f messages]]"), "{out}");
-        // 読み直すと、もとの複数行。
+        // 読み直すと、もとの複数行である。
         let back = snips_in(&out);
         assert_eq!(back.last().unwrap().cmd, cmd, "{out}");
     }

@@ -1,6 +1,6 @@
-//! `{ … }, { … }` が並ぶところを読む。SSH ホストとスニペットで同じ形。
+//! `{ … }, { … }` が並ぶところを読む。SSH ホストとスニペットで同じ形である。
 //!
-//! **括ったのは「読む」ところだけ。** 書き戻す形（どの項目をどう並べるか）は
+//! **括ったのは「読む」ところだけである。** 書き戻す形（どの項目をどう並べるか）は
 //! 二つで違うので、そちらは括っていない。「似ている」だけで括ると、片方
 //! だけ将来変わったときに分けるより高くつく。ここで括ったのは**壊れ方が同じ**
 //! ところ: 釣り合った括弧を数える、コメントの中を数えない、行末の注を値に
@@ -8,7 +8,7 @@
 
 use crate::settings_edit::braces;
 
-/// `start` から `end` のあいだに並ぶ `{ … }` の、それぞれの行範囲。
+/// `start` から `end` のあいだに並ぶ `{ … }` の、それぞれの行範囲である。
 ///
 /// `start` は開き括弧のある行（`hosts = {` や `cian.snippets{`）で、その行に
 /// 最初の `{` があるので**次の行から**見る。
@@ -33,7 +33,7 @@ pub(crate) fn entries_in(lines: &[String], start: usize, end: usize) -> Vec<(usi
     }
     out
 }
-/// その範囲の `key = 値` を取り出す。`users` は入れ子なので字面のまま。
+/// その範囲の `key = 値` を取り出す。`users` は入れ子なので字面のままである。
 pub(crate) fn field_of(lines: &[String], from: usize, to: usize, key: &str) -> String {
     let body = lines[from..=to].join("\n");
     let head = format!("{key} =");
@@ -62,7 +62,7 @@ pub(crate) fn field_of(lines: &[String], from: usize, to: usize, key: &str) -> S
     }
     String::new()
 }
-/// 値ひとつ。文字列なら引用符を外し、表なら釣り合う `}` まで字面のまま。
+/// 値ひとつ。文字列なら引用符を外し、表なら釣り合う `}` まで字面のままである。
 fn value_at(rest: &str) -> String {
     let chars: Vec<char> = rest.chars().collect();
     if chars.first() == Some(&'"') || chars.first() == Some(&'\'') {
@@ -140,7 +140,7 @@ fn value_at(rest: &str) -> String {
 /// **読む側も行をまたげるところだけ**だ。`{ … }` が並ぶ表（スニペットと
 /// SSH ホスト）は釣り合う括弧で範囲を取るので、またげる。`cian.set_option`
 /// は1行1設定で書き換えるので、またいだ瞬間に次の書き換えが行を半分だけ
-/// 置き換えて設定ファイルを壊す。だから options 側は `quote` のまま。
+/// 置き換えて設定ファイルを壊す。だから options 側は `quote` のままである。
 ///
 /// 中に `]]` があるときは `=` を足して避ける（Lua の規則）。
 pub(crate) fn quote_block(s: &str) -> String {

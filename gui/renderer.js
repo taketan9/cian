@@ -299,7 +299,7 @@ function drawStatus() {
         // ミラーは*反対の*ペインを動かすモードなので、こちらのバーに出す。
         if (mirrorOn) chip('mir', tr('mirror', 'ミラー'));
         // **マスクは付けたまま歩くので、いちばん忘れられる。** 3つ先の
-        // ディレクトリで空に見えて、理由が画面のどこにも無い、が防ぎたい形。
+        // ディレクトリで空に見えて、理由が画面のどこにも無い、が防ぎたい形である。
         if (pane.mask) chip('msk', tr(`mask ${pane.mask} (${pane.entries.length})`, `マスク ${pane.mask} (${pane.entries.length} 件)`));
         if (pane.filter) chip('flt', tr(`filter /${pane.filter} (${pane.entries.length})`, `フィルタ /${pane.filter} (${pane.entries.length} 件)`));
     }
@@ -948,7 +948,7 @@ function hideProg() {
     drawProg();
 }
 
-/// 経過の言い方。
+/// 経過の言い方である。
 ///
 /// **ミリ秒は短い仕事のためのものである。** 2GB のチェックサムが終わったとき、
 /// 状態行は「チェックサム 1 件（103262 ms）」と言った。正しい数であるが、
@@ -1809,7 +1809,7 @@ function clearPalette() {
     delete document.documentElement.dataset.dark;
 }
 
-/// How the listing is laid out. **窓版だけの話。** 端末版は 
+/// How the listing is laid out. **窓版だけの話である。** 端末版は 
 /// `:view` の引数ごと落とした（フラグを立てるだけで誰も読まなかった）。
 /// アイコンモードは 入口を閉じ、描く側も 消した。
 // モードの順番はここ一つ。`モード ▸` も T トグルの巡回も `表示 ▸` も
@@ -2232,7 +2232,7 @@ function hintsNow() {
         // screen, though `:enc` and the menu both had it all along.
         return [['Ctrl+S', tr('save', '保存')], ['Esc', tr('leave the editor', '編集終了')], ['/', tr('search', '検索')], ['i', tr('edit', '編集')],
             ['v', tr('select', '選択')], ['y', tr('copy', 'コピー')], ['d c y', tr('+ motion', '＋モーション')], [':q', tr('close', '閉じる')],
-            // **ペインに嵌まっているときだけ。** 窓を覆っているパネルから見ると
+            // **ペインに嵌まっているときだけである。** 窓を覆っているパネルから見ると
             // 渡る先が無く、効かないキーを並べることになる。シェルの行が
             // 「2つめのペインがあるときだけ」を見ているのと同じ作り。
             // 1つずつ挙げるのも同じ理由（`keycover.py` は家族にまとめた行を
@@ -2261,7 +2261,7 @@ function hintsNow() {
             // of itself.
             ['Shift+←', tr('select left', '左へ選択')], ['Shift+→', tr('select right', '右へ選択')],
             ['Ctrl+V', tr('paste', '貼り付け')],
-            // **走っているものを止める手。** `Ctrl+C` をコピーに割り当てると
+            // **走っているものを止める手である。** `Ctrl+C` をコピーに割り当てると
             // 中断がメニューの中にしか無くなるので、状態行にも表示する。
             ['Ctrl+Q', tr('interrupt', '中断')],
             ...(split ? [['Shift+F1/F2', tr('prev/next pane', '前/次のペイン')]] : []),
@@ -2505,7 +2505,7 @@ function viewerRows() {
     v.push({ label: tr("Save", '保存'), value: 'Ctrl+S', run: saveFile });
     v.push({ label: tr("Open in my editor", '外部エディタで開く'), value: ':edit', run: cmdEditExternal });
     v.push({ label: tr("Text encoding\u2026", '文字コードを指定…'), value: ':enc', run: () => cmdEncoding() });
-    // `?` はキーの取り合いになりうる。vim の後方検索、IME、配列。
+    // `?` はキーの取り合いになりうる。vim の後方検索、IME、配列である。
     // **鍵の取り合いにならない道**を一本、メニューに置く。
 
     v.push({ label: tr("Who changed each line", '各行の最終変更者'), value: ':blame', run: cmdBlame });
@@ -2592,7 +2592,7 @@ const cfg = { ai: false, snippets: false, macros: false, hosts: false, tabWidth:
 
 /// init.lua の `tab_width` を、いま開いているモデルに当てる。
 ///
-/// **`create` の options ではなくモデルの側。** タブ幅は Monaco では文書の
+/// **`create` の options ではなくモデルの側である。** タブ幅は Monaco では文書の
 /// 性質（`ITextModelUpdateOptions`）で、エディタの表示設定ではない。作る
 /// ときに渡しても効かない。差分エディタは2つのモデルを持つので両方。
 function applyTabWidth() {
@@ -2687,7 +2687,7 @@ function contextRows() {
                 ? { label: tr("Stop session log  \u25cf", 'セッションログ停止  ●'), value: ':sessionlog', run: cmdShellLog }
                 : { label: tr("Start session log", 'セッションログ開始'), value: ':sessionlog', run: cmdShellLog },
             { label: tr("Text encoding", '文字コード'), value: 'e', run: () => cmdEncoding() },
-            // 同じ理由である。シェルでも `:` は文字なので、ここが唯一の道。
+            // 同じ理由である。シェルでも `:` は文字なので、ここが唯一の道である。
             { label: tr("Watch the keys", 'キーを見る'), value: ':key', run: toggleKeyEcho },
         ]));
         v.push(group(tr('Window ▸', 'ウィンドウ ▸'), () => [
@@ -2850,7 +2850,7 @@ function contextRows() {
         // cian-tui's ViewMenu, dotfiles, then the switches. Its glyphs too —
         // they are what the corner switcher shows.
         //
- // **並びは一つに揃えた**: クラシック → 詳細一覧。
+ // **並びは一つに揃えた**: クラシック → 詳細一覧である。
         // 最上位の `モード ▸` は `VIEWS` を並べ、ここは同じ順を写す。端末版の
         // `menu.rs` も同じ順にする。順番が二つあるのは順番が無いのと同じで、
         // どちらが「正しい並び」か言えなくなる。
@@ -2973,7 +2973,7 @@ function openMenu(spec) {
     if (!spec.child) menuStack.length = 0;
     menu.spec = spec;
     menu.at = Math.max(0, spec.at ? spec.at() : 0);
-    // **開いた瞬間も、カーソルはキーボードのもの。** 行はいま作られて、止まって
+    // **開いた瞬間も、カーソルはキーボードのものである。** 行はいま作られて、止まって
     // いるマウスの下に現れる。それで `mouseenter` が走り、カーソルがマウスの
     // 乗っている行へ飛んでいた。`T` を押して Enter を叩くと、マウスがたまたま
     // 乗っている行が切り替わる。一周の最初の段がそれで「言語」を押し、画面が
@@ -3664,7 +3664,7 @@ document.addEventListener('keydown', (e) => {
         else if (mode === 'cmd') walkCmdHistory(-1);
         else return;
     }
-    // Tab は `:` の行だけ。絞り込みと検索の箱では、Tab は今までどおり外へ出る。
+    // Tab は `:` の行だけである。絞り込みと検索の箱では、Tab は今までどおり外へ出る。
     else if (k === 'Tab' && mode === 'cmd') completeCmdLine();
     else return;
     e.preventDefault();
@@ -3854,7 +3854,7 @@ document.addEventListener('keydown', (e) => {
     //
     // `code=Slash` まで出ているのに `?` がキー一覧を開かない、という報告が
     // あった。キーは届いていて、残る条件は「エディタが vim の流儀か」と
-    // 「挿入モードでないか」の二つだけ。それを言わない限り、一往復ぶん
+    // 「挿入モードでないか」の二つだけである。それを言わない限り、一往復ぶん
     // 当て推量が要る。**押されたキーの話だけでは足りない。**
     let where;
     if (viewerHasKeys()) {
@@ -3897,7 +3897,7 @@ function applyKeymaps(list) {
 let keymapErrors = [];
 
 document.addEventListener('keydown', (e) => {
-    // **訊いている間、キーボードはその欄のもの。** `askFor` と `confirm` は
+    // **訊いている間、キーボードはその欄のものである。** `askFor` と `confirm` は
     // 呼ばれたときにハンドラを登録するので**いちばん後ろ**に並び、`stopPropagation`
     // でも `stopImmediatePropagation` でも、先に並んだここを止められない。
     // grep の結果で `r` を押し、式を打って Enter を1回押す。その打鍵が欄と
@@ -4170,7 +4170,7 @@ document.addEventListener('keydown', (e) => {
 /// asked: "summarise this file" reads better than the file, but a follow-up
 /// about line 30 needs the file. Showing the payload would make the transcript
 /// unreadable; sending the label would make the follow-up meaningless.
-/// 設定画面。**正は `init.lua` ひとつ**。ここで
+/// 設定画面である。**正は `init.lua` ひとつ**。ここで
 /// 直すのは、その `init.lua` そのものだ。別の設定ファイルを増やせば「どちらが
 /// 勝つか」が生まれ、cian で最頻のバグ（設定を直したのに効かない）に新しい
 /// 水源を足すことになる。
@@ -4191,20 +4191,20 @@ document.addEventListener('keydown', (e) => {
 ///     「1件設定済み」と出る
 const settings = {
     on: false,
-    /// 保存が断られた理由。**シートの中に残す。** 状態行は次の知らせで流れ、
+    /// 保存が断られた理由である。**シートの中に残す。** 状態行は次の知らせで流れ、
     /// 設定の保存は「押したはずなのに効いていない」がいちばん起きる場所だ。
     failed: null,
     /// エンジンが渡した項目の表。
     fields: [],
     /// AI のブロック。`endpoint` が空なら**未設定＝オフ**。
     ai: {},
-    /// 画面で触った項目だけ。`null` は「書いてあるのを消す」。
+    /// 画面で触った項目だけである。`null` は「書いてあるのを消す」。
     touched: new Map(),
     touchedAi: new Map(),
     /// Lua として読めなかった訳。あるあいだは保存させない。
     error: null,
     path: '',
-    /// **ここでは直せないもの。** 画面が触らない設定の置き場である。出さないと
+    /// **ここでは直せないものである。** 画面が触らない設定の置き場である。出さないと
     /// 「設定画面に無い＝設定できない」と読まれる。
     elsewhere: [],
     /// SSH ホスト。**`init.lua` とは別のファイルかもしれない。** cian は
@@ -4291,7 +4291,7 @@ async function openSettings() {
     drawSettings();
 }
 
-/// **一つの経路。** 状態を持つ変数を二箇所から書くと、片方だけ直したときに
+/// **一つの経路である。** 状態を持つ変数を二箇所から書くと、片方だけ直したときに
 /// 画面と状態がずれる（`setViewerOn` と同じ理由）。
 function setSettingsOn(on) {
     settings.on = on;
@@ -4338,12 +4338,12 @@ function drawSettings() {
  // **「（既定）」と書かない**。
     //
     // 既定が classic と分かっているものを「（既定）」と出すのは、答えを
-    // 持っているのに何も表示しないのと同じ。決まっているならその値を選んだ形で
+    // 持っているのに何も表示しないのと同じである。決まっているならその値を選んだ形で
     // 出し、決まっていないもの（枠の角は端末ごと、メニューの言葉は画面に従う）
     // だけ、先頭に**その事情を言葉で**置く。
     const rowHtml = (f) => {
         const v = seValue(f);
-        // 何も書いていないときに選ばれているもの。
+        // 何も書いていないときに選ばれているものである。
         const shown = v !== '' ? v : (f.default_value ?? '');
         let input;
         const pick = (opts) => `<select data-k="${esc(f.name)}">`
@@ -4518,14 +4518,14 @@ function drawSettings() {
 
     // ── スニペット ────────────────────────────────────────────────
     //
-    // シェルへ送る一行に名前を付けたもの。**同梱の見本に一行も無い**ので、
+    // シェルへ送る一行に名前を付けたものである。**同梱の見本に一行も無い**ので、
     // 書き方を知る道がここになる。だから欄の脇に例を置く。
     const snipRow = (s, i) => {
         const t2 = settings.touchedSnips;
         const key = s.name || `__new${i}`;
         const cur = t2.has(key) ? (t2.get(key) || {}) : s;
         const gone = t2.has(key) && t2.get(key) === null;
-        // **コマンドは複数行。** エンジンは受け取った字をそのままシェルへ
+        // **コマンドは複数行である。** エンジンは受け取った字をそのままシェルへ
         // 書くので、`cd` してから `tail` のような二行がそのまま動く。
         // 一行の欄しか出していなかったので、書ける形になっていなかった。
         const f = (k, label, ph, many) => `<div class="srow"><div class="slabel">${esc(label)}</div>`
@@ -5612,7 +5612,7 @@ function setViewerOn(on, dock = null) {
     drawHints();
 }
 
-/// 本文のパネルを**どこに置くか**、その一か所。
+/// 本文のパネルを**どこに置くか**、その一か所である。
 ///
 /// 嵌まっているなら `#panes` の子（区切りのパーセントが寸法を決める）、
 /// 浮いているなら元の場所に戻して `position: fixed` で窓を覆う。
@@ -5670,7 +5670,7 @@ function dockForOpen() {
     return state.focus;
 }
 
-/// 浮いているときの `#view` の居場所。**起動時の形を覚えておく**。
+/// 浮いているときの `#view` の居場所である。**起動時の形を覚えておく**。
 /// `#work` の外の兄弟で、`#chat` の手前（`z-index` は 10 と 12）。
 const viewHome = { parent: el.view.parentElement, next: el.view.nextElementSibling };
 
@@ -5844,7 +5844,7 @@ function armJJ() {
     });
 }
 
-/// 挿入モードから出る。Esc が出るのと同じ道。
+/// 挿入モードから出る。Esc が出るのと同じ道である。
 ///
 /// **`viewer.vim` は編集器ではなくアダプタ。** `initVimMode` が返すのは
 /// monaco-vim の CodeMirror 互換のラッパー（`handleKeyDown`・`state`・`editor`）で、
@@ -6364,7 +6364,7 @@ function setStyle(i, remember = true) {
 }
 
 /// vim の文法への登録である。`:w` などの ex、`]]`、`za`、`cit` のタグ探し、`ci{` の
-/// 内側。**どのエディタのものでもなく、monaco-vim 全体のもの**なので一度だけ。
+/// 内側である。**どのエディタのものでもなく、monaco-vim 全体のもの**なので一度だけである。
 ///
 /// ふつうのエディタで vim を立てたときにだけ登録していたので、起動して
 /// いきなり `=` で並べると、並べた側の vim には `:w` も `cit` も無かった
@@ -6394,7 +6394,7 @@ function armVimGrammar() {
     ex.defineEx('summary', 'summary', () => cmdSummary());
     ex.defineEx('edit', 'edit', () => cmdEditExternal());
     ex.defineEx('theme', 'theme', (_cm, p) => cmdTheme((p.args || [])[0]));
-    // `argString` だけ。`args` は同じものを分割したもので、足すと
+    // `argString` だけである。`args` は同じものを分割したもので、足すと
     // `:combine 3` が "33" になり、数として読めずに既定の2行に落ちる
  // ── `:%!` を入れたとき、同じ書き方で `sort` が
     // `sortsort` になって見つかった。**この行はずっとそうだった。**
@@ -6413,8 +6413,8 @@ function armVimGrammar() {
     // uses, so the two builds agree on what a pattern means.
     // vi の filter。monaco-vim は範囲を解釈して `line1`/`line2` を渡す
     // （`:%!` なら1行目から最終行、`:'<,'>!` なら選択範囲）。名前が `!`
-    // なので `defineEx` の綴りも `!` で、短縮形も同じ。
-    // **`argString` だけ。** monaco-vim は同じものを `args`（分割済み）と
+    // なので `defineEx` の綴りも `!` で、短縮形も同じである。
+    // **`argString` だけである。** monaco-vim は同じものを `args`（分割済み）と
     // `argString`（生）の両方に入れるので、足すと `sort` が `sortsort` に
     // なる。
     //
@@ -6454,7 +6454,7 @@ function armVimGrammar() {
     // eslint-disable-next-line no-undef
     MonacoVim.VimMode.findMatchingTag = () => undefined;
     // `i{` `i(` `i[` `i<` とその別名を登録する。行をまたぐ内側を vim と同じ形に
-    // （`innerBlock` の註）。**文脈は normal だけ。** 演算子の後はここに
+    // （`innerBlock` の註）。**文脈は normal だけである。** 演算子の後はここに
     // 当たり、ビジュアルの `vi{` は今までどおり monaco-vim に任せる。
     // ふつうの `i`（挿入）は完全一致が先に決まるので、次の字を待たない。
     // 割り当ては表の先頭に積まれるので、立て直すたびに足さない。
@@ -6664,7 +6664,7 @@ async function closeView(ask_first = true) {
     if (pair.vims) { for (const v of pair.vims) v.dispose(); pair.vims = null; }
     if (pair.ed) { pair.ed.dispose(); pair.ed = null; }
  // **落とした複製は、閉じたら消す**。大きさに関係なく。
-    // 保存せずに閉じたなら複製ごと捨てる。単体で開いたリモートのファイルも同じ。
+    // 保存せずに閉じたなら複製ごと捨てる。単体で開いたリモートのファイルも同じである。
     if (pair.base || remoteMember.on || comparing) ask('dropfetched', {}).catch(() => {});
     comparing = false;
     pair.base = null;
@@ -6830,7 +6830,7 @@ document.addEventListener('keydown', (e) => {
     //
     // vim の `H` `L` は画面の上端・下端、`J` は行の連結だが、**窓の鍵のほうを
     // 採る**のは端末版がそう決めたから。連結は `:combine` が持っている。
-    // **vim の流儀で、読んでいるときだけ。** notepad の流儀はいつでも文字を
+    // **vim の流儀で、読んでいるときだけである。** notepad の流儀はいつでも文字を
     // キー入力を受けているペインなので、`Shift+H` は大文字の H だ（端末版も `editing: false`
     // を要求している）。
     if (viewerDock && viewer.vim && !vimTyping() && !hex.editing && !viewer.zPending
@@ -6857,7 +6857,7 @@ document.addEventListener('keydown', (e) => {
     // the pane the panel is docked in — the same zoom the listings and the
     // shell have」）。ここで受けるのは、キーがパネルにあるあいだ一覧のハンドラが
     // 降りているからである。鍵が1つでも、ハンドラはパネルごとに必要になる。
-    // **嵌まっているときだけ。** 窓を覆っているパネルの下で広げても、見える
+    // **嵌まっているときだけである。** 窓を覆っているパネルの下で広げても、見える
     // ものは何も変わらないのに「左ペインを広げました」と言う。画面に出ない
     // 変化を言葉だけが報告する、いちばん質の悪い形になる。
     if (viewerDock && e.key === 'F12' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -7029,7 +7029,7 @@ document.addEventListener('keydown', (e) => {
     // if either side has unsaved edits, which is the thing the rule was
     // protecting.
     //
-    // **vim が何かの途中なら、Esc はそちらのもの。** 並べた画面にも vim を
+    // **vim が何かの途中なら、Esc はそちらのものである。** 並べた画面にも vim を
  // 付けたので、挿入を抜ける Esc・ビジュアルを抜ける Esc・
     // `c` の打ちかけを取り消す Esc・`:` の入力を閉じる Esc で比較ごと閉じて
     // しまう。何もしていないノーマルモードなら、今までどおり1回で閉じる
@@ -7192,7 +7192,7 @@ function buildCommands() {
     { name: 'rename', alias: ['ren'], about: tr("rename (also r)", 'リネーム（r でも）'), run: rename },
     { name: 'files', alias: ['finder'], about: tr("fuzzy-find a file below here (also //)", 'この下のファイルをあいまい検索（// でも）'), run: openFinder },
     { name: 'where', alias: ['config'], about: tr("where cian reads and writes its config", 'cian が読み書きする設定ファイルの場所'), run: cmdWhere },
-    // 設定画面。**開き口は右クリックと Shift+Enter のメニュー**で、これは
+    // 設定画面である。**開き口は右クリックと Shift+Enter のメニュー**で、これは
     // その名前を知っている人のための近道（`:` を使う人はいる）。
     { name: 'settings', alias: ['prefs'], about: tr("the settings screen (also right-click / Shift+Enter)", '設定画面（右クリック / Shift+Enter でも）'), run: openSettings },
     // 同じく `:select`。cian の語彙では「選択」はマークのこと。
@@ -7308,7 +7308,7 @@ async function cmdCd(dest) {
 /// 一覧の `q` で終了の確認を出す（`start_quit_confirm`、keys.rs:2350）。
 /// 押して何も起きないキーは、無いキーより悪い。
 ///
-/// 訊くのは端末版と同じ。シェルで何か動いているかもしれない、というのが
+/// 訊くのは端末版と同じである。シェルで何か動いているかもしれない、というのが
 /// 訊く理由なので、それを言う。
 async function cmdQuit() {
     if (!await confirm(tr('Quit cian', 'cian を終了します'),
@@ -7772,7 +7772,7 @@ async function cmdAiLog() {
 
 /// `:ai <質問>` — 会話を開いて、質問を**打ち込む**。送らない。
 ///
-/// 送るのは Enter を押したとき。何がこの機械から出ていくかを最後に見るのは
+/// 送るのは Enter を押したときである。何がこの機械から出ていくかを最後に見るのは
 /// 確かめられるようにするためで、F3 の要約を鍵の後ろに置いてあるのと同じ理由である。
 /// 端末版も同じ（`new_ai_chat_with`）。ここだけ即送信だと、同じ一行が前端に
 /// よって「下書き」だったり「送信」だったりすることになる。
@@ -8471,7 +8471,7 @@ async function cmdOutline() {
 /// the answer back **through the editor's own edit stack rather than
 /// setValue** is the part that matters: it has to be undoable with the key
 /// that undoes everything else in here.
-/// vim の取り消しの単位である。**挿入に入る打鍵から、抜ける Esc までが1手。**
+/// vim の取り消しの単位である。**挿入に入る打鍵から、抜ける Esc までが1手である。**
 ///
 /// vim では `ciwfoo<Esc>` の後の `u` は1回で元の単語に戻る。`.` で繰り返せる
 /// 単位と同じで、「消す」と「打つ」は1つの変更だ。monaco-vim はここを2つに
@@ -8680,7 +8680,7 @@ function innerBlock(cm, head, motionArgs, vim) {
 /// 中身を持たないので数えない。
 ///
 /// 返すのは CodeMirror の位置（0 始まりの `{line, ch}`）。monaco-vim がそのまま
-/// 使う形。`cm` は monaco-vim の adapter で、位置の換算はそちらに任せる。
+/// 使う形である。`cm` は monaco-vim の adapter で、位置の換算はそちらに任せる。
 function tagObject(cm, head) {
     const model = cm.editor.getModel();
     const text = model.getValue();
@@ -8725,7 +8725,7 @@ async function rewriteBuffer(method, params, said) {
     return r;
 }
 
-/// `:%!cmd` — vi の filter。**エディタの中だけ**、シェルは下の段と同じもの。
+/// `:%!cmd` — vi の filter。**エディタの中だけ**、シェルは下の段と同じものである。
 ///
 /// 端末版（viewer.rs `filter_through_shell`）と同じ約束を守る:
 /// ファイルの文字コードのまま渡して同じもので読み戻す（UTF-16 だけ UTF-8）、
@@ -8758,9 +8758,9 @@ async function filterThroughShell(cmd, from, to) {
     const r = await ask('shellfilter', { cmd, lines });
     if (!r) return;
     if (!r.ok) {
-        // バッファはそのまま。理由はコマンド自身の言葉で。
+        // バッファはそのままである。理由はコマンド自身の言葉で。
         //
-        // **頭にコマンドを足すのは、相手が名乗っていないときだけ。** シェルの
+        // **頭にコマンドを足すのは、相手が名乗っていないときだけである。** シェルの
         // `command not found: xyz` に `xyz:` を被せると、同じ名前が1行に二度
         // 出る。逆に終了コードしか返さない相手（`grep` が1を返して何も報告しないなど）
         // では、何が失敗したのかがこの行にしか無いので足す。端末版も同じ
@@ -8996,7 +8996,7 @@ function openPalette() {
     // **使うときだけ生えてくる。** `cian.ai{}` を書いていない機械では、一覧の
     // 先頭に AI が並んでいた。いちばんよく開く窓の、いちばん上に、その機械では
  // 何もできないものが。打てば今までどおり「未設定です」と
-    // 答えるので、道は塞いでいない。`hidden` は `:ai` の引数に畳んだ古い名前。
+    // 答えるので、道は塞いでいない。`hidden` は `:ai` の引数に畳んだ古い名前である。
     const rows = commands()
         .filter((c) => !c.hidden && !(c.needsAi && !cfg.ai))
         .map((c) => ({ label: `:${c.name}`, sub: c.about, cmd: c }));
@@ -9667,7 +9667,7 @@ function pairDirty() {
         || m.modified.getAlternativeVersionId() !== pair.base[1];
 }
 
-/// いま比べている最中か。落とした複製を、いつ消してよいかの目印。
+/// いま比べている最中か。落とした複製を、いつ消してよいかの目印である。
 let comparing = false;
 
 async function cmdDiffEdit(agreed = false) {
@@ -10291,7 +10291,7 @@ async function cmdTheme(name) {
     show(tr('Themes', '配色'), tr(`${rows.length}. the top ${LOOKS.length} are this window's, the rest are cian-tui's`, `${rows.length} 種。上の ${LOOKS.length} つはウィンドウ版のもの、あとは cian-tui のもの`),
         rows, {
             filter: true,
-            // いま着ているものの上で開く。`●` と同じ行。
+            // いま着ているものの上で開く。`●` と同じ行である。
             at: Math.max(0, rows.findIndex((r) => r.n === '●')),
             hint: tr('type to narrow (dracula, light, …)', 'フィルタ（dracula, light, …）'),
             foot: tr('type to narrow   ↑↓ dresses the window as you pass   Enter keep   Esc put it back', 'フィルタ   ↑↓ 選ぶとその場で変わります   Enter 決定   Esc 戻す'),
@@ -10372,7 +10372,7 @@ function cmdPaneTheme() {
 /// In the gutter rather than as a list, because the question is always about a
 /// *particular* line: "when did this become like this". A separate window with
 
-/// 表示の桁で切って詰める。**字数ではなく桁数。**
+/// 表示の桁で切って詰める。**字数ではなく桁数である。**
 ///
 /// `padEnd` は UTF-16 の単位で数えるので、全角の名前は詰まりが足りない。
 /// `:blame` の欄は1行ごとに幅が決まるので、日本語のコミッタ名の行だけ
@@ -10396,7 +10396,7 @@ function cmdPaneTheme() {
 /// (`crates/cian-core/src/textops.rs`) reads this file back and compares every
 /// code point, so a table that drifts fails `cargo test`.
 ///
-/// 詰め方は `始まりの間隔.長さ` を 16 進で並べたもの。前の範囲の終わりから
+/// 詰め方は `始まりの間隔.長さ` を 16 進で並べたものである。前の範囲の終わりから
 /// 何個あけて始まるか、そこから何個続くか。521 個の範囲が 2.4KB で入る。
 const W_ZERO = unpackWidths(
     '0.1f 5f.20 d.0 252.6f 113.6 107.2c 1.0 1.1 1.1 1.0 3d.0 a.a 1.0 2e.14 10.0 65.6 2.5 2.1 1.3 21.0 '
@@ -10782,7 +10782,7 @@ document.addEventListener('keydown', (e) => {
 
 /// `u` と `Ctrl+R`：挿入1回ぶんを1手として取り消す（`vimUndo` の註）。
 ///
-/// **横取りするのは、何も打ちかけていないときだけ。** `ru` は「u に置き換え」、
+/// **横取りするのは、何も打ちかけていないときだけである。** `ru` は「u に置き換え」、
 /// `fu` は「u を探す」、`2u` は「2手戻す」で、どれも monaco-vim に任せる。
 /// ビジュアルの `u` は小文字にする命令なので、これも触らない。履歴に無い手
 /// （`x` や `dd`）も触らない。もともと1手だ。
@@ -11378,7 +11378,7 @@ async function cmdCommit() {
 
 /// `:ai` — 一語で、AI に訊くこと全部。
 ///
-/// **引数は4つのキーワードか、質問そのもの。** `commit` `error` `diff` `log` は
+/// **引数は4つのキーワードか、質問そのものである。** `commit` `error` `diff` `log` は
 /// 「いま画面にあるものを渡す」で、それ以外は会話への質問になる。一語の質問
 /// （`:ai commit` と打って「commit とは何か」を訊きたい人）は想定していない。
 async function cmdAi(arg = '') {
@@ -12254,7 +12254,7 @@ function shellBytes(e) {
         return null;
     }
     if (e.altKey && k === '@') return null;
-    // **ここだけは Ctrl のまま。** シェルの Ctrl は端末の制御文字で、
+    // **ここだけは Ctrl のままである。** シェルの Ctrl は端末の制御文字で、
     // Ctrl+C は SIGINT。Mac の ⌘C は「コピー」で、名前が同じでも別のもの
     // なので、`mod()` で一緒にしてはいけない。
     if (e.ctrlKey && k.length === 1) {
@@ -12479,7 +12479,7 @@ document.addEventListener('keydown', (e) => {
         zoomFocused();
         return;
     }
-    // **F11 も窓の話。** F12 はここに書いてあったのに F11 は無く、シェルに
+    // **F11 も窓の話である。** F12 はここに書いてあったのに F11 は無く、シェルに
     // キーがあるあいだ全画面にできなかった。そのまま子プロセスへ流れて
  // いた。窓そのものを動かすキーは、どちらのペインに
     // キーがあっても同じように効く、が筋。
@@ -12968,7 +12968,7 @@ async function recall() {
     // worse than one that never appears.
     // `cian.set_option("tab_width", n)`。**端末版は `viewer::set_tab_width`
     // でずっと効いていて、窓版は受け取って捨てていた。** Monaco の既定の 4
-    // のまま。開いているものにも、次に開くものにも当てる。
+    // のままである。開いているものにも、次に開くものにも当てる。
     if (Number.isFinite(c.tab_width) && c.tab_width > 0) {
         cfg.tabWidth = c.tab_width;
         applyTabWidth();
