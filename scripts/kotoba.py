@@ -900,7 +900,7 @@ TAIGEN_CODE = re.compile(r"`[^`]*`")
 TAIGEN_PRED = re.compile(r"(?:る|た|い|う|く|ぐ|す|ず|つ|ぬ|ぶ|む|ない|だ|ます|ません"
                          r"|です|でした|こと|ため|から|ので|か|ね|よ|？|\?)$")
 
-TAIGEN_CEILING = 177
+TAIGEN_CEILING = 143
 
 
 def taigen_comments():

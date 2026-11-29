@@ -195,7 +195,7 @@ class Bench:
         # キーを続けて押すと「反応なし」が増える。立て直して
         # 押し直したら 8 個は動いた。`gg` は直前の `Shift+U` で既に先頭に
         # いただけ、`Space` は `..` の上でマークを断られていただけだった。
-        # **依頼の言葉どおり「まっさらな気持ちで」**：速さは `--fast` で。
+        # **依頼の言葉どおり「まっさらな気持ちで」立て直す。** 速さが要るときは `--fast` を使う。
         self.fresh_each = fresh_each
         self.start()
 
@@ -377,7 +377,7 @@ MOUSE = {
 }
 
 # 打鍵に直せない綴り。**報告せずに飛ばさない。** 走っていないものを「通った」と
-# 読むのが、cian でいちばん高くつく間違い方。
+# 読むのが、cian でいちばん高くつく間違い方である。
 UNTYPEABLE = {
     "F1-F8": "範囲の書き方であって、キー1つではない",
     "Ctrl+Shift+←→↑↓": "同上（四方向をまとめた書き方）",
@@ -507,7 +507,7 @@ def sweep_keys(listing: bool, fresh: bool = True) -> int:
             moved = sig(t) != before
             alive = not t.dead
             cells = td.half_cells(t) if alive else []
-            # 文脈を作ってから押したキーは、素の一覧に戻らなくて当たり前
+            # 文脈を作ってから押したキーは、素の一覧に戻らなくて当たり前である
             # （`J` でシェル枠を開いている）。㋔ は測らない。
             back = bench.reset() if alive else False
             if k in KEY_CONTEXT:
@@ -667,7 +667,7 @@ def monkey(steps: int, seed: int, listing: bool) -> int:
                 trouble.append(f"{i + 1} 手目 {k!r} で落ちた")
                 break
             # 桁は 20 手に一度だけ見る。毎手見ると走らせるのに時間がかかり、
-            # **走らせない検査は無いのと同じ**。
+            # **走らせない検査は無いのと同じである。**
             if (i + 1) % 20 == 0:
                 cells = td.half_cells(t)
                 if cells:
@@ -681,7 +681,7 @@ def monkey(steps: int, seed: int, listing: bool) -> int:
             if bench.body() == bench.baseline:
                 print("  Esc ×8 で素の一覧へ戻れました")
             else:
-                # **これは「バグ」ではなく「候補」。** 猿はディレクトリを
+                # **これは「バグ」ではなく「候補」である。** 猿はディレクトリを
                 # 移り、タブを開き、配色を変える。戻らないのが当たり前の
                 # 手をいくつも打っている。見たいのは「パネルから抜け出せない」ほう。
                 print("  Esc ×8 で素の一覧には戻りませんでした（移動やタブは戻らなくて当然）")
@@ -712,7 +712,7 @@ def monkey(steps: int, seed: int, listing: bool) -> int:
 #
 #   引用符・空白・日本語 … 名前として通るはず。通らないなら理由が出るはず
 #   `/` と NUL          … OS が受け取らない。**断るはずで、通知なしに落ちてはいけない**
-#   とても長い名前      … 255 バイトの壁。断り方が見えるか
+#   とても長い名前      … 255 バイトの壁に当てる。断り方が見えるか
 #   先頭の `-`          … 引数と間違えないか
 #   `..` と `.`         … 作らせてはいけない
 #

@@ -22,7 +22,7 @@
 //!
 //! 1. `keymap.lua` に `cian.set_keymap(…)` があれば、そこ
 //! 2. `init.lua` にあれば、そこ（**手で書いた人の場所を、勝手に移さない**）
-//! 3. どちらにも無ければ **`keymap.lua`**（無ければ作る）
+//! 3. どちらにも無ければ **`keymap.lua`** へ書く（無ければ作る）
 
 use std::path::PathBuf;
 
@@ -125,7 +125,7 @@ pub fn keymaps_in(text: &str) -> Vec<(String, String)> {
     text.lines().filter_map(binding_on).collect()
 }
 
-/// その行が有効な `cian.set_keymap("k", "action")` なら `(キー, 動作)`。
+/// その行が有効な `cian.set_keymap("k", "action")` なら、キーと動作の組を返す。
 ///
 /// **行末の注を値に混ぜない。** 最初 `split(',')` で切って
 /// `"enter")   -- 入る` を動作の名前として読んだ。引用符の中だけを見る。

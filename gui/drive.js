@@ -1604,7 +1604,7 @@ async function main() {
             'cian.set_option("notify_min_secs", 7)\n', 'utf8');
     }
 
- // **エンジンを建ててから起こす**（足した）。
+    // **エンジンを建ててから起こす。**
     // `gui/engine.js` は「いちばん新しい実行ファイル」を選ぶ。製品の
     // 起こし方としては正しいのであるが、検査がそれに乗ると、直した直後のコードで
     // はなく前のビルドを測る。`scripts/inject.py` では「2.9 秒」
@@ -1645,7 +1645,7 @@ async function main() {
         // 後ろに居るので、ブラウザから見ると「焦点の無い文書」だ。そこで
         // 断られるものがある: `navigator.clipboard.writeText` は
         // `NotAllowedError: Document is not focused` で落ち、**コピーと
- // 貼り付けの検証がそもそも始められない**（気づいた）。
+    // 貼り付けの検証がそもそも始められない**ためである。
         // 打鍵が効かなくなる回があったのも、同じ理由を疑っている。
         //
         // `setFocusEmulationEnabled` は「この頁はいつも焦点がある」と頁に
@@ -1684,7 +1684,7 @@ async function main() {
 
         // **打った字が、開くはずだった欄に入ったか。**
         //
-        // `z` の入力欄は非同期に開く（`goToPath` → `askFor`）。開く前に打つと、
+        // `z` の入力欄は非同期に開く（`goToPath` から `askFor` を呼ぶ）。開く前に打つと、
         // パスの字が**窓そのものへの打鍵**になる。そして作業用ディレクトリのパスは
         // mac では `/var/folders/…/T/cian-drive-XXXXXX` で、**`/T/` の `T` が
         // トグルを開く**。あとの字はメニューの中を歩き（`j` が下、`k` が上）、
@@ -1935,7 +1935,7 @@ async function main() {
             //
             // `bad`（動かなかったキー）には混ぜない。あれは「押しても何も
             // 起きないことがある」を承知の上の報告であり、落とさないと決めて
-            // あるものだからである。ここは落ちるべきものなので `crashes` へ。
+            // あるものだからである。ここは落ちるべきものなので `crashes` に入れる。
             if (key.startsWith('must:')) {
                 const expr = key.slice(5);
                 let ok, out;

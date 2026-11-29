@@ -7338,7 +7338,7 @@ async function cmdMkdir(spec) {
 /// 打つ道が無い。
 /// `:mirror` — 反対のペインが同じ動きをする。
 ///
-/// 入り切りだけがここの仕事であり、**追随はエンジンがやる**（両方のペインを
+/// 入り切りだけがここの仕事であり、**追随はエンジンが行う**（両方のペインを
 /// 持っているのは向こうで、`ask` が `mirrored` を受け取って描き直す）。
 async function cmdMirror() {
     const r = await ask('mirror', {});
@@ -9739,7 +9739,7 @@ async function cmdDiffEdit(agreed = false) {
         el.vAbout.textContent = tr('both sides are editable. Ctrl+S or :w saves both   ·   F7 / Shift+F7 differences   ·   Esc in normal mode closes',
             '左右とも編集できます。Ctrl+S か :w でどちらも保存   ·   F7 / Shift+F7 相違   ·   ノーマルモードの Esc で閉じる');
         el.vFoot.textContent = '';
-        // 隠されたままのことがある（`setStyle` の註）。並べた画面の状態行は
+        // 隠されたままになることがある（註は `setStyle` にある）。並べた画面の状態行は
         // この中に作るので、隠れていると `:` の欄に焦点が渡らず、`:w` が
         // 打てなかった。一周でだけ落ちて、そこで見つかった。
         el.vFoot.style.display = '';
@@ -11300,7 +11300,7 @@ async function cmdScratch() {
         monaco = await loadMonaco();
     } catch (e) { say(e.message, true); return; }
     if (viewer.on) await closeView(false);
-    // 下書きも一覧のあった場所に嵌まる。端末版の空ファイルと同じ
+    // 下書きも一覧のあった場所に嵌まる。端末版の空ファイルと同じ扱いである
     // （viewer.rs:4801「Docked where you were, like anything else opened
     // from a listing」）。
     setViewerOn(true, dockForOpen());
@@ -11376,7 +11376,7 @@ async function cmdCommit() {
     say(tr('committed', 'コミットしました'));
 }
 
-/// `:ai` — 一語で、AI に訊くこと全部。
+/// `:ai` は一語で、AI に訊くこと全部を受ける。
 ///
 /// **引数は4つのキーワードか、質問そのものである。** `commit` `error` `diff` `log` は
 /// 「いま画面にあるものを渡す」で、それ以外は会話への質問になる。一語の質問
@@ -12134,7 +12134,7 @@ function drawShell(screen, into) {
     if (screen.id === term.showing) {
         term.rows = screen.rows;
         term.cols = screen.cols;
-        // エンジンが言った最後のカーソルの**桁**。画面に出ている位置と
+        // エンジンが言った最後のカーソルの**桁を覚える。** 画面に出ている位置と
         // 突き合わせられるように残す。桁と字数の取り違えは目では言えず、
         // `drive.js` が「`.cur` の手前の桁数がこれと同じか」で見る。
         term.at = { row: screen.cursor.row, col: screen.cursor.col };
@@ -12482,7 +12482,7 @@ document.addEventListener('keydown', (e) => {
     // **F11 も窓の話である。** F12 はここに書いてあったのに F11 は無く、シェルに
     // キーがあるあいだ全画面にできなかった。そのまま子プロセスへ流れて
  // いた。窓そのものを動かすキーは、どちらのペインに
-    // キーがあっても同じように効く、が筋。
+    // キーがあっても同じように効くのが筋である。
     if (e.key === 'F11') {
         e.stopPropagation();
         e.preventDefault();

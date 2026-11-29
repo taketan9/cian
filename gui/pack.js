@@ -199,7 +199,7 @@ function layApp(appDir, platform) {
         // 一つだけなので、リリースの資材をそのまま渡せるようにする。
         // 落としたものは `cian-server-win-x64.exe` という名前で、素直に写すと
         // 「エンジンが無い」で組み立てが止まる。ビルドしないで済ませたい人
-        // （エンジンは焼くのに Rust が要る）がいちばん通る道がこれ。
+        // （エンジンは焼くのに Rust が要る）、いちばん通るのがこの道である。
         const want = platform === 'win32' ? 'cian-server.exe' : 'cian-server';
         const to = path.join(appDir, want);
         fs.copyFileSync(engine, to);
@@ -253,7 +253,7 @@ function checkOut(target, appDir, platform) {
     // なり、しかも zip は今までどおり出る。
     //
     // 数え方を Rust と揃えて書き写すと、片方を直したときに割れる。ここでは
-    // **構造のほう**を見る。vim は `cian.exe` の隣、エンジンはその2階下。
+    // **構造のほう**を見る。vim は `cian.exe` の隣にあり、エンジンはその2階下にある。
     // どちらかが動いたらここが失敗するので、そのとき Rust の上限を見直せばいい。
     if (platform === 'win32' && fs.existsSync(path.join(target, 'vim'))) {
         const rel = path.relative(target, appDir).split(path.sep).length;
@@ -413,7 +413,7 @@ function signMac(target) {
 /// 組み立てたものを `/Applications` に置いて、Dock にも並べる（`--install`）。
 ///
 /// **ここに置く .app は「その日の cian」になる。** 中身を持たずリポジトリを
-/// 読む薄い .app が欲しいときは `packaging/macos/bundle-gui.sh --dock` の方。
+/// 読む薄い .app が欲しいときは `packaging/macos/bundle-gui.sh --dock` を使う。
 /// 二つは同じ場所を取り合うので、後から掛けた方が残る。
 function installMac(target, to) {
     const app = path.join(target, `${NAME}.app`);

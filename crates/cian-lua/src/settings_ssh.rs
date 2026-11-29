@@ -32,7 +32,7 @@
 //! `users` は文字列でもテーブルでも書けて、中にパスワードや鍵が入る
 //! （`{ name = "ci", password_cmd = "pass show ci/stage" }`）。**畳んで
 //! 書き直すと、その形が失われる**ので、ここでは users の字面を**そのまま
-//! 運ぶ**。画面は読めるように出すが、直すのは init.lua で。
+//! 運ぶ**。画面は読めるように出すが、直すのは `init.lua` で行う。
 
 use std::path::{Path, PathBuf};
 
@@ -71,7 +71,7 @@ pub fn pick_target(ssh_has_block: bool, init_has_block: bool) -> &'static str {
 
 /// `cian.ssh{ hosts = { … } }` を持っているファイル。
 ///
-/// 返すのは（読む場所、書く場所）。読む場所が `None` なら、まだどこにも
+/// 返すのは、読む場所と書く場所の2つである。読む場所が `None` なら、まだどこにも
 /// 書かれていない。
 pub fn ssh_files() -> (Option<PathBuf>, Option<PathBuf>) {
     let has = |name: &str| {
@@ -94,7 +94,7 @@ pub fn ssh_files() -> (Option<PathBuf>, Option<PathBuf>) {
     (None, crate::config_write_path(pick_target(false, false)))
 }
 
-/// まだ `ssh.lua` が無いときに、最初に書く見出し。
+/// まだ `ssh.lua` が無いときに、最初に書く見出しを返す。
 ///
 /// **何のファイルかを、ファイル自身に書いておく。** 設定画面が通知なしに作った
 /// `cian.ssh{}` だけのファイルは、あとで開いた人に「これは何で、手で直して
