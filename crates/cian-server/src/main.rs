@@ -1744,7 +1744,7 @@ impl Session {
                 let rows = req.params["rows"].as_array().cloned().unwrap_or_default();
                 let mut done = 0usize;
                 let mut errors: Vec<String> = Vec::new();
-                // **入れ替え（a↔b）を通すために、フォルダごとに二段で。**
+                // **入れ替え（a↔b）を通すために、フォルダごとに二段で改名する。**
                 //
                 // ここは1件ずつ `rename_in_place` を呼んでいて、`a → b` の
                 // 時点で `b` がまだ在るので断られる。断らずに上書きすると
@@ -4192,11 +4192,11 @@ impl Session {
             }
             // ---- スニペット ----
             //
-            // シェルへ送る一行に名前を付けたもの（`Ctrl+Shift+Enter` / `:snip`）。
+            // シェルへ送る一行に名前を付けたものである（`Ctrl+Shift+Enter` / `:snip`）。
             // **同梱の見本に一行も無い。** マニュアルは名前を挙げているのに
             // 書き方を知る道が無かったので、この画面がその穴を埋める側になる。
             //
-            // 分割ファイルは無いので、置き場は `init.lua`。
+            // 分割ファイルは無いので、置き場は `init.lua` である。
             "settings_snips_read" => {
                 let (path, write_to) = cian_lua::settings_snips::snip_files();
                 let text = path
@@ -4694,7 +4694,7 @@ impl Session {
                 // **init.lua が先。** ここは `$VISUAL`/`$EDITOR` しか見て
                 // いなかったので、`cian.set_option("editor", "code")` は端末版
                 // でだけ効いていた。同じ設定で二つの前端が別のものを開く。
-                // 判断は `cian_core::editor`（端末版と同じ1か所）。
+                // 判断は `cian_core::editor` が行う（端末版と同じ1か所である）。
                 let cfg = cian_lua::load();
                 let words = cian_core::editor::resolve(cfg.options.editor.as_deref())
                     .unwrap_or_else(|| {

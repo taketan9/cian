@@ -900,7 +900,7 @@ TAIGEN_CODE = re.compile(r"`[^`]*`")
 TAIGEN_PRED = re.compile(r"(?:る|た|い|う|く|ぐ|す|ず|つ|ぬ|ぶ|む|ない|だ|ます|ません"
                          r"|です|でした|こと|ため|から|ので|か|ね|よ|？|\?)$")
 
-TAIGEN_CEILING = 345
+TAIGEN_CEILING = 177
 
 
 def taigen_comments():
@@ -928,6 +928,13 @@ def taigen_comments():
                 i += 1
             if len(buf) < 2:
                 continue
+            # **データの行に付いた注記は、名詞で終わってよい**（正本の決まり3）。
+            # 辞書や配列の要素のすぐ上に書く注記がそれで、「なぜこの要素を
+            # 外すのか」を名詞で書く形が読みやすい。
+            after = lines[i] if i < len(lines) else ""
+            if re.match(r"\s*(?:['\"(\[{]|[A-Za-z_]+\s*[:=]|r['\"])", after) \
+                    and after.rstrip().endswith((",", "{", "[", "(", ":")):
+                continue
             text = " ".join(x for x in buf if x)
             if "|" in text or not JA.search(text):
                 continue
@@ -937,8 +944,11 @@ def taigen_comments():
                     continue
                 if said.count("（") + said.count("(") != said.count("）") + said.count(")"):
                     continue
-                said = said.strip("（）()")
-                if not TAIGEN_PRED.search(said):
+                # **文末の括弧は、丸ごと落としてから判定する。** 落とさずに
+                # 括弧だけを外すと、その前にある述語が見えなくなり、
+                # 「〜ことがある（X の註）」が体言止めに見える。
+                said = re.sub(r"[（(][^（()）]*[)）]\s*$", "", said).strip()
+                if len(said) < 14 or not TAIGEN_PRED.search(said):
                     out.append((rel, start + 1, said[:66]))
     return out
 

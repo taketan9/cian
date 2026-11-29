@@ -309,7 +309,7 @@ fn draw_zoomed(f: &mut Frame, area: Rect, app: &mut App, ov: AnimOverride) {
 ///
 /// 直し方は、**前の画面で全角だった桁を覚えておく**こと。そこが今回は全角で
 /// ないなら、**その行を丸ごと** `AlwaysUpdate`（変わっていなくても送れ）に
-/// する。覚えるのは桁ごとの真偽値ひとつで、120×36 で 4320 個。毎フレーム
+/// する。覚えるのは桁ごとの真偽値ひとつで、120×36 なら 4320 個になる。毎フレーム
 /// 画面ぜんぶを送り直す手もあるが、**cian はサーバ越しに使う**ので、送る量は
 /// 要るところにだけ払う（`j` を1回押して塗り直すのは2行）。
 pub(crate) fn draw(f: &mut Frame, app: &mut App) {
@@ -360,7 +360,7 @@ fn mend_wide_leftovers(f: &mut Frame, whole: bool) {
             // 「消えた全角の右隣だけ」を送り直させると、崩れは
             // 1 件に減ったが、**別の崩れを1つ作った。** 印を付けたセルは
             // `diff_option` ごと次のフレームの「前の画面」になるので、次に
-            // そこが全角の2桁目になった回、中身が等しくないと見なされて
+            // そこが全角の2桁目になると、中身が等しくないと見なされて
             // **空白が右半分に書かれた**（`Backspace` で親へ上がると
             // 「長い名前のファイル」の字が割れた）。
             //
@@ -449,7 +449,7 @@ fn draw_frame(f: &mut Frame, app: &mut App) {
     // ここにアイコンビューと詳細ビュー（Finder ふう）の枝があった。
  // 撤去。どちらも winit 版の窓が出していた見せ方で、端末版は
     // クラシックだけ（`:view` 自身が「その表示は窓版のものです」と答えていた）。
-    // 窓版（Electron）の詳細一覧は JS の別実装なので、そちらは無関係。
+    // 窓版（Electron）の詳細一覧は JS の別実装なので、そちらは無関係である。
     } else if app.zoomed {
         draw_zoomed(f, main_area, app, ov);
     } else {
@@ -8148,7 +8148,7 @@ fn draw_palette(
             Paragraph::new(Line::from(vec![
                 Span::styled(if sel { " ▸ " } else { "   " }, base),
                 Span::styled(
-                    // `fit` は「桁で切って桁で詰める」ひと組。label は `tr()`
+                    // `fit` は「桁で切って桁で詰める」ひと組である。label は `tr()`
                     // を通るので、日本語では**必ず**ずれていた。
                     fit(&it.label, label_w),
                     base.fg(if sel {
