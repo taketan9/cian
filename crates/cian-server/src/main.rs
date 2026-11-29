@@ -5907,9 +5907,19 @@ impl Session {
                 }
                 let (from, _, _) = self.selected(&which)?;
                 let dest = from.with_file_name(&to);
-                // 既にある名前は core が断る（大文字小文字だけの改名は通す）
-                cian_core::ops::rename_in_place(&from, &to)
-                    .map_err(|_| anyhow::anyhow!("{to} はすでにあります"))?;
+                // **断る理由は、起きたことに合わせる。** 既にある名前は
+                // `rename_in_place` が断るが、失敗の理由はそれだけではない。
+                // 書き込めないディレクトリでは権限で失敗し、その場合に
+                // 「すでにあります」と言うと、利用者は在りもしない同名の
+                // ファイルを探すことになる。会社の共有フォルダと ACL では
+                // こちらのほうが多い。
+                cian_core::ops::rename_in_place(&from, &to).map_err(|e| {
+                    if dest.symlink_metadata().is_ok() {
+                        anyhow::anyhow!("{to} はすでにあります")
+                    } else {
+                        anyhow::anyhow!("{to} に変えられません: {}", e.root_cause())
+                    }
+                })?;
                 self.did(Undo::Rename { from: from.clone(), to: dest });
                 let pane = self.pane_mut(&which)?;
                 pane.reload()?;

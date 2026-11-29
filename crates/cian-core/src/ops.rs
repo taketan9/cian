@@ -743,6 +743,48 @@ mod renaming {
         assert_eq!(fs::read_to_string(d.path().join("a.txt")).unwrap(), "AAA");
     }
 
+    /// **断る理由は、起きたことに合わせる。**
+    ///
+    /// 書き込めないディレクトリでの改名は権限で失敗する。行き先が在るかを
+    /// 見ずに「すでにあります」と言うと、利用者は在りもしない同名のファイルを
+    /// 探すことになる。会社の共有フォルダと ACL ではこちらのほうが多い。
+    #[test]
+    fn a_rename_that_fails_for_permission_is_not_reported_as_a_name_clash() {
+        let d = tempfile::tempdir().unwrap();
+        let ro = d.path().join("readonly");
+        fs::create_dir(&ro).unwrap();
+        fs::write(ro.join("stay.txt"), "stay").unwrap();
+        let mut perm = fs::metadata(&ro).unwrap().permissions();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            perm.set_mode(0o500);
+        }
+        #[cfg(not(unix))]
+        perm.set_readonly(true);
+        fs::set_permissions(&ro, perm).unwrap();
+
+        let err = rename_in_place(&ro.join("stay.txt"), "moved.txt").unwrap_err();
+        // 行き先は在らない。したがって「すでにあります」は誤りである。
+        assert!(!ro.join("moved.txt").exists(), "行き先が在ってはいけない");
+        let said = format!("{err:#}");
+        assert!(
+            !said.contains("already exists"),
+            "権限の失敗を名前の衝突として報告している: {said}"
+        );
+
+        // 後始末のために戻す。
+        let mut back = fs::metadata(&ro).unwrap().permissions();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            back.set_mode(0o700);
+        }
+        #[cfg(not(unix))]
+        back.set_readonly(false);
+        fs::set_permissions(&ro, back).unwrap();
+    }
+
     #[test]
     fn only_the_case_can_change() {
         let d = tempfile::tempdir().unwrap();

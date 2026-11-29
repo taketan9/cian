@@ -115,7 +115,7 @@ class Engine:
         except Exception:
             return
 
-    def point_at(self, name: str) -> int | None:
+    def point_at(self, name: str, at: str | None = None) -> int | None:
         """左のペインを一覧し、`name` の行番号を返す。
 
         **`hash` や `du` は `path` を見ない。** ペインのカーソルが指すものを
@@ -123,7 +123,10 @@ class Engine:
         知らずに `path` だけ渡していた間、`/dev/zero` のチェックサムが 0.03 秒で
         「合格」になっていた（空振りしていたためである）。
         """
-        _, r = self.ask("list", {"pane": "left"})
+        where = {"pane": "left"}
+        if at:
+            where["path"] = at
+        _, r = self.ask("list", where)
         if not r or "ok" not in r:
             return None
         for i, e in enumerate(r["ok"].get("entries", [])):
@@ -218,7 +221,24 @@ def sandbox() -> Path:
     except OSError:
         pass
 
-    # ⑦ 返らない `password_cmd` を書いた設定。**接続の、握手より手前**に
+    # ⑦ 400 字を超えるパス。**会社の経路を手元に寄せたものである**（第6段）。
+    #    Windows の `MAX_PATH` は 260 字で、超えると API が断る。macOS では
+    #    作れるので、**cian 自身が桁と buffer をどう扱うか**だけを手元で見る。
+    deep = d / ("a" * 40)
+    for _ in range(7):
+        deep = deep / ("a" * 40)
+    deep.mkdir(parents=True, exist_ok=True)
+    (deep / "deep.txt").write_text("deep\n", encoding="utf-8")
+
+    # ⑧ 書き込めないディレクトリ。**Windows の共有違反の代わりである**（第6段）。
+    #    Windows では「開いているファイルは改名できない」が、macOS では起こせない。
+    #    起こせるのは「書けない場所での改名」までで、**断る理由が読めるか**を見る。
+    ro = d / "readonly"
+    ro.mkdir()
+    (ro / "stay.txt").write_text("stay\n", encoding="utf-8")
+    os.chmod(ro, 0o500)
+
+    # ⑨ 返らない `password_cmd` を書いた設定。**接続の、握手より手前**に
     #    ある待ちである。相手は繋がらなくてよい（そこへ行く前に止まる）。
     conf = d / "slow-config"
     conf.mkdir()
@@ -248,6 +268,14 @@ def dead_port() -> int:
     s.listen(8)
     threading.Thread(target=lambda: [s.accept() for _ in iter(int, 1)], daemon=True).start()
     return s.getsockname()[1]
+
+
+def longest(d: Path) -> Path:
+    """作業用ディレクトリの中で、いちばん深いところを返す。"""
+    deep = d / ("a" * 40)
+    for _ in range(7):
+        deep = deep / ("a" * 40)
+    return deep
 
 
 def cases(d: Path, port: int) -> list[dict]:
@@ -290,6 +318,20 @@ def cases(d: Path, port: int) -> list[dict]:
          "background": "hash", "stoppable": True},
         {"name": "loop", "what": "輪になったリンクの容量",
          "method": "du", "params": {"pane": "left"}, "cursor_on": "loop"},
+        # 第6段。会社の経路を手元に寄せた2件である。
+        {"name": "long-path", "what": "400 字を超えるパスの一覧",
+         "method": "list", "params": {"pane": "left", "path": str(longest(d))}},
+        {"name": "long-view", "what": "400 字を超えるパスのファイルを閲覧",
+         "method": "viewpath", "params": {"path": str(longest(d) / "deep.txt")}},
+        # UNC の形は macOS に存在しない。**断る理由が本当のことを言うか**を見る。
+        {"name": "unc", "what": "UNC の形のパスを一覧",
+         "method": "list", "params": {"pane": "left", "path": r"\\server\share\dir"}},
+        {"name": "readonly-rename", "what": "書けないディレクトリで改名",
+         "method": "rename", "params": {"pane": "left", "name": "moved.txt"},
+         # **「すでにあります」は実態と合わない。** 行き先は在らない。原因は権限で、
+         # 会社の共有フォルダと ACL ではこちらのほうが多い。
+         "wrong": r"名前が空|対象がありません|すでにあります",
+         "cursor_on": "stay.txt", "cd": "readonly"},
         {"name": "many-list", "what": "5万件の一覧",
          "method": "list", "params": {"pane": "left", "path": str(d / "many")}},
         {"name": "many-du", "what": "5万件の容量",
@@ -428,7 +470,8 @@ def main() -> int:
             try:
                 params = dict(c["params"])
                 if c.get("cursor_on"):
-                    at = eng.point_at(c["cursor_on"])
+                    where = str(d / c["cd"]) if c.get("cd") else None
+                    at = eng.point_at(c["cursor_on"], where)
                     if at is None:
                         print(f"  ✗ {c['name']:<12} {c['what']:<28} "
                               f"{c['cursor_on']} が一覧にありません（測れていません）")
