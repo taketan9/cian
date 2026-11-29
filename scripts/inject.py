@@ -6,7 +6,7 @@ Electron 版の画面は全体が応答しなくなる。待ちに上限を持�
 `crates/cian-core/src/proc.rs` の `quiet()`・SFTP の通信・`read_to_string()` の
 3種類で、どれも要求の処理から呼ぶ（詳しくは `docs/sweep-plan.ja.md`）。
 
-このツールは窓を介さない。エンジンに要求を1件流し、**5秒で切って**何が返った
+このツールはウィンドウ版を介さない。エンジンに要求を1件流し、**5秒で切って**何が返った
 かを見る。5秒が上限である。
 
     python3 scripts/inject.py              全部
@@ -290,7 +290,7 @@ def cases(d: Path, port: int) -> list[dict]:
         {"name": "fifo-peek", "what": "名前付きパイプの先頭だけ読む",
          "method": "peek", "params": {"arg": "-n 5"}, "cursor_on": "fifo.txt",
          "wrong": WRONG_GONE},
-        # 窓が絵を描くために、ファイルを丸ごと読む経路である。大きさの上限はある
+        # ウィンドウ版が絵を描くために、ファイルを丸ごと読む経路である。大きさの上限はある
         # が、**名前付きパイプの大きさは 0 と答える**。
         {"name": "fifo-bytes", "what": "名前付きパイプを丸ごと読む",
          "method": "bytes", "params": {"pane": "left"}, "cursor_on": "fifo.txt",
@@ -338,7 +338,7 @@ def cases(d: Path, port: int) -> list[dict]:
          "method": "du", "params": {"pane": "left"}, "cursor_on": "many"},
  # **裏に回した。**握手の上限は 20 秒
         # （`cian-scp` の `HANDSHAKE`）で、それ自体は変わらない。変えたのは
-        # 「その 20 秒のあいだ窓が止まるかどうか」である。要求はすぐ返り、
+        # 「その 20 秒のあいだウィンドウが止まるかどうか」である。要求はすぐ返り、
         # 結果は `connected` の通知で届く。
         {"name": "sftp-dead", "what": "応答しない相手へ SFTP で接続",
          "method": "connect", "background": "connected", "job": 40.0,
@@ -359,7 +359,7 @@ def in_the_background(eng: Engine, c: dict, reply: dict) -> tuple[str, str, list
     """裏に回した仕事を、3つの点で確かめる。返り値は (印, 言葉, 所見)。
 
     1. **仕事として受け付けたか。** 返事に操作番号（`op`）があること
-    2. **計算している間、エンジンが他の要求に答えるか。** 窓が止まらない
+    2. **計算している間、エンジンが他の要求に答えるか。** ウィンドウが止まらない
        という主張そのものである。1秒で切る
     3. **本当に計算されたか。** 完了の通知が届き、行の中身が
        `want_row` に当たること
@@ -487,10 +487,10 @@ def main() -> int:
                 mark = "✓"
                 note = f"断りました: {err}" if err else "返りました"
                 # **5秒を超えたものは、返っても固まっていた時間である。**
-                # 要求は1本ずつ処理されるので、その間ずっと窓は止まっている。
+                # 要求は1本ずつ処理されるので、その間ずっとウィンドウは止まっている。
                 if took > DEADLINE:
                     mark = "△"
-                    note = f"{note}（窓は {took:.0f} 秒止まります）"
+                    note = f"{note}（ウィンドウ版は {took:.0f} 秒止まります）"
                     slowly.append(f"{c['name']}: {took:.1f} 秒かかります（5秒を超えています）")
                 if err and c.get("wrong") and re.search(c["wrong"], err):
                     mark = "✗"
@@ -517,7 +517,7 @@ def main() -> int:
             print(f"  ✗ {b}")
         return 1
     if slowly:
-        print("  固まりはありませんが、5秒を超えて窓が止まるものがあります")
+        print("  固まりはありませんが、5秒を超えてウィンドウが止まるものがあります")
         return 0
     print("  どの要求も5秒以内に返り、断る理由も本当のことを言っています")
     return 0

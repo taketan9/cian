@@ -55,7 +55,7 @@ API_OK = {
     "snippets": "スニペットの項目で出ている",
     # 出さないもの：どれも「画面より良い方法がある」か「形が畳めない」。
     "set_theme": "`:theme` のギャラリーで選ぶ。21 個を一覧から選ぶのは画面の仕事ではない",
-    "font": "`cian.font{ face }` は窓版だけ。書体の一覧を出す手段がまだ無い",
+    "font": "`cian.font{ face }` はウィンドウ版だけ。書体の一覧を出す手段がまだ無い",
     "ime": "IME の切替は外部コマンドを呼ぶ設定で、動くかどうかは機械による（`:ime` で試す）",
     "sharepoint": "会社ごとの対応表。行が長く、画面より init.lua が読みやすい",
     "open": "拡張子ごとの開き方。同上",
@@ -100,7 +100,7 @@ def named_in_screen() -> set[str]:
 
 
 def screen_touches() -> set[str]:
-    """画面が実際に読み書きする API。エンジンの窓口から数える。"""
+    """画面が実際に読み書きする API。エンジンの入口から数える。"""
     text = SERVER.read_text(encoding="utf-8")
     out = set()
     if "settings_read" in text and "settings_schema::fields" in text:

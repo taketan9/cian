@@ -18,7 +18,7 @@ impl App {
     /// so in a shell with no split half the key did nothing — and "nothing"
     /// from inside a panel reads as "this key is not for here", which is the
     /// wrong lesson: the key is about the window's layout wherever it is
- /// pressed. 「シェルパネルで Meta+Shift+矢印で窓サイズの変更が
+ /// pressed. 「シェルパネルで Meta+Shift+矢印でウィンドウのサイズ変更が
     /// できなかった。ファイラパネルでは変更できるぞ」
     pub(crate) fn resize_split(&mut self, dir: KeyCode) {
         const STEP: i16 = 4;

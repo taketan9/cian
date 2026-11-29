@@ -208,7 +208,7 @@ function layApp(appDir, platform) {
         const renamed = from === want ? '' : `  ← ${from}`;
         console.log(`  + ${want}（${mb(fs.statSync(engine).size)}）${renamed}`);
     }
-    // 窓の絵。`main.js` は**自分の隣**を先に見るので、同梱版ではここに要る。
+    // ウィンドウのアイコン。`main.js` は**自分の隣**を先に見るので、同梱版ではここに要る。
     for (const n of ['cian.ico', 'cian.png']) {
         const from = path.join(ROOT, n);
         if (fs.existsSync(from)) fs.copyFileSync(from, path.join(appDir, n));
@@ -330,7 +330,7 @@ function dirSize(dir) {
 
 /// exe のアイコンは PE リソースなので、差し替えに `rcedit` が要る（GitHub の
 /// electron/rcedit のリリース資産、1MB ほどの単体 exe）。crmaine も同じツールで
-/// 焼いている。**無くても配布はできる。** 窓とタスクバーは `main.js` の
+/// 焼いている。**無くても配布はできる。** ウィンドウとタスクバーは `main.js` の
 /// `BrowserWindow` の icon で cian になり、エクスプローラ上の exe の絵だけが
 /// Electron のままになる。
 function burnIcon(target) {

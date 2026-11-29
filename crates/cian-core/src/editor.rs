@@ -61,7 +61,7 @@ pub fn beside_exe() -> Option<PathBuf> {
 
 /// `start` から上へ登って探す。[`beside_exe`] の、`current_exe` を要らない半分である。
 ///
-/// **隣から、上へ3階まで。** 窓版のエンジンは `resources/app/` に埋まって
+/// **隣から、上へ3階まで。** ウィンドウ版のエンジンは `resources/app/` に埋まって
 /// いて、人が `vim/` を置く自然な場所（`cian.exe` の隣）はその2階上だ。
 /// 端末版は `cian-tui.exe` の隣で1階目に当たる。**`vim/` の下に実行できる
 /// vim がある**ことが条件なので、上まで登っても他人のものを拾わない。
@@ -118,7 +118,7 @@ pub fn shell_word(w: &str) -> String {
 /// (beside_exe) を答える。`nvim` は別のもので、名指ししたのと違うものが
 /// 開くほうが悪い。どちらも無ければ `None`。
 ///
-/// **両前端がここを通る。** 端末版は `edit_in_new_tab`、窓版は engine の
+/// **両前端がここを通る。** 端末版は `edit_in_new_tab`、ウィンドウ版は engine の
 /// `whichedit` から。規則が二度書かれると、片方を直したときに割れる。
 pub fn named(name: &str) -> Option<String> {
     let beside = beside_exe();
@@ -259,9 +259,9 @@ mod tests {
         assert_eq!(vim_in(&t.path().join("vim")), None);
         assert_eq!(vim_in(&t.path().join("nothing-here")), None);
     }
-    /// **窓版のエンジンは `resources/app/` に埋まっている。** 人が置くのは
+    /// **ウィンドウ版のエンジンは `resources/app/` に埋まっている。** 人が置くのは
     /// `cian.exe` の隣で、そこはエンジンから見て2階上だ。ここが届かないと、
-    /// 端末版だけ同梱が効いて窓版だけ効かない、という形になる。
+    /// 端末版だけ同梱が効いてウィンドウ版だけ効かない、という形になる。
     #[cfg(unix)]
     #[test]
     fn the_window_engine_finds_a_vim_two_floors_above_it() {
@@ -277,7 +277,7 @@ mod tests {
         std::fs::write(&exe, "#!/bin/sh\n").unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-        assert_eq!(beside(&app), Some(exe.clone()), "窓版のエンジンから2階上");
+        assert_eq!(beside(&app), Some(exe.clone()), "ウィンドウ版のエンジンから2階上");
         assert_eq!(beside(&top), Some(exe), "端末版は隣で当たる");
         // 4階上は見ない。登りすぎて他人のものを拾わないこと
         let deep = app.join("a").join("b");

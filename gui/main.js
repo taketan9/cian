@@ -194,8 +194,8 @@ function installMenu() {
 /// Who this is, as far as the Windows taskbar is concerned.
 ///
 /// **Two buttons appear on the taskbar, and only one of them is the window.**
-/// Reported as "cian-gui というアイコンの窓と、cian という Electron アイコンの
-/// 窓が立ち上がる" — and true since the first build.
+/// Reported as "cian-gui というアイコンのウィンドウと、cian という Electron アイコンの
+/// ウィンドウが立ち上がる" — and true since the first build.
 ///
 /// Two things were wrong. Electron takes its name from `package.json`, which
 /// says `cian-gui-electron`, so that is what the app called itself. And with

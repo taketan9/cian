@@ -17,7 +17,7 @@ description: リリース前の定例点検。TUI と GUI の両方が動くか�
 python3 scripts/verify.py
 ```
 
-準備（pty の venv・窓版の依存・AI の mock 設定・ビルド・居残りの Electron）を
+準備（pty の venv・ウィンドウ版の依存・AI の mock 設定・ビルド・居残りの Electron）を
 自分でやってから、この下の測定方法を順に通す。**分類していない検査が
 `scripts/` に増えていると、走る前に落ちる。** 一覧から落ちて何も報告しないのを防ぐため。
 手順と届かないものの一覧は `docs/verify-plan.ja.md`。
@@ -32,7 +32,7 @@ cargo test --workspace                                  # 2分ほど（本数は
 cargo clippy --workspace --all-targets -- -D warnings   # CI と同じ基準
 ~/.cache/cian-tui-env/bin/python scripts/tui-drive.py   # 端末版を**本物の pty で**動かす
 pkill -f "$PWD/gui/node_modules/[e]lectron"; sleep 1   # この作業ツリーの前のものだけ落とす
-node gui/drive.js                                       # 窓版を動かす（例外 0 件だけが基準）
+node gui/drive.js                                       # ウィンドウ版を動かす（例外 0 件だけが基準）
 
 # AI のコマンド生成だけは、答えが返る側まで別走行で見る（網も鍵も要らない）
 mkdir -p ~/.cache/cian-mock && printf 'cian.ai {\n  endpoint = "https://example.invalid/llmaoai",\n  model = "gpt-5-mini",\n  auth_mode = "mock",\n  python = "python3",\n}\n' > ~/.cache/cian-mock/init.lua
@@ -118,7 +118,7 @@ python3 scripts/verify.py
 
 **`configcover.py` は 2026-09-06 に足した。** 「設定を直したのに効かない」は
 cian の最頻のバグなのに、そこだけ基準が無かった。足した初日に3つ
-（`tab_width` `editor` `home`）が出た。エンジンが送っていて、窓版が一度も
+（`tab_width` `editor` `home`）が出た。エンジンが送っていて、ウィンドウ版が一度も
 読んでいなかったもの。**免除は「エンジンが自分で使う」という主張**なので、
 `options.<名前>` が実在するかを検査が裏取りする。
 

@@ -224,9 +224,9 @@ class Engine:
         """接続は裏で進む（所見 S4）。通知を待ってから取り込む。
 
         **エンジンは要求を1本ずつ処理する。** 握手を要求の処理の中でやると、
-        応答しない相手に当たったとき窓全体が 20 秒止まる。要求は操作番号を
+        応答しない相手に当たったときウィンドウ全体が 20 秒止まる。要求は操作番号を
         すぐ返し、繋がったら `connected` の通知が来て、`connectdone` が
-        ペインに入れる。窓も同じ順で呼ぶ。
+        ペインに入れる。ウィンドウ版も同じ順で呼ぶ。
         """
         pane = params.get("pane", "left")
         started = self.call("connect", **params)
@@ -292,7 +292,7 @@ def main():
     server = Server(home)
     server.start()
 
-    # `init.lua` から引いた接続：窓の `:remote` が使う経路である。手で打つ形
+    # `init.lua` から引いた接続：ウィンドウ版の `:remote` が使う経路である。手で打つ形
     # （`host=`/`key=` をそのまま渡す）だけを通していたので、**設定に鍵を書いた
     # ユーザ**という一番普通の形が一度も走っていなかった。
     who = os.environ.get("USER") or os.environ.get("LOGNAME")
@@ -340,9 +340,9 @@ def main():
               sorted(x["name"] for x in r["pane"]["entries"] if not x.get("parent")),
               ["one.txt", "sub"])
 
-        # 窓版のパンくずは `pane.remote` と `pane.remote_path` を読む。
+        # ウィンドウ版のパンくずは `pane.remote` と `pane.remote_path` を読む。
         # **ここが空だと、リモートペインの上部に手元のパスが出る**（依頼 700）。
-        # 窓版の表示そのものは `gui/drive.js` が見るが、**エンジンが本物の
+        # ウィンドウ版の表示そのものは `gui/drive.js` が見るが、**エンジンが本物の
         # サーバ相手に何を返すか**を見られるのはこの検査だけである。
         print("リモートペインは、自分が今どこを見ているかを言う")
         check("接続先を名乗る", r["pane"]["remote"],
@@ -371,12 +371,12 @@ def main():
         check("`/` には無い", any(x.get("parent") for x in v["pane"]["entries"]), False)
         e.call("remotelist", pane="right", path=root)
 
-        print("設定に書いた鍵で入る（窓の :remote の経路）")
+        print("設定に書いた鍵で入る（ウィンドウ版の :remote の経路）")
         hosts = e.call("sshhosts")["hosts"]
         users = hosts[0]["users"]
         check("鍵のユーザは「入る物がある」", [u["stored"] for u in users], [True, True, False])
         check("鍵と保存パスワードを取り違えない", [u["keyed"] for u in users], [True, True, False])
-        # パスワードを **渡さずに** 繋ぐ。窓は欄を出さないので、これが窓の送る形である。
+        # パスワードを **渡さずに** 繋ぐ。ウィンドウ版は欄を出さないので、これがウィンドウ版の送る形である。
         # **`r` を潰さないこと**：上の接続の返事を後の検査がまだ読んでいる。
         keyed = e.connect(pane="right", preset_host=0, preset_user=0, path=root)
         check("パスワード無しで繋がる", keyed.get("need_password"), None)
@@ -491,8 +491,8 @@ def main():
         print(f"       上限あり {slow:.2f}s / なし {fast:.2f}s")
 
         print("リモートのファイルを開いて書き戻す")
-        # **カーソルは窓と同じ形で送る。** `remoteview` はマークではなく
-        # カーソルの行を開く（`selected()`）。窓版は `ask()` が毎回
+        # **カーソルはウィンドウ版と同じ形で送る。** `remoteview` はマークではなく
+        # カーソルの行を開く（`selected()`）。ウィンドウ版は `ask()` が毎回
         # `cursors: {left, right}` を載せているので、足場も同じにしないと
         # 「エンジンが違う行を開く」と読めてしまう。一度そう読んだ。
         v = e.call("remotelist", pane="right", path=root)
@@ -555,7 +555,7 @@ def main():
         after = len(glob.glob(os.path.join(tempfile.gettempdir(), f"cian-compare-{e.p.pid}", "*")))
         check("断ったなら落としていない", after, before)
 
-        # **次の比較を始めたら、前の複製は消えている。** 窓が閉じ損ねても
+        # **次の比較を始めたら、前の複製は消えている。** ウィンドウが閉じ損ねても
         # 溜まり続けないための二重の備え：一時領域に、サーバから
  # 落とした CSV が残っていた（「2つは同一です」で終わった
         # ときに誰も消していなかった）。

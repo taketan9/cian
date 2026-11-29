@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""端末版（cian-tui）と窓版（cian-gui）で、画面に出る言葉が揃っているか。
+"""端末版（cian-tui）とウィンドウ版（cian-gui）で、画面に出る言葉が揃っているか。
 
 audit.py は片側ずつしか見ない。requests.py は頼まれたことしか見ない。
 **同じものを二つの前端が別の言葉で呼んでいる**のは、そのどちらにも映らない。
 実際、時点で
 
-  端末版「コピー」          窓版「コピー（保持）」
-  端末版「リネーム」        窓版「名前を変える」
-  端末版「ゴミファイル検出」 窓版「不要さがし」
-  端末版「並び: 日時 ▲」    窓版「並び: date ↑」
+  端末版「コピー」          ウィンドウ版「コピー（保持）」
+  端末版「リネーム」        ウィンドウ版「名前を変える」
+  端末版「ゴミファイル検出」 ウィンドウ版「不要さがし」
+  端末版「並び: 日時 ▲」    ウィンドウ版「並び: date ↑」
 
 のように 30 箇所ちかく食い違っていて、どれも一件ずつ発生して気づく形であった。
 
@@ -17,13 +17,13 @@ audit.py は片側ずつしか見ない。requests.py は頼まれたことし�
   ① メニューの項目名   `MenuItem::label` の日本語（lib.rs）
   ② スイッチの行名     `toggle_rows` の日本語（toggles.rs）
   ③ 並び替えの語       `sort_label`（render.rs）
-  ④ コマンド名         commands.rs の verb が窓版の辞書にもあるか
+  ④ コマンド名         commands.rs の verb がウィンドウ版の辞書にもあるか
 
-見ているのは「その語が窓版のメニューを組んでいる場所に出てくるか」までで、
+見ているのは「その語がウィンドウ版のメニューを組んでいる場所に出てくるか」までで、
 **行ごとの対応までは見ていない**（`チャット` が別のメニューに残っていれば、
 一つの表から消えても気づかない）。行の並びは drive.js の `list` で読む。
 
-窓版に**まだ無い機能**の項目は KNOWN に理由つきで書く。表が減るのが前進で、
+ウィンドウ版に**まだ無い機能**の項目は KNOWN に理由つきで書く。表が減るのが前進で、
 気づかれずに減らせてしまう検査は検査ではないので、ここに書いた分だけが免除である。
 
     python3 scripts/parity.py           # 揃っているか
@@ -67,7 +67,7 @@ def labels_in(text):
     return {re.sub(r"\s+", " ", x).strip() for x in out}
 
 
-# ① メニュー ② スイッチ ③ 並び替え — 窓版の側も、その画面を組んでいる場所だけである。
+# ① メニュー ② スイッチ ③ 並び替え — ウィンドウ版の側も、その画面を組んでいる場所だけである。
 MENU_WORDS = labels_in(region("function viewerRows()", "const cfg = {"))
 MENU_WORDS |= labels_in(region("function contextRows()", "/// A row that opens a submenu"))
 MENU_WORDS |= labels_in(region("function aiRows()", "const CONTEXT = {"))
@@ -80,7 +80,7 @@ SORT_WORDS = labels_in(region("function sorts()", "async function applySort"))
 # 退いた言い方である。**どちらの前端にも、画面に出す文字列としては残らない。**
 #
 # 語を揃えるとき、メニューだけ直してヘルプとコマンド辞書を置き去りにすると、
-# 同じ窓の中で二通りの呼び方が並ぶ（実際、メニューを「ゴミファイル検出」に
+# 同じ画面の中で二通りの呼び方が並ぶ（実際、メニューを「ゴミファイル検出」に
 # 直したとき、ヘルプが古いままになる）。値は代わりに使う語。
 RETIRED = {
     "不要さがし": "ゴミファイル検出",
@@ -114,13 +114,13 @@ def speech(path):
     return out
 
 
-# 窓版にまだ無いものである。「無い」ことを覚えておく表で、免除の理由が要る。
+# ウィンドウ版にまだ無いものである。「無い」ことを覚えておく表で、免除の理由が要る。
 KNOWN = {
 }
 
-# 窓版が**エンジンの答えから組み立てる**ラベル。字面はソースに無いので、
+# ウィンドウ版が**エンジンの答えから組み立てる**ラベル。字面はソースに無いので、
 # 組み立てている場所があることを見る。端末版はプラットフォームごとに3通り
-# 書いていて、窓版は `cian_core::os::file_manager_name()` の1語を差し込む。
+# 書いていて、ウィンドウ版は `cian_core::os::file_manager_name()` の1語を差し込む。
 BUILT = {
     "Finder で表示": r"osCan\.file_manager\} で表示",
     "エクスプローラーで表示": r"osCan\.file_manager\} で表示",
@@ -218,7 +218,7 @@ def shared_prompts():
 
 
 def head(label):
-    """`コピー  (Ctrl+C)` の左半分。窓版は鍵を別の列に出すので、名前だけを見る。"""
+    """`コピー  (Ctrl+C)` の左半分。ウィンドウ版は鍵を別の列に出すので、名前だけを見る。"""
     label = re.sub(r"\s\s+\([^)]*\)$", "", label)
     return re.sub(r"\s+", " ", label).strip()
 
@@ -269,9 +269,9 @@ def main():
         print("=" * 72)
         return 0
     for where, h in missing:
-        print(f"  ■ 端末版の「{h}」が窓版に見当たりません  ({where})")
+        print(f"  ■ 端末版の「{h}」がウィンドウ版に見当たりません  ({where})")
     for v in lost:
-        print(f"  ■ 端末版の :{v} が窓版の辞書にありません")
+        print(f"  ■ 端末版の :{v} がウィンドウ版の辞書にありません")
     for path, n, bad, good in retired:
         print(f"  ■ 退いた言い方「{bad}」が {path}:{n} に出ています → 「{good}」")
     for text in doubled:
@@ -279,7 +279,7 @@ def main():
         print(f"    「{text[:70]}…」")
         print(f"    → cian_core::aiprompt に移して、両方から参照してください")
     print()
-    print("  端末版が正です（feedback-gui-keys-from-tui-table）。窓版の言葉を")
+    print("  端末版が正です（feedback-gui-keys-from-tui-table）。ウィンドウ版の言葉を")
     print("  合わせるか、まだ無い機能なら scripts/parity.py の KNOWN に理由を書く。")
     print("=" * 72)
     return 1

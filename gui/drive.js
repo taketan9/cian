@@ -513,8 +513,8 @@ async function main() {
     const keys = process.argv.slice(2).filter((a) => !['--commands', '--values', '--ai', '--ai-real', '--hash'].includes(a));
     // `--commands`：**辞書にある名前を、一つずつ全部打つ。**
     //
-    // 端末版には `scripts/sweep.py` があって verb を全部叩く。窓版には
-    // 何も無く、`drive.js` の一周が触るのはひと握りだった。**配布は窓版
+    // 端末版には `scripts/sweep.py` があって verb を全部叩く。ウィンドウ版には
+    // 何も無く、`drive.js` の一周が触るのはひと握りだった。**配布はウィンドウ版
     // 一本**なので、触ったことのない経路がそのまま人の手元へ行く。
     //
     // 見るのは `例外 0 件` だけでいい。中身の良し悪しは端末版の全件検査と
@@ -531,7 +531,7 @@ async function main() {
         // このツールでは見られないものである。**「危ないから」ではなく「見られない
         // から」。** 別の見方があるものは、そちらで見る。
         const skip = new Set([
-            'q', 'quit',                                  // 窓を閉じる
+            'q', 'quit',                                  // ウィンドウを閉じる
             'vi', 'vim', 'nvim', 'e', 'edit',             // 外部エディタ
             'office', 'officelink',                       // OS の関連付け
             'finder', 'revealos', 'showinfinder',         // Finder が開く
@@ -627,7 +627,7 @@ async function main() {
 
     // `--ai`：**AI のコマンド生成を、答えが返るところまで通す。**
     //
-    // 普段の一巡では「訊く窓が開くか」しか見ていない（AI が設定されていない
+    // 普段の一巡では「訊くダイアログが開くか」しか見ていない（AI が設定されていない
     // ため）。`CIAN_CONFIG_DIR` に `auth_mode = "mock"` を書いた設定を渡すと、
     // 網も鍵も要らずに**答えが返る側まで**測れる:
     //
@@ -637,8 +637,8 @@ async function main() {
     // その後ろ（要求・確認のパネル・プロンプトに置く）も同じだけある。
     const aiRound = () => [
         ['J', 'シェルへ'], ['wait:1200', ''],
-        ['read:(()=>{const r=aiRows().find((x)=>x.value===":aicmd");if(!r)return "行が無い";r.run();return "窓="+(!el.ask.hidden)})()', 'やりたいことを訊く窓'],
-        ['want:!el.ask.hidden', '窓が開いている'],
+        ['read:(()=>{const r=aiRows().find((x)=>x.value===":aicmd");if(!r)return "行が無い";r.run();return "ダイアログ="+(!el.ask.hidden)})()', 'やりたいことを訊くダイアログ'],
+        ['want:!el.ask.hidden', 'ダイアログが開いている'],
         ['type:ファイルの一覧を出す', ''], ['Enter', '問い合わせる'], ['wait:5000', ''],
         ['want:!!document.querySelector("#confirm:not([hidden]), #ask:not([hidden])")', '確認のパネルが出る'],
         ['want:/[Mm]ock/.test(document.body.textContent)', 'mock の答えがパネルに表示されている'],
@@ -663,8 +663,8 @@ async function main() {
         + ' || document.querySelector("#s-panes .sgrid")).textContent';
     const aiRealRound = () => [
         ['J', 'シェルへ'], ['wait:1200', ''],
-        ['read:(()=>{const r=aiRows().find((x)=>x.value===":aicmd");if(!r)return "行が無い";r.run();return "窓="+(!el.ask.hidden)})()', 'やりたいことを訊く窓'],
-        ['want:!el.ask.hidden', '窓が開いている'],
+        ['read:(()=>{const r=aiRows().find((x)=>x.value===":aicmd");if(!r)return "行が無い";r.run();return "ダイアログ="+(!el.ask.hidden)})()', 'やりたいことを訊くダイアログ'],
+        ['want:!el.ask.hidden', 'ダイアログが開いている'],
         ['type:ファイルの一覧を出す', ''], ['Enter', '問い合わせる'], ['wait:90000', ''],
         ['want:!!document.querySelector("#confirm:not([hidden]), #ask:not([hidden])")', '確認のパネルが出る'],
         ['read:(()=>{const c=document.querySelector("#confirm:not([hidden]), #ask:not([hidden])");return "パネルの文字: "+(c?c.textContent.trim().slice(0,160):"無い")})()', ''],
@@ -677,7 +677,7 @@ async function main() {
     // `--hash` は、**チェックサムが裏の仕事から返ってくるところまでを見る。**
     //
     // 2GB のファイルの sha256 は要求の処理の中で数十秒かかり、その間
-    // エンジンは次の要求を読まないので窓全体が止まっていた（所見 S3）。
+    // エンジンは次の要求を読まないのでウィンドウ全体が止まっていた（所見 S3）。
     // 裏に回したので結果は返事ではなく `hash` の通知で届く。つまり
     // **ハンドラが無ければパネルは空のまま開く**ので、この走行はその経路を測る。
     // 本物の桁を見るのは、何もせずに番号だけ返す実装に ok を出さないため。
@@ -725,7 +725,7 @@ async function main() {
         ['Esc', ''], ['wait:300', ''], ['T', 'マウスの下で開き直す'], ['wait:300', ''],
         ['want:menu.at === 0', '開いたときのカーソルはマウスの下ではなく1番目'],
         ['Esc', ''], ['wait:300', ''],
-        // 配色を暗くしたら、**窓の縁も**暗くなること。タイトルバーは OS が
+        // 配色を暗くしたら、**ウィンドウの縁も**暗くなること。タイトルバーは OS が
         // 描くので CSS では届かない。暗い配色に白い枠が乗っていた。
         ['read:\'frame の口: \' + (window.cian && typeof window.cian.frame === \'function\')', ''],
         // init.lua が届いているか。「設定を直したのに効かない」はこの
@@ -783,16 +783,16 @@ async function main() {
         // **右クリック ▸ AI の「説明からコマンド生成」は、やりたいことを訊く。**
         //
         // 行が `cmdAiCmd('')` を呼んでいて、エンジンの「やりたいことを書いて
-        // すること」が状態行に出るだけだった。窓が開かないので、選んでも何も
+        // すること」が状態行に出るだけだった。ダイアログが開かないので、選んでも何も
  // 起きないように見える。端末版は同じ項目で
-        // 入力窓を開く。**壊して確かめるには** renderer.js のその行を
+        // 入力ダイアログを開く。**壊して確かめるには** renderer.js のその行を
         // `run: () => cmdAiCmd('')` に戻す。
         // **閉じるのは本物の Esc で行う。** `el.ask.hidden` を直に立てると
         // `askFor` の `keydown`（capture・残りを全部 stopPropagation）が
         // 付いたままになり、以降の打鍵を全部食う。それで後ろの3歩が
         // 落ちた。経路は1つ、閉じ方も1つ。
         ['want:(()=>{const keep=[term.on,term.focused];term.on=true;term.focused=true;const r=aiRows().find((x)=>x.value===":aicmd");term.on=keep[0];term.focused=keep[1];if(!r)return "その行が無い";r.run();const head=el.ask.querySelector(".head").textContent;return !el.ask.hidden&&head.length>0&&!head.includes(":aicmd")})()', 'AI のコマンド生成は、やりたいことを訊く'],
-        ['Esc', '訊く窓を閉じる'],
+        ['Esc', '訊くウィンドウを閉じる'],
 
         // シェルの状態（記録中・シンクロ）は**自分の border** で言うので、
         // 焦点枠（padding box の内側）とは枠が別である。覆われない。太さが 0 に
@@ -841,7 +841,7 @@ async function main() {
         ['want:window.__COPIED.split(String.fromCharCode(10)).every((l)=>{const c=l.charCodeAt(l.length-1);return c!==32&&c!==9;})', '行末の空白が付いてこない'],
         ['Esc', 'ファイルへ戻る'], ['wait:500', ''],
 
-        // AI の会話窓。**AI が設定されていなくても開く。** パネルとキーと重なりは
+        // AI の会話パネル。**AI が設定されていなくても開く。** パネルとキーと重なりは
         // モデルと無関係で、それがここで見たいものである。実際に答えが返るところは
         // `CIAN_CONFIG_DIR` に mock を書いた別走行で見る（`[mock +2]` が
         // 会話を運べている証拠になる）。
@@ -852,7 +852,7 @@ async function main() {
         [':', 'コマンド'], ['type:ai', ''], ['Enter', '会話を開く'], ['wait:500', ''],
         ['read:\'会話のパネル: \' + chat.on + \' / 見えている: \' + !document.getElementById(\'chat\').hidden', ''],
         ['top:#chat', '一番手前にあるか'],
-        ['shot:ai-chat@#chat', 'AI の会話窓'],
+        ['shot:ai-chat@#chat', 'AI の会話パネル'],
         ['Escape', '閉じる'], ['wait:300', ''],
         ['read:\'閉じたら一覧に戻る: \' + (!chat.on && (state.left.entries||[]).length > 0)', ''],
 
@@ -877,7 +877,7 @@ async function main() {
         // tested and said nothing about it.
         // **Enter を挟まずに F3 を押し、カーソルの同期が生きているかを見る。**
         //
-        // 窓版はカーソルを `ask()` の `cursors` に毎回載せている（renderer.js の
+        // ウィンドウ版はカーソルを `ask()` の `cursors` に毎回載せている（renderer.js の
         // その行のコメントに、`j` を3回押したあとの `r` が3行上を改名した、と
         // 書いてある）。それが外れると、この一周のほとんどは Enter で入るので
         // 気づかない。だから Enter を挟まない経路を1本だけ通す。
@@ -917,8 +917,8 @@ async function main() {
 
         // ── 嵌まったパネル ── 開いた場所に収まり、キーは行き来する ────────
         //
-        // **端末版はずっとこうだった**（`viewer_dock`）。窓版だけが txt を開くと
-        // 窓全部を本文にしていて、一覧にもシェルにも戻れなかった。
+        // **端末版はずっとこうだった**（`viewer_dock`）。ウィンドウ版だけが txt を開くと
+        // ウィンドウ全部を本文にしていて、一覧にもシェルにも戻れなかった。
         //
         // ここで見るのは**打鍵では動かないこと**ばかりだ。どちらのパネルが
         // 画面にあるか、どちらがキーを持っているか、そして
@@ -928,7 +928,7 @@ async function main() {
         // 出発点を自分で決める: 左に焦点を置いてから開けば、嵌まる側も、
         // 渡る先も決まる。周回のどこから来ても同じ結果になる。
         // 表示モードも決める。**覚えさせない**（第2引数は false）。検査が人の
-        // 設定を書き換えると、次に窓を開いた人が別の画面を見ることになる。
+        // 設定を書き換えると、次にウィンドウを開いた人が別の画面を見ることになる。
         // 詳細一覧は一画面で、右の一覧がそもそも出ない。ここを決めずに
         // 書いた最初の版は、前の設定が残っているだけで3つ落ちた。
         ['read:(() => { setView("classic", false); focusPane("left"); return "二画面・左から開く"; })()', ''],
@@ -940,7 +940,7 @@ async function main() {
         ['want:getComputedStyle(el.shell).display !== "none"', 'シェルも残る'],
         ['top:#view', 'パネルが最前面'],
         ['want:viewerHasKeys() === true', 'キーはパネルにある'],
-        ['F12', '窓いっぱいに'], ['wait:700', ''],
+        ['F12', 'ウィンドウいっぱいに'], ['wait:700', ''],
         ['want:getComputedStyle(el.right).display === "none"', '広げたら一覧は引っ込む'],
         ['want:getComputedStyle(el.shell).display === "none"', 'シェルも引っ込む'],
         ['want:el.view.getBoundingClientRect().width > el.panes.getBoundingClientRect().width - 8', 'パネルが埋める'],
@@ -1029,7 +1029,7 @@ async function main() {
         ['Ctrl+x', '切り取り'], ['wait:400', ''],
         ['Ctrl+a', '全マーク'], ['Ctrl+a', '解除'],
 
-        // 窓の見た目
+        // ウィンドウの見た目
         ['Ctrl+=', '文字を大きく'], ['Ctrl+-', '小さく'], ['Ctrl+0', '戻す'],
         ['F12', 'ズーム'], ['wait:400', ''], ['F12', '戻す'], ['wait:400', ''],
         ['F11', '全画面'], ['wait:800', ''], ['F11', '戻す'], ['wait:800', ''],
@@ -1050,7 +1050,7 @@ async function main() {
         ['shot:ask-grep@#ask .sheet', '入力シート'],
         ['type:行目'], ['Enter', ''], ['wait:1800', ''],
         ['top:#report', '結果が最前面'], ['Esc', '閉じる'], ['wait:400', ''],
-        // **繋がらない相手に、窓が止まらないこと。**
+        // **繋がらない相手に、ウィンドウが止まらないこと。**
         //
         // 握手はエンジンの worker で進み、結果は `connected` の通知で届く
         // （所見 S4）。ここで見るのはウィンドウ版のハンドラである。断られた理由が状態行に
@@ -1154,7 +1154,7 @@ async function main() {
         // ── `:%!cmd` ── vi の filter ─────────────────────────────────────
         //
         // **この経路は一度も機械で通っていなかった。** 端末版には split_filter
-        // のテストがあるが、窓版はそこを通らない。monaco-vim の ex が範囲を
+        // のテストがあるが、ウィンドウ版はそこを通らない。monaco-vim の ex が範囲を
         // 解釈して `defineEx('!')` に渡す、その繋ぎ目にしか無い。
         // 2つ（`sort` が `sortsort` になる argString の二重と、範囲が `line1`
         // ではなく `line`/`lineEnd` に来る取り違え）はどちらもそこにあった。
@@ -1165,7 +1165,7 @@ async function main() {
         // 中身が変わった日に、何も報告しないか誤った失敗を報告するかのどちらかになる。`wc -l`
         // の答えは「元の行数」ひとつで、中身が何であれ決まる。
         //
-        // 状態行は**日本語の文面では見ない**。窓は両方の言葉で喋るので、
+        // 状態行は**日本語の文面では見ない**。ウィンドウ版は両方の言葉で喋るので、
         // 文面で当てると英語で回した日に何も報告しない。コマンド名が出ているか、綴りの
         // `%!` が出ているか。どちらの言葉でも変わらないものだけを見る。
         ['land:d1.txt', 'd1.txt の行へ'], ['Enter', '開く'], ['wait:3000', ''],
@@ -1420,10 +1420,10 @@ async function main() {
         // そこへ一本だけ写す。
         // **シェルの範囲選択（Shift+←）を見る。** 画面の文字は一字も変わらないので、
         // 「動かなかったキー」の測定方法では永久に変化が無いように見える。選択の
-        // 長さを直接読む。窓版の選択はブラウザのもの（`Selection.modify`）。
+        // 長さを直接読む。ウィンドウ版の選択はブラウザのもの（`Selection.modify`）。
         ['Shift+J', 'シェルへ'], ['wait:1200', ''],
         // **大文字の J で。** 小文字だとシェルに入らず、選択が 0 文字のまま
-        // 「窓版では効かない」と読んだ。入れたことを先に確かめる。
+        // 「ウィンドウ版では効かない」と読んだ。入れたことを先に確かめる。
         ['read:\'シェルに居る: \' + term.focused', ''],
         ['Enter', 'プロンプトを一行進める'], ['wait:900', ''],
         ['Shift+ArrowLeft', '一文字えらぶ'], ['wait:400', ''],
@@ -1436,7 +1436,7 @@ async function main() {
 
         // **全角のあとのカーソルは、桁で置く。**
         //
-        // エンジンは端末の桁で数える（全角は2桁）のに、窓は字数で歩いて
+        // エンジンは端末の桁で数える（全角は2桁）のに、ウィンドウ版は字数で歩いて
         // いたので、日本語を含むパスを貼ると**その字数ぶん右へずれた**
  // 。画面の見た目では言えないので、`.cur` の
         // 手前にある字の**桁数**とエンジンの言う桁が合うかを直接訊く。
@@ -1498,7 +1498,7 @@ async function main() {
             + 'if(!c)return "cur が無い";const line=c.parentElement;let before="";'
             + 'for(const n of line.childNodes){if(n===c)break;before+=n.textContent;}'
             + 'return "手前=" + JSON.stringify(before) + "  カーソルの字=" + JSON.stringify(c.textContent)'
-            + ' + "  エンジンの桁=" + term.at.col + "  窓の桁=" + cellWidth(before);})()', ''],
+            + ' + "  エンジンの桁=" + term.at.col + "  ウィンドウ版の桁=" + cellWidth(before);})()', ''],
         ['read:(async()=>{await window.cian.call("shellinput",{text:String.fromCharCode(13)});return "read を終わらせた";})()', ''],
         ['wait:600', ''],
         // 状態行に表示した `Ctrl+Q`（中断）も、一度は押しておく。`keycover.py`
@@ -1510,7 +1510,7 @@ async function main() {
         // **F12 で広げたパネルは、キーと一緒に動く。**
         //
         // 広げるのは「どのパネルか」ではなく「いまキーのあるパネル」である。端末版の
-        // `draw_zoomed` が毎フレーム `focused` を見るのと同じ規則である。窓版は
+        // `draw_zoomed` が毎フレーム `focused` を見るのと同じ規則である。ウィンドウ版は
         // F12 を押した押した時点のパネルを固定していたので、一覧を広げてから Shift+J
         // すると **キーはシェルに入るのに画面は一覧のまま**だった。
         // `display:none` のパネルに打ち込んでいる状態で、状態行にも出ない。
@@ -1639,9 +1639,9 @@ async function main() {
         said = cdp.said;
         await cdp.send('Runtime.enable');
         await cdp.send('Log.enable');
-        // **窓に焦点を持たせる。**
+        // **ウィンドウに焦点を持たせる。**
         //
-        // 人が使っている窓は前に出ていて焦点がある。このツールが起こす窓は
+        // 人が使っているウィンドウは前に出ていて焦点がある。このツールが起こすウィンドウは
         // 後ろに居るので、ブラウザから見ると「焦点の無い文書」だ。そこで
         // 断られるものがある: `navigator.clipboard.writeText` は
         // `NotAllowedError: Document is not focused` で落ち、**コピーと
@@ -1685,7 +1685,7 @@ async function main() {
         // **打った字が、開くはずだった欄に入ったか。**
         //
         // `z` の入力欄は非同期に開く（`goToPath` から `askFor` を呼ぶ）。開く前に打つと、
-        // パスの字が**窓そのものへの打鍵**になる。そして作業用ディレクトリのパスは
+        // パスの字が**ウィンドウそのものへの打鍵**になる。そして作業用ディレクトリのパスは
         // mac では `/var/folders/…/T/cian-drive-XXXXXX` で、**`/T/` の `T` が
         // トグルを開く**。あとの字はメニューの中を歩き（`j` が下、`k` が上）、
         // 次の `Enter` がそこの行を実行する。実際に「言語」の行に当たって
@@ -1695,7 +1695,7 @@ async function main() {
         //
         // **作業用ディレクトリの名前は毎回違うので、当たる行も毎回違う。** だから「たまに
         // 落ちる検査」に見える。打ち終わった時点でメニューが開いていないかを
-        // 見る。開いていたら、その字は欄ではなく窓が食べている。
+        // 見る。開いていたら、その字は欄ではなくダイアログが食べている。
         //
         // `:` の入力欄は `menu.spec` を使わない（`openPrompt`）ので、
         // コマンドを打つ手はここに掛からない。
@@ -2049,7 +2049,7 @@ async function main() {
         // **5秒の締切は、エンジン自身の記録で見る。**
         //
         // `ask` を包んで測ると、`window.cian.call` は contextBridge の
-        // 読み取り専用の窓口で代入が効かず、`ask` を包むと**一部の要求しか
+        // 読み取り専用の入口で代入が効かず、`ask` を包むと**一部の要求しか
         // 通らなかった**（`T`＋Enter で記録は1件だけ）。エンジンは要求を
         // 1本ずつ処理し、`note_slow` がその1本の所要時間を必ず測るので、
         // そこが唯一の正しい測り場所になる。

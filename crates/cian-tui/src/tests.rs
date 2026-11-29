@@ -3325,7 +3325,7 @@ use crate::ai::StoredChatExt;
     /// 保存は、**そのファイルが持っていた終わり方**を変えない。
     ///
     /// ここは `join(sep) + sep` で必ず改行を足していて、改行で終わって
-    /// いないファイルを開いて保存しただけで1バイト増えた。窓版は
+    /// いないファイルを開いて保存しただけで1バイト増えた。ウィンドウ版は
     /// `grepedit::write_text` を通るので元のままで、**同じファイルを2つの
     /// 前端で保存すると結果が違っていた**（そろえる先は「元のまま」である）。
     ///
@@ -5819,7 +5819,7 @@ use crate::ai::StoredChatExt;
         std::fs::write(d.path().join("b-short.txt"), "SHORTFILE only line\n").unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
- // 既定は切（窓版へ揃えた）。この検査が見たいのは
+ // 既定は切である（ウィンドウ版に揃えた）。この検査が見たいのは
         // 「出したときに何が出るか」なので、ここで入れる。
         assert!(!app.preview_on, "the preview is off by default");
         app.preview_on = true;
@@ -12591,7 +12591,7 @@ use crate::ai::StoredChatExt;
 
     /// **All four arrows, not two.** With no inner split, Left/Right used to
  /// do nothing at all from the shell — reported as「シェル
-    /// パネルで Meta+Shift+矢印で窓サイズの変更ができなかった」. The outer
+    /// パネルで Meta+Shift+矢印でウィンドウのサイズ変更ができなかった」. The outer
     /// divider along the same axis is the answer, exactly as Up/Down already
     /// had it.
     #[test]
@@ -13558,14 +13558,14 @@ use crate::ai::StoredChatExt;
  /// cannot (his call).
     /// **サーバを見ているペインの枠は、焦点があってもカーマイン。**
     ///
- /// 窓版で 壊れていた（焦点の3px枠がリモートの2px枠を覆って
+ /// ウィンドウ版で 壊れていた（焦点の3px枠がリモートの2px枠を覆って
     /// いて、リモートペインはたいてい焦点を持っているので実質いつもシアン
     /// だった）。端末版は焦点の分岐より後にリモートの分岐が来るので正しい。
     /// **正しいことを、正しいと書いておく。**
-    /// **窓版で打てるものは、端末版でも打てる**（依頼221の約束である）。
+    /// **ウィンドウ版で打てるものは、端末版でも打てる**（依頼221の約束である）。
     ///
-    /// 窓版の `:` はパネルが一つなので `:sort` も `:blame` も一覧から通る。端末版は
-    /// ビューアの中の `:` にしか無く、43語が「窓では打てるのに端末では打てない」
+    /// ウィンドウ版の `:` はパネルが一つなので `:sort` も `:blame` も一覧から通る。端末版は
+    /// ビューアの中の `:` にしか無く、43語が「ウィンドウ版では打てるのに端末では打てない」
     /// 状態だった。機能はどちらにもあるので、打つ場所のほうを揃える。
     #[test]
     fn the_listing_colon_reaches_the_viewers_verbs_too() {
@@ -13981,7 +13981,7 @@ use crate::ai::StoredChatExt;
     }
 
     /// **`c` の「消す」と「打つ」は1つの変更である。** vim では `ciwX<Esc>` の後の
-    /// `u` は1回で元の単語に戻る。窓版の monaco-vim はここを2手に割っていて、
+    /// `u` は1回で元の単語に戻る。ウィンドウ版の monaco-vim はここを2手に割っていて、
  /// 揃えた（renderer.js `vimUndo`）。端末版が正なので、こちらも
     /// 同じ形で縛る。2つ重ねてから戻し、行き過ぎないことまで見る。
     #[test]
@@ -14005,7 +14005,7 @@ use crate::ai::StoredChatExt;
 
     /// **複数行の `ci{` は、括弧を元の行に残して間の1行に打つ。** 本物の vim
     /// （9.1）で確かめた答えである。`{` が行末、`}` が行頭のとき、内側は行単位に
-    /// なる。窓版の monaco-vim はここで括弧を1行につなぐ。
+    /// なる。ウィンドウ版の monaco-vim はここで括弧を1行につなぐ。
     /// `di{` は間の行を消して括弧だけを残す。
     #[test]
     fn a_multiline_inner_block_keeps_its_braces_on_their_own_lines() {

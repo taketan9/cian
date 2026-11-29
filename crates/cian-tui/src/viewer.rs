@@ -3396,7 +3396,7 @@ impl App {
                 //
                 // **末尾の改行も「元のまま」。** ここは `+ sep` で必ず足して
                 // いて、改行で終わっていないファイルを開いて保存しただけで
-                // 1バイト増えていた。窓版（`grepedit::write_text`）は元の
+                // 1バイト増えていた。ウィンドウ版（`grepedit::write_text`）は元の
                 // ままなので、同じファイルを2つの前端で保存すると結果が違った
                 // （「元のまま」に揃える）。vim の
                 // 既定は足すほうだが、**見ただけのファイルが git の差分に出る**
@@ -4252,7 +4252,7 @@ impl App {
     /// `:g/re/d` — drop every line that matches (or, for `:v`, every line
     /// that does not). One undo step, and it says how many went.
     /// `:g <正規表現>` / `:v <正規表現>`：一致した行を消す／一致した行だけ
-    /// 残す。窓版が名前で持っているもので、ビューアの中の `g/…/d` と同じ仕事である。
+    /// 残す。ウィンドウ版が名前で持っているもので、ビューアの中の `g/…/d` と同じ仕事である。
     pub(crate) fn viewer_line_filter(&mut self, pattern: &str, keep: bool) {
         if pattern.trim().is_empty() {
             self.message = Some(
@@ -5066,8 +5066,8 @@ fn redo_step(
 /// under it: a third of the way down, rather than snapping to the top.
 /// ビューアの `:` が答える語。**一覧側の `:` から回すためにある。**
 ///
-/// 窓版の `:` はパネルが一つなので、`:sort` も `:blame` も一覧から打てる。端末版は
-/// ビューアの中の `:` にしか無く、「窓では打てるのに端末では打てない」が43語
+/// ウィンドウ版の `:` はパネルが一つなので、`:sort` も `:blame` も一覧から打てる。端末版は
+/// ビューアの中の `:` にしか無く、「ウィンドウ版では打てるのに端末では打てない」が43語
 /// あった。機能はどちらにもあるので、**打つ場所を揃える**:
 /// 一覧の `:` でこれらを受けたら、開いているビューアへそのまま渡す。
 ///
@@ -5097,7 +5097,7 @@ pub(crate) const VIEWER_VERBS: &[&[&str]] = &[
     &["summary", "summarise", "summarize"],
     // `render` だけである。`preview` `source` `md` は**一覧の `:` では別の意味**
     // （カーソル追従プレビュー・init.lua 再読込・mkdir）なので、ビューアの中
-    // でしか通さない。窓版も同じ割り当てだ。
+    // でしか通さない。ウィンドウ版も同じ割り当てだ。
     &["render"],
 ];
 

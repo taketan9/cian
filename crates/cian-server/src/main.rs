@@ -273,7 +273,7 @@ struct Session {
     /// through the encoding that side arrived with.
     /// 時間のかかった要求を、新しい順に。
     ///
-    /// **窓が固まったという報告は、何が返らなかったのかが分からないまま届く。**
+    /// **ウィンドウが固まったという報告は、何が返らなかったのかが分からないまま届く。**
     /// エンジンは要求を1本ずつ処理するので、固まっている間に走っている1件が
     /// そのまま診断結果である。診断ログを事前に入れていなくても `:log` で読めるよう、
     /// しきい値を超えたものだけをここに持つ。
@@ -1313,7 +1313,7 @@ impl Session {
             }
             // Write the open file back, in the encoding it arrived in.
             "save" => {
- // **先頭しか読んでいないものは書かない**。窓版は編集させて
+ // **先頭しか読んでいないものは書かない**。ウィンドウ版は編集させて
                 // いたので、6MB のログを1行直して保存すると、後ろの 2MB が消えた。
                 // 端末版は前から断っている
                 if self.open.is_none() {
@@ -1603,7 +1603,7 @@ impl Session {
             // directories recursively. Asking the window to work out which
             // would put the decision where the files are not.
             "compare" => {
-                // **前の比較の複製は、次を始める前に捨てる。** 窓が閉じ損ねても
+                // **前の比較の複製は、次を始める前に捨てる。** ウィンドウが閉じ損ねても
                 // 溜まり続けないようにする。サーバから落としたものが一時領域に
                 // 残るのは、大きさの話ではなく中身の話だ。`=` はここから始まり、
                 // すぐ後ろの `twofiles` は**いま落としたものを使い回す**ので、
@@ -1749,7 +1749,7 @@ impl Session {
                 // ここは1件ずつ `rename_in_place` を呼んでいて、`a → b` の
                 // 時点で `b` がまだ在るので断られる。断らずに上書きすると
                 // `b` が消える。ただし一括では巡回を解く手順が
-                // 要る。端末版は前から二段でやっていて、窓版だけ素朴な繰り返し
+                // 要る。端末版は前から二段でやっていて、ウィンドウ版だけ素朴な繰り返し
  // だった。`ops::rename_batch` に出して両方から呼ぶ。
                 let mut by_dir: std::collections::BTreeMap<std::path::PathBuf, Vec<(String, String)>> =
                     Default::default();
@@ -1778,7 +1778,7 @@ impl Session {
                             }
                             done += n;
                         }
-                        // 窓版の画面は日本語で言う（エンジンのほかの断りと揃える）。
+                        // ウィンドウ版の画面は日本語で言う（エンジンのほかの断りと揃える）。
                         Err(e) => errors.push(match &e {
                             cian_core::ops::Refused::Exists(name) => {
                                 format!("{name} はすでにあります")
@@ -2471,7 +2471,7 @@ impl Session {
             // wrong one gets called.
             // `:vi` / `:vim` / `:nvim`：名指しされたエディタの居場所である。
             //
-            // 窓版はこれまで `vim %f` という文字列をシェルに打つだけで、
+            // ウィンドウ版はこれまで `vim %f` という文字列をシェルに打つだけで、
             // vim が入っていない機械では `command not found` で終わっていた。
             // **会社の Windows がそれだ。** 隣に置いたものを使うかどうかの
             // 判断は `cian_core::editor::named`（端末版と同じ1か所）。
@@ -2550,7 +2550,7 @@ impl Session {
                     anyhow::bail!("開いているファイルがありません");
                 };
                 // **`cr` も受ける。** 端末版のビューアは3つとも持っていて
-                // （Eol::Cr は古い Mac の改行）、窓版だけ無かった。_ が LF に
+                // （Eol::Cr は古い Mac の改行）、ウィンドウ版だけ無かった。_ が LF に
                 // 落ちるので、`:cr` と打った人は通知なしに LF にされていた。
                 file.eol = match req.params["kind"].as_str() {
                     Some("crlf") => cian_core::viewer::Eol::Crlf,
@@ -3178,7 +3178,7 @@ impl Session {
             // arrangement — everything downstream works on a path, and the
             // engine remembers where the copy came from so Ctrl+S can put it
             // back. A temporary that has forgotten its origin can only be lost.
-            // 比べるために落とした複製を片付ける。**閉じたら消す。** 窓が
+            // 比べるために落とした複製を片付ける。**閉じたら消す。** ウィンドウが
             // 並べた画パネルを閉じるとき、単体のリモート表示を閉じるときに呼ぶ。
             "dropfetched" => {
                 self.drop_fetched();
@@ -4277,7 +4277,7 @@ impl Session {
             //
             // 求められているのは、よくあるアプリケーションのように、アプリの
             // 中でキーマップの設定を見直せることである。できる。**押して決めさせる**ので、
-            // 欄に綴りを打たせるわけではない（窓版は `e.code` で物理キーを読む）。
+            // 欄に綴りを打たせるわけではない（ウィンドウ版は `e.code` で物理キーを読む）。
             //
             // **足すのであって、置き換えるのではない。** `keys.rs` は人が明示的に
             // 縛ったキーだけを先に見て、無ければ既定に落ちる。画面もそう言う。
@@ -4887,7 +4887,7 @@ impl Session {
                     anyhow::bail!("ファイル同士でないと並べられません");
                 }
                 // **サーバのものは落としてから並べる。** 大きいものは先に訊く
-                // ので、`needs_ok` を返して窓に決めさせる（`here_or_fetched`）。
+                // ので、`needs_ok` を返してウィンドウ版に決めさせる（`here_or_fetched`）。
                 let cap = Some(cian_core::grepedit::MAX_BYTES);
                 let lp = match self.here_or_fetched("left", ok, cap)? {
                     Ok(p) => p,
@@ -6122,7 +6122,7 @@ impl Session {
                 self.view(&which)
             }
             // `:mirror` の入り切りを切り替える。状態はエンジンが持つ。両方の
-            // ペインを持っているのはエンジンで、窓版は結果を描くだけである。
+            // ペインを持っているのはエンジンで、ウィンドウ版は結果を描くだけである。
             "mirror" => {
                 self.mirror = !self.mirror;
                 Ok(serde_json::json!({ "on": self.mirror }))
@@ -6226,10 +6226,10 @@ impl Session {
     }
 }
 
-/// 「大きいけれど落とすか」を窓版に訊かせる返事を組む。
+/// 「大きいけれど落とすか」をウィンドウ版に訊かせる返事を組む。
 ///
 /// エンジンは訊けない（画面を持たない）ので、**訊くべきだという事実**を返して
-/// 窓に決めさせる。承知したら `ok: true` を付けて同じ操作を呼び直す。
+/// ウィンドウ版に決めさせる。承知したら `ok: true` を付けて同じ操作を呼び直す。
 fn big(name: &str, len: u64) -> serde_json::Value {
     serde_json::json!({
         "needs_ok": true,
@@ -6267,7 +6267,7 @@ fn sweep_old_fetches() {
 fn main() -> anyhow::Result<()> {
     sweep_old_fetches();
     // 開く場所である。**引数が無いときは init.lua の `home`。** 端末版の
-    // `default_home` と同じ順で、書いてあるものが先。窓版は場所を渡さずに
+    // `default_home` と同じ順で、書いてあるものが先。ウィンドウ版は場所を渡さずに
     // 起こすことがあり（`main.js` がフォルダを与えられなかったとき）、
     // そこで `home` が通知なしに落ちていた。無ければホーム、それも無ければ
     // いま居るところである。

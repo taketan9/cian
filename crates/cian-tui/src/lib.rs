@@ -4813,7 +4813,7 @@ fn prepare_app(
         config.options.borders.as_deref(),
  // **既定は切**。理由は「無い人の方が多いと思うからね」。
         // Nerd Font を持っていない端末で既定を入にすると、アイコンの桁に
-        // 豆腐が並ぶ。窓版は書体を同梱しているので、この設定を読まない。
+        // 豆腐が並ぶ。ウィンドウ版は書体を同梱しているので、この設定を読まない。
         config.options.nerd_fonts.unwrap_or(false),
     );
     // A theme chosen via `:theme` in a previous session overrides init.lua's, so

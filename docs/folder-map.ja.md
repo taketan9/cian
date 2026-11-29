@@ -4,7 +4,7 @@
 いまの数は `du -sh <フォルダ>` で取ってください。
 
 - 機能からコードを引くときは [feature-map.ja.md](feature-map.ja.md) です
-- エンジンと窓版の受け渡しは [engine-protocol.ja.md](engine-protocol.ja.md) です
+- エンジンとウィンドウ版の受け渡しは [engine-protocol.ja.md](engine-protocol.ja.md) です
 - 設定の一覧は [config-reference.ja.md](config-reference.ja.md) です
 
 ---
@@ -32,7 +32,7 @@
 | `.git` | 言うまでもありません。**`git fsck` に出る dangling object も消しません** |
 | `あふ/` | あふの同梱ドキュメント（CP932）です。cian の仕様書そのもので、**gitignore なので GitHub には無く、手元にしかありません** |
 | `gui/electron.txt` | この機械が Electron をどこに置いているかの1行です。`run.bat` が読みます。**資材には入れません**（次の版が上書きしてしまうため、`run.bat` を書き換えずに済ませる仕組みです） |
-| `cian.ico` / `cian.png` | Windows の実行ファイルと窓のアイコンです |
+| `cian.ico` / `cian.png` | Windows の実行ファイルとウィンドウのアイコンです |
 
 ## 残すもの（GitHub の側）
 
@@ -50,8 +50,8 @@
 | | 中身 |
 | --- | --- |
 | `crates/cian-core/` | I/O と UI に依存しない純ロジックです。**`cian-tui → cian-core` の片方向依存を保ちます** |
-| `crates/cian-tui/` | 端末版です。**こちらが正で**、窓版はここのキー表を見て同じ割り当てにします |
-| `crates/cian-server/` | 窓版が話す相手（エンジン）です。要求を1件ずつ処理します |
+| `crates/cian-tui/` | 端末版です。**こちらが正で**、ウィンドウ版はここのキー表を見て同じ割り当てにします |
+| `crates/cian-server/` | ウィンドウ版が話す相手（エンジン）です。要求を1件ずつ処理します |
 | `crates/cian-lua/` | 設定（`init.lua`）の読み書きと、設定画面の項目の表です |
 | `crates/cian-scp/` | SFTP です。`crates/cian-pty/` は端末の擬似端末です |
 | `gui/` | Electron 版です。`renderer.js` が画面、`engine.js` がエンジンとの受け渡し、`pack.js` が梱包、`drive.js` が自動操作です |

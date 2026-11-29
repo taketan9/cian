@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""init.lua に書いた設定のうち、窓版が実際に読んでいるのはどれか。
+"""init.lua に書いた設定のうち、ウィンドウ版が実際に読んでいるのはどれか。
 
 **cian でいちばんよく出るバグに、測定方法だけが無かった。**
 
@@ -7,7 +7,7 @@
 その顛末が書いてある。*the window was ignoring seventeen of the twenty
 settings cian-tui reads — silently, which is the worst way to ignore a config*。
 17 個は直った。**そして 同じものが3つ残っていた**
-（`tab_width` `editor` `home`）。エンジンは送っていて、窓版は一度も読んで
+（`tab_width` `editor` `home`）。エンジンは送っていて、ウィンドウ版は一度も読んで
 いなかった。
 
 メッセージを出さずに失敗するので、動かして気づくことはない。`cargo test` も `drive.js` も
@@ -18,8 +18,8 @@ settings cian-tui reads — silently, which is the worst way to ignore a config*
 
 ## 何と何を比べているか
 
-* **送る側である。** `crates/cian-server/src/main.rs` の `"cfg": { … }`。窓版が
-  設定について知れることの全部で、ここに無いものは窓版には届かない
+* **送る側である。** `crates/cian-server/src/main.rs` の `"cfg": { … }`。ウィンドウ版が
+  設定について知れることの全部で、ここに無いものはウィンドウ版には届かない
 * **読む側である。** `gui/renderer.js` の中の `c.<名前>`（`const c = s.cfg` の
   `c`）と、`cfg.<名前>`（menu の出し分けに使う保存先）
 
@@ -38,15 +38,15 @@ ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "crates" / "cian-server" / "src" / "main.rs"
 RENDERER = ROOT / "gui" / "renderer.js"
 
-# **窓版が読まなくて正しいものである。**
+# **ウィンドウ版が読まなくて正しいものである。**
 #
-# 免除は「窓が読み忘れている」ではなく「**エンジンが自分で使う**」という判断。
+# 免除は「ウィンドウ版が読み忘れている」ではなく「**エンジンが自分で使う**」という判断。
 # だから**裏を取る。** ここに名前を書くだけでは通らず、エンジンの中に
 # `options.<名前>` が実在しなければ検査が落ちる。免除の一覧が、直さない
 # ための置き場になるのを防ぐ唯一の方法。
 ENGINE_SIDE = {
     "shell": "どのシェルを起こすかはエンジンが決める",
-    "transfer_limit": "SFTP の絞りはエンジンの中で掛かる。窓は速度を知らなくてよい",
+    "transfer_limit": "SFTP の絞りはエンジンの中で掛かる。ウィンドウ版は速度を知らなくてよい",
     "home": "引数が無いときに開く場所を、エンジンが `main()` で決める（端末版の `default_home` と同じ順）",
     "editor": "外部エディタを起こすのはエンジン（`editexternal` → `cian_core::editor::resolve`）",
 }
@@ -75,7 +75,7 @@ def cfg_block() -> tuple[int, int]:
 
 
 def sends() -> list[str]:
-    """`"cfg": { … }` が窓版へ渡している設定の名前。"""
+    """`"cfg": { … }` がウィンドウ版へ渡している設定の名前。"""
     src = ENGINE.read_text(encoding="utf-8")
     at, end = cfg_block()
     body = src[at:end]
@@ -99,7 +99,7 @@ def engine_uses() -> set[str]:
     """
     src = ENGINE.read_text(encoding="utf-8")
     # **`"cfg"` の中は数えない。** そこは `"lang": cfg.options.lang` のように
-    # 窓へ**渡している**だけで、エンジンが使っている証拠にはならない。
+    # ウィンドウ版へ**渡している**だけで、エンジンが使っている証拠にはならない。
     # 数えていた最初の版は、送っている名前なら何でも免除を通した（`lang` を
     # でっちあげて確かめた）。
     at, end = cfg_block()
@@ -110,7 +110,7 @@ def engine_uses() -> set[str]:
 
 
 def reads() -> set[str]:
-    """窓版が実際に触っている名前。
+    """ウィンドウ版が実際に触っている名前。
 
     `c.foo`（`const c = s.cfg` を受けた側）と `cfg.foo`（保存しておく側）の
     両方。**綴りで拾う。** 使われ方まで見ようとすると、この検査そのものが
@@ -152,12 +152,12 @@ def main() -> int:
     checked = len(kept) + len(missing)
     pct = round(100 * len(kept) / checked) if checked else 0
     print("=" * 72)
-    print(f"  init.lua の設定 {len(sent)} 個のうち、窓版が読んでいるもの "
+    print(f"  init.lua の設定 {len(sent)} 個のうち、ウィンドウ版が読んでいるもの "
           f"{len(kept)} / {checked}（{pct}%）"
           + (f"（エンジン側で使うもの {len(waived)} 件は除く）" if waived else ""))
     if missing:
         print()
-        print("  **送られているのに、窓版が一度も読んでいないもの**"
+        print("  **送られているのに、ウィンドウ版が一度も読んでいないもの**"
               "。メッセージを出さずに失敗するので、動かしても気づけません:")
         for name in missing:
             print(f"    ✗ {name}")

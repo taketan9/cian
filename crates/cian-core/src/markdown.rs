@@ -527,7 +527,7 @@ pub fn to_html(lines: &[String]) -> String {
         }
 
         // `>メモ` のように空白の無い引用も引用である（下の段落が `>` で止まるので、
-        // ここで拾わないと i が進まず、窓版のプレビューが止まった）
+        // ここで拾わないと i が進まず、ウィンドウ版のプレビューが止まった）
         if t.starts_with('>') {
             close_all_lists(&mut out, &mut open_lists, &mut li_open);
             let mut body = Vec::new();
@@ -914,7 +914,7 @@ mod tests {
 
 #[cfg(test)]
 mod no_hang {
- // 窓版のプレビューが止まらなくなった形（総点検）
+ // ウィンドウ版のプレビューが止まらなくなった形（総点検）
     #[test]
     fn 表にならない縦棒や空白の無い引用でも止まらない() {
         for lines in [

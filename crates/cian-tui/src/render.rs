@@ -152,7 +152,7 @@ fn draw_split(f: &mut Frame, main_area: Rect, app: &mut App, ov: AnimOverride) {
     app.scroll_tracks = std::mem::take(&mut tracks);
     // 表示切替がこの上端の枠に乗っていた。**押しても何も起きない
     // ボタンだった**。`view_request` を立てるだけで、それを読むのは winit 版
-    // だけだったので、あの窓が出た時点で見えるだけの飾りになっていた
+    // だけだったので、あのポップアップが出た時点で見えるだけの飾りになっていた
  // （撤去）。押せないものを画面に出さない。
     let log_border = recording_pulse(app.started.elapsed());
     if app.preview_on && app.focused != FocusedPane::Shell {
@@ -447,9 +447,9 @@ fn draw_frame(f: &mut Frame, app: &mut App) {
         f.render_widget(Clear, rect);
         draw_pane_zoom_overlay(f, rect, app);
     // ここにアイコンビューと詳細ビュー（Finder ふう）の枝があった。
- // 撤去。どちらも winit 版の窓が出していた見せ方で、端末版は
-    // クラシックだけ（`:view` 自身が「その表示は窓版のものです」と答えていた）。
-    // 窓版（Electron）の詳細一覧は JS の別実装なので、そちらは無関係である。
+ // 撤去。どちらも winit 版のウィンドウが出していた見せ方で、端末版は
+    // クラシックだけ（`:view` 自身が「その表示はウィンドウ版のものです」と答えていた）。
+    // ウィンドウ版（Electron）の詳細一覧は JS の別実装なので、そちらは無関係である。
     } else if app.zoomed {
         draw_zoomed(f, main_area, app, ov);
     } else {

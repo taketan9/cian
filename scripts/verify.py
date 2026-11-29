@@ -7,7 +7,7 @@
     python3 scripts/verify.py              準備してから全部
     python3 scripts/verify.py --list       何を走らせるかだけ出す（走らせない）
     python3 scripts/verify.py --prepare    準備だけ
-    python3 scripts/verify.py kotoba 窓版  名前の一部を指定して
+    python3 scripts/verify.py kotoba ウィンドウ版  名前の一部を指定して
     python3 scripts/verify.py --self-test  わざと失敗する段を混ぜ、赤を赤と報告するか
 
 ## 分類していない検査があると、このツールは失敗する
@@ -51,15 +51,15 @@ LOGS = Path.home() / ".cache" / "cian-verify"
 GATES = {
     "audit.py": "死にコード・重複・名前の割れ（辿り着けない項目を含みます）",
     "claudemd.py": "CLAUDE.md が名乗る検査が実在するか",
-    "configcover.py": "init.lua の設定を、窓版がいくつ読んでいるか",
+    "configcover.py": "init.lua の設定を、ウィンドウ版がいくつ読んでいるか",
     "deadline.py": "上限の無い待ちが増えていないか",
     "designdoc.py": "設計書が名乗る関数・パス・リンクが実在するか",
-    "i18n.py": "窓版の文言が、両方の言葉で言えるか",
+    "i18n.py": "ウィンドウ版の文言が、両方の言葉で言えるか",
     "keycover.py": "マニュアルが挙げるキーが、一度は押されているか",
     "kotoba.py": "画面に出る言葉がハウススタイルに従っているか",
     "names.py": "両前端が、同じ機能を同じ名前で打たせているか",
     "parity.py": "両前端が、同じものを同じ言葉で呼んでいるか",
-    "protocol.py": "エンジンと窓版が、同じ名前で話しているか",
+    "protocol.py": "エンジンとウィンドウ版が、同じ名前で話しているか",
     "requests.py": "依頼の記録ファイルの約束が、いまも守られているか",
     "settingscover.py": "設定画面が init.lua のどこまでを触れているか",
     "unreached.py": "いまの版が、届かなかったところを言っているか",
@@ -158,7 +158,7 @@ def run(step: Step) -> bool:
 def sweep_leftovers() -> None:
     """時間切れのあとに残った子を落とす。**この作業ツリーのものだけ**である。
 
-    直接の子は `subprocess` が落とすが、窓版の Electron と注入で立てた
+    直接の子は `subprocess` が落とすが、ウィンドウ版の Electron と注入で立てた
     エンジンは孫なので残る。実際に `/dev/zero` を読み続けるエンジンが
     1つ残り、メモリを使い続ける。
     """
@@ -247,14 +247,14 @@ def prepare(quiet=False) -> list[str]:
     if not ok:
         missing.append("pty の venv（端末版の検査が走りません）")
 
-    # ② 窓版の依存：electron が無いと窓版は1行も動かない
+    # ② ウィンドウ版の依存：electron が無いとウィンドウ版は1行も動かない
     ok = (ROOT / "gui" / "node_modules" / "electron" / "package.json").exists()
     if not ok:
         subprocess.call(["npm", "install", "--silent"], cwd=ROOT / "gui")
         ok = (ROOT / "gui" / "node_modules" / "electron" / "package.json").exists()
-    say(ok, "窓版の依存（electron）", "gui/node_modules")
+    say(ok, "ウィンドウ版の依存（electron）", "gui/node_modules")
     if not ok:
-        missing.append("窓版の依存（窓版の検査が走りません）")
+        missing.append("ウィンドウ版の依存（ウィンドウ版の検査が走りません）")
 
     # ③ AI の mock 設定：網も鍵も要らずに、AI の経路を端まで通せる
     MOCK.mkdir(parents=True, exist_ok=True)
@@ -267,7 +267,7 @@ def prepare(quiet=False) -> list[str]:
         '}\n', encoding="utf-8")
     say(True, "AI の mock 設定", str(MOCK / "init.lua"))
 
-    # ④ エンジンと端末版：窓版・注入・リモートはビルド済みの実体を使う
+    # ④ エンジンと端末版：ウィンドウ版・注入・リモートはビルド済みの実体を使う
     #
     # **`-p cian-tui` では端末版の実行ファイルは建たない。** `cian-tui` という
     # 名前の実行ファイルは `cian-bin`（パッケージ名は `cian`）が作り、
@@ -287,8 +287,8 @@ def prepare(quiet=False) -> list[str]:
     if stale:
         missing.append("古い実行ファイルを測っています（" + "；".join(stale) + "）")
 
-    # ⑥ 窓版の Electron が残っていると互いを殺す。**この作業ツリーのものだけ**
-    #    を落とす（前に取り違えて、別のアプリの窓を落とした）。
+    # ⑥ ウィンドウ版の Electron が残っていると互いを殺す。**この作業ツリーのものだけ**
+    #    を落とす（前に取り違えて、別のアプリのウィンドウを落とした）。
     subprocess.call(f'pkill -f "{ROOT}/gui/node_modules/[e]lectron"', shell=True)
     say(True, "居残りの Electron を落とす", "この作業ツリーのものだけ")
     return missing
@@ -321,26 +321,26 @@ def plan() -> list[tuple[str, list[Step]]]:
              [sys.executable, "scripts/inject.py"], timeout=900),
         Step("リモート", "自分専用の sshd を立てて本物の SFTP で通す",
              [sys.executable, "scripts/remote.py"], timeout=900),
-        Step("窓版 一巡", "本物のキーとクリック（例外 0 件が基準）",
+        Step("ウィンドウ版 一巡", "本物のキーとクリック（例外 0 件が基準）",
              ["node", "gui/drive.js"], timeout=900),
-        Step("窓版 コマンド", "パレットのコマンドを一つずつ",
+        Step("ウィンドウ版 コマンド", "パレットのコマンドを一つずつ",
              ["node", "gui/drive.js", "--commands"], timeout=900),
-        Step("窓版 値", "設定の値が画面に戻ってくるか",
+        Step("ウィンドウ版 値", "設定の値が画面に戻ってくるか",
              ["node", "gui/drive.js", "--values"], timeout=900),
         # 裏に回した仕事は、返事ではなく通知で返る。ハンドラが無ければ
-        # パネルが空のまま開くので、窓の側でも一度通す。
-        Step("窓版 チェックサム", "裏の仕事から結果がパネルに表示されるまで",
+        # パネルが空のまま開くので、ウィンドウ版の側でも一度通す。
+        Step("ウィンドウ版 チェックサム", "裏の仕事から結果がパネルに表示されるまで",
              ["node", "gui/drive.js", "--hash"], timeout=900),
-        Step("窓版 AI", "説明からコマンド生成を、答えが返る側まで",
+        Step("ウィンドウ版 AI", "説明からコマンド生成を、答えが返る側まで",
              ["node", "gui/drive.js", "--ai"], timeout=900, env=mock,
              note="mock の設定で走ります（本物の接続先ではありません）"),
         # **本物のモデルに訊く2つ。** mock は質問をそのまま返すので、経路は
         # 測れても答えは測れない。どちらも鍵も社内の経路も要らない。
-        Step("窓版 AI（CLI）", "本物の答えが返り、プロンプトに載るまで",
+        Step("ウィンドウ版 AI（CLI）", "本物の答えが返り、プロンプトに載るまで",
              ["node", "gui/drive.js", "--ai-real"], timeout=900,
              env={"CIAN_CONFIG_DIR": str(Path.home() / ".cache" / "cian-cli")},
              when=lambda: None if shutil.which("claude") else "claude が PATH にありません"),
-        Step("窓版 AI（Ollama）", "手元のモデルで、同じところまで",
+        Step("ウィンドウ版 AI（Ollama）", "手元のモデルで、同じところまで",
              ["node", "gui/drive.js", "--ai-real"], timeout=900,
              env={"CIAN_CONFIG_DIR": str(Path.home() / ".cache" / "cian-ollama")},
              when=ollama_here),

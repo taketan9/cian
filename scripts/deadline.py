@@ -2,7 +2,7 @@
 """上限の無い待ちを一覧にする（総ざらいの第2段）。
 
 **エンジンは要求を1本ずつ処理する。** その中に返らない呼び出しが1つでも
-あると、窓全体が止まる。第3段（`inject.py`）は実際に詰まらせて確かめ
+あると、ウィンドウ全体が止まる。第3段（`inject.py`）は実際に詰まらせて確かめ
 るが、**注入できるのは思いついた形だけ**である。このツールは逆から見る。
 待つところを全部並べ、上限の無いものを数える。
 
@@ -61,9 +61,9 @@ WAIT_OK = {
         "外部エディタ。利用者がそれを閉じるまで待つのが正しい動き",
     "crates/cian-core/src/elevate.rs:run_elevated":
         "昇格した実行。UAC の同意を待つので、上限を置くと同意の途中で切れる",
-    # ビルドの中。走るのは cargo の中で、窓はまだ無い。
-    "crates/cian-tui/build.rs:main": "ビルド時。窓はまだ存在しない",
-    "crates/cian-server/build.rs:main": "ビルド時。窓はまだ存在しない",
+    # ビルドの中。走るのは cargo の中で、ウィンドウはまだ無い。
+    "crates/cian-tui/build.rs:main": "ビルド時。ウィンドウ版はまだ存在しない",
+    "crates/cian-server/build.rs:main": "ビルド時。ウィンドウ版はまだ存在しない",
     # 自分で上限を持っているものである。
     "crates/cian-core/src/proc.rs:output_within": "これが上限そのもの",
     "crates/cian-core/src/proc.rs:shell_filter":

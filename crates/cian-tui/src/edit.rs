@@ -136,7 +136,7 @@ impl App {
         }
         // **二段の入れ替えは `ops::rename_batch` が持っている。**
         //
-        // ここに同じ処理が手書きで在って、窓版には無かった。同じ操作が
+        // ここに同じ処理が手書きで在って、ウィンドウ版には無かった。同じ操作が
         // 前端で違う結果になるので、core の1か所に出して両方から呼ぶ
  // 断る条件（通行人の名前・同じ名前へ行く2件）も、
         // 巻き戻しも、あちらが持っている。
@@ -195,7 +195,7 @@ impl App {
             // **PATH に無くても、隣に置いてあれば使う。** 会社の Windows は
             // vim が入っておらず入れることもできないので、`:vim` がここで
             // 止まるのがいちばん困る形だった。判断は `cian_core::editor::named`
-            // （窓版の `whichedit` と同じ1か所）。
+            // （ウィンドウ版の `whichedit` と同じ1か所）。
             Some(name) => match cian_core::editor::named(name) {
                 Some(cmd) => vec![cmd],
                 None if matches!(name, "vi" | "vim") => {
@@ -321,7 +321,7 @@ pub(crate) fn tr_plan_error(lang: crate::Lang, e: &PlanError) -> String {
 /// Resolve the editor command (without the file argument) for `config`,
 /// honouring `$VISUAL`/`$EDITOR` and finally the nvim → vim → vi fallback.
 pub(crate) fn resolve_editor(config: &cian_lua::Config) -> Option<Vec<String>> {
-    // **判断は `cian_core::editor`。** ここに持っていたときは、窓版のエンジンが
+    // **判断は `cian_core::editor`。** ここに持っていたときは、ウィンドウ版のエンジンが
     // `$VISUAL`/`$EDITOR` しか見ておらず、`cian.set_option("editor", …)` が
  // 端末版でだけ効いていた（`configcover.py` が見つけた）。
     cian_core::editor::resolve(config.options.editor.as_deref())

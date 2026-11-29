@@ -4,9 +4,9 @@
 `parity.py` は**画面に出る言葉**を見る。これは**打つ名前**を見る。
 二つ検知したので足した:
 
-  * `:history` が端末版ではコミットログ、窓版ではペインの移動履歴だった。
+  * `:history` が端末版ではコミットログ、ウィンドウ版ではペインの移動履歴だった。
     同じ語、別の機能。画面の言葉は同じなので `parity.py` には映らない
-  * 重複検出の本名が窓で `dup`、端末で `duplicate`。`:dupli` まで打って
+  * 重複検出の本名がウィンドウ版で `dup`、端末で `duplicate`。`:dupli` まで打って
     Tab を押すと、前端によって当たったり外れたりする
 
 数えるもの:
@@ -15,7 +15,7 @@
   ② 片方にしか無い名前  打てば動くものが、もう片方では unknown command
   ③ 別名の落差       別名がどちらかにしか無い（手が覚えた綴りが片方で死ぬ）
 
-**①は 0 が天井である。** ②と③は「窓版にしか無い機能」「端末版にしか無い
+**①は 0 が天井である。** ②と③は「ウィンドウ版にしか無い機能」「端末版にしか無い
 機能」があるぶん 0 にはならないので、いまの数を天井として書き、増えたら
 落とす（`i18n.py` と同じ作法）。
 
@@ -35,16 +35,16 @@ GUI = ROOT / "gui" / "renderer.js"
 PALETTE = ROOT / "crates" / "cian-tui" / "src" / "palette.rs"
 VIEWER = ROOT / "crates" / "cian-tui" / "src" / "viewer.rs"
 
-# ②③の天井である。** 0 になった**（依頼221）：窓版で打てる43語が
+# ②③の天井である。** 0 になった**（依頼221）：ウィンドウ版で打てる43語が
 # 端末版で打てなかったのを、一覧の `:` からビューアへ回す・機能はあるのに名前が
-# 無かったものに名前を付ける・本当に窓版だけのものは理由を言う、の3つで潰した。
+# 無かったものに名前を付ける・本当にウィンドウ版だけのものは理由を言う、の3つで潰した。
 # 0 を割るには、どちらかにしか無い名前を足すことになる。
 ONLY_ONE_SIDE_CEILING = 0
 ALIAS_GAP_CEILING = 0
 
 # 同じ機能の、意図した別名。ここに書いたものは③に数えない（理由つき）。
 ALIAS_OK = {
-    "chat": "`:ai` の別名。窓版だけが持つが、端末版の `:ai` と同じ機能",
+    "chat": "`:ai` の別名。ウィンドウ版だけが持つが、端末版の `:ai` と同じ機能",
 }
 
 
@@ -90,7 +90,7 @@ def viewer_verbs() -> list[list[str]]:
 
 
 def gui_commands() -> list[list[str]]:
-    """窓版の `buildCommands()`。`name` が本名、`alias` が別名。"""
+    """ウィンドウ版の `buildCommands()`。`name` が本名、`alias` が別名。"""
     text = GUI.read_text(encoding="utf-8")
     start = text.index("function buildCommands()")
     end = text.index("\n}", start)
@@ -110,7 +110,7 @@ def main() -> int:
     gui = gui_commands()
     if len(tui) < 50 or len(gui) < 50:
         print("=" * 72)
-        print(f"  数える元が読めていません。端末版 {len(tui)} 個 / 窓版 {len(gui)} 個")
+        print(f"  数える元が読めていません。端末版 {len(tui)} 個 / ウィンドウ版 {len(gui)} 個")
         print("  `run_command` の match か `buildCommands()` の形が変わった可能性があります")
         print("=" * 72)
         return 1
@@ -147,14 +147,14 @@ def main() -> int:
                 alias_gap.append((t[0], extra, "端末版だけ"))
         for extra in sorted(set(g) - set(t)):
             if extra not in ALIAS_OK:
-                alias_gap.append((t[0], extra, "窓版だけ"))
+                alias_gap.append((t[0], extra, "ウィンドウ版だけ"))
     alias_gap = sorted(set(alias_gap))
 
     print("=" * 72)
-    print(f"  打つ名前：端末版 {len(tui_all)} 個 / 窓版 {len(gui_all)} 個")
+    print(f"  打つ名前：端末版 {len(tui_all)} 個 / ウィンドウ版 {len(gui_all)} 個")
     print("=" * 72)
     print(f"  ① 本名の食い違い   {len(primary_clash)} 件（天井 0）")
-    print(f"  ② 片方にしか無い   端末版だけ {len(only_tui)} / 窓版だけ {len(only_gui)}"
+    print(f"  ② 片方にしか無い   端末版だけ {len(only_tui)} / ウィンドウ版だけ {len(only_gui)}"
           f"（合計の天井 {ONLY_ONE_SIDE_CEILING}）")
     print(f"  ③ 別名の落差       {len(alias_gap)} 件（天井 {ALIAS_GAP_CEILING}）")
 
@@ -162,13 +162,13 @@ def main() -> int:
         print()
         print("  ① 同じ機能を、別の名前で「正」としているもの")
         for t, g, via in primary_clash:
-            print(f"    端末版 :{t}   ↔   窓版 :{g}      （どちらも :{via} で届く）")
+            print(f"    端末版 :{t}   ↔   ウィンドウ版 :{g}      （どちらも :{via} で届く）")
     if listing:
         print()
         print("  ② 端末版にしか無い名前")
         print("    " + "  ".join(f":{n}" for n in only_tui))
         print()
-        print("  ② 窓版にしか無い名前")
+        print("  ② ウィンドウ版にしか無い名前")
         print("    " + "  ".join(f":{n}" for n in only_gui))
         print()
         print("  ③ 別名の落差")

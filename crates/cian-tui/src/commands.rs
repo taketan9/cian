@@ -219,7 +219,7 @@ impl App {
             // the windowed build collected — so in a terminal they were three
             // words that did nothing. The window has its own `:view` and keeps
             // both looks; the terminal has one look and says so.
-            // `classic` / `details` は窓版で `:view` の別名（表示モード）。
+            // `classic` / `details` はウィンドウ版で `:view` の別名（表示モード）。
             // 端末版は見た目が一つなので、**そのパネルが無いことを言う。** 名前が
             // 通らないのと、この端末には無いのとは別のことだ。
             "view" | "classic" | "details" => match (verb, rest) {
@@ -598,16 +598,16 @@ impl App {
             // about, and `:unar` is another program's name.
             "unzip" | "extract" | "untar" => self.extract_selected(),
 
- // **窓版で打てるものは、端末版でも打てる**。
+ // **ウィンドウ版で打てるものは、端末版でも打てる**。
             //
             // ここから下は「機能は両方にあるが、端末版では打つ場所が違った」
-            // ものたち。窓版の `:` はパネルが一つなので一覧からでもエディタの語が
+            // ものたち。ウィンドウ版の `:` はパネルが一つなので一覧からでもエディタの語が
             // 通るが、端末版はビューアの中の `:` にしか無かった。
             //
             // ビューアが答える語は、開いていればそのまま渡す。開いていなければ
             // 「先に開いて」と言う。unknown command と言われるより、何が
             // 足りないかが分かる。
-            // 素の `:s` `:g` `:v` は窓版が持っている。**三つは別の機能である。**
+            // 素の `:s` `:g` `:v` はウィンドウ版が持っている。**三つは別の機能である。**
             // `:s` は置換の入力欄、`:g` は一致した行を消す、`:v` は一致した行
             // だけ残す。ビューアの中では `s/…/…/` `g/…/d` の形でも打てる。
             "s" if matches!(self.popup, Popup::Viewer { .. }) => self.start_replace_bar(),

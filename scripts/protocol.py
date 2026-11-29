@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""エンジンと窓版の契約を検査する。
+"""エンジンとウィンドウ版の契約を検査する。
 
-**窓版（`gui/renderer.js`）はエンジンの中身を知らない。** 知っているのは
-名前だけである。窓版は `ask('list', …)` のように方法の名前で頼み、エンジン
+**ウィンドウ版（`gui/renderer.js`）はエンジンの中身を知らない。** 知っているのは
+名前だけである。ウィンドウ版は `ask('list', …)` のように方法の名前で頼み、エンジン
 （`crates/cian-server/src/main.rs` の `handle_inner`）がその名前で分岐する。
 名前は両方のソースに別々に書いてあるので、**片方だけ変えても両方ビルドは
 通り、症状は「ボタンを押しても何も起きない」になる**。
@@ -15,9 +15,9 @@
 
 ## 見るのは4つである
 
-1. **窓版が頼む名前は、エンジンに在るか**（`ask('x')` に対する分岐）
-2. **エンジンが持つ名前は、窓版に在るか**（押す手段の無い方法を残さない）
-3. **エンジンが送る通知は、窓版が受けるか**（`out.event("x")` に対する `case`）
+1. **ウィンドウ版が頼む名前は、エンジンに在るか**（`ask('x')` に対する分岐）
+2. **エンジンが持つ名前は、ウィンドウ版に在るか**（押す手段の無い方法を残さない）
+3. **エンジンが送る通知は、ウィンドウ版が受けるか**（`out.event("x")` に対する `case`）
 4. **文書が挙げる名前は、ソースと一致するか**（過不足のどちらも失敗とする）
 
 ## 数の決まり
@@ -47,9 +47,9 @@ LEAST_METHODS = 150
 LEAST_ASKS = 120
 LEAST_EVENTS = 3
 
-# 窓版が literal で書かない名前である。**理由を書く。** どれも変数に入れて
+# ウィンドウ版が literal で書かない名前である。**理由を書く。** どれも変数に入れて
 # `ask(method, …)` の形で渡すため、`ask('x')` では拾えない。
-# 鍵は方法の名前で、値はその名前を組み立てている窓版の場所である。
+# 鍵は方法の名前で、値はその名前を組み立てているウィンドウ版の場所である。
 ASK_BY_VARIABLE = {
     "copy": "コピーと移動を1つの関数で頼む（`runOp`）",
     "move": "同上",
@@ -97,13 +97,13 @@ def engine_events() -> set[str]:
 
 
 def renderer_asks() -> set[str]:
-    """窓版が名前を直接書いて頼んでいるものである。"""
+    """ウィンドウ版が名前を直接書いて頼んでいるものである。"""
     r = RENDERER.read_text(encoding="utf-8")
     return set(re.findall(r"""\bask\(\s*['"]([a-z][a-z0-9_]*)['"]""", r))
 
 
 def renderer_literals() -> set[str]:
-    """窓版のソースに在る文字列である。変数で渡す名前を見つけるのに使う。"""
+    """ウィンドウ版のソースに在る文字列である。変数で渡す名前を見つけるのに使う。"""
     r = RENDERER.read_text(encoding="utf-8")
     return set(re.findall(r"""['"]([a-z][a-z0-9_]*)['"]""", r))
 
@@ -151,10 +151,10 @@ def main(show: bool) -> int:
     doc_missing_e = sorted(events - doc_e)
 
     print("=" * 72)
-    print("  エンジンと窓版の契約")
+    print("  エンジンとウィンドウ版の契約")
     print("=" * 72)
     print(f"\n  方法 {len(methods)} 件   通知 {len(events)} 件"
-          f"   窓版が名前を直接書いて頼むもの {len(asks)} 件")
+          f"   ウィンドウ版が名前を直接書いて頼むもの {len(asks)} 件")
     print(f"  変数で渡す名前 {len(ASK_BY_VARIABLE)} 件（理由つきで免除）")
     if show:
         print("\n  ① 方法")
@@ -176,14 +176,14 @@ def main(show: bool) -> int:
         bad.append(f"通知が {len(events)} 件しか見つかりません"
                    f"（{LEAST_EVENTS} 件以上のはず）。探し方が壊れています")
     for m in missing_arm:
-        bad.append(f"窓版が `{m}` を頼みますが、エンジンに分岐がありません")
+        bad.append(f"ウィンドウ版が `{m}` を頼みますが、エンジンに分岐がありません")
     for m in unreachable:
-        bad.append(f"エンジンの `{m}` を窓版が一度も名乗りません"
+        bad.append(f"エンジンの `{m}` をウィンドウ版が一度も名乗りません"
                    f"（変数で渡しているなら `ASK_BY_VARIABLE` に理由を書く）")
     for k in stale_waiver:
         bad.append(f"`ASK_BY_VARIABLE` の `{k}` はエンジンにもうありません")
     for e in no_case:
-        bad.append(f"エンジンが送る `{e}` を窓版の `onEvent` が受けません")
+        bad.append(f"エンジンが送る `{e}` をウィンドウ版の `onEvent` が受けません")
     for m in doc_extra_m:
         bad.append(f"文書が挙げる方法 `{m}` はエンジンにありません")
     for m in doc_missing_m:

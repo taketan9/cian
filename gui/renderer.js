@@ -371,7 +371,7 @@ let zoomOn = false;
 ///
 /// **端末版がこれで**（`viewer_dock`）、ファイルを開くと一覧のあった場所に
 /// パネルが嵌まる。左に一覧・右に本文・下に一覧・本文・シェルの3つのパネルが残り、キーは
-/// そのあいだを行ったり来たりできる。窓版だけが窓全部を本文にしていて、
+/// そのあいだを行ったり来たりできる。ウィンドウ版だけがウィンドウ全部を本文にしていて、
 /// 一覧にもシェルにも戻れなかった。
 ///
 /// **`viewer` の中ではなくここ。** `markFocus()` は起動のいちばん早い段階から
@@ -420,7 +420,7 @@ function syncDockFocus() {
         // **挿入したまま出ていかせない。**
         //
         // 端末版にはこの状態が無い。パネルから出る鍵は編集中には開かない
-        // （`editing: false` を要求している）。窓版はマウスがあるので、
+        // （`editing: false` を要求している）。ウィンドウ版はマウスがあるので、
         // 挿入の途中で隣の一覧をクリックできてしまい、「パネルは挿入中、
         // キーは一覧」という、どちらの前端の設計にも無い状態が作れた。
         // 下の blur と二重の備えだ: 焦点が外れそこねても、受けるほうが
@@ -507,7 +507,7 @@ function draw(which) {
         }));
     }
     // **リモートペインの `cwd` は、繋ぐ前に立っていたローカルのディレクトリを指す。**
-    // それをここに出していたので、窓でいちばん読まれる行だけがローカルを指し、
+    // それをここに出していたので、ウィンドウ版でいちばん読まれる行だけがローカルを指し、
     // 行と下の状態行はサーバを指していた。同じペインが2つの場所を名乗り、
     // 上に出ていたほうが間違っていた。コピーの確認シートは同じ罠で既に
     // 直してある（下の `dest.remote_path`）が、パンくずは直っていなかった。
@@ -918,7 +918,7 @@ const prog = { hidden: false, stalledAt: 0 };
 /// **桁で測る、UTF-16 の単位ではなく。** 端末版の `truncate_middle` は
 /// 「全角は2つぶん」で予算を切っていて、こちらは `text.length` で切っていた
 /// ── **同じパスを二つの前端が違う長さに詰めていた**（日本語のフォルダ名が
-/// あると窓版は倍近く残し、箱からはみ出す）。`scripts/widths.py`。
+/// あるとウィンドウ版は倍近く残し、箱からはみ出す）。`scripts/widths.py`。
 function truncateMiddle(text, max = 68) {
     if (cellWidth(text) <= max) return text;
     const keep = max - 1;
@@ -940,7 +940,7 @@ function truncateMiddle(text, max = 68) {
     return `${head}…${[...tail].reverse().join('')}`;
 }
 
-/// 進捗の窓を畳む。**`prog` は状態、`el.prog` が窓**で、状態だけ畳んでも窓は
+/// 進捗の枠を畳む。**`prog` は状態、`el.prog` が枠**で、状態だけ畳んでも枠は
 /// 残る。転送の終わりがそれで、「100%」のまま画面に居座っていた。畳む手段を
 /// 1つにして、`drawProg()` の呼び忘れが起きないようにする。
 function hideProg() {
@@ -1809,7 +1809,7 @@ function clearPalette() {
     delete document.documentElement.dataset.dark;
 }
 
-/// How the listing is laid out. **窓版だけの話である。** 端末版は 
+/// How the listing is laid out. **ウィンドウ版だけの話である。** 端末版は 
 /// `:view` の引数ごと落とした（フラグを立てるだけで誰も読まなかった）。
 /// アイコンモードは 入口を閉じ、描く側も 消した。
 // モードの順番はここ一つ。`モード ▸` も T トグルの巡回も `表示 ▸` も
@@ -2143,7 +2143,7 @@ function tellFrame() {
 
 function setLook(i, remember = true) {
     look = (i + LOOKS.length) % LOOKS.length;
-    // 窓の見た目を選んだら、配色は選んでいないことになる。**変数もここで
+    // ウィンドウの見た目を選んだら、配色は選んでいないことになる。**変数もここで
     // 落とす。** `:theme 陰翳` は `pickTheme` を通らないので、そちらだけで
     // 落としていると `●` が配色の行に残ったままになる。
     palette = null;
@@ -2232,7 +2232,7 @@ function hintsNow() {
         // screen, though `:enc` and the menu both had it all along.
         return [['Ctrl+S', tr('save', '保存')], ['Esc', tr('leave the editor', '編集終了')], ['/', tr('search', '検索')], ['i', tr('edit', '編集')],
             ['v', tr('select', '選択')], ['y', tr('copy', 'コピー')], ['d c y', tr('+ motion', '＋モーション')], [':q', tr('close', '閉じる')],
-            // **ペインに嵌まっているときだけである。** 窓を覆っているパネルから見ると
+            // **ペインに嵌まっているときだけである。** ウィンドウを覆っているパネルから見ると
             // 渡る先が無く、効かないキーを並べることになる。シェルの行が
             // 「2つめのペインがあるときだけ」を見ているのと同じ作りである。
             // 1つずつ挙げるのも同じ理由である（`keycover.py` は家族にまとめた行を
@@ -3370,7 +3370,7 @@ function helpRows() {
     ]],
     [tr("Reading and writing (F3 / Enter)", '読み書き（F3・Enter）'), [
         [tr("where it opens", '開く場所'), tr("in the pane you opened it from. the other listing and the shell stay where they are", '開いたペインの中に開きます。反対の一覧も下のシェルもそのまま残ります')],
-        ['F12', tr("fill the window with it, and back", '窓いっぱいに広げる／戻す')],
+        ['F12', tr("fill the window with it, and back", 'ウィンドウいっぱいに広げる／戻す')],
         ['Shift+H / Shift+L', tr("to the left / right listing (vim style, while reading)", '左 / 右の一覧へ（vim のキー操作で、読んでいるとき）')],
         ['Shift+J', tr("to the shell below", '下のシェルへ')],
         ['Tab', tr("to the listing beside it", '隣の一覧へ')],
@@ -4475,7 +4475,7 @@ function drawSettings() {
     //
     // **綴りを打たせない。押させる。** 利用者が求めているのは「よくあるアプリケーションのように、
     // アプリの中でキーマップの設定を見直せること」である。できる。
-    // 窓版は物理キーを読めるので（`e.code` ではなく、ここは文字が要るので
+    // ウィンドウ版は物理キーを読めるので（`e.code` ではなく、ここは文字が要るので
     // `e.key`）、欄を押したあとの打鍵をそのまま割当にする。
     //
     // **足すのであって、置き換えるのではない。** 縛らなかったキーは既定のまま
@@ -4746,7 +4746,7 @@ function drawSettingsFoot() {
 /// ここが知らない行は送りようがない。だから消えない。
 /// 打鍵を、`cian.set_keymap` が受け取る綴りにする。
 ///
-/// **`e.key` を見る。** ふだん窓版が物理キーを `e.code` で当てているのは、
+/// **`e.key` を見る。** ふだんウィンドウ版が物理キーを `e.code` で当てているのは、
 /// IME が握っているあいだも `j` を `j` として読むためである。ここで欲しいのは
 /// 逆で、**その人が打った文字**そのものである（`-` も `"` も割り当てられる）。
 ///
@@ -5615,7 +5615,7 @@ function setViewerOn(on, dock = null) {
 /// 本文のパネルを**どこに置くか**、その一か所である。
 ///
 /// 嵌まっているなら `#panes` の子（区切りのパーセントが寸法を決める）、
-/// 浮いているなら元の場所に戻して `position: fixed` で窓を覆う。
+/// 浮いているなら元の場所に戻して `position: fixed` でウィンドウを覆う。
 /// **寸法を測って置かない。** 境界を掴んで動かしたとき、測ったペインだけが
 /// 付いてこない（型④）。親を替えるだけなら、幅も高さも CSS が決める。
 function applyDock() {
@@ -5644,10 +5644,10 @@ function applyDock() {
 /// 自分のペインに焦点があるあいだだけキーの持ち主で、隣の一覧に移れば
 /// `j` や `k` は一覧のものに戻る。端末版の「A docked viewer owns the
 /// keyboard only while the pane it sits in has the focus」（keys.rs:348）を
-/// 窓版で言うと、この一行になる。
+/// ウィンドウ版で言うと、この一行になる。
 function viewerHasKeys() {
     if (!viewer.on) return false;
-    // 浮いているパネルは窓を覆っている。渡す先が画面に無い。
+    // 浮いているパネルはウィンドウを覆っている。渡す先が画面に無い。
     if (!viewerDock) return true;
     if (term.on && term.focused) return false;
     return state.focus === viewerDock;
@@ -5657,7 +5657,7 @@ function viewerHasKeys() {
 ///
 /// **一覧から開いたら、その一覧の場所を開く。** 端末版の Enter がそうで
 /// （mouse.rs:950）、読んでいるあいだも隣の一覧とシェルが見えている。
-/// 窓いっぱいにするのは F12 のほう。
+/// ウィンドウいっぱいにするのは F12 のほう。
 function dockForOpen() {
     // すでに開いているパネルの中で次のファイルを開いたとき（markdown の
     // リンクを選択する、タブを切り替える）は、いまの置き場所のままである。読んで
@@ -6644,7 +6644,7 @@ async function saveAsPrompt() {
 async function closeView(ask_first = true) {
     if (ask_first && (viewer.dirty || pairDirty())) {
         if (!await confirm(tr(`${viewer.name} has unsaved edits`, `${viewer.name} は未保存です`), tr('closing loses them', '閉じると編集は失われます'))) {
-            // **断ったら、編集に戻す。** 確認の窓が焦点を持っていったまま
+            // **断ったら、編集に戻す。** 確認のダイアログが焦点を持っていったまま
             // なので、いいえ と答えた人の次の打鍵がどこにも入らなかった。
             const ed = vimEditor();
             if (ed) ed.focus();
@@ -6828,7 +6828,7 @@ document.addEventListener('keydown', (e) => {
     // 反対側へ渡る（keys.rs:307「A floating panel covers the window; there is
     // no other side of it to cross to」。嵌まっていれば、向こう側がある）。
     //
-    // vim の `H` `L` は画面の上端・下端、`J` は行の連結だが、**窓の鍵のほうを
+    // vim の `H` `L` は画面の上端・下端、`J` は行の連結だが、**ウィンドウ側の割り当てのほうを
     // 採る**のは端末版がそう決めたから。連結は `:combine` が持っている。
     // **vim の流儀で、読んでいるときだけである。** notepad の流儀はいつでも文字を
     // キー入力を受けているペインなので、`Shift+H` は大文字の H だ（端末版も `editing: false`
@@ -6851,13 +6851,13 @@ document.addEventListener('keydown', (e) => {
             return;
         }
     }
-    // F12 は、嵌まっているパネルを窓いっぱいに広げる／戻す。
+    // F12 は、嵌まっているパネルをウィンドウいっぱいに広げる／戻す。
     //
     // 一覧とシェルの F12 と同じ鍵で同じこと（端末版 viewer.rs:757「F12 zooms
     // the pane the panel is docked in — the same zoom the listings and the
     // shell have」）。ここで受けるのは、キーがパネルにあるあいだ一覧のハンドラが
     // 降りているからである。鍵が1つでも、ハンドラはパネルごとに必要になる。
-    // **嵌まっているときだけである。** 窓を覆っているパネルの下で広げても、見える
+    // **嵌まっているときだけである。** ウィンドウを覆っているパネルの下で広げても、見える
     // ものは何も変わらないのに「左ペインを広げました」と言う。画面に出ない
     // 変化を言葉だけが報告する、いちばん質の悪い形になる。
     if (viewerDock && e.key === 'F12' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -7168,9 +7168,9 @@ function buildCommands() {
     { name: 'aidiff', alias: ['explaindiff'], hidden: true, about: tr("AI: explain the diff on screen (:ai diff)", 'AI: 表示中の差分を説明する（:ai diff）'), run: cmdAiDiff },
     { name: 'office', about: tr("open the cloud copy of an Office document", 'Office 文書のクラウド側を開く'), run: () => cmdOffice('office') },
     { name: 'officelink', about: tr("write a .url to the cloud copy (this is the one to paste in a mail)", 'クラウド側への .url を作る（メールに貼るのはこれ）'), run: () => cmdOffice('officelink') },
-    // `:source` はここにある。端末版がその意味で持っている語で、窓版では
+    // `:source` はここにある。端末版がその意味で持っている語で、ウィンドウ版では
  // Markdown のプレビューに付いていた（外した）。**消すだけ
-    // では端末版で打てる語が窓版で死ぬ**ので、端末版の意味でこちらへ足す。
+    // では端末版で打てる語がウィンドウ版で死ぬ**ので、端末版の意味でこちらへ足す。
     { name: 'reload', alias: ['source'], about: tr("reload init.lua", 'init.lua を読み直す'), run: cmdReload },
     { name: 'key', about: tr("report each key as received (again stops)", '受け取ったキーをそのまま表示（もう一度で止める）'), run: toggleKeyEcho },
     { name: 'bookmark', about: tr("bookmark where you are", 'いまの場所を登録する'), arg: tr('name', '名前'), optional: true, run: cmdBookmark },
@@ -7723,9 +7723,9 @@ let aiWaiting = null;
 /// 右クリックから選んだときは、**やりたいことを先に訊く。**
 ///
 /// メニューの行は `cmdAiCmd('')` を呼んでいて、エンジンが「やりたいことを
-/// 書くこと」と断る一行が状態行に出るだけだった。窓が開かないので、
+/// 書くこと」と断る一行が状態行に出るだけだった。ダイアログが開かないので、
 /// 選んでも**何も起きないように見える**。
-/// 端末版は同じ項目で入力窓を開く（`MenuItem::AiShellCmd` →
+/// 端末版は同じ項目で入力ダイアログを開く（`MenuItem::AiShellCmd` →
 /// `start_ai_shell_prompt`）。`:aicmd` はパレットでも引数が必須で、
 /// 引数を省ける `:ai` とはそこが違う。
 async function promptAiCmd() {
@@ -8339,8 +8339,8 @@ async function transfer() {
     drawProg();
     const r = await ask('transfer', { pane: which });
     running = null;
-    // **`prog` は状態、`el.prog` が窓。** ここは状態だけを畳んで `drawProg()` を
-    // 呼んでおらず、転送が終わっても窓が「100%」のまま残っていた。そして
+    // **`prog` は状態、`el.prog` が枠。** ここは状態だけを畳んで `drawProg()` を
+    // 呼んでおらず、転送が終わってもウィンドウ版が「100%」のまま残っていた。そして
     // ウィンドウ版のハンドラは `running` が空になると何も報告しないので、Esc も b も後ろの一覧へ
     // 抜けていた（Esc で接続が切れる）。ほかの2か所は呼んでいる
     hideProg();
@@ -8794,7 +8794,7 @@ async function cmdSvn(what) {
     // **git の中では、無いのではなく入れていない。** エンジンは「svn の作業
     // コピーではない」としか言えず、それだと忘れられているのか断られて
     // いるのかが分からない。端末版はここで理由を言う（gitui.rs `svn_update`）
-    // ので、窓も同じことを言う。`:update` と `:resolve` は svn 専用だと
+    // ので、ウィンドウ版も同じことを言う。`:update` と `:resolve` は svn 専用だと
     // 決めたのであって、作り忘れではない。
     if ((what === 'update' || what === 'resolve')
         && repo[state.focus] && repo[state.focus].v && repo[state.focus].v.kind === 'git') {
@@ -8898,7 +8898,7 @@ async function completeCmdLine() {
 
     let hits;
     if (!before.trim()) {
-        // 別名も候補に。**打てば動くものは、Tab で書けるべき**だ。窓版で
+        // 別名も候補に。**打てば動くものは、Tab で書けるべき**だ。ウィンドウ版で
         // 重複検出の本名は `dup` で `duplicate` は別名、端末版はその逆で、
         // 名前だけ見ていると同じ `dupli` が前端によって当たったり外れたりする。
         hits = commands()
@@ -8994,7 +8994,7 @@ async function runCommand(cmd, arg, invokedAs) {
 /// `C` — every command, fuzzy.
 function openPalette() {
     // **使うときだけ生えてくる。** `cian.ai{}` を書いていない機械では、一覧の
-    // 先頭に AI が並んでいた。いちばんよく開く窓の、いちばん上に、その機械では
+    // 先頭に AI が並んでいた。いちばんよく開くパネルの、いちばん上に、その機械では
  // 何もできないものが。打てば今までどおり「未設定です」と
     // 答えるので、経路は塞いでいない。`hidden` は `:ai` の引数に畳んだ古い名前である。
     const rows = commands()
@@ -9098,7 +9098,7 @@ async function cmdHash(kind) {
     const k = /md5/i.test(kind || '') ? 'md5' : 'sha256';
     const r = await ask('hash', { pane: state.focus, kind: k });
     if (!r) return;
-    // **動いている処理の進捗バーは奪わない。** 窓が追いかけられる仕事は1つで
+    // **動いている処理の進捗バーは奪わない。** ウィンドウ版が追いかけられる仕事は1つで
     // （`running` は1枠）、コピーの最中にチェックサムを頼むと進捗バーがコピーの
     // 進捗を映さなくなる。そのときは状態行で言うだけにし、結果はパネルが
     // 開いたときに分かる。
@@ -11765,7 +11765,7 @@ function applyLayout(remember = true) {
 function placeGrips() {
     const panes = el.panes.getBoundingClientRect();
     // 左のペインを返す。パネルが左に嵌まっていればそれが左のペインである。隠れたペインを
-    // 測ると矩形は 0 で、縦の掴み手が窓の左端に寄る（型④）。
+    // 測ると矩形は 0 で、縦の掴み手がウィンドウの左端に寄る（型④）。
     const left = (viewerDock === 'left' ? el.view : el.left).getBoundingClientRect();
     el.gripPanes.style.top = `${panes.top}px`;
     el.gripPanes.style.height = `${panes.height}px`;
@@ -11821,7 +11821,7 @@ function startGripDrag(which, e) {
 ///
 /// **Every arrow, not two.** With no inner split, Left/Right used to do
 /// nothing from the shell — reported as「シェルパネルで
-/// Meta+Shift+矢印で窓サイズの変更ができなかった。ファイラパネルではできる」。
+/// Meta+Shift+矢印でウィンドウのサイズ変更ができなかった。ファイラパネルではできる」。
 /// The panel's own capture handler was calling `shellresizepane` directly and
 /// stopping the event, so this function was never reached at all: a second
 /// copy of the rule that had only half of it.
@@ -12173,7 +12173,7 @@ function drawShell(screen, into) {
         // `text.length`（UTF-16 の単位）で歩いていたので、行に全角があると
         // その字数ぶんカーソルが右へずれた。日本語を含むパスを貼り付けると
  // 目に見えてずれる。`cellWidth` は端末版の
-        // `unicode-width` に当たるもので、この窓ではもう1か所で使っている。
+        // `unicode-width` に当たるもので、ウィンドウ版ではもう1か所で使っている。
         let col = 0;
         for (const run of runs) {
             const text = run.t;
@@ -12479,9 +12479,9 @@ document.addEventListener('keydown', (e) => {
         zoomFocused();
         return;
     }
-    // **F11 も窓の話である。** F12 はここに書いてあったのに F11 は無く、シェルに
+    // **F11 もウィンドウの話である。** F12 はここに書いてあったのに F11 は無く、シェルに
     // キーがあるあいだ全画面にできなかった。そのまま子プロセスへ流れて
- // いた。窓そのものを動かすキーは、どちらのペインに
+ // いた。ウィンドウそのものを動かすキーは、どちらのペインに
     // キーがあっても同じように効くのが筋である。
     if (e.key === 'F11') {
         e.stopPropagation();
@@ -12967,7 +12967,7 @@ async function recall() {
     // on a keystroke, and a row that appears a moment after the menu does is
     // worse than one that never appears.
     // `cian.set_option("tab_width", n)`。**端末版は `viewer::set_tab_width`
-    // でずっと効いていて、窓版は受け取って捨てていた。** Monaco の既定の 4
+    // でずっと効いていて、ウィンドウ版は受け取って捨てていた。** Monaco の既定の 4
     // のままである。開いているものにも、次に開くものにも当てる。
     if (Number.isFinite(c.tab_width) && c.tab_width > 0) {
         cfg.tabWidth = c.tab_width;

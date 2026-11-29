@@ -33,9 +33,9 @@ cian-core` の片方向依存を保つ**。対応は macOS と Windows の2つ�
 | **画面の幅を字数で測らない。** 日本語で桁がずれる | `scripts/widths.py` |
 | **両前端は、同じものを同じ言葉で呼ぶ** | `scripts/parity.py` |
 | **両前端は、同じ機能を同じ名前で打たせる**（言葉の揃いとは別の検査である。打てる名前の食い違いはこちらにしか出ない） | `scripts/names.py` |
-| **`init.lua` に足した設定は、窓版も読む** | `scripts/configcover.py` |
+| **`init.lua` に足した設定は、ウィンドウ版も読む** | `scripts/configcover.py` |
 | **設定は `init.lua` ひとつが正。** 設定画面はその複製 | `scripts/settingscover.py` |
-| **窓版の文言は、両方の言葉で言える** | `scripts/i18n.py` |
+| **ウィンドウ版の文言は、両方の言葉で言える** | `scripts/i18n.py` |
 | **マニュアルが名前を挙げるキーは、一度は押されている** | `scripts/keycover.py` |
 | **辿り着けないコマンド・メニュー項目を残さない**（関数が生きていても、押す手段が無ければ死んでいる） | `scripts/audit.py` |
 | **開いているものは、別のものを開いても通知なしに消えない**（`self.popup` は1枠しかなく、未保存ごと消えた） | `scripts/states.py`（8軸を2つずつ掛け合わせる）。**覆われただけの組と、本当に消えた組を分ける**（B を閉じて A が戻るか） |
@@ -44,9 +44,9 @@ cian-core` の片方向依存を保つ**。対応は macOS と Windows の2つ�
 | **資材は、自分がどのビルドかを名乗る。** `--version` の `<版> (<SHA>)` が `Cargo.toml` といまの HEAD と一致し、`-dirty` でも `unknown` でもない | `scripts/buildstamp.py`（CI が staging の直後、資材を上げる前に実行する）。**走らせずに読むので、落とした Windows の exe にも当てられる** |
 | **配る Windows の exe は、素の Windows で起動する。** 再頒布可能パッケージ（`VCRUNTIME140.dll`）を当てにしない | `scripts/winstart.py`（**走らせずに読む**ので、落とした exe にも当てられる）。CI が資材を上げる前に当てる |
 | **pty の仮想環境は `~/.cache/cian-tui-env` に置く。** `/tmp` は macOS の掃除で消える（2回発生した） | `scripts/claudemd.py` |
-| **子プロセスを待つところには上限を置く。** 上限の無い待ちは増やさない（返らない `password_cmd` で窓が止まった） | `scripts/deadline.py`（**天井と下限の両方を持つ**）（増えたら落ち、探し方が壊れても落ちる） |
+| **子プロセスを待つところには上限を置く。** 上限の無い待ちは増やさない（返らない `password_cmd` でウィンドウが止まった） | `scripts/deadline.py`（**天井と下限の両方を持つ**）（増えたら落ち、探し方が壊れても落ちる） |
 | **設計書は、実在する名前だけを名乗る**（`docs/*.ja.md` の関数・パス・リンク） | `scripts/designdoc.py`（**数に下限がある**）（取りこぼして「所見なし」になるのを防ぐ） |
-| **エンジンと窓版は、同じ名前で話す**（窓版が頼む方法・エンジンが送る通知・それを挙げる文書の3つが一致する） | `scripts/protocol.py`（**文書の過不足のどちらも失敗**）。片方だけ変えても両方ビルドは通り、症状は「押しても何も起きない」になる |
+| **エンジンとウィンドウ版は、同じ名前で話す**（ウィンドウ版が頼む方法・エンジンが送る通知・それを挙げる文書の3つが一致する） | `scripts/protocol.py`（**文書の過不足のどちらも失敗**）。片方だけ変えても両方ビルドは通り、症状は「押しても何も起きない」になる |
 | **設定の一覧は、設定の定義から作る** | `cian-lua` の `the_config_reference_is_the_one_the_schema_makes`（`CIAN_UPDATE_DOCS=1 cargo test -p cian-lua config_reference` で作り直す） |
 | **Windows のジョブが呼ぶ検査は、cp1252 で落ちない。** 日本語を1行出すと`UnicodeEncodeError` で、検査自身が失敗する | `scripts/claudemd.py`（2026-10-31 に`buildstamp.py` で発生し、**2026-11-28 に新しい検査で同じ原因により再発した**（同じ修正を書き写す必要を、どの検査も監視していなかった） |
 | **この表が名乗る検査は実在する** | `scripts/claudemd.py` |
@@ -179,7 +179,7 @@ Mac で通っても JIS では外れる）。
   `s` ではなく `,`／配色は `T` の中／ペイン移動は `Ctrl+h` / `Ctrl+l`）
 - **設定は portable-first である。** exe の隣のコピーが `~/.config/cian` より読み書き
   両方で勝つ。だから「設定を直したのに効かない」が起きる。**`:where` で診断**
-- **パレットは `cian-core/src/theme.rs`。** 窓が独自に色計算をしない。
+- **パレットは `cian-core/src/theme.rs`。** ウィンドウ版が独自に色計算をしない。
   `is_light()` は名前ではなく**背景の輝度**で判定
 - **状態を持つ変数は1つの入口にまとめる。** `self.popup` は1枠しかなく、何かを開くと
   ドッキング中のパネルが未保存ごと消えた（`open_popup` / `stash_viewer` に集約）
