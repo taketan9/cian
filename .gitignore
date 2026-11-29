@@ -1,7 +1,6 @@
 /target
 # The bundled font is fetched at build time, not committed: twelve megabytes
 # that would sit in every clone forever. See .github/workflows/release.yml.
-# （2026-09-06 に `crates/cian-gui/fonts/` から移した。あのクレートが出たので）
 /vendor-font/
 **/*.rs.bk
 .DS_Store
@@ -36,7 +35,7 @@ gui/vendor/
 gui/electron.txt
 
 # 同梱する vim（`python3 scripts/fetch-vim.py` が落とす、25MB）。
-# **資材に積むものであって、リポジトリに置くものではない** ── CI が
-# リリースのたびに落として `cian-src-win.zip` に入れる。手元にあるのは
-# `node gui/pack.js` を試すときだけだ。
+# **資材に積むものであって、リポジトリに置くものではない。** CI がリリースの
+# たびに落として `cian-src-win.zip` に入れるためである。手元に要るのは
+# `node gui/pack.js` を試すときだけである。
 /vim/

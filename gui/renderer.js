@@ -954,7 +954,7 @@ function hideProg() {
 /// 状態行は「チェックサム 1 件（103262 ms）」と言った。正しい数であるが、
 /// 読める形ではない。1秒を超えたら秒で、1分を超えたら
 /// 分と秒で言う。`always` は状態行の中の言い方で、始まったばかりでも
-/// 「0秒」と言いる（刻みが ms と秒で跳ぶと、動いて見えないためである）。
+/// 「0秒」と言う（刻みが ms と秒で跳ぶと、動いて見えないためである）。
 function tookText(ms, always = false) {
     const n = Math.max(0, Math.round(ms || 0));
     if (!always && n < 1000) return `${n} ms`;

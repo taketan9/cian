@@ -4,8 +4,7 @@
 
 - **開発の約束**（破ると何が起きるか、どの検査が確認するか）は
   [`CLAUDE.md`](../CLAUDE.md) にあります
-- **Electron 版とエンジンの受け渡し**は `engine-protocol.ja.md`（未作成）に書く予定です。
-  いまは `crates/cian-server/src/main.rs` の `match` の腕を読んでください
+- **Electron 版とエンジンの受け渡し**は [engine-protocol.ja.md](engine-protocol.ja.md) にあります
 - **なぜそう決めたか**は、コードの中のコメントにあります。この文書は場所だけを示します
 
 機能ごとに、**入口 → 中心 → 守り → テスト**の順に並べています。行番号は書きません。

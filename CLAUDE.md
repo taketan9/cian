@@ -46,6 +46,8 @@ cian-core` の片方向依存を保つ**。対応は macOS と Windows の2つ�
 | **pty の仮想環境は `~/.cache/cian-tui-env` に置く。** `/tmp` は macOS の掃除で消える（2回発生した） | `scripts/claudemd.py` |
 | **子プロセスを待つところには上限を置く。** 上限の無い待ちは増やさない（返らない `password_cmd` で窓が止まった） | `scripts/deadline.py`（**天井と下限の両方を持つ**）（増えたら落ち、探し方が壊れても落ちる） |
 | **設計書は、実在する名前だけを名乗る**（`docs/*.ja.md` の関数・パス・リンク） | `scripts/designdoc.py`（**数に下限がある**）（取りこぼして「所見なし」になるのを防ぐ） |
+| **エンジンと窓版は、同じ名前で話す**（窓版が頼む方法・エンジンが送る通知・それを挙げる文書の3つが一致する） | `scripts/protocol.py`（**文書の過不足のどちらも失敗**）。片方だけ変えても両方ビルドは通り、症状は「押しても何も起きない」になる |
+| **設定の一覧は、設定の定義から作る** | `cian-lua` の `the_config_reference_is_the_one_the_schema_makes`（`CIAN_UPDATE_DOCS=1 cargo test -p cian-lua config_reference` で作り直す） |
 | **Windows のジョブが呼ぶ検査は、cp1252 で落ちない。** 日本語を1行出すと`UnicodeEncodeError` で、検査自身が失敗する | `scripts/claudemd.py`（2026-10-31 に`buildstamp.py` で発生し、**2026-11-28 に新しい検査で同じ原因により再発した**（同じ修正を書き写す必要を、どの検査も監視していなかった） |
 | **この表が名乗る検査は実在する** | `scripts/claudemd.py` |
 | **版を切ったら、手元から届かなかったところを `UNREACHED.ja.md` に書く**（Windows・彼の JIS と IME・社内の経路・彼の目。**無ければ「無し」の1行**） | `scripts/unreached.py` |

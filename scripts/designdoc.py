@@ -55,6 +55,37 @@ def inline(text: str) -> list[str]:
     return re.findall(r"`([^`\n]+)`", text)
 
 
+# 手元に無くてよいパスである。**どれも `.gitignore` に挙がっていることを
+# 下の `absent_by_design` が確かめる。** 理由だけ書いて逃がすと、綴りを
+# 間違えたパスが永久に通る。
+#
+# 鍵はパス、値はなぜ手元に無いかである。
+ABSENT_BY_DESIGN = {
+    "vim/": "同梱する vim。`python3 scripts/fetch-vim.py` が落とす",
+    "dist/": "`node gui/pack.js --out dist` が作る",
+    "__pycache__/": "Python が勝手に作る",
+    "あふ/": "あふの同梱ドキュメント。手元にしかない",
+    "gui/electron.txt": "この機械が Electron をどこに置いているかの1行",
+}
+
+
+def absent_by_design(tok: str, ignored: set[str]) -> bool:
+    """手元に無くてよいパスか。`.gitignore` に挙がっているものだけを認める。"""
+    if tok not in ABSENT_BY_DESIGN:
+        return False
+    return tok.strip("/") in ignored
+
+
+def gitignored() -> set[str]:
+    """`.gitignore` が除外しているものである。先頭の `/` と末尾の `/` は外す。"""
+    out = set()
+    for line in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines():
+        t = line.strip()
+        if t and not t.startswith("#"):
+            out.add(t.strip("/").removeprefix("**/"))
+    return out
+
+
 def looks_like_func(tok: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_:.]*\(\)", tok)) and tok not in NOT_FUNCS
 
@@ -98,6 +129,10 @@ def main() -> int:
     bad: list[str] = []
     funcs = paths = links = 0
     cache: dict[str, bool] = {}
+    ignored = gitignored()
+    for tok in ABSENT_BY_DESIGN:
+        if tok.strip("/") not in ignored:
+            bad.append(f"`ABSENT_BY_DESIGN` の `{tok}` は .gitignore に挙がっていません")
 
     for doc in found:
         text = doc.read_text(encoding="utf-8")
@@ -111,7 +146,7 @@ def main() -> int:
             elif looks_like_path(tok):
                 paths += 1
                 at = ROOT / tok
-                if not at.exists():
+                if not at.exists() and not absent_by_design(tok, ignored):
                     bad.append(f"{doc.name}: 実在しないパス `{tok}`")
                 elif show:
                     print(f"  パス {doc.name}: {tok}")

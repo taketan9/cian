@@ -499,6 +499,103 @@ pub fn to_lua(kind: Kind, value: &str) -> Option<String> {
     })
 }
 
+/// 設定リファレンス（`docs/config-reference.ja.md`）の中身を組み立てる。
+///
+/// **この表から文書を作るのは、手で書いた一覧が必ず古くなるためである。**
+/// 設定を足した人が文書を直し忘れても、下の
+/// `the_config_reference_is_the_one_the_schema_makes` が落ちる。
+pub fn config_reference_markdown() -> String {
+    let mut out = String::new();
+    out.push_str(HEADER);
+    let mut category = "";
+    for f in fields() {
+        if f.category_ja != category {
+            category = f.category_ja;
+            out.push_str(&format!("\n### {category}\n\n"));
+            out.push_str("| 設定 | 型 | 既定値 | 効く前端 | 説明 |\n");
+            out.push_str("| --- | --- | --- | --- | --- |\n");
+        }
+        let kind = match f.kind {
+            Kind::Text => "文字列".to_string(),
+            Kind::Path => "パス".to_string(),
+            Kind::Bool => "入／切".to_string(),
+            Kind::Int => "数".to_string(),
+            Kind::List => "文字列の並び".to_string(),
+            Kind::Choice(opts) => {
+                let names: Vec<&str> = opts.iter().map(|(v, _)| *v).collect();
+                format!("選択（{}）", names.join(" / "))
+            }
+        };
+        let applies = match f.applies {
+            Applies::Both => "両方",
+            Applies::Tui => "端末版だけ",
+            Applies::Gui => "窓版だけ",
+        };
+        out.push_str(&format!(
+            "| `{}` | {} | {} | {} | 【{}】{} |\n",
+            f.name, kind, f.default_ja, applies, f.label_ja, f.help_ja
+        ));
+    }
+    out.push_str(FOOTER);
+    out
+}
+
+/// 生成した文書の前半である。**散文もここに置く。**
+/// 文書の側に書くと、生成し直した日に消える。
+const HEADER: &str = r#"# 設定リファレンス（自動生成）
+
+**このファイルは `CIAN_UPDATE_DOCS=1 cargo test -p cian-lua config_reference` で
+生成されます。直接編集しないでください。** 項目の正本は
+`crates/cian-lua/src/settings_schema.rs` の `fields()` で、設定画面もそこから
+作られます。
+
+## 置き場所
+
+```
+① exe の隣の cian/init.lua      ← 読み書きの両方でここが勝ちます
+② CIAN_CONFIG_DIR/init.lua      （環境変数で明示した場所）
+③ ~/.config/cian/init.lua       （既定。Windows も同じ場所です）
+```
+
+- **exe の隣のコピーが `~/.config/cian` より勝ちます。** USB で持ち運べる
+  ようにするための仕組みです。「設定を直したのに効かない」は、ほとんど
+  この順番が原因です
+- **どこを読んでいるかは `:where` で分かります。** 読んだファイルと、書く
+  ときの行き先を両方表示します
+- 設定画面（窓版の ⚙、端末版の `:settings`）は、**元のファイルを土台にして
+  触る行だけ差し替えます。** 書いていない項目や、手で書き足した行は残ります
+
+## 書き方の原則
+
+**変える項目だけを書いてください。** 既定値のまま書き写すと、将来その既定値が
+変わっても古い値に固定されます（設定画面も、既定値と同じものはファイルに
+書きません）。
+
+```lua
+cian.set_option("tab_width", 8)
+cian.set_option("editor", "nvim")
+```
+
+同梱の見本（`examples/init.lua`）は**全部コメントアウトされています。**
+設定するとは、多くの場合「行頭の `-- ` を外して値を書く」ことです。
+
+## 一覧
+"#;
+
+/// 生成した文書の後半である。
+const FOOTER: &str = r#"
+## ここに出てこない設定
+
+**キー割り当て・SSH の接続先・スニペット・配色は、この表に出てきません。**
+どれも1項目で1つの値が決まるものではなく、表（`cian.keymap{…}`、
+`cian.hosts{…}`、`cian.snippets{…}`、`cian.theme{…}`）で書くためです。
+設定画面にはそれぞれ専用の画面があり、読み書きは
+`settings_keymap.rs` ・ `settings_ssh.rs` ・ `settings_snips.rs` が担当します。
+
+**AI の接続先も表に出てきません**（`cian.ai{…}`）。書き方は
+[README.ja.md](../README.ja.md) にあります。
+"#;
+
 // **逃がし方は1つ。** ここに自前の `escape` を持っていたせいで、
 // `settings_list::quote` を改行に対応させても**こちらだけ直らず**、
 // `editor` や AI のエンドポイントに複数行を入れると保存が壊れたままだった
@@ -541,6 +638,28 @@ mod tests {
         let invented: Vec<_> = in_table.iter().filter(|n| !in_struct.contains(n)).collect();
         assert!(missing.is_empty(), "設定画面に出ない設定があります: {missing:?}");
         assert!(invented.is_empty(), "Options に無いものが表にあります: {invented:?}");
+    }
+
+    /// **文書は、この表から作ったものと1字も違わない。**
+    ///
+    /// 設定を足した人が `docs/config-reference.ja.md` を直し忘れると、
+    /// 文書だけが古くなる。`CIAN_UPDATE_DOCS=1` を付けて走らせると、
+    /// このテストが書き直す。
+    #[test]
+    fn the_config_reference_is_the_one_the_schema_makes() {
+        let doc = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/config-reference.ja.md");
+        let want = config_reference_markdown();
+        if std::env::var_os("CIAN_UPDATE_DOCS").is_some() {
+            std::fs::write(&doc, &want).expect("書けません");
+            return;
+        }
+        let got = std::fs::read_to_string(&doc).unwrap_or_default();
+        assert_eq!(
+            got, want,
+            "docs/config-reference.ja.md が古いです。\
+             `CIAN_UPDATE_DOCS=1 cargo test -p cian-lua config_reference` で作り直してください"
+        );
     }
 
     /// 型のとおりの字面になる。**`"true"` を真偽値に化けさせない。**

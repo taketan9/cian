@@ -824,6 +824,8 @@ POLITE_COMMENT = re.compile(r"^\s*(?:///?!?|#|\*|/\*)")
 
 # 396 件から 0 にした。引用符が行をまたぐ画面の文言が3件あるが、
 # この検査の形では当たらない（どちらも英文コメントの中である）。
+# **生文字列（`r#"…"#`）の中は数えない。** 自動生成する文書の下書きが
+# そこに入っており、文書は敬体で書くためである。
 POLITE_CEILING = 0
 
 
@@ -838,9 +840,21 @@ def polite_comments():
         except (OSError, UnicodeDecodeError):
             continue
         indoc = False
+        inraw = False
         for n, line in enumerate(without_dictionary(rel, text).splitlines(), 1):
             if rel.endswith(".py") and len(re.findall(r'"""', line)) % 2 == 1:
                 indoc = not indoc
+            # Rust の生文字列（`r#"…"#`）はコメントではない。中は文書の下書きで、
+            # 敬体で書く。**行頭が `**` の行は、ブロックコメントの続き
+            # （`^\s*\*`）と同じ形になる**ため、ここで分けないと数に入る。
+            if rel.endswith(".rs"):
+                if not inraw and 'r#"' in line:
+                    inraw = True
+                    continue
+                if inraw:
+                    if '"#' in line:
+                        inraw = False
+                    continue
             if not (POLITE_COMMENT.match(line) or indoc):
                 continue
             bare = POLITE_QUOTED.sub(lambda m: " " * len(m.group(0)), line)
