@@ -271,7 +271,7 @@ class Cdp {
         }
         // `raw:{"key":"(","code":"Key(","vk":40,"text":"("}`：送るものを
         // そのまま指定する。**ほかのツールが cian に何を送っているか**を再現する
-        // ための段。crmaine の録画のツールは `(` を番号 40（＝↓）で送っていて、
+        // ための段。録画のツールは `(` を番号 40（＝↓）で送ることがあり、
  // `ci(` が「c i ↓」になっていた。人の手では起きない形を、
         // 手元で起こして確かめるのに使う。
         if (spec.startsWith('raw:')) {
@@ -608,7 +608,7 @@ async function main() {
                 // （引用符つき）。
                 // 同じ扱いにすると、前者を二度ほどいて Windows のパスから
                 // 区切りが消えて見える。一度それで、直っているものを壊れて
-                // いると読みかけた。
+                // いると読み取れてしまう。
                 const plain = (got) => got == null ? null : String(got);
                 const cmp = (label, got, raw) => {
                     const v = raw ? un(got) : plain(got);
@@ -752,7 +752,7 @@ async function main() {
         // **サーバを見ているペインの枠は、焦点があってもカーマイン。**
         // 焦点枠（3px）がリモートの枠（2px）を完全に覆っていて、リモートペインは
         // 「いま操作しているペイン」であることがほとんどなので、実質いつも
- // シアンに見えていた（本人が実機で気づいた）。端末版は
+ // シアンに見える。端末版は
         // 焦点に関わらずカーマインを描く。
         ['read:(()=>{document.querySelector(".pane.active").classList.add("remote");return "remote を付けた"})()', ''],
         ['want:getComputedStyle(document.querySelector(".pane.active"),"::after").borderTopColor.replace(/\\s/g,"") === getComputedStyle(document.documentElement).getPropertyValue("--m-remote").replace(/\\s/g,"")', 'サーバの枠はカーマイン'],
@@ -765,7 +765,7 @@ async function main() {
         // だから読まずに測る: 内側 outline の食い込みが焦点枠の太さ以上なら、
         // 覆われようがない。
         // **リモートの枠は、焦点にかかわらず 3px。** リモートかどうかは
- // 「いまどちらのペインにいるか」と無関係な事実だ（本人）。
+ // 「いまどちらのペインにいるか」と無関係な事実だ。
         // アクティブは焦点の枠がカーマインに染まり、非アクティブは内側の線が
         // 出る。どちらも 3px で、重ねない（重ねると 6px になる）。
         ['want:(()=>{const band=(n)=>{n.classList.add("remote");const cs=getComputedStyle(n),af=getComputedStyle(n,"::after");const o=cs.outlineStyle==="none"?0:parseFloat(cs.outlineWidth)||0;const f=parseFloat(af.borderTopWidth)||0;n.classList.remove("remote");return Math.max(o,f);};return band(document.querySelector(".pane.active"))===3&&band(document.querySelector(".pane:not(.active)"))===3;})()', 'サーバの枠は焦点にかかわらず 3px'],
@@ -774,7 +774,7 @@ async function main() {
         //
         // `pane.cwd` は繋ぐ前に立っていたローカルのパスのままなので、上部に
         // それを出すと、行と状態行がサーバを指しているのに**いちばん読まれる
- // 行だけがローカル**を指していた（本人が実機で気づいた
+ // 行だけがローカル**を指す（
         // ── 「リモートのパスが下側に表示されていてわかりにくい」）。
         // 繋がなくても測れる: 状態を偽のサーバにして描き直し、上部の字を読む。
         // **壊して確かめるには** renderer.js の `where` を `pane.cwd` に戻す。
@@ -784,7 +784,7 @@ async function main() {
         //
         // 行が `cmdAiCmd('')` を呼んでいて、エンジンの「やりたいことを書いて
         // すること」が状態行に出るだけだった。窓が開かないので、選んでも何も
- // 起きないように見える（本人が会社で）。端末版は同じ項目で
+ // 起きないように見える。端末版は同じ項目で
         // 入力窓を開く。**壊して確かめるには** renderer.js のその行を
         // `run: () => cmdAiCmd('')` に戻す。
         // **閉じるのは本物の Esc で。** `el.ask.hidden` を直に立てると
@@ -801,7 +801,7 @@ async function main() {
 
         // **キーの無いパネルは退く。一覧もシェルも、同じ数で。**
         //
- // 「アクティブパネルがどこか誤ってしまう」（本人）。
+ // 「アクティブパネルがどこか誤ってしまう」。
         // 一覧は前から退いていたが、シェルは焦点のあるなしで色が変わらず、
         // 3つのパネルのうち一つだけ「いつも手前」に見えていた。
         //
@@ -822,13 +822,13 @@ async function main() {
         ['want:parseFloat(getComputedStyle(document.getElementById("s-panes")).opacity) === 1', 'キーが来たシェルは満額に戻る'],
         // **満額はキーのあるパネルだけ。** `.active` は「2つのうちどちらの一覧か」
         // の答えで、「キーがそこにあるか」の答えではない。シェルへ移った
- // あとも直前の一覧が満額で残っていた（実機）。
+ // あとも直前の一覧が満額で残っていた。
         ['want:(()=>{const off=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--off-tone"));return [el.left,el.right].every((p)=>parseFloat(getComputedStyle(p.querySelector(".rows")).opacity)===off);})()', 'シェルにキーがあるときは一覧が両方とも退く'],
 
         // ── シェルから拾った長い1行が、元の形で戻るか ────────────────────
         //
         // 端末の画面は桁で区切った升目なので、見たまま拾うと**画面の桁で
-        // 切られて改行が挿し込まれる**。実機で測ったときは 600 字の1行が
+        // 切られて改行が挿し込まれる**。測ると 600 字の1行が
         // `[149,149,149,149,4]` の5つに割れ、行末は空白で埋まっていた
  // （「コピーすると文字がロストする」の正体）。
         //
@@ -846,9 +846,9 @@ async function main() {
         // `CIAN_CONFIG_DIR` に mock を書いた別走行で見る（`[mock +2]` が
         // 会話を運べている証拠になる）。
         //
-        // `elementFromPoint` で前後を見るのは、この計画で3ラウンド溶かした
-        // 事故があるからである。`report.on === true` で「出た」と判断していたが、
-        // シートはエディタの裏に開いていた。
+        // `elementFromPoint` で前後を見るのは、状態を見て「出た」と判断すると
+        // 見落とすためである。`report.on === true` を根拠にすると、シートが
+        // エディタの裏に開いていても「出た」と読める。
         [':', 'コマンド'], ['type:ai', ''], ['Enter', '会話を開く'], ['wait:500', ''],
         ['read:\'会話のパネル: \' + chat.on + \' / 見えている: \' + !document.getElementById(\'chat\').hidden', ''],
         ['top:#chat', '一番手前にあるか'],
@@ -984,11 +984,11 @@ async function main() {
         ['want:el.view.parentElement.id !== "panes"', '閉じたら元の場所へ戻る'],
         ['want:getComputedStyle(el.left).display !== "none" && getComputedStyle(el.right).display !== "none"', '両方の一覧が戻る'],
 
-        // ── ここから下は「押したことがある」を増やすための一周 ───────────
+        // ここから下は「押したことがある」を増やすための一周 ───────────
         //
         // keycover が 70 種中 13 種と言っていた。押していないキーは
         // **動く証拠が無いキー**で、実際 Ctrl+E も vim 流の Ctrl+C/X/V も
-        // この集合にいて実機で壊れているのが見つかった。1周が長くなるのは
+        // この集合にいて壊れているものが見つかる。1周が長くなるのは
         // 承知の上である。「プッシュ前の最後に実施するから構わない」。
         //
         // 順序はパネルごと。壊すものは押さない（削除は既存の一周が扱う）。
@@ -1003,7 +1003,7 @@ async function main() {
         ['Ctrl+n', '次の行'], ['Ctrl+p', '前の行'],
         // **この塊は自分の出発点を自分で決める。**
         //
-        // 最初はここが「作業用ディレクトリのどこか」から始まる前提で書いていて、上の半分が
+        // ここが「作業用ディレクトリのどこか」から始まる前提で書くと、上の半分が
         // ペインをどこへ置いたかで結果が変わった。単独で試すと通り、周回の
         // 中では通らない、といういちばん質の悪い形になる。作業用ディレクトリの根に降りて
         // から歩けば、履歴の中身まで決まる。
@@ -1155,7 +1155,7 @@ async function main() {
         //
         // **この道は一度も機械で通っていなかった。** 端末版には split_filter
         // のテストがあるが、窓版はそこを通らない。monaco-vim の ex が範囲を
-        // 解釈して `defineEx('!')` に渡す、その繋ぎ目にしか無い。実機で見つけた
+        // 解釈して `defineEx('!')` に渡す、その繋ぎ目にしか無い。
         // 2つ（`sort` が `sortsort` になる argString の二重と、範囲が `line1`
         // ではなく `line`/`lineEnd` に来る取り違え）はどちらもそこにあった。
         // **打ってみるまで、ソースのどこにも矛盾が無い。**
@@ -1177,7 +1177,7 @@ async function main() {
         ['want:viewer.ed.getValue() === window.__f', 'u が filter を丸ごと戻した'],
 
         // `.` は**カーソル行だけ**。ここが `%` と同じ範囲になっていたのが、
-        // 実機で `:.!tr a-z A-Z` がファイル全体を大文字にしたときの形だ。
+        // `:.!tr a-z A-Z` がファイル全体を大文字にする形である。
         // 「2行目だけが大文字で、他の行は1バイトも動いていない」を見る。
         ['read:(()=>{viewer.ed.setPosition({lineNumber:2,column:1});return "カーソルを2行目へ";})()', ''],
         ['type::.!tr a-z A-Z', ':.!tr a-z A-Z'], ['Enter', '流す'], ['wait:2500', ''],
@@ -1204,7 +1204,7 @@ async function main() {
         // **monaco-vim は `t` を持っているのに効かなかった**（renderer.js
         // `tagObject` の註）。探すのを CodeMirror の xml-fold に任せていて、
         // Monaco の上にはそれが無い。長さ0の範囲が返り、`cit` は打った字を
-        // カーソルの位置に入れるだけだった。crmaine の紹介動画を撮っていて
+        // カーソルの位置に入れるだけになる。
  // 見つかった。
         //
         // 兄弟の2つ目の中で打つ。最初に見つかった要素ではなく、**カーソルを
@@ -1247,7 +1247,7 @@ async function main() {
         // 思っていて、最初の1つを記録したら残りを読み飛ばす。**Monaco は1つ
         // しか届けない**ので数が減らず、残った数だけ**その後の打鍵が記録から
         // 消える。** 矩形で6行に足した後にマクロを録ると ` // NOT NULL` が
- // `OT NULL` になった（crmaine の紹介動画）。
+ // `OT NULL` になった。
         // renderer.js `neutraliseIgnoreCount` の註。
         ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'aa\\nbb\\ncc\\ndd\\nee\\nff'}]);viewer.ed.pushUndoStop();window.__m=viewer.ed.getValue();viewer.ed.setPosition({lineNumber:1,column:1});return '6行を仕込んだ';})()", ''],
         ['Esc', ''], ['Ctrl+q', '矩形'], ['type:jjjjj', ''], ['type:$', ''],
@@ -1350,9 +1350,8 @@ async function main() {
         // 立たない）。`saveFile` がそれを先に見て戻っていたので、Ctrl+S も
         // `:w` も、保存も言い訳もせずに終わっていた。左右のエディタには vim も
         // 焦点も無く、開いた直後の打鍵はどこにも入らなかった
- // （crmaine の紹介動画）。
         //
- // **Esc は1回で閉じる**（本人の確認項目）。ただし vim が
+ // **Esc は1回で閉じる**。ただし vim が
         // 何かの途中なら vim のものである。そこを分けないと、挿入を抜ける Esc で
         // 比較ごと閉じる。
         ['=', '比較をもう一度'], ['wait:3500', ''],
@@ -1439,14 +1438,14 @@ async function main() {
         //
         // エンジンは端末の桁で数える（全角は2桁）のに、窓は字数で歩いて
         // いたので、日本語を含むパスを貼ると**その字数ぶん右へずれた**
- // （実機）。画面の見た目では言えないので、`.cur` の
+ // 。画面の見た目では言えないので、`.cur` の
         // 手前にある字の**桁数**とエンジンの言う桁が合うかを直接訊く。
         //
         // **色を付けて出させる。** ここは最初 `echo にほんご` だった。
         // それでは**壊した版でも通った**。エンジンは同じ見た目の連なりを
         // 1つの run にして送るので、素のプロンプトだと行が1本の run になり、
         // 字数で歩いても同じ場所に落ちてしまう。ずれるのは**カーソルより
-        // 前で run が切れているとき**だけ（本人の PowerShell は色付きの
+        // 前で run が切れているとき**だけである（PowerShell は色付きの
         // プロンプトで、そこで切れていた）。だから色で run を割ってから測る。
         // `read` で行を止めておく。`printf` だけだと、出したあとに
         // プロンプトが**次の行に**描き直されて、カーソルの居る行から全角が
@@ -1557,7 +1556,7 @@ async function main() {
         ['Mod+z', 'コピーを取り消す'], ['wait:2000', ''],
         ['read:\'Ctrl+z のあと → \' + (state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length + \' 行\'', ''],
         // **コピーはやり直せる。** 元は動いていないので、もう一度写すだけ。
-        // 長いあいだ「元の場所を覚えていない」を理由に断っていたが、覚えて
+        // 「元の場所を覚えていない」を理由に断る必要はない。覚えて
         // いないのは作った側の話で、元は最初からそこに在る。
         ['Mod+Shift+z', 'コピーをやり直す'], ['wait:2000', ''],
         ['must:(state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length === 1', 'やり直しでコピーが戻る'],
@@ -1608,7 +1607,7 @@ async function main() {
  // **エンジンを建ててから起こす**（足した）。
     // `gui/engine.js` は「いちばん新しい実行ファイル」を選ぶ。製品の
     // 起こし方としては正しいのであるが、検査がそれに乗ると、直した直後のコードで
-    // はなく前のビルドを測る。`scripts/inject.py` で実際に2回踏み、「2.9 秒」
+    // はなく前のビルドを測る。`scripts/inject.py` では「2.9 秒」
     // と緑で答え続けた。変わっていなければ cargo は何もしない。
     const built = require('node:child_process').spawnSync(
         'cargo', ['build', '-q', '-p', 'cian-server'], { cwd: ROOT, stdio: 'inherit' });
@@ -1650,7 +1649,7 @@ async function main() {
         // 打鍵が効かなくなる回があったのも、同じ理由を疑っている。
         //
         // `setFocusEmulationEnabled` は「この頁はいつも焦点がある」と頁に
-        // 言わせる CDP の設定で、実機で人が前に出している状態に近づける。
+        // 言わせる CDP の設定で、人が前に出している状態に近づける。
         // 本物より緩くするのではなく、**本物に合わせる**ための1行だ。
         // 無い CDP でも落ちないように、失敗は報告せずに見送る。
         await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
@@ -1935,7 +1934,7 @@ async function main() {
             // `read:` で見ていて、値は毎回画面に出ていたのに緑だった。
             //
             // `bad`（動かなかったキー）には混ぜない。あれは「押しても何も
-            // 起きないことがある」を承知の上の報告で、落とさないと決めて
+            // 起きないことがある」を承知の上の報告であり、落とさないと決めて
             // あるものだからである。ここは落ちるべきものなので `crashes` へ。
             if (key.startsWith('must:')) {
                 const expr = key.slice(5);
@@ -1956,7 +1955,7 @@ async function main() {
             // 二度やった: 状態（`report.on === true`、タイトルも正しい）だけ見て
             // 「出た」と判断し、実際には `#view` の**裏**に開いていた。
             // 同じ z-index の兄弟は文書順で重なるので、後に書いたほうが勝つ
-            // ── index.html のコメントがその事故を書いている場所で、また
+            // index.html のコメントがその形を書いている場所であり、また
             // 起きた。**状態ではなく画素を見る**。
             // `want:<式>`：式が `true` を返すこと。返さなければ**例外に数える**。
             //
@@ -2049,13 +2048,13 @@ async function main() {
         }
         // **5秒の締切は、エンジン自身の記録で見る。**
         //
-        // 最初は `ask` を包んで測った。`window.cian.call` は contextBridge の
+        // `ask` を包んで測ると、`window.cian.call` は contextBridge の
         // 読み取り専用の窓口で代入が効かず、`ask` を包むと**一部の要求しか
         // 通らなかった**（`T`＋Enter で記録は1件だけ）。エンジンは要求を
         // 1本ずつ処理し、`note_slow` がその1本の所要時間を必ず測るので、
         // そこが唯一の正しい測り場所になる。
         //
- // 本人の答えは「重い操作でも5秒は待てる」。5秒を超えた
+ // 上限は5秒である。重い操作でも5秒は待てるという判断で、5秒を超えた
         // ものは例外に数え、1秒から5秒のものは情報として出す（遅くなっていく
         // 過程は、超える前に見えていたほうがよい）。
         const diag = await cdp.read('(async()=>{const r=await ask("diag",{});return r&&r.slow?r.slow:[]})()');

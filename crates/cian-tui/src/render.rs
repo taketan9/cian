@@ -29,7 +29,7 @@ const CRMAINE: Color = Color::Rgb(214, 45, 70);
 /// keys wears this in the ordinary mode, in every one of the eighteen
 /// palettes.
 ///
-/// 本人の指定は「どんなテーマでも同じ枠色にしてほしい。シアンっぽい色に
+/// 枠の色は、どのテーマでも同じにする。要求は「シアンっぽい色に
 /// なっていたはずだ」。It was `theme().accent`, so the frame was a different
 /// colour in each palette — and the one thing the frame says (**this side has
 /// the keys**) is the same sentence in all of them. The four mode colours
@@ -357,7 +357,7 @@ fn mend_wide_leftovers(f: &mut Frame, whole: bool) {
             //
             // **消えた全角のある行は、行ごと送り直す。**
             //
-            // 最初は「消えた全角の右隣だけ」を送り直させた。5 件あった崩れは
+            // 「消えた全角の右隣だけ」を送り直させると、崩れは
             // 1 件に減ったが、**別の崩れを1つ作った。** 印を付けたセルは
             // `diff_option` ごと次のフレームの「前の画面」になるので、次に
             // そこが全角の2桁目になった回、中身が等しくないと見なされて

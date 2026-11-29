@@ -4811,7 +4811,7 @@ fn prepare_app(
     let theme_errors = theme::install(
         &config.theme,
         config.options.borders.as_deref(),
- // **既定は切**（本人）。理由は「無い人の方が多いと思うからね」。
+ // **既定は切**。理由は「無い人の方が多いと思うからね」。
         // Nerd Font を持っていない端末で既定を入にすると、アイコンの桁に
         // 豆腐が並ぶ。窓版は書体を同梱しているので、この設定を読まない。
         config.options.nerd_fonts.unwrap_or(false),

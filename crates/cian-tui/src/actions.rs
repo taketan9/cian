@@ -3130,7 +3130,7 @@ impl App {
                     }
                     self.theme_name = name.to_string();
                     // 「(saved)」と言い切らない。書けていないのに書けたと
- // 言うのがいちばん高くつく（実機）。
+ // 言うのがいちばん高くつく。
                     let why = save_theme_pref(name);
                     self.message = Some(theme_said(self.lang, name, why));
                 }

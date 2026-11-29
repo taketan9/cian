@@ -466,7 +466,7 @@ impl App {
             "update" | "svnupdate" => self.svn_update(),
             // Likewise. `:svncommit` names svn's, and the bare `:commit`
  // below is git's — the verb was left free for it.
- // **`:commit` は git と svn のどちらでも同じ語**（本人）。
+ // **`:commit` は git と svn のどちらでも同じ語**。
             // どちらのリポジトリかはディレクトリが知っていて、バッジも状態行も
             // すでにそう言っている。`:svncommit` は手が覚えているので残すが、
             // 一覧には出さない。取り返しのつかなさの差は訊く画面が言う。
@@ -598,7 +598,7 @@ impl App {
             // about, and `:unar` is another program's name.
             "unzip" | "extract" | "untar" => self.extract_selected(),
 
- // **窓版で打てるものは、端末版でも打てる**（本人）。
+ // **窓版で打てるものは、端末版でも打てる**。
             //
             // ここから下は「機能は両方にあるが、端末版では打つ場所が違った」
             // ものたち。窓版の `:` はパネルが一つなので一覧からでもエディタの語が
