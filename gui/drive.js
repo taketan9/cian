@@ -819,10 +819,10 @@ async function main() {
         // ために状態をいじると、測っているものが本物でなくなる。
         ['want:(()=>{const v=document.getElementById("s-preview");const was=v.hidden;v.hidden=false;const o=parseFloat(getComputedStyle(v).opacity);v.hidden=was;return o===1;})()', '追従表示は退かない'],
         ['Shift+J', 'シェルへ'], ['wait:700', ''],
-        ['want:parseFloat(getComputedStyle(document.getElementById("s-panes")).opacity) === 1', 'キーが来たシェルは満額に戻る'],
-        // **満額はキーのあるパネルだけである。** `.active` は「2つのうちどちらの一覧か」
+        ['want:parseFloat(getComputedStyle(document.getElementById("s-panes")).opacity) === 1', 'キーが来たシェルは元の大きさに戻る'],
+        // **元の大きさに戻るのはキーのあるパネルだけである。** `.active` は「2つのうちどちらの一覧か」
         // の答えで、「キーがそこにあるか」の答えではない。シェルへ移った
- // あとも直前の一覧が満額で残っていた。
+ // あとも直前の一覧が元の大きさで残っていた。
         ['want:(()=>{const off=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--off-tone"));return [el.left,el.right].every((p)=>parseFloat(getComputedStyle(p.querySelector(".rows")).opacity)===off);})()', 'シェルにキーがあるときは一覧が両方とも退く'],
 
         // ── シェルから拾った長い1行が、元の形で戻るか ────────────────────
@@ -1005,7 +1005,7 @@ async function main() {
         //
         // ここが「作業用ディレクトリのどこか」から始まる前提で書くと、上の半分が
         // ペインをどこへ置いたかで結果が変わった。単独で試すと通り、周回の
-        // 中では通らない、といういちばん質の悪い形になる。作業用ディレクトリの根に降りて
+        // 中では通らない、といういちばん質の悪い形になる。作業用ディレクトリの最上位へ降りて
         // から歩けば、履歴の中身まで決まる。
         // **前半が残した画パネルを閉じてから始める。**
         //
@@ -1383,7 +1383,7 @@ async function main() {
         ['Tab', '左へ戻す'], ['wait:400', ''],
 
         // アーカイブの中で `l`（素の `l` が「入る」になる唯一の場所）
-        ['Bksp', '作業用ディレクトリの根へ'], ['wait:800', ''],
+        ['Bksp', '作業用ディレクトリの最上位へ'], ['wait:800', ''],
         ['land:from', 'ディレクトリを選ぶ'],
         ['read:(async()=>{const r=await ask(\'compress\',{pane:state.focus,kind:\'zip\',name:\'bag\'});return \'zip: \' + (r ? \'できた\' : \'できず\');})()', ''],
         ['wait:1200', ''], ['F5', '読み直し'], ['wait:800', ''],
@@ -1401,7 +1401,7 @@ async function main() {
         // アーカイブの表示は作り物で、ペインは入る前のディレクトリを `cwd` に
         // 覚えたままなので、素のコピーは zip の *隣* にファイルを落として
         // 「コピーしました」と言っていた。合っているのは言葉だけだった。
-        ['Bksp', 'zip の根へ'], ['wait:800', ''],
+        ['Bksp', 'zip の最上位へ'], ['wait:800', ''],
         ['Tab', '反対ペインへ'],
         ['land:k.rs', 'k.rs の行へ'],
         ['c', 'zip へ追加'], ['wait:700', ''], ['Enter', 'はい'], ['wait:2000', ''],
@@ -1540,11 +1540,11 @@ async function main() {
         ['must:(() => { const t = document.querySelector(\'#ask .body\').textContent; const n = (t.match(/^うち (\\d+) 件は既に/) || [])[1]; const marks = t.split(\'\\n\').filter(l => l.startsWith(\'↑ \')).length; return Number(n) > 0 && Number(n) === marks; })()', '衝突の件数と ↑ 印の行数が一致'],
         ['Esc', 'やめる'], ['wait:500', ''],
         ['Esc', 'マークを外す'], ['wait:400', ''],
-        // **左ペインを作業用ディレクトリの根に戻してから次へ渡す。** 下の一連は「左は根に
+        // **左ペインを作業用ディレクトリの最上位に戻してから次へ渡す。** 下の一連は「左は最上位に
         // いて、land:from で from の行を選ぶ」前提で書かれている。ここで
         // from の中に立ったまま渡すと land が外れ、Enter が別のものを開いて、
         // コピーの検査が通知なしに 0 行を数える。実際に一度そうした。
-        ['z', 'パスで移動'], ['wait:600', ''], [`type:${sand}`, ''], ['Enter', '根へ戻る'], ['wait:800', ''],
+        ['z', 'パスで移動'], ['wait:600', ''], [`type:${sand}`, ''], ['Enter', '最上位へ戻る'], ['wait:800', ''],
 
         ['Tab', '右へ'],
         ['A', 'ディレクトリを作る'], ['type:undo'], ['Enter', ''], ['wait:900', ''],

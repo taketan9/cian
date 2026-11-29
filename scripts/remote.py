@@ -434,7 +434,7 @@ def main():
         e.call("copy", pane="left")
         done = e.wait_done()
         check("3ファイルとして数えた", (done or {}).get("ok"), 3)
-        check("木ごと届いている",
+        check("階層ごと届いている",
               sorted(os.listdir(os.path.join(root, "proj", "src"))), ["deep", "main.rs"])
         check("一番深いところも", os.path.exists(os.path.join(root, "proj", "src", "deep", "x.rs")), True)
 
@@ -453,7 +453,7 @@ def main():
         e.call("setmarks", pane="right", paths=[os.path.join(root, "proj")])
         e.call("copy", pane="right")
         e.wait_done()
-        check("木ごと降りている",
+        check("階層ごと降りている",
               os.path.exists(os.path.join(local, "proj", "src", "deep", "x.rs")), True)
 
         print("サーバ → サーバ（コピーは中継）")
