@@ -748,21 +748,19 @@ mod renaming {
     /// 書き込めないディレクトリでの改名は権限で失敗する。行き先が在るかを
     /// 見ずに「すでにあります」と言うと、利用者は在りもしない同名のファイルを
     /// 探すことになる。会社の共有フォルダと ACL ではこちらのほうが多い。
+    /// **Unix だけで走る。** Windows では、ディレクトリの読み取り専用属性は
+    /// 中のファイルの改名を止めないため、この条件を作れない。Windows で
+    /// 改名が権限で失敗するのは共有違反（開かれているファイル）のときで、
+    /// それは `UNREACHED.ja.md` に書いてある。
+    #[cfg(unix)]
     #[test]
     fn a_rename_that_fails_for_permission_is_not_reported_as_a_name_clash() {
+        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let ro = d.path().join("readonly");
         fs::create_dir(&ro).unwrap();
         fs::write(ro.join("stay.txt"), "stay").unwrap();
-        let mut perm = fs::metadata(&ro).unwrap().permissions();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            perm.set_mode(0o500);
-        }
-        #[cfg(not(unix))]
-        perm.set_readonly(true);
-        fs::set_permissions(&ro, perm).unwrap();
+        fs::set_permissions(&ro, fs::Permissions::from_mode(0o500)).unwrap();
 
         let err = rename_in_place(&ro.join("stay.txt"), "moved.txt").unwrap_err();
         // 行き先は在らない。したがって「すでにあります」は誤りである。
@@ -774,15 +772,7 @@ mod renaming {
         );
 
         // 後始末のために戻す。
-        let mut back = fs::metadata(&ro).unwrap().permissions();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            back.set_mode(0o700);
-        }
-        #[cfg(not(unix))]
-        back.set_readonly(false);
-        fs::set_permissions(&ro, back).unwrap();
+        fs::set_permissions(&ro, fs::Permissions::from_mode(0o700)).unwrap();
     }
 
     #[test]
