@@ -149,14 +149,14 @@ fn same_file(a: &Path, b: &Path) -> bool {
 /// zero-byte file and a move into a deletion, both reported as success
 pub fn cannot_place(src: &Path, dest_dir: &Path) -> Option<String> {
     if same_file(src, &dest_for(src, dest_dir)) {
-        return Some(format!("{} is already there — a file cannot be copied onto itself", src.display()));
+        return Some(format!("{} は同じ場所です。自分自身にはコピーできません", src.display()));
     }
     let inside = |a: &Path, b: &Path| a.starts_with(b);
     let (d, s) = (dest_dir.canonicalize().ok(), src.canonicalize().ok());
     if src.is_dir()
         && (inside(dest_dir, src) || matches!((&d, &s), (Some(d), Some(s)) if inside(d, s)))
     {
-        return Some(format!("{} cannot be put inside itself", src.display()));
+        return Some(format!("{} を自分自身の中へは入れられません", src.display()));
     }
     None
 }
@@ -236,10 +236,10 @@ fn transfer_one(
     //
     // A directory into itself is the other shape of it, and never ends.
     if same_file(src, &target) {
-        anyhow::bail!("{} is already there — a file cannot be copied onto itself", src.display());
+        anyhow::bail!("{} は同じ場所です。自分自身にはコピーできません", src.display());
     }
     if src.is_dir() && dest_dir.starts_with(src) {
-        anyhow::bail!("{} cannot be put inside itself", src.display());
+        anyhow::bail!("{} を自分自身の中へは入れられません", src.display());
     }
 
     if target.exists() && on_conflict == Conflict::Skip {
@@ -316,7 +316,7 @@ pub fn rename_in_place(src: &Path, new_name: &str) -> Result<PathBuf> {
     // the window's bulk rename lost one of the two, and the window's own
  // check refused `Report.txt` → `report.txt`.
     if dest.symlink_metadata().is_ok() && !same_file(src, &dest) {
-        anyhow::bail!("{} already exists", dest.display());
+        anyhow::bail!("{} はすでにあります", dest.display());
     }
     fs::rename(src, &dest)
         .with_context(|| format!("rename {} -> {}", src.display(), dest.display()))?;
@@ -424,7 +424,7 @@ pub fn strip_utf8_bom(path: &Path) -> Result<Option<bool>> {
 pub fn create_file(parent: &Path, name: &str) -> Result<PathBuf> {
     let p = parent.join(name);
     if p.exists() {
-        anyhow::bail!("already exists: {}", p.display());
+        anyhow::bail!("すでにあります: {}", p.display());
     }
     fs::File::create(&p).with_context(|| format!("touch {}", p.display()))?;
     Ok(p)
@@ -433,7 +433,7 @@ pub fn create_file(parent: &Path, name: &str) -> Result<PathBuf> {
 pub fn create_dir(parent: &Path, name: &str) -> Result<PathBuf> {
     let p = parent.join(name);
     if p.exists() {
-        anyhow::bail!("already exists: {}", p.display());
+        anyhow::bail!("すでにあります: {}", p.display());
     }
     fs::create_dir(&p).with_context(|| format!("mkdir {}", p.display()))?;
     Ok(p)
@@ -451,7 +451,7 @@ pub fn make_dir(parent: &Path, spec: &str, parents: bool) -> Result<PathBuf> {
         fs::create_dir_all(&p).with_context(|| format!("mkdir -p {}", p.display()))?;
     } else {
         if p.exists() {
-            anyhow::bail!("already exists: {} (use -p to ignore)", p.display());
+            anyhow::bail!("すでにあります: {}（無視するには -p を付けます）", p.display());
         }
         fs::create_dir(&p).with_context(|| format!("mkdir {}", p.display()))?;
     }
@@ -640,11 +640,11 @@ mod transfer_tests {
         std::fs::write(&f, b"sample 1").unwrap();
 
         let err = copy_one(&f, d.path(), Conflict::Overwrite).unwrap_err();
-        assert!(err.to_string().contains("itself"), "says what is wrong: {err}");
+        assert!(err.to_string().contains("自分自身"), "says what is wrong: {err}");
         assert_eq!(std::fs::read(&f).unwrap(), b"sample 1", "and the file is untouched");
 
         let err = move_one(&f, d.path(), Conflict::Overwrite).unwrap_err();
-        assert!(err.to_string().contains("itself"), "a move is the same mistake");
+        assert!(err.to_string().contains("自分自身"), "a move is the same mistake");
         assert!(f.exists(), "still there");
     }
 
@@ -656,7 +656,7 @@ mod transfer_tests {
         std::fs::create_dir_all(&inner).unwrap();
 
         let err = copy_one(&d.path().join("outer"), &inner, Conflict::Overwrite).unwrap_err();
-        assert!(err.to_string().contains("itself"), "says so: {err}");
+        assert!(err.to_string().contains("自分自身"), "says so: {err}");
     }
 }
 

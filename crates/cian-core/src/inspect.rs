@@ -205,7 +205,7 @@ pub fn peek(path: &Path, end: End, n: usize) -> Result<Vec<String>> {
  // language before getting here; this is the backstop (所見
     // S12), the same one `hash_file` carries.
     if let Some(what) = crate::attrs::special(path) {
-        anyhow::bail!("not an ordinary file ({what:?}): {}", path.display());
+        anyhow::bail!("通常ファイルではありません（{what:?}）: {}", path.display());
     }
     let meta = fs::metadata(path).with_context(|| format!("stat {}", path.display()))?;
     if meta.is_dir() {

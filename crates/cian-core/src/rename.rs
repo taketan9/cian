@@ -48,22 +48,22 @@ pub fn parse(pattern: &str) -> Result<Plan> {
         // Split on unescaped `/`. We keep it simple: `\/` is a literal slash.
         let parts = split_unescaped(rest, '/');
         if parts.len() < 2 || parts.len() > 3 {
-            bail!("substitution must be s/regex/replacement/[flags]");
+            bail!("置換は s/正規表現/置換後/[フラグ] の形で書きます");
         }
         let flags = parts.get(2).map(String::as_str).unwrap_or("");
         let all = flags.contains('g');
         let ci = flags.contains('i');
         for f in flags.chars() {
             if f != 'g' && f != 'i' {
-                bail!("unknown flag '{}' (only g and i)", f);
+                bail!("知らないフラグです: '{}'（g と i だけ使えます）", f);
             }
         }
         let pat = if ci { format!("(?i){}", parts[0]) } else { parts[0].clone() };
-        let re = Regex::new(&pat).map_err(|e| anyhow::anyhow!("bad regex: {}", e))?;
+        let re = Regex::new(&pat).map_err(|e| anyhow::anyhow!("正規表現が誤っています: {}", e))?;
         Ok(Plan::Subst { re, rep: parts[1].clone(), all })
     } else {
         if pattern.trim().is_empty() {
-            bail!("empty rename pattern");
+            bail!("改名のパターンが空です");
         }
         Ok(Plan::Template(pattern.to_string()))
     }

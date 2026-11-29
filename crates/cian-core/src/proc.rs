@@ -129,7 +129,7 @@ pub fn shell_filter(
 ) -> Result<Filtered> {
     use std::io::Write;
     let Some((program, pre)) = shell.split_first() else {
-        anyhow::bail!("no shell configured");
+        anyhow::bail!("シェルが設定されていません");
     };
     let mut cmd = quiet(program);
     cmd.args(pre);

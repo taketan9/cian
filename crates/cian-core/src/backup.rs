@@ -107,7 +107,7 @@ pub fn robocopy_args(item: &CopyItem, moving: bool, on_conflict: Conflict) -> Re
     let name = item
         .src
         .file_name()
-        .ok_or_else(|| anyhow!("{} has no name to copy", item.src.display()))?
+        .ok_or_else(|| anyhow!("{} の名前が取れません", item.src.display()))?
         .to_string_lossy()
         .into_owned();
 
@@ -124,7 +124,7 @@ pub fn robocopy_args(item: &CopyItem, moving: bool, on_conflict: Conflict) -> Re
         let parent = item
             .src
             .parent()
-            .ok_or_else(|| anyhow!("{} has no folder", item.src.display()))?;
+            .ok_or_else(|| anyhow!("{} の親ディレクトリがありません", item.src.display()))?;
         vec![
             trim_for_robocopy(parent),
             trim_for_robocopy(&item.dest_dir),
@@ -224,7 +224,7 @@ fn run_one(item: &CopyItem, moving: bool, on_conflict: Conflict) -> Result<()> {
 
 #[cfg(not(windows))]
 fn run_one(_item: &CopyItem, _moving: bool, _on_conflict: Conflict) -> Result<()> {
-    Err(anyhow!("backup mode is a Windows privilege"))
+    Err(anyhow!("バックアップ特権は Windows だけの権限です"))
 }
 
 /// The items a failed transfer would retry, from the sources and destination

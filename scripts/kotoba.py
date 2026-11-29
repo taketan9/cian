@@ -878,17 +878,17 @@ def polite_comments():
 # 出し、端末版も同じ文を出す。①は `tr()` と `self.message` だけを見ていたため、
 # `anyhow::bail!` で書いた文は一度も数えていなかった。
 #
-# **`cian-core` は英語のままでよい。** core は画面を持たない純ロジックで、
-# 「何が起きたかは core が知っていて、どう言うかは画面が決める」境目がそこに
-# ある（`cian_core::ops::Refused` がその形である）。ただし**増えてはいけない**
-# ので、いまの数を天井に書く。
+# **`cian-core` の断り文も日本語で書く。** 境目の話（何が起きたかは core が
+# 知っていて、どう言うかは画面が決める）は `cian_core::ops::Refused` が持って
+# おり、文字列で返すものは利用者がそのまま読む文である。正本は crmaine で、
+# あちらも例外の文を日本語で書く（指示「エンジンの断り文も crmaine に合わせる」）。
 #
 # `cian-core` 以外（エンジン・SFTP・pty・端末版）は、利用者が読む文なので
 # 日本語で書く。天井は 0 である。
 ENG_BAIL = re.compile(r'\b(?:anyhow::)?(?:bail!|anyhow!)\s*\(\s*"((?:[^"\\]|\\.)*)"')
 ENG_WORDS = re.compile(r"[A-Za-z]{3,}\s+[A-Za-z]{2,}")
 
-CORE_BAIL_CEILING = 29
+CORE_BAIL_CEILING = 0
 OTHER_BAIL_CEILING = 0
 
 
@@ -1124,7 +1124,7 @@ def main() -> int:
     print(f"\n  ⑨ エンジンが返す断り文     cian-core {len(core_bail)} 件"
           f"（天井 {CORE_BAIL_CEILING}）  それ以外 {len(other_bail)} 件"
           f"（天井 {OTHER_BAIL_CEILING}）")
-    print("     返事の error は状態行にそのまま出る。core は英語のままでよい")
+    print("     返事の error は状態行にそのまま出る。どの層でも日本語で書く")
     if other_bail:
         for rel, n, lit in other_bail:
             print(f"    {rel}:{n}")

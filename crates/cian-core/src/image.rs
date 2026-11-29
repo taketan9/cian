@@ -55,7 +55,7 @@ pub fn thumbnail_of(img: &image::DynamicImage, max_cols: u16, max_rows: u16) -> 
     let rgb = img.to_rgb8();
     let (sw, sh) = rgb.dimensions();
     if sw == 0 || sh == 0 {
-        anyhow::bail!("empty image");
+        anyhow::bail!("画像が空です");
     }
 
     let box_w = (max_cols.max(1)) as f64;

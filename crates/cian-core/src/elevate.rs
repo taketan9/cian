@@ -135,7 +135,7 @@ fn run_elevated(_script: &str) -> Result<()> {
     // Elevation here is a Windows/UAC concept. Elsewhere the answer is to run
     // the copy from a shell with the right permissions (sudo, etc.), which cian
     // deliberately does not do for the user.
-    Err(anyhow!("an administrator retry is only available on Windows"))
+    Err(anyhow!("管理者権限での再実行は Windows だけで使えます"))
 }
 
 #[cfg(test)]

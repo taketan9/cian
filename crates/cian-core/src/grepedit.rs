@@ -57,14 +57,14 @@ pub fn read_text(path: &Path) -> Result<TextFile> {
         anyhow::bail!("is a directory");
     }
     if meta.len() > MAX_BYTES {
-        anyhow::bail!("larger than {} MB", MAX_BYTES / (1024 * 1024));
+        anyhow::bail!("{} MB を超えています", MAX_BYTES / (1024 * 1024));
     }
     if crate::cloud::skip_meta(&meta) {
-        anyhow::bail!("not downloaded (cloud placeholder)");
+        anyhow::bail!("まだ手元にありません（クラウドの代替ファイルです）");
     }
     let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
     if bytes.iter().take(8000).any(|b| *b == 0) {
-        anyhow::bail!("looks binary");
+        anyhow::bail!("バイナリに見えます");
     }
     let (encoding, bom) = match () {
         _ if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) => (TextEncoding::Utf8, true),
@@ -77,7 +77,7 @@ pub fn read_text(path: &Path) -> Result<TextFile> {
             if bad {
                 let (_, _, sjis_bad) = encoding_rs::SHIFT_JIS.decode(&bytes);
                 if sjis_bad {
-                    anyhow::bail!("neither UTF-8 nor Shift_JIS");
+                    anyhow::bail!("UTF-8 でも Shift_JIS でもありません");
                 }
                 (TextEncoding::ShiftJis, false)
             } else {

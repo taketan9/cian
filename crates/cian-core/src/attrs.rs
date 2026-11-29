@@ -164,7 +164,7 @@ pub fn hash_file_watching(
     watch: &mut dyn FnMut(u64, u64),
 ) -> Result<Option<String>> {
     if let Some(what) = special(path) {
-        anyhow::bail!("not an ordinary file ({what:?}): {}", path.display());
+        anyhow::bail!("通常ファイルではありません（{what:?}）: {}", path.display());
     }
     let mut f = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
     // What the file says it holds. Only ever used to draw a bar, so a file
@@ -265,7 +265,7 @@ pub fn set_mode(path: &Path, spec: &str) -> Result<()> {
     let mode = u32::from_str_radix(spec, 8)
         .with_context(|| format!("not an octal mode: {:?} (try 644 or 755)", spec))?;
     if mode > 0o7777 {
-        anyhow::bail!("mode out of range: {:o}", mode);
+        anyhow::bail!("モードの値が範囲外です: {:o}", mode);
     }
     #[cfg(unix)]
     {
@@ -279,7 +279,7 @@ pub fn set_mode(path: &Path, spec: &str) -> Result<()> {
         // Windows has no mode bits; the closest thing is the read-only flag,
         // and silently reinterpreting 644 as "read-only" would be a lie.
         let _ = (mode, path);
-        anyhow::bail!("Windows has no mode bits — use `:readonly on|off` instead")
+        anyhow::bail!("Windows にモードビットはありません。代わりに `:readonly on|off` を使ってください")
     }
 }
 

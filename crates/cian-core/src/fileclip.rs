@@ -69,7 +69,7 @@ pub fn put_files(paths: &[PathBuf]) -> Result<()> {
         .stderr(Stdio::null())
         .status()?;
     if !status.success() {
-        anyhow::bail!("osascript exited with status {}", status);
+        anyhow::bail!("osascript が異常終了しました（終了コード {}）", status);
     }
     Ok(())
 }
@@ -140,7 +140,7 @@ pub fn put_files(paths: &[PathBuf]) -> Result<()> {
         s.write_all(uris.as_bytes())?;
     }
     if !child.wait()?.success() {
-        anyhow::bail!("xclip failed");
+        anyhow::bail!("xclip の実行に失敗しました");
     }
     Ok(())
 }
@@ -187,7 +187,7 @@ pub fn put_files(paths: &[PathBuf]) -> Result<()> {
         .stderr(Stdio::null())
         .status()?;
     if !status.success() {
-        anyhow::bail!("Set-Clipboard exited with status {}", status);
+        anyhow::bail!("Set-Clipboard が異常終了しました（終了コード {}）", status);
     }
     Ok(())
 }

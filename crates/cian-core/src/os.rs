@@ -70,7 +70,7 @@ pub fn open_with(path: &Path) -> Result<()> {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        anyhow::bail!("\u{201c}Open with\u{201d} is only available on Windows");
+        anyhow::bail!("「プログラムから開く」は Windows だけで使えます");
     }
 }
 
@@ -134,7 +134,7 @@ pub fn properties(path: &Path) -> Result<()> {
         // `-D warnings` で落ちる。**手元（macOS）では絶対に出ない**。
         // `#[allow]` を関数に貼ると他の未使用まで何も報告しないので、ここで捨てる。
         let _ = path;
-        anyhow::bail!("Properties is not available on this platform");
+        anyhow::bail!("プロパティはこの OS では使えません");
     }
 }
 
