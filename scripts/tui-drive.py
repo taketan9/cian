@@ -452,7 +452,7 @@ def check_pending_line(d, bad):
     t.send("J", 1.2)              # シェルへ
     t.send("clear", 1.0)          # 打つだけである。Enter は押さない
     pending = "clear" in t.text()
-    t.click(10, 3, 0.8)           # 一覧へ（鍵の名前に頼らない）
+    t.click(10, 3, 0.8)           # 一覧へ（キーの名前に頼らない）
     t.send("j", 0.4)
     t.send("j", 0.4)
     t.send(":", 0.5)
@@ -633,7 +633,7 @@ def check_denied(d, bad):
       ① **何かが出るか。** 何の表示もなく終わるのが一番わるい
       ② **理由が出るか。** ここで一度落ちた。`anyhow` の `Display` は
          いちばん外の文脈しか刷らないので、`rename A -> B` とだけ出て
-         `Permission denied` は鎖の中に残っていた。**二つのパスと、失敗した
+         `Permission denied` は原因の連なりの中に残っていた。**二つのパスと、失敗した
          という語が一つも無いメッセージ**は、成功の報告に読める
 
     `chmod 0o555` は Unix の話なので、Windows では別の形（ACL）になる。

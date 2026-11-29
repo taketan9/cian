@@ -49,19 +49,19 @@ ALIAS_OK = {
 
 
 def tui_commands() -> list[list[str]]:
-    """`run_command` の match の腕。各腕の名前を、書かれた順に。"""
+    """`run_command` の match の分岐。各分岐の名前を、書かれた順に。"""
     text = TUI.read_text(encoding="utf-8")
     start = text.index("match verb {")
-    # **文言ではなく「腕そのもの」で終わりを見つける。** 文言で探すと、
+    # **文言ではなく「分岐そのもの」で終わりを見つける。** 文言で探すと、
     # `other => self.message = Some(format!("unknown command` という1行に
     # 合わせていたので、そのメッセージを日本語でも言えるように直した日に、
  # この検査が例外で止まった。メッセージの書き方は変わる。
-    # 変わらないのは「`other =>` の腕がここで終わる」ことである。
+    # 変わらないのは「`other =>` の分岐がここで終わる」ことである。
     end = text.index("other =>", start)
     body = text[start:end]
     out = []
     for line in body.splitlines():
-        # 腕は12桁の字下げ。入れ子の match（`:readonly` の on/off など）は
+        # 分岐は12桁の字下げ。入れ子の match（`:readonly` の on/off など）は
         # もっと深いので、ここで落ちる。
         if not line.startswith(" " * 12) or line.startswith(" " * 13):
             continue
@@ -79,7 +79,7 @@ def viewer_verbs() -> list[list[str]]:
     """ビューアの `:` が答える語。
 
  端末版はこれらを**一覧の `:` からも**受ける（依頼221）ので、
-    「打てる名前」として数える。`commands.rs` の腕は `VIEWER_VERBS` を
+    「打てる名前」として数える。`commands.rs` の分岐は `VIEWER_VERBS` を
     見るガードで、名前が直接書いていないため、表のほうを読む。
     """
     text = VIEWER.read_text(encoding="utf-8")

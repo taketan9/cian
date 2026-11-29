@@ -256,7 +256,7 @@ def prepare(quiet=False) -> list[str]:
     if not ok:
         missing.append("ウィンドウ版の依存（ウィンドウ版の検査が走りません）")
 
-    # ③ AI の mock 設定：網も鍵も要らずに、AI の経路を端まで通せる
+    # ③ AI の mock 設定：ネットワークも SSH 鍵も要らずに、AI の経路を端まで通せる
     MOCK.mkdir(parents=True, exist_ok=True)
     (MOCK / "init.lua").write_text(
         'cian.ai {\n'

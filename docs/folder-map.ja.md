@@ -14,7 +14,7 @@
 | | 大きさの目安 | 作り直し方 |
 | --- | --- | --- |
 | `target/` | 10GB 近くまで育ちます | `cargo build`。**マイルストーンで `cargo clean` します**（コミットと push が済み、検査が全部通っているとき） |
-| `gui/node_modules/` | 500MB 台 | `npm install --prefix gui`（**網が要ります**） |
+| `gui/node_modules/` | 500MB 台 | `npm install --prefix gui`（**ネットワークが要ります**） |
 | `gui/vendor/` | 30MB 弱 | `node gui/vendor.js`（同上。エディタの実行時部分を削って置き直します） |
 | `vendor-font/` | 12MB | `release.yml` と同じ HackGen の zip から `vendor-font/cian.ttf` に置きます（同上） |
 | `vim/` | 25MB | `python3 scripts/fetch-vim.py`（同上。`node gui/pack.js` を手元で試すときだけ要ります） |
@@ -22,7 +22,7 @@
 | `__pycache__/` | 数MB | Python が勝手に作ります |
 | `.DS_Store` | — | macOS が勝手に作ります |
 
-**網が要るものは、網の無い日に消さないでください。** 消した瞬間は困りませんが、
+**ネットワークが要るものは、つながらない日に消さないでください。** 消した瞬間は困りませんが、
 組み立てようとした日に止まります。
 
 ## 消してはいけないもの

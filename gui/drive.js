@@ -629,7 +629,7 @@ async function main() {
     //
     // 普段の一巡では「訊くダイアログが開くか」しか見ていない（AI が設定されていない
     // ため）。`CIAN_CONFIG_DIR` に `auth_mode = "mock"` を書いた設定を渡すと、
-    // 網も鍵も要らずに**答えが返る側まで**測れる:
+    // ネットワークも SSH 鍵も要らずに**答えが返る側まで**測れる:
     //
     //   CIAN_CONFIG_DIR=<mock の設定> node gui/drive.js --ai
     //

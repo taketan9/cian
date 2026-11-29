@@ -55,17 +55,17 @@ def shapes_for(size):
     big = size >= 64
     small = size <= 24
 
-    # 太さと腕の長さ。小さいほど太く、短く。
+    # 太さと横棒の長さ。小さいほど太く、短くなる。
     t, arm = (12, 40) if big else ((15, 38) if not small else (18, 40))
     r = 2 if big else 0
     lo = 26 if not small else 22
     hi = 128 - lo
 
     out = [
-        # 「：上の腕と、その左端から下りる縦
+        # 「：上の横棒と、その左端から下りる縦
         (lo, lo, arm, t, r, INK, 1.0),
         (lo, lo, t, arm, r, INK, 1.0),
-        # 」：右の縦と、その下端から左へ伸びる腕
+        # 」：右の縦と、その下端から左へ伸びる横棒
         (hi - t, hi - arm, t, arm, r, INK, 1.0),
         (hi - arm, hi - t, arm, t, r, INK, 1.0),
     ]

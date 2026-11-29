@@ -59,7 +59,7 @@ def inline(text: str) -> list[str]:
 # 下の `absent_by_design` が確かめる。** 理由だけ書いて逃がすと、綴りを
 # 間違えたパスが永久に通る。
 #
-# 鍵はパス、値はなぜ手元に無いかである。
+# キーはパス、値はなぜ手元に無いかである。
 ABSENT_BY_DESIGN = {
     "vim/": "同梱する vim。`python3 scripts/fetch-vim.py` が落とす",
     "dist/": "`node gui/pack.js --out dist` が作る",

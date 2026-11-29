@@ -53,7 +53,7 @@ OPENS = re.compile(r"(fs::read_to_string\(|fs::read\(|File::open\()")
 
 # 上限が無くてよいものである。**理由を書く。** 書けないものは天井の側に残す。
 #
-# 鍵は「ファイル:関数名」である。行番号にしないのは、1行足すたびに一覧が
+# キーは「ファイル:関数名」である。行番号にしないのは、1行足すたびに一覧が
 # 誤った記述になるためである。
 WAIT_OK = {
     # 利用者がその場にいて、終わるまで待つのが仕事のものである。
@@ -144,7 +144,7 @@ def files() -> list[Path]:
 
 def main() -> int:
     show = "--list" in sys.argv
-    waits: list[tuple[str, str, str]] = []   # (鍵, 場所, 行)
+    waits: list[tuple[str, str, str]] = []   # (キー, 場所, 行)
     opens: list[tuple[str, str, str]] = []
     allowed_waits = 0
     scanned = 0

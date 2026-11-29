@@ -611,7 +611,7 @@ impl App {
             // `:s` は置換の入力欄、`:g` は一致した行を消す、`:v` は一致した行
             // だけ残す。ビューアの中では `s/…/…/` `g/…/d` の形でも打てる。
             "s" if matches!(self.popup, Popup::Viewer { .. }) => self.start_replace_bar(),
-            // 二つに分ける。一つの腕に並べると「同じ機能の別名」になり、
+            // 二つに分ける。一つの分岐に並べると「同じ機能の別名」になり、
             // 実際は逆のことをする二つなので、機械にも人にも誤った表示になる。
             "g" if matches!(self.popup, Popup::Viewer { .. }) => self.viewer_line_filter(rest, false),
             "v" if matches!(self.popup, Popup::Viewer { .. }) => self.viewer_line_filter(rest, true),

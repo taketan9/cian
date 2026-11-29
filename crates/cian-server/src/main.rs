@@ -257,7 +257,7 @@ struct Session {
     /// remote path, and where the copy is. Same shape and same reason as the
     /// archive member below.
     remote_member: Option<(cian_scp::Target, String, std::path::PathBuf)>,
-    /// 比べるために落とした複製を覚える。鍵は `一時ファイル → (どのサーバ, 向こうのパス)`。
+    /// 比べるために落とした複製を覚える。キーは `一時ファイル → (どのサーバ, 向こうのパス)`。
     ///
     /// 保存はここを見て上げ直し、閉じたときにここを見て消す。**表にしてあるのは
     /// 左右の2つが同時に在りうるから**で、単体で開いたときの `remote_member` とは
@@ -4088,7 +4088,7 @@ impl Session {
             // **正は `init.lua` ひとつ。** 画面はそれを読んで並べ、保存も
  // そこへ書く。設定ファイルを増やせば
             // 「どちらが勝つか」が生まれ、cian で最頻のバグ（設定を直したのに
-            // 効かない）に新しい水源を足すことになる。
+            // 効かない）に新しい発生源を足すことになる。
             //
             // 項目の表は `cian_lua::settings_schema`：`Options` と1対1で
             // あることを検査が見ているので、設定を足した日に取り残されない。
@@ -4362,7 +4362,7 @@ impl Session {
             // `cian.ssh{…}` は `init.lua` にも `ssh.lua` にも書ける。cian は
             // 後者を前者の直後に**同じ設定として**読む。だから設定画面が
             // いつも `init.lua` へ書くと、`ssh.lua` を使っている人に**二つ目の
-            // 水源**ができる。規則は「いま有効なブロックがある方に書く」。
+            // 発生源**ができる。規則は「いま有効なブロックがある方に書く」。
             "settings_hosts_read" => {
                 let (path, _, bad, rows) = cian_lua::settings_ssh::read_hosts();
                 let write_to = cian_lua::settings_ssh::write_target();

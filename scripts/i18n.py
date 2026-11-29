@@ -209,12 +209,12 @@ def tui_japanese_only():
             if not JA.search(v):
                 continue
             n = text[: m.start()].count("\n")
-            # **`Lang::Ja =>` の腕は相方を持っている。** 同じ `match` の中に
-            # `Lang::En =>` の腕があり、註が長いと3行では届かない。腕そのもの
+            # **`Lang::Ja =>` の分岐は相方を持っている。** 同じ `match` の中に
+            # `Lang::En =>` の分岐があり、註が長いと3行では届かない。分岐そのもの
             # が「これは日本語側です」と言っているので、それを信じる。
             if "Lang::Ja" in lines[n] or "Lang::En" in lines[n]:
                 continue
-            # ±6 行である。`if lang == Lang::Ja { … } else { … }` の腕は註を挟むと
+            # ±6 行である。`if lang == Lang::Ja { … } else { … }` の分岐は註を挟むと
             # 4〜5 行離れる（`ConfirmElevate` と空ファイルの案内がそれ）。
             # 広げすぎると本物を隠すので、実際に離れていた距離に合わせる。
             near = "\n".join(lines[max(0, n - 6) : n + 7])

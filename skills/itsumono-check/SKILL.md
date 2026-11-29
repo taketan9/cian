@@ -34,7 +34,7 @@ cargo clippy --workspace --all-targets -- -D warnings   # CI と同じ基準
 pkill -f "$PWD/gui/node_modules/[e]lectron"; sleep 1   # この作業ツリーの前のものだけ落とす
 node gui/drive.js                                       # ウィンドウ版を動かす（例外 0 件だけが基準）
 
-# AI のコマンド生成だけは、答えが返る側まで別走行で見る（網も鍵も要らない）
+# AI のコマンド生成だけは、答えが返る側まで別走行で見る（ネットワークも SSH 鍵も要らない）
 mkdir -p ~/.cache/cian-mock && printf 'cian.ai {\n  endpoint = "https://example.invalid/llmaoai",\n  model = "gpt-5-mini",\n  auth_mode = "mock",\n  python = "python3",\n}\n' > ~/.cache/cian-mock/init.lua
 CIAN_CONFIG_DIR=~/.cache/cian-mock node gui/drive.js --ai
 ```
@@ -82,7 +82,7 @@ python3 -m venv ~/.cache/cian-tui-env && ~/.cache/cian-tui-env/bin/pip install p
 
 **日本語でしか出ないものが、ここで4つ出た**（ポップアップのボタンが切れる・
 シェルのタブが隣に飛ぶ・右上の角が消える・案内文が色を持たない）。英語は
-字数と桁数が同じなので、字で測った箱がたまたま合っていた。`cargo test` も
+字数と桁数が同じなので、字で測った枠がたまたま合っていた。`cargo test` も
 目視も通っていた。**桁の話は、桁のある場所でしか出ない。**
 
 ## ② 冗長・死にロジック

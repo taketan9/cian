@@ -509,7 +509,7 @@ function draw(which) {
     // **リモートペインの `cwd` は、繋ぐ前に立っていたローカルのディレクトリを指す。**
     // それをここに出していたので、ウィンドウ版でいちばん読まれる行だけがローカルを指し、
     // 行と下の状態行はサーバを指していた。同じペインが2つの場所を名乗り、
-    // 上に出ていたほうが間違っていた。コピーの確認シートは同じ罠で既に
+    // 上に出ていたほうが間違っていた。コピーの確認シートは同じ原因で既に
     // 直してある（下の `dest.remote_path`）が、パンくずは直っていなかった。
     const where = pane.remote
         ? `${pane.remote}:${pane.remote_path ?? ''}`
@@ -918,7 +918,7 @@ const prog = { hidden: false, stalledAt: 0 };
 /// **桁で測る、UTF-16 の単位ではなく。** 端末版の `truncate_middle` は
 /// 「全角は2つぶん」で予算を切っていて、こちらは `text.length` で切っていた
 /// ── **同じパスを二つの前端が違う長さに詰めていた**（日本語のフォルダ名が
-/// あるとウィンドウ版は倍近く残し、箱からはみ出す）。`scripts/widths.py`。
+/// あるとウィンドウ版は倍近く残し、枠からはみ出す）。`scripts/widths.py`。
 function truncateMiddle(text, max = 68) {
     if (cellWidth(text) <= max) return text;
     const keep = max - 1;
@@ -3664,7 +3664,7 @@ document.addEventListener('keydown', (e) => {
         else if (mode === 'cmd') walkCmdHistory(-1);
         else return;
     }
-    // Tab は `:` の行だけである。絞り込みと検索の箱では、Tab は今までどおり外へ出る。
+    // Tab は `:` の行だけである。絞り込みと検索の欄では、Tab は今までどおり外へ出る。
     else if (k === 'Tab' && mode === 'cmd') completeCmdLine();
     else return;
     e.preventDefault();
@@ -4173,7 +4173,7 @@ document.addEventListener('keydown', (e) => {
 /// 設定画面である。**正は `init.lua` ひとつ**。ここで
 /// 直すのは、その `init.lua` そのものだ。別の設定ファイルを増やせば「どちらが
 /// 勝つか」が生まれ、cian で最頻のバグ（設定を直したのに効かない）に新しい
-/// 水源を足すことになる。
+/// 発生源を足すことになる。
 ///
 /// 作りは crmaine の設定画面（`~/workspace/crmaine/gui/settings.js`）と同じにする。
 /// 守るのは次の8つである:
@@ -5630,7 +5630,7 @@ function applyDock() {
     if (viewerDock) el.work.dataset.dock = viewerDock;
     else delete el.work.dataset.dock;
     markFocus();
-    // `automaticLayout` は自分の箱を監視しているが、親が替わった直後の1枚は
+    // `automaticLayout` は自分の枠を監視しているが、親が替わった直後の1枚は
     // 古い寸法で描かれる。一度だけ、こちらから言う。
     if (viewer.ed) viewer.ed.layout();
     if (pair.ed) pair.ed.layout();
@@ -8551,7 +8551,7 @@ function noteVimMode(e, ed = viewer.ed) {
     if (!model || !e) return;
     const now = model.getAlternativeVersionId();
     const inserting = e.mode === 'insert' || e.mode === 'replace';
-    // 挿入に入るたびに見る。`resetVimGlobalState_` で箱が作り直されたときも、
+    // 挿入に入るたびに見る。`resetVimGlobalState_` で枠が作り直されたときも、
     // 次の挿入で掛け直る（`neutraliseIgnoreCount` の註）。
     if (inserting) neutraliseIgnoreCount();
     if (inserting && !vimInsert) {
@@ -10473,7 +10473,7 @@ function cellWidth(s) {
 
 /// `cellWidth` で `cells` 桁ちょうどにする。
 ///
-/// **切るのも桁で。** 全角の途中で切ると1桁足りない箱になるので、入らない
+/// **切るのも桁で。** 全角の途中で切ると1桁足りない枠になるので、入らない
 /// ときは1桁ぶんの空白で埋めて幅を合わせる。
 function padCells(s, cells) {
     let out = '';

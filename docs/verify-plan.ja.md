@@ -88,7 +88,7 @@ python3 scripts/verify.py
 | `gui/drive.js` | 本物のキーとクリック（Electron） | ウィンドウ版の画面と操作 |
 | `gui/drive.js --commands` | 同上。パレットのコマンドを一つずつ | 押す手段が無いコマンド |
 | `gui/drive.js --values` | 同上。設定の値 | 設定が画面に戻らないところ |
-| `gui/drive.js --ai` | mock の AI（網も鍵も使いません） | 説明からコマンドを生成する経路 |
+| `gui/drive.js --ai` | mock の AI（ネットワークも SSH 鍵も使いません） | 説明からコマンドを生成する経路 |
 | `gui/drive.js --ai-real` | **本物のモデル。** Claude CLI か Ollama | 答えが返り、プロンプトに載るまで |
 | `~/workspace/edge-vm` の仮想環境 | **本物の Windows 11** | Windows でしか出ないもの（起動そのものを含みます） |
 
