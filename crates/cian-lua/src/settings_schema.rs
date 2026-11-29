@@ -654,7 +654,10 @@ mod tests {
             std::fs::write(&doc, &want).expect("書けません");
             return;
         }
-        let got = std::fs::read_to_string(&doc).unwrap_or_default();
+        // **改行で比べない。** Windows の checkout は `core.autocrlf` で CRLF に
+        // なるため、字が同じでも 1 文字ずつ違う形で読める。CI の Windows が
+        // ここで落ちた。
+        let got = std::fs::read_to_string(&doc).unwrap_or_default().replace("\r\n", "\n");
         assert_eq!(
             got, want,
             "docs/config-reference.ja.md が古いです。\
