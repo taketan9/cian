@@ -72,7 +72,7 @@ function topFiles(platform) {
     ];
     if (win) {
         // **同梱版は読む順が違う。** `START.ja.txt` が「cian.exe を叩く」の
-        // 一枚で、`GUI.txt` は Electron を自分で用意する道（前面だけの zip）
+        // 一枚で、`GUI.txt` は Electron を自分で用意する方法（前面だけの zip）
         // の説明である。両方入れておくと、社内で Electron を共用したくなった日に
         // 読むものが手元にある。
         rows.push(['packaging/windows/START.ja.txt', 'START.ja.txt']);
@@ -157,7 +157,7 @@ function engineFile(platform) {
 /// 渡されたエンジンが**本当にそこに在るか**、組み立てを始める前に見る。
 ///
 /// **順番の話である。** コピーするのは `layApp`、つまり出力先をまるごと消したあとである。
-/// 道が1文字違うと「前のビルドは消えた、新しいものは出来ていない」で終わる。
+/// パスが1文字違うと「前のビルドは消えた、新しいものは出来ていない」で終わる。
 /// Electron の在り処はここで見ているが、エンジンは見ていなかった。
 ///
 /// 出す言葉は `state.toml` のときと同じ作法にする。**解決した絶対パスを見せ、
@@ -171,20 +171,20 @@ function checkEngine(platform) {
     console.error(`NG: エンジンが見つかりません: ${at}`);
     // **在るものを言う。** 落とした
     // ものが `cian-server-win-x64.exe.zip` のままで、`.exe` はまだ中に居た。
-    // 「無い」とだけ言われた人は道を疑うが、答えは「隣に在る」だった。
+    // 「無い」とだけ言われた人はパスを疑うが、答えは「隣に在る」だった。
     // 機械が知っていることを報告しないのがいちばん高くつく。
     if (fs.existsSync(`${at}.zip`)) {
         console.error(`  ${path.basename(at)}.zip は在ります。まだ展開していませんか`);
         console.error('  展開してできた .exe を渡してください。');
         process.exit(1);
     }
-    console.error('  --engine に渡した道を確かめてください。よくある原因:');
+    console.error('  --engine に渡したパスを確かめてください。よくある原因:');
     // 日本語 Windows ＋ OneDrive では、エクスプローラが「デスクトップ」と
     // 見せていても実体が `Desktop` のことがある（desktop.ini が表示名を
     // 差し替える）。アドレスバーからコピーしたパスは、その表示名のほうだ。
     console.error('  ・エクスプローラの表示名と実体名が違う（デスクトップ / Desktop）');
     console.error('  ・OneDrive の「オンラインのみ」で、実体がまだ降りていない');
-    console.error('  ・zip の中の道をそのまま渡している（先に展開してください）');
+    console.error('  ・zip の中のパスをそのまま渡している（先に展開してください）');
     console.error('  手元へ一度コピーしてから、相対の名前で渡すのがいちばん確かです。');
     process.exit(1);
 }
@@ -199,7 +199,7 @@ function layApp(appDir, platform) {
         // 一つだけなので、リリースの資材をそのまま渡せるようにする。
         // 落としたものは `cian-server-win-x64.exe` という名前で、素直に写すと
         // 「エンジンが無い」で組み立てが止まる。ビルドしないで済ませたい人
-        // （エンジンは焼くのに Rust が要る）、いちばん通るのがこの道である。
+        // （エンジンは焼くのに Rust が要る）、いちばん通るのがこの経路である。
         const want = platform === 'win32' ? 'cian-server.exe' : 'cian-server';
         const to = path.join(appDir, want);
         fs.copyFileSync(engine, to);
@@ -474,8 +474,8 @@ function main() {
     const target = path.join(out, NAME);
     const appOnly = has('app-only');
 
-    // **消す前に確かめる。両方の道で。** `--app-only` も `resources/app` を
-    // まるごと消してから写すので、道が違えば同じことが起きる。
+    // **消す前に確かめる。両方の経路で。** `--app-only` も `resources/app` を
+    // まるごと消してから写すので、パスが違えば同じことが起きる。
     checkEngine(platform);
 
     console.log(`cian ${version} を ${platform} 向けに組み立てます → ${target}`);

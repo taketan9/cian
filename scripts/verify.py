@@ -49,7 +49,7 @@ LOGS = Path.home() / ".cache" / "cian-verify"
 
 # ── 機械による検査（②で走らせる。引数は要らない）────────────────────
 GATES = {
-    "audit.py": "死にコード・重複・名前の割れ（辿り着けない道を含みます）",
+    "audit.py": "死にコード・重複・名前の割れ（辿り着けない項目を含みます）",
     "claudemd.py": "CLAUDE.md が名乗る検査が実在するか",
     "configcover.py": "init.lua の設定を、窓版がいくつ読んでいるか",
     "deadline.py": "上限の無い待ちが増えていないか",
@@ -326,7 +326,7 @@ def plan() -> list[tuple[str, list[Step]]]:
              ["node", "gui/drive.js", "--commands"], timeout=900),
         Step("窓版 値", "設定の値が画面に戻ってくるか",
              ["node", "gui/drive.js", "--values"], timeout=900),
-        # 裏に回した仕事は、返事ではなく知らせで返る。ハンドラが無ければ
+        # 裏に回した仕事は、返事ではなく通知で返る。ハンドラが無ければ
         # パネルが空のまま開くので、窓の側でも一度通す。
         Step("窓版 チェックサム", "裏の仕事から結果がパネルに表示されるまで",
              ["node", "gui/drive.js", "--hash"], timeout=900),

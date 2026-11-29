@@ -50,7 +50,7 @@ WAIVED = {
     # 数字の0詰め。文字幅ではなく桁揃えの話で、どちらも半角。
     "const one = (x, y) => Math.round(x + (y - x) * t).toString(16).padStart(2, '0');",
     "const p = (n) => String(n).padStart(2, '0');",
-    # 詰めている中身が**作りからして半角**のものである。日本語が入る道が無い。
+    # 詰めている中身が**作りからして半角**のものである。日本語が入ることが無い。
     'format!("{:<10}: {}", "state", state),',            # 見出しは英字の即値
     'format!("{:<10}: {}", "remembered", remembered),',
     'format!("{:<10}: {}", "query", cfg.query_cmd().unwrap_or_else(|| dash.clone())),',

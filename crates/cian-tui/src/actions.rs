@@ -6,7 +6,7 @@
 //! lib.rs as an `impl App` block.
 use super::*;
 
-/// 通常ファイルでないものを読もうとしたときの知らせである。
+/// 通常ファイルでないものを読もうとしたときのメッセージである。
 ///
 /// **「ありません」と言ってはいけない。** 名前付きパイプも `/dev/zero` も
 /// 実在していて、読むと返らないだけである（所見 S5・S6）。
@@ -30,7 +30,7 @@ pub(crate) fn special_reason(lang: Lang, path: &Path, what: cian_core::attrs::Sp
     format!("{} {}", path.display(), what)
 }
 
-/// クリップボードが使えなかったときの知らせである。3か所から呼ぶ。
+/// クリップボードが使えなかったときのメッセージである。3か所から呼ぶ。
 ///
 /// **同じ失敗を同じ言葉で言うため**に1つにした。各所にコピーすると、片方だけ
 /// 直して言葉が割れる。
@@ -42,7 +42,7 @@ fn clipboard_failed(lang: Lang, why: &str) -> String {
     }
 }
 
-/// ショートカットを開けなかったときの知らせである。
+/// ショートカットを開けなかったときのメッセージである。
 fn shortcut_failed(lang: Lang, why: &str) -> String {
     if lang == Lang::Ja {
         format!("ショートカットを開けません: {why}")
@@ -51,7 +51,7 @@ fn shortcut_failed(lang: Lang, why: &str) -> String {
     }
 }
 
-/// コピーできなかったときの知らせである。
+/// コピーできなかったときのメッセージである。
 fn copy_failed(lang: Lang, why: &str) -> String {
     if lang == Lang::Ja {
         format!("コピーできません: {why}")
@@ -1439,8 +1439,8 @@ impl App {
             self.message = Some(tr(self.lang, "select a file (or a folder) in each pane to compare", "比較するには各ペインでファイル（またはディレクトリ）を選んでください").into());
             return;
         };
- // **サーバのものは落としてから比べる**。道をそのまま
-        // 読んでいたころは、サーバの中の道が手元に無く「開けません」で終わって
+ // **サーバのものは落としてから比べる**。パスをそのまま
+        // 読んでいたころは、サーバの中のパスが手元に無く「開けません」で終わって
         // いた。落として比べ、閉じたら消す。読むだけなので書き戻しは無い。
         if self.remote_targets.iter().any(|t| t.is_some()) && self.start_remote_diff(&a, &b) {
             return;
@@ -1457,7 +1457,7 @@ impl App {
         self.open_diff_paths(&a.path, &b.path, &a.name, &b.name);
     }
 
-    /// 2つの道の差分を開く。`open_diff` の後半で、**落としてきた複製でも同じ**
+    /// 2つのパスの差分を開く。`open_diff` の後半で、**落としてきた複製でも同じ**
     /// ── 見せる名前だけは元のものを渡す（一時ファイルの名前は人に意味が無い）。
     pub(crate) fn open_diff_paths(
         &mut self,
@@ -1466,7 +1466,7 @@ impl App {
         lname: &str,
         rname: &str,
     ) {
-        /// 見せる名前と、実際に読む道である。落としてきた複製では二つが食い違う。
+        /// 見せる名前と、実際に読むパスである。落としてきた複製では二つが食い違う。
         struct Named {
             path: std::path::PathBuf,
             name: String,

@@ -365,7 +365,7 @@ fn mend_wide_leftovers(f: &mut Frame, whole: bool) {
             // 「長い名前のファイル」の字が割れた）。
             //
             // 行ごとなら、その順番が存在しない。ratatui は左から送り、全角は
-            // 1つ送ったら2桁目を飛ばすので、片割れに空白が乗る道が無い。
+            // 1つ送ったら2桁目を飛ばすので、片割れに空白が乗ることが無い。
             // **値段は行1本ぶん。** `j` を1回押して塗り直すのは2行で、
             // 細い回線の向こうでも払える。画面ぜんぶを毎回送る案は、
             // **cian をサーバ相手に使う**以上とれない。
@@ -5002,7 +5002,7 @@ fn draw_simple_dialog(
             (format!(" {} ", title), body, foot.to_string())
         }
         Popup::Notice { lines } => {
-            let title = tr(lang, " notice ", " お知らせ ").to_string();
+            let title = tr(lang, " message ", " メッセージ ").to_string();
             let foot = tr(lang, " y = copy   Enter / Esc = close ", " y = コピー   Enter / Esc = 閉じる ");
             (title, lines.clone(), foot.to_string())
         }
@@ -5434,7 +5434,7 @@ fn draw_simple_dialog(
     // 高さは上で `wrap_input`（どこででも折る）で数え、描くほうは ratatui の
     // `Wrap`（空白でしか折らない）に任せていた。**二つが食い違う**ので、
     // 空白の無い長い一語を測る。300 文字の名前を付けたときの
-    // `touch /長い/パス/xxxxx…`：は、どこにも折れずに消えた。お知らせに
+    // `touch /長い/パス/xxxxx…`：は、どこにも折れずに消えた。メッセージに
     // 出るのは `touch` の4文字だけで、断られた理由も対象も見えない
  // （意地の悪い名前の全件検査で出た）。
     //
@@ -5442,7 +5442,7 @@ fn draw_simple_dialog(
     // **入力欄は除く。** あちらは `caret_lines` が自分で折っていて、
     // 下の `splice(1..2, …)` が「本文の2行目が欄」であることに頼っている。
     // ここで先に折ると行がずれ、欄が別の行に化ける（実際に、長い問いかけの
-    // 検査が2本落ちた）。直したい穴はお知らせのほうにある。
+    // 検査が2本落ちた）。直したい穴はメッセージのほうにある。
     let body: Vec<String> = if matches!(popup, Popup::TextInput { .. }) {
         body
     } else {

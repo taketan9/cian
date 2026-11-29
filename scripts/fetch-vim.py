@@ -93,7 +93,7 @@ RUNTIME_FILES = [
 
 
 def wanted(rel: str) -> bool:
-    """zip の中の `vim/vim92/…` という道のうち、残すもの。"""
+    """zip の中の `vim/vim92/…` というパスのうち、残すもの。"""
     parts = rel.split("/")
     # `vim/<版>/…` の形以外は捨てる（zip の根に置かれた install.exe など）
     if len(parts) < 3 or parts[0] != "vim":

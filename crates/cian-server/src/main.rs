@@ -257,7 +257,7 @@ struct Session {
     /// remote path, and where the copy is. Same shape and same reason as the
     /// archive member below.
     remote_member: Option<(cian_scp::Target, String, std::path::PathBuf)>,
-    /// 比べるために落とした複製を覚える。鍵は `一時ファイル → (どのサーバ, 向こうの道)`。
+    /// 比べるために落とした複製を覚える。鍵は `一時ファイル → (どのサーバ, 向こうのパス)`。
     ///
     /// 保存はここを見て上げ直し、閉じたときにここを見て消す。**表にしてあるのは
     /// 左右の2つが同時に在りうるから**で、単体で開いたときの `remote_member` とは
@@ -451,12 +451,12 @@ impl Session {
     /// files themselves.
     ///
     /// **比べる二つは、どちらも手元のものとして読んでいる。** サーバに繋いだ
-    /// ペインの道はサーバの中の道で、手元には無い。読もうとして
+    /// ペインのパスはサーバの中のパスで、手元には無い。読もうとして
  /// `stat /opt/…` が赤く出るだけだった。
-    /// 落としてから比べる道はまだ無いので、**何をすればいいかを言って断る**。
-    /// 比べる側のファイルを、手元の道にして返す。
+    /// 落としてから比べる方法はまだ無いので、**何をすればいいかを言って断る**。
+    /// 比べる側のファイルを、手元のパスにして返す。
     ///
-    /// サーバのペインなら**一時ファイルへ落として**その道を返し、どこから来たかを
+    /// サーバのペインなら**一時ファイルへ落として**そのパスを返し、どこから来たかを
     /// `fetched` に覚える（保存は上げ直し、閉じたら消す）。`ok` が立っていない
     /// うちは、大きいものを通知なしに落とさない。先に訊くために `needs_ok` を返す。
     fn here_or_fetched(&mut self, which: &str, ok: bool, ceiling: Option<u64>)
@@ -673,7 +673,7 @@ impl Session {
     ///
     /// 書き込みはいまの行の後ろに足すので、打ちかけの字が残っていればその後ろに
     /// 繋がる。`clear` と打ったまま「右クリック ▸ SSH接続」を選ぶと
-    /// `clearssh user@host` が走る。**コマンドを打ち込む道は全部ここを通す。** 貼り付けと生の
+    /// `clearssh user@host` が走る。**コマンドを打ち込む経路は全部ここを通す。** 貼り付けと生の
     /// バイト（`shellinput`）は通さない。あれは行を置き換える話ではない。
     fn write_command(&mut self, line: &str) -> anyhow::Result<()> {
         let Some(sh) = self.shell_now() else {
@@ -1748,7 +1748,7 @@ impl Session {
                 //
                 // ここは1件ずつ `rename_in_place` を呼んでいて、`a → b` の
                 // 時点で `b` がまだ在るので断られる。断らずに上書きすると
-                // `b` が消える。ただし一括では巡回を解く道が
+                // `b` が消える。ただし一括では巡回を解く手順が
                 // 要る。端末版は前から二段でやっていて、窓版だけ素朴な繰り返し
  // だった。`ops::rename_batch` に出して両方から呼ぶ。
                 let mut by_dir: std::collections::BTreeMap<std::path::PathBuf, Vec<(String, String)>> =
@@ -4194,7 +4194,7 @@ impl Session {
             //
             // シェルへ送る一行に名前を付けたものである（`Ctrl+Shift+Enter` / `:snip`）。
             // **同梱の見本に一行も無い。** マニュアルは名前を挙げているのに
-            // 書き方を知る道が無かったので、この画面がその穴を埋める側になる。
+            // 書き方を知る手段が無かったので、この画面がその穴を埋める側になる。
             //
             // 分割ファイルは無いので、置き場は `init.lua` である。
             "settings_snips_read" => {
@@ -5543,7 +5543,7 @@ impl Session {
                 } else {
                     cian_core::inspect::End::Head
                 };
-                // 先頭だけ読む道でも、**開くところで止まる。** 名前付き
+                // 先頭だけ読む経路でも、**開くところで止まる。** 名前付き
                 // パイプでは `File::open` が書く側を待つ（所見 S12）。
                 if let Some(what) = cian_core::attrs::special(&path) {
                     return Err(special_refusal(&path, what));
@@ -6298,7 +6298,7 @@ fn main() -> anyhow::Result<()> {
         match serde_json::from_str::<Request>(&line) {
             Ok(req) => {
                 // **固まりは、返らない1件として現れる。** 所要時間をここで
-                // 測るのは、要求を処理する道がここ1本しかないためである。
+                // 測るのは、要求を処理する経路がここ1本しかないためである。
                 let at = std::time::Instant::now();
                 let done = session.handle(&req);
                 session.note_slow(&req.method, at.elapsed().as_millis());

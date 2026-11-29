@@ -33,7 +33,7 @@
 | --- | --- |
 | 入口 | 端末版は `Shift+J`、Electron 版も `Shift+J`（`gui/renderer.js` の `openShell()`） |
 | 中心 | 疑似端末は `crates/cian-pty`。端末版の持ち主は `crates/cian-tui/src/panes.rs` の `active_session()`、エンジンの持ち主は `crates/cian-server/src/shell.rs` |
-| コマンドの打ち込み | 端末版は `run_in_shell()`、エンジンは `write_command()`。**打ち込む道は必ずこの2つを通してください** |
+| コマンドの打ち込み | 端末版は `run_in_shell()`、エンジンは `write_command()`。**打ち込む経路は必ずこの2つを通してください** |
 | 守り | コマンドを打ち込む前に、プロンプトの入力途中の文字を消します（`cian_core::shellwhere::line_clear()`）。消す操作はシェルによって違うため、判定を1か所に集めています |
 | 生のバイト列 | 貼り付けと `Ctrl+C` は `shellinput` を使い、入力途中の文字を消しません。行を置き換える操作ではないためです |
 | テスト | `the_line_is_cleared_with_what_that_shell_understands`、`the_far_shell_wins_over_the_one_cian_started`、`scripts/tui-drive.py` の ⑨ |

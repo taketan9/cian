@@ -54,8 +54,8 @@ def tui_commands() -> list[list[str]]:
     start = text.index("match verb {")
     # **文言ではなく「腕そのもの」で終わりを見つける。** 文言で探すと、
     # `other => self.message = Some(format!("unknown command` という1行に
-    # 合わせていたので、その知らせを日本語でも言えるように直した日に、
- # この検査が例外で止まった。知らせの書き方は変わる。
+    # 合わせていたので、そのメッセージを日本語でも言えるように直した日に、
+ # この検査が例外で止まった。メッセージの書き方は変わる。
     # 変わらないのは「`other =>` の腕がここで終わる」ことである。
     end = text.index("other =>", start)
     body = text[start:end]

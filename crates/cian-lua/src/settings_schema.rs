@@ -339,7 +339,7 @@ pub fn fields() -> &'static [Field] {
             category_en: "Notifications",
             category_ja: "通知",
             label_en: "Tell me when a long job finishes",
-            label_ja: "時間のかかる処理が終わったら知らせる",
+            label_ja: "時間のかかる処理が終わったら通知する",
             help_en: "a bell and a desktop notification, when cian is not the window in front",
             help_ja: "ベルとデスクトップ通知です。cian が前面に無いときに鳴ります",
         },

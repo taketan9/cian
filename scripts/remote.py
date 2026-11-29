@@ -153,8 +153,8 @@ class Engine:
             raise SystemExit("先に `cargo build -p cian-server` を")
         env = dict(os.environ)
         if config_dir:
-            # `init.lua` の道は本物と同じもの（`CIAN_CONFIG_DIR`）。設定から
-            # 引いた接続を確かめるのに、設定を読まない道を作ってはいけない。
+            # `init.lua` のパスは本物と同じもの（`CIAN_CONFIG_DIR`）。設定から
+            # 引いた接続を確かめるのに、設定を読まない経路を作ってはいけない。
             env["CIAN_CONFIG_DIR"] = config_dir
         self.p = subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   text=True, bufsize=1, cwd=HERE, env=env)
@@ -202,7 +202,7 @@ class Engine:
                 self.replies[d["id"]] = d.get("ok")
 
     def wait_event(self, name, secs=30.0):
-        """`name` の知らせを待つ。貯まっている分を先に見る。"""
+        """`name` の通知を待つ。貯まっている分を先に見る。"""
         for d in list(self.events):
             if d.get("event") == name:
                 self.events.remove(d)
@@ -221,11 +221,11 @@ class Engine:
         return None
 
     def connect(self, **params):
-        """接続は裏で進む（所見 S4）。知らせを待ってから取り込む。
+        """接続は裏で進む（所見 S4）。通知を待ってから取り込む。
 
         **エンジンは要求を1本ずつ処理する。** 握手を要求の処理の中でやると、
         応答しない相手に当たったとき窓全体が 20 秒止まる。要求は操作番号を
-        すぐ返し、繋がったら `connected` の知らせが来て、`connectdone` が
+        すぐ返し、繋がったら `connected` の通知が来て、`connectdone` が
         ペインに入れる。窓も同じ順で呼ぶ。
         """
         pane = params.get("pane", "left")
@@ -234,7 +234,7 @@ class Engine:
             return started
         ev = self.wait_event("connected")
         if ev is None:
-            raise RuntimeError("connect: 接続の知らせが来ません")
+            raise RuntimeError("connect: 接続の通知が来ません")
         if ev.get("need_password") or ev.get("error"):
             return ev
         return self.call("connectdone", pane=pane, op=started["op"])
@@ -292,7 +292,7 @@ def main():
     server = Server(home)
     server.start()
 
-    # `init.lua` から引いた接続：窓の `:remote` が使う道である。手で打つ形
+    # `init.lua` から引いた接続：窓の `:remote` が使う経路である。手で打つ形
     # （`host=`/`key=` をそのまま渡す）だけを通していたので、**設定に鍵を書いた
     # ユーザ**という一番普通の形が一度も走っていなかった。
     who = os.environ.get("USER") or os.environ.get("LOGNAME")
@@ -371,7 +371,7 @@ def main():
         check("`/` には無い", any(x.get("parent") for x in v["pane"]["entries"]), False)
         e.call("remotelist", pane="right", path=root)
 
-        print("設定に書いた鍵で入る（窓の :remote の道）")
+        print("設定に書いた鍵で入る（窓の :remote の経路）")
         hosts = e.call("sshhosts")["hosts"]
         users = hosts[0]["users"]
         check("鍵のユーザは「入る物がある」", [u["stored"] for u in users], [True, True, False])
@@ -519,11 +519,11 @@ def main():
         # kept this run red for a command that no longer exists.
 
         print("サーバのファイルを落として比べる")
- # **落としてから比べる**。道をそのまま `read_text` に
-        # 渡していたころは、サーバの中の道が手元に無く `stat /opt/…` が赤く
+ # **落としてから比べる**。パスをそのまま `read_text` に
+        # 渡していたころは、サーバの中のパスが手元に無く `stat /opt/…` が赤く
         # 出るだけだった。いまは一時ファイルへ落とし、閉じたら消す。
         #
-        # **手元のサーバでは道が両方に在る**ので、「落とさなくても読めてしまう」
+        # **手元のサーバではパスが両方に在る**ので、「落とさなくても読めてしまう」
         # ── だから中身ではなく、**落とした複製が在るか**で見る。
         lv = e.call("list", pane="left", path=local)
         lrows = [x["name"] for x in (lv.get("pane") or lv)["entries"]]
@@ -560,7 +560,7 @@ def main():
  # 落とした CSV が残っていた（「2つは同一です」で終わった
         # ときに誰も消していなかった）。
         # **別のファイルで比べ直す。** 同じものだと同じ名前で落ち直すので、
-        # 道を見ても消えたかどうか分からない。
+        # パスを見ても消えたかどうか分からない。
         open(os.path.join(root, "two.txt"), "w").write("two\n")
         v = e.call("remotelist", pane="right", path=root)
         rrows = [x["name"] for x in (v.get("pane") or v)["entries"]]

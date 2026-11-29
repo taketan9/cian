@@ -26,7 +26,7 @@ Electron 版の画面は全体が応答しなくなる。待ちに上限を持�
 
 **4 が無いと、このツールは何もしない実装に合格を出す。** 要求をすぐ返す
 だけなら 1 は必ず通るためである。`background` を書いた項目は、計算している間に
-別の要求へ答えるかと、終わりの知らせの中身（`want_row`）まで見る。
+別の要求へ答えるかと、完了の通知の中身（`want_row`）まで見る。
 """
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ def engine() -> Path:
 class Engine:
     """エンジンを1つ立てて、要求を1件ずつ流す。
 
-    **返事以外の行も取っておく。** 進捗や終わりの知らせは要求の返事とは
+    **返事以外の行も取っておく。** 進捗や完了の通知は要求の返事とは
     別の行で届くので、裏に回した仕事（チェックサムなど）は「返事が速いこと」
     だけでは確かめられない。何もせずに返しても同じ速さになるためである。
     """
@@ -160,10 +160,10 @@ class Engine:
             self.events.append(obj)
 
     def wait_event(self, name: str, deadline: float, pred=None):
-        """`name` の知らせが届くまで待つ。返り値は (経過, 知らせ or None)。
+        """`name` の通知が届くまで待つ。返り値は (経過, 通知 or None)。
 
-        `pred` を渡した場合は、それに当たる知らせだけを待つ。進捗の
-        知らせは何度も来るので、「バイトが動いた」のように**中身で選ぶ**
+        `pred` を渡した場合は、それに当たる通知だけを待つ。進捗の
+        通知は何度も来るので、「バイトが動いた」のように**中身で選ぶ**
         必要があるためである（最初の1件は 0 バイトである）。
         """
         want = pred or (lambda _: True)
@@ -290,7 +290,7 @@ def cases(d: Path, port: int) -> list[dict]:
         {"name": "fifo-peek", "what": "名前付きパイプの先頭だけ読む",
          "method": "peek", "params": {"arg": "-n 5"}, "cursor_on": "fifo.txt",
          "wrong": WRONG_GONE},
-        # 窓が絵を描くために、ファイルを丸ごと読む道である。大きさの上限はある
+        # 窓が絵を描くために、ファイルを丸ごと読む経路である。大きさの上限はある
         # が、**名前付きパイプの大きさは 0 と答える**。
         {"name": "fifo-bytes", "what": "名前付きパイプを丸ごと読む",
          "method": "bytes", "params": {"pane": "left"}, "cursor_on": "fifo.txt",
@@ -339,7 +339,7 @@ def cases(d: Path, port: int) -> list[dict]:
  # **裏に回した。**握手の上限は 20 秒
         # （`cian-scp` の `HANDSHAKE`）で、それ自体は変わらない。変えたのは
         # 「その 20 秒のあいだ窓が止まるかどうか」である。要求はすぐ返り、
-        # 結果は `connected` の知らせで届く。
+        # 結果は `connected` の通知で届く。
         {"name": "sftp-dead", "what": "応答しない相手へ SFTP で接続",
          "method": "connect", "background": "connected", "job": 40.0,
          "want_error": r"did not answer within 20s",
@@ -361,7 +361,7 @@ def in_the_background(eng: Engine, c: dict, reply: dict) -> tuple[str, str, list
     1. **仕事として受け付けたか。** 返事に操作番号（`op`）があること
     2. **計算している間、エンジンが他の要求に答えるか。** 窓が止まらない
        という主張そのものである。1秒で切る
-    3. **本当に計算されたか。** 終わりの知らせが届き、行の中身が
+    3. **本当に計算されたか。** 完了の通知が届き、行の中身が
        `want_row` に当たること
 
     **3 が無いと、この検査は何もしない実装に ok を返す。** 要求をすぐ
@@ -381,7 +381,7 @@ def in_the_background(eng: Engine, c: dict, reply: dict) -> tuple[str, str, list
         ]
     # ③ 本当に計算されたか。
     #
-    # **終わるまで待たない道もある。** 2GB の sha256 は debug ビルドで
+    # **終わるまで待たない測り方もある。** 2GB の sha256 は debug ビルドで
     # 100 秒を超え、待ち切りの秒数は機械の速さで変わる。そこを基準に
     # すると、遅い機械で落ちる検査になる。重いものは「進んでいること」と
     # 「止められること」で測る。どちらも、何もしない実装では通らない。
@@ -389,14 +389,14 @@ def in_the_background(eng: Engine, c: dict, reply: dict) -> tuple[str, str, list
         return stopped_halfway(eng, c, int(ok["op"]), busy)
     job, ev = eng.wait_event(c["background"], c.get("job", DEADLINE * 2))
     if ev is None:
-        return "✗", f"{job:.0f} 秒待っても終わりの知らせが来ません", [
-            f"{c['name']}: 裏に回した仕事が終わりを知らせません"
+        return "✗", f"{job:.0f} 秒待っても完了の通知が来ません", [
+            f"{c['name']}: 裏に回した仕事が完了を通知しません"
         ]
     if c.get("want_error"):
         got = str(ev.get("error") or "")
         if not re.search(c["want_error"], got):
             return "✗", f"理由が期待と違います: {got[:40]}", [
-                f"{c['name']}: 知らせの理由が「{got[:60]}」です（{c['want_error']} を期待）"
+                f"{c['name']}: 通知の理由が「{got[:60]}」です（{c['want_error']} を期待）"
             ]
         return "✓", f"裏で {job:.1f} 秒かけて断りました: {got[:40]}", []
     rows = ev.get("rows") or []
@@ -416,11 +416,11 @@ def stopped_halfway(eng: Engine, c: dict, op: int, busy: float) -> tuple[str, st
 
     見るのは3つである。**どれも「番号だけ返して何もしない」実装では通らない。**
 
-    1. 進捗の知らせにバイトが乗ること（本当に読んでいること）
-    2. `:queue` にその番号が「実行中」で出ること（止める道があること）
-    3. `cancel` のあと、終わりの知らせが `cancelled` で届くこと
+    1. 進捗の通知にバイトが乗ること（本当に読んでいること）
+    2. `:queue` にその番号が「実行中」で出ること（止める手段があること）
+    3. `cancel` のあと、完了の通知が `cancelled` で届くこと
     """
-    # **バイトが動いた知らせを待つ。** 最初の1件は 0 バイト（進捗バーに全体の
+    # **バイトが動いた通知を待つ。** 最初の1件は 0 バイト（進捗バーに全体の
     # 大きさを渡すためのもの）なので、それで合格にすると「読み始めてすぐ
     # 止まった」を見逃す。
     _, prog = eng.wait_event("progress", DEADLINE, lambda e: (e.get("bytes") or 0) > 0)
@@ -433,19 +433,19 @@ def stopped_halfway(eng: Engine, c: dict, op: int, busy: float) -> tuple[str, st
     mine = [j for j in jobs if j.get("op") == op]
     if not mine or mine[0].get("state") != "running":
         return "✗", f":queue に出ていません（{jobs}）", [
-            f"{c['name']}: 実行中の仕事が :queue に出ません（止める道がありません）"
+            f"{c['name']}: 実行中の仕事が :queue に出ません（止める手段がありません）"
         ]
     _, stop = eng.ask("cancel", {"op": op})
     if not ((stop or {}).get("ok") or {}).get("stopping"):
         return "✗", "止められません", [f"{c['name']}: cancel が効きません"]
     took, ev = eng.wait_event(c["background"], 15.0)
     if ev is None:
-        return "✗", "止めたあと、終わりの知らせが来ません", [
-            f"{c['name']}: 中止しても終わりを知らせません"
+        return "✗", "止めたあと、完了の通知が来ません", [
+            f"{c['name']}: 中止しても完了を通知しません"
         ]
     if not ev.get("cancelled"):
         return "✗", "中止したのに、中止と言いません", [
-            f"{c['name']}: 中止の知らせが cancelled を立てていません"
+            f"{c['name']}: 中止の通知が cancelled を立てていません"
         ]
     return "✓", (f"裏で {prog['bytes'] // (1024 * 1024)}MB 読んだところで中止（"
                  f"{took:.2f} 秒で返事・計算中の一覧は {busy:.2f} 秒）"), []

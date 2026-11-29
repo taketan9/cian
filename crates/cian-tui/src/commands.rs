@@ -931,7 +931,7 @@ impl App {
             self.message = Some(tr(self.lang, "nothing selected", "選択されていません").into());
             return;
         };
-        // **先頭だけ読む道でも、開くところで止まる。** 名前付きパイプは
+        // **先頭だけ読む経路でも、開くところで止まる。** 名前付きパイプは
         // `File::open` が書く側を待ち、`/dev/zero` には終わりがない
  // （所見 S12）。閲覧と同じ理由で、同じ言い方で断る。
         if let Some(what) = cian_core::attrs::special(&path) {

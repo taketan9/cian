@@ -86,7 +86,7 @@ python3 scripts/verify.py
 | `scripts/inject.py` | 名前付きパイプ・応答しないポート・2GB の疎ファイル・大量の項目 | 要求の処理に時間の上限が無いところ |
 | `scripts/remote.py` | 自分専用に立てた SFTP サーバー | リモートペインの接続・転送・表示するパス |
 | `gui/drive.js` | 本物のキーとクリック（Electron） | 窓版の画面と操作 |
-| `gui/drive.js --commands` | 同上。パレットのコマンドを一つずつ | 押す道が無いコマンド |
+| `gui/drive.js --commands` | 同上。パレットのコマンドを一つずつ | 押す手段が無いコマンド |
 | `gui/drive.js --values` | 同上。設定の値 | 設定が画面に戻らないところ |
 | `gui/drive.js --ai` | mock の AI（網も鍵も使いません） | 説明からコマンドを生成する経路 |
 | `gui/drive.js --ai-real` | **本物のモデル。** Claude CLI か Ollama | 答えが返り、プロンプトに載るまで |

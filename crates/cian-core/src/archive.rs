@@ -289,7 +289,7 @@ fn extract_tar(
         //
         // **行き先が外へ出るリンクは作らない。** 作ること自体は書き込みでは
         // ないが、同じ書庫の後ろのエントリがそのリンクを**通って**外へ書ける
-        // （`File::create` はリンクを辿る）。`safe_join` が道について守って
+        // （`File::create` はリンクを辿る）。`safe_join` がパスについて守って
         // いるのと同じ線を、行き先にも引く。
         let kind = e.header().entry_type();
         if kind.is_symlink() || kind.is_hard_link() {
@@ -312,7 +312,7 @@ fn extract_tar(
                     continue;
                 }
             }
-            // 同じ名前のものが先に在ると `symlink` は失敗する（tar は同じ道を
+            // 同じ名前のものが先に在ると `symlink` は失敗する（tar は同じパスを
             // 二度持てる）。作り直すほうが、通知なしに元のままより分かりやすい。
             let _ = fs::remove_file(&target);
             let made = if kind.is_symlink() {
@@ -325,7 +325,7 @@ fn extract_tar(
                 Ok(()) => report.ok += 1,
                 // **できなかったことを言う。** Windows の symlink は既定では
                 // 作れない（開発者モードか管理者が要る）ので、ここは実際に
-                // 通る道だ。空のファイルを置いて何も報告しないのがいちばん悪い。
+                // 通る経路である。空のファイルを置いて何も報告しないのがいちばん悪い。
                 Err(why) => report.note_error(format!("{}: リンクを作れません（{}）", name, why)),
             }
             continue;

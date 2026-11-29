@@ -9,7 +9,7 @@ use ratatui::layout::{Position, Rect};
 ///
 /// `anyhow::Error`'s `Display` prints only the outermost context. So
 /// `rename_in_place`, which wraps the OS error in `rename {src} -> {dest}`,
-/// reached the 「お知らせ」 dialog as `rename /長い/パス/a.txt -> /長い/パス/a.txtx`
+/// reached the 「メッセージ」 dialog as `rename /長い/パス/a.txt -> /長い/パス/a.txtx`
 /// and nothing else. **Two paths and no verb of failure** — it reads like a
 /// report that the rename happened. The reason (`Permission denied`) was in
 /// the chain the whole time and never left it. Found, driving

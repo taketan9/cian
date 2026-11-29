@@ -568,14 +568,14 @@ def check_columns(d, bad):
 
 
 def notice_body(t):
-    """お知らせ（`Popup::Notice`）の**本文の行**。出ていなければ None。
+    """メッセージ（`Popup::Notice`）の**本文の行**。出ていなければ None。
 
-    枠の上端（題に「お知らせ」/「Notice」）から、ボタンの行までのあいだ。
+    枠の上端（題に「メッセージ」/「Notice」）から、ボタンの行までのあいだ。
     枠の縦線を落として中身だけ返す。画面ぜんぶを対象にすると、後ろの
     ペインの見出しが答えを混ぜる。
     """
     lines = t.text().splitlines()
-    top = next((i for i, l in enumerate(lines) if "お知らせ" in l or " Notice " in l), None)
+    top = next((i for i, l in enumerate(lines) if "メッセージ" in l or " Notice " in l), None)
     if top is None:
         return None
     out = []
@@ -634,14 +634,14 @@ def check_denied(d, bad):
       ② **理由が出るか。** ここで一度落ちた。`anyhow` の `Display` は
          いちばん外の文脈しか刷らないので、`rename A -> B` とだけ出て
          `Permission denied` は鎖の中に残っていた。**二つのパスと、失敗した
-         という語が一つも無い知らせ**は、成功の報告に読める
+         という語が一つも無いメッセージ**は、成功の報告に読める
 
     `chmod 0o555` は Unix の話なので、Windows では別の形（ACL）になる。
-    ここで見ているのは**知らせ方**で、権限の仕組みではない。
+    ここで見ているのは**伝え方**で、権限の仕組みではない。
     """
     # **作業用ディレクトリの名前に `denied` と書かない。** 最初そう名づけて、その名が
     # ペインの見出しに出るので、`t.text()` に "denied" が常にあった。
-    # 知らせから理由を落として走らせても ✓ のままだった。**検査が何も報告しない**の
+    # メッセージから理由を落として走らせても ✓ のままだった。**検査が何も報告しない**の
     # いつもの形で、変異テストがそれを捕まえた。
     tmp = tempfile.mkdtemp(prefix="cian-tui-readonly-")
     os.makedirs(os.path.join(tmp, "from"))
@@ -657,19 +657,19 @@ def check_denied(d, bad):
                            (["Esc", "r", "x", "Enter"], "リネーム")]:
             for k in keys:
                 t.send(k, 0.45)
-            # **知らせの中だけを読む。** 画面ぜんぶを見ると、後ろのペインに
+            # **メッセージの中だけを読む。** 画面ぜんぶを見ると、後ろのペインに
             # 出ているパスや見出しが答えを混ぜる（上の註）。
             box = notice_body(t)
             said = box is not None
             why = bool(box) and any(
                 w in "\n".join(box) for w in ("denied", "Permission", "権限", "許可")
             )
-            print(f"⑦ 断られた時    : {what:<12} 知らせが出る {'✓' if said else '✗'}"
+            print(f"⑦ 断られた時    : {what:<12} メッセージが出る {'✓' if said else '✗'}"
                   f"   理由が読める {'✓' if why else '✗'}")
             if not said:
                 bad.append(f"{what}が断られても、画面に何も出ない")
             elif not why:
-                bad.append(f"{what}が断られた知らせに、理由（Permission denied）が無い")
+                bad.append(f"{what}が断られたメッセージに、理由（Permission denied）が無い")
             t.send("Esc", 0.5)
     finally:
         os.chmod(os.path.join(tmp, "from"), 0o755)

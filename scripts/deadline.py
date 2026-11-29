@@ -18,9 +18,10 @@
    `cian_core::proc::output_within` を通るものだけである。素の `.output()`
    `.status()` `.wait()` `.wait_with_output()` は、相手が返らなければ
    永久に待つ
-2. **利用者が名前を言ったものを、読む前に種類で断っているか。** 名前付き
-   パイプは `File::open` が書く側を待ち、デバイスには読み終わりがない。
-   断りは `cian_core::attrs::special` を通る
+2. **ファイルを開く前に、種類を確かめているか。** 名前付きパイプは
+   `File::open` が書く側を待ち、デバイスには読み終わりがない。どちらも
+   読み出しが返らないため、開く前に `cian_core::attrs::special` で種類を
+   確かめ、通常ファイルでなければ断る
 
 ## 数の決まり
 
@@ -46,7 +47,8 @@ CRATES = ROOT / "crates"
 # ここに出てくるものは**すべて上限がない**。
 WAITS = re.compile(r"\.(output|status|wait|wait_with_output)\(\)")
 
-# 読む前に種類を見てほしいところ：利用者が名前を言ったものを開く道である。
+# ファイルを開く呼び出しである。名前付きパイプは書く側を待ち、デバイスには
+# 読み終わりがないため、開く前に `attrs::special` で種類を確かめる必要がある。
 OPENS = re.compile(r"(fs::read_to_string\(|fs::read\(|File::open\()")
 
 # 上限が無くてよいものである。**理由を書く。** 書けないものは天井の側に残す。
@@ -178,7 +180,7 @@ def main() -> int:
             print(f"    {where}")
             print(f"      {line}")
         print()
-        print("  ② 読む道")
+        print("  ② ファイルを開いている箇所")
         for _, where, line in opens:
             print(f"    {where}")
             print(f"      {line}")
@@ -191,11 +193,11 @@ def main() -> int:
         bad.append(f"待つところが {len(waits) + allowed_waits} 件しか見つかりません"
                    f"（{LEAST_WAITS} 件以上のはず）。探し方が壊れています")
     if len(opens) < LEAST_OPENS:
-        bad.append(f"読む道が {len(opens)} 件しか見つかりません（{LEAST_OPENS} 件以上のはず）")
+        bad.append(f"読み込みが {len(opens)} 件しか見つかりません（{LEAST_OPENS} 件以上のはず）")
     if len(waits) > WAIT_CEILING:
         bad.append(f"上限の無い待ちが {len(waits)} 件に増えました（天井 {WAIT_CEILING}）")
     if len(opens) > OPEN_CEILING:
-        bad.append(f"読む道が {len(opens)} 件に増えました（天井 {OPEN_CEILING}）")
+        bad.append(f"読み込みが {len(opens)} 件に増えました（天井 {OPEN_CEILING}）")
 
     print("=" * 72)
     if bad:
@@ -204,7 +206,7 @@ def main() -> int:
         print()
         print("  上限を入れてから天井を下げてください。`--list` で場所が出ます")
         return 1
-    print("  天井の中です。触った道から少しずつ上限を入れて、天井も一緒に下げること")
+    print("  天井の中です。触った箇所から少しずつ上限を入れて、天井も一緒に下げること")
     return 0
 
 

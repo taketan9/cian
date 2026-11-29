@@ -941,7 +941,7 @@ function truncateMiddle(text, max = 68) {
 }
 
 /// 進捗の窓を畳む。**`prog` は状態、`el.prog` が窓**で、状態だけ畳んでも窓は
-/// 残る。転送の終わりがそれで、「100%」のまま画面に居座っていた。畳む道を
+/// 残る。転送の終わりがそれで、「100%」のまま画面に居座っていた。畳む手段を
 /// 1つにして、`drawProg()` の呼び忘れが起きないようにする。
 function hideProg() {
     prog.hidden = true;
@@ -2382,7 +2382,7 @@ const TOGGLES = {
                     switches.notify = !switches.notify;
                     drawMenu();
                     say(switches.notify
-                        ? tr(`task-done notification on. anything longer than ${Math.round(notifyAfterMs / 1000)}s`, `完了通知 ON。${Math.round(notifyAfterMs / 1000)} 秒より長い処理が終わったら知らせます`)
+                        ? tr(`task-done notification on. anything longer than ${Math.round(notifyAfterMs / 1000)}s`, `完了通知 ON。${Math.round(notifyAfterMs / 1000)} 秒より長い処理が終わったら通知します`)
                         : tr('task-done notification off', '完了通知 OFF'));
                 },
             },
@@ -2506,7 +2506,7 @@ function viewerRows() {
     v.push({ label: tr("Open in my editor", '外部エディタで開く'), value: ':edit', run: cmdEditExternal });
     v.push({ label: tr("Text encoding\u2026", '文字コードを指定…'), value: ':enc', run: () => cmdEncoding() });
     // `?` はキーの取り合いになりうる。vim の後方検索、IME、配列である。
-    // **鍵の取り合いにならない道**を一本、メニューに置く。
+    // **鍵の取り合いにならない経路**を一本、メニューに置く。
 
     v.push({ label: tr("Who changed each line", '各行の最終変更者'), value: ':blame', run: cmdBlame });
     // cian-tui's row here is `mermaid 図をブラウザで開く`; the window draws the
@@ -2529,12 +2529,12 @@ function viewerRows() {
     // 「? を押したのに違うものが出た」としか思えない。
     v.push({ label: tr("Keys in here", 'ここのキー一覧'), value: '?', run: viewerHelp });
     v.push({ label: tr("The whole manual", 'cian のキー一覧（全体）'), value: ':help', run: openHelp });
-    // **`:key` に、ここから届く道が無かった。**
+    // **`:key` に、ここから届く経路が無かった。**
     //
     // あれは押されたキーを全部飲み込む。それが目的なので正しい。だが
     // Enter も飲み込むので、**echo を点けてからファイルを開くことはできない**。
     // そしてエディタの中では `:` は vim のもので、cian のコマンド行ではない。
-    // つまり「エディタでこのキーが効かない」を調べる道が、エディタの中には
+    // つまり「エディタでこのキーが効かない」を調べる手段が、エディタの中には
     // 一本も無かった。ファイルを開いてから、ここで点ける。
     v.push({ label: tr("Watch the keys", 'キーを見る'), value: ':key', run: toggleKeyEcho });
     return v;
@@ -2687,7 +2687,7 @@ function contextRows() {
                 ? { label: tr("Stop session log  \u25cf", 'セッションログ停止  ●'), value: ':sessionlog', run: cmdShellLog }
                 : { label: tr("Start session log", 'セッションログ開始'), value: ':sessionlog', run: cmdShellLog },
             { label: tr("Text encoding", '文字コード'), value: 'e', run: () => cmdEncoding() },
-            // 同じ理由である。シェルでも `:` は文字なので、ここが唯一の道である。
+            // 同じ理由である。シェルでも `:` は文字なので、ここが唯一の経路である。
             { label: tr("Watch the keys", 'キーを見る'), value: ':key', run: toggleKeyEcho },
         ]));
         v.push(group(tr('Window ▸', 'ウィンドウ ▸'), () => [
@@ -4191,7 +4191,7 @@ document.addEventListener('keydown', (e) => {
 ///     「1件設定済み」と出る
 const settings = {
     on: false,
-    /// 保存が断られた理由である。**シートの中に残す。** 状態行は次の知らせで流れ、
+    /// 保存が断られた理由である。**シートの中に残す。** 状態行は次のメッセージで流れ、
     /// 設定の保存は「押したはずなのに効いていない」がいちばん起きる場所だ。
     failed: null,
     /// エンジンが渡した項目の表。
@@ -4362,7 +4362,7 @@ function drawSettings() {
             input = `<input type="text" data-k="${esc(f.name)}" value="${esc(v)}" `
                 + `placeholder="${esc(f.default[L])}" autocomplete="off" spellcheck="false">`;
         }
-        // **書いてあるものは、消せる。** 「（既定）」を落とした代わりの道である。
+        // **書いてあるものは、消せる。** 「（既定）」を落とした代わりの手段である。
         // 依頼は「更新・登録・削除」で、削除を落としてはいけない。
         const drop = isSet(f)
             ? `<button class="sdrop" data-drop="${esc(f.name)}" `
@@ -4519,7 +4519,7 @@ function drawSettings() {
     // ── スニペット ────────────────────────────────────────────────
     //
     // シェルへ送る一行に名前を付けたものである。**同梱の見本に一行も無い**ので、
-    // 書き方を知る道がここになる。だから欄の脇に例を置く。
+    // 書き方を知る手段がここになる。だから欄の脇に例を置く。
     const snipRow = (s, i) => {
         const t2 = settings.touchedSnips;
         const key = s.name || `__new${i}`;
@@ -4723,7 +4723,7 @@ function drawSettingsFoot() {
         const f = (w || '').split(/[\\/]/).pop() || 'init.lua';
         if (!where.includes(f)) { where.push(f); }
     }
-    // **保存が断られたら、シートの中に残す。** 状態行は次の知らせで流れるし、
+    // **保存が断られたら、シートの中に残す。** 状態行は次のメッセージで流れるし、
     // 設定の保存は「押したはずなのに効いていない」がいちばん起きる場所である。
     // 書けないディレクトリに保存したとき、画面の下は「書きます」と
  // 未来形のままだった。変更は消えずに残っているので、
@@ -4797,7 +4797,7 @@ async function saveSettings() {
     const snips = [...settings.touchedSnips].map(([name, row]) => ({ name, row }));
     if (!set.length && !ai.length && !hosts.length && !keys.length && !snips.length) { return; }
     // `ask` は断られると null を返し、理由を状態行に出す。その理由をシートにも
-    // 残すため、直前の知らせを拾う。
+    // 残すため、直前のメッセージを拾う。
     const refused = () => {
         settings.failed = status.msg || tr('refused', '断られました');
         drawSettingsFoot();
@@ -5601,7 +5601,7 @@ function setViewerOn(on, dock = null) {
     viewer.on = on;
     // **嵌める先は開いた瞬間に決まる。** 端末版の Enter と同じである（mouse.rs:950
     // 「Enter reads it *here*: the same viewer, docked in the pane whose
-    // listing it replaces」）。あとから決め直す道は作らない: どこに嵌まって
+    // listing it replaces」）。あとから決め直す手段は作らない: どこに嵌まって
     // いるかを二度書くと、片方だけ古くなる。
     viewerDock = on ? dock : null;
     // A diagram parked in the editor belongs to the file that was open. Left
@@ -5844,7 +5844,7 @@ function armJJ() {
     });
 }
 
-/// 挿入モードから出る。Esc が出るのと同じ道である。
+/// 挿入モードから出る。Esc が出るのと同じ経路である。
 ///
 /// **`viewer.vim` は編集器ではなくアダプタである。** `initVimMode` が返すのは
 /// monaco-vim の CodeMirror 互換のラッパー（`handleKeyDown`・`state`・`editor`）で、
@@ -6368,7 +6368,7 @@ function setStyle(i, remember = true) {
 ///
 /// ふつうのエディタで vim を立てたときにだけ登録していたので、起動して
 /// いきなり `=` で並べると、並べた側の vim には `:w` も `cit` も無かった
-/// （並べた画面に vim を付けたときに気づいた）。どちらの道から
+/// （並べた画面に vim を付けたときに気づいた）。どちらの経路から
 /// 先に来ても、ここを通る。
 let vimGrammarArmed = false;
 function armVimGrammar() {
@@ -7335,7 +7335,7 @@ async function cmdMkdir(spec) {
 ///
 /// **名前なし: 選んでいるもの（マーク、無ければカーソル）の日時をいまにする。**
 /// **名前あり: そのファイルを作る。** 後者だけでは、選択に新しい日時を
-/// 打つ道が無い。
+/// 打つ手段が無い。
 /// `:mirror` — 反対のペインが同じ動きをする。
 ///
 /// 入り切りだけがここの仕事であり、**追随はエンジンが行う**（両方のペインを
@@ -8671,7 +8671,7 @@ function innerBlock(cm, head, motionArgs, vim) {
 /// xml-fold（`findMatchingTag` / `findEnclosingTag`）に任せていて、Monaco の上
 /// にはそれが無い。無いと長さ0の範囲が返り、`cit` は「カーソルの位置で挿入に
 /// 入る」だけになる。**中身が消えず、打った字がそこに入る。**
-/// 動画を撮っていて見つかった。`ci{` や `ci"` は別の道で
+/// 動画を撮っていて見つかった。`ci{` や `ci"` は別の経路で
 /// 探しているので効いていて、仕組みが無いのではなく、ここだけ空だった。
 ///
 /// 探し方は vim と同じである。**探すのはカーソルを含む、いちばん内側の要素である。** 開きタグの
@@ -8996,7 +8996,7 @@ function openPalette() {
     // **使うときだけ生えてくる。** `cian.ai{}` を書いていない機械では、一覧の
     // 先頭に AI が並んでいた。いちばんよく開く窓の、いちばん上に、その機械では
  // 何もできないものが。打てば今までどおり「未設定です」と
-    // 答えるので、道は塞いでいない。`hidden` は `:ai` の引数に畳んだ古い名前である。
+    // 答えるので、経路は塞いでいない。`hidden` は `:ai` の引数に畳んだ古い名前である。
     const rows = commands()
         .filter((c) => !c.hidden && !(c.needsAi && !cfg.ai))
         .map((c) => ({ label: `:${c.name}`, sub: c.about, cmd: c }));
@@ -12291,7 +12291,7 @@ document.addEventListener('mouseup', () => {
 /// 端末の画面は桁で区切った升目なので、`selection.toString()` は見たままを
 /// 返す。長い1行は画面の桁で切られ、改行が挿し込まれ、短い行は右端まで
 /// 空白で埋まっている。測ると、600 字の1行が `[149,149,149,149,4]` の
-/// 5つに割れて戻った。字は1つも失われていないが、拾った道や
+/// 5つに割れて戻った。字は1つも失われていないが、拾った経路や
 /// SQL を他所へ貼ると切れた形で届く。「コピーすると文字がロストする」の
 /// 正体はこれだった。
 ///
@@ -12504,7 +12504,7 @@ document.addEventListener('keydown', (e) => {
     // 端末が持つ「止めろ」はこれひとつ。
     //
     // 端末の流れ制御（XOFF/XON）の `Ctrl+Q` は、ここで止めるので届かない。
-    // `Ctrl+S` を送って画面を止める道がそもそも無い（下で同時入力に使って
+    // `Ctrl+S` を送って画面を止める手段がそもそも無い（下で同時入力に使って
     // いる）ので、対になる `Ctrl+Q` も要らない。
     if (e.key === 'q' && mod(e) && !e.shiftKey) {
         e.stopPropagation();

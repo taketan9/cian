@@ -146,7 +146,7 @@ impl App {
                     tr(
                         self.lang,
                         "task-done notification ON. a bell and a toast when a long job finishes",
-                        "完了通知 ON。時間のかかる処理が終わったら知らせます",
+                        "完了通知 ON。時間のかかる処理が終わったら通知します",
                     )
                     .into()
                 } else {

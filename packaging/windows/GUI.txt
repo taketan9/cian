@@ -26,7 +26,7 @@ cian — ウィンドウ版（Electron） Windows x64
        tar -xf cian-src-win.zip -C C:\cian
      でも構いません（`tar` は落としてきた印を中のファイルへ引き継ぎません）。
      前面一式は展開した中の gui\ です。この読み物は、そこから
-     run.bat で起動する道のものです。cian.exe を作って配る道は
+     run.bat で起動する方法のものです。cian.exe を作って配る方法は
      SRC.ja.txt を見てください。
 
      **「印があるとエンジンがメッセージを出さずに起動しない」と、ここには長いあいだ
@@ -42,7 +42,7 @@ cian — ウィンドウ版（Electron） Windows x64
   作ります**。中身を速くしても消えません（run.bat は最後の1行で `start` して
   すぐ終わるので、既にいちばん短い形です）。
 
-  止めるなら、run.bat を通らない道を1本作ります。**electron.exe への
+  止めるなら、run.bat を通らない経路を1本作ります。**electron.exe への
   ショートカット**です。Electron 本体は窓のアプリなので、コンソールを一度も
   持ちません。
 

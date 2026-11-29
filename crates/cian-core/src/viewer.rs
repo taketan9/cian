@@ -300,7 +300,7 @@ pub fn view_file(path: &Path) -> Result<View> {
             total_bytes,
             truncated,
             encoding: TextEncoding::Utf8,
-            // 16進は**生のバイトをそのまま書き戻す**道なので、この値は読まれない。
+            // 16進は**生のバイトをそのまま書き戻す**経路なので、この値は読まれない。
             bom: false, eol, trailing_eol: false, bytes: buf,
         });
     }
@@ -428,7 +428,7 @@ fn hex_dump(bytes: &[u8]) -> Vec<String> {
 mod tests {
     use super::*;
 
-    /// 素直な `format!` の版。**速い道が、遅い道と1字でも違ってはいけない。**
+    /// 素直な `format!` の版。**速い組み立てが、遅いものと1字でも違ってはいけない。**
     /// 位置の桁・空白の数・8バイト目の余分な空白・左詰めの 49 桁・ascii 欄は
     /// どれも画面の桁に出る。比べる相手を別の書き方で持っておく。
     /// 同じ関数で測り直す検査は、その関数自身の誤りに ok を返し続ける。

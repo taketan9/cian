@@ -3683,7 +3683,7 @@ fn load_saved_theme() -> Option<String> {
 ///
 /// **書けなかったら言う。** 何も表示しないと、「選んだのに次の起動で戻る」が
 /// 起きたときに、書けていないのか読めていないのかが分からない
-/// 返すのは知らせの一行で、呼ぶ側が状態行に混ぜる。
+/// 返すのはメッセージの一行で、呼ぶ側が状態行に混ぜる。
 pub(crate) fn save_theme_pref(name: &str) -> Option<String> {
     state_set("theme", name).err()
 }
@@ -4486,7 +4486,7 @@ pub(crate) fn viewer_manual_lines(lang: Lang) -> Vec<String> {
             manual_row(keys, if lang == Lang::Ja { j } else { e }, &mut out);
         }
     }
-    // 最後の2行も同じ道を通す。手で空白を置いていたので、この2行だけ説明が
+    // 最後の2行も同じ経路を通す。手で空白を置いていたので、この2行だけ説明が
     // 他と違う桁から始まっていた。一覧の末尾は目が行くところで、そこが
     // ずれていると全体がずれて見える。
     out.push(String::new());
@@ -5258,7 +5258,7 @@ fn run_loop<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()>
                 // 終了の理由になってはいけない。消せなければ塗り直す。
                 //
  // 151 個の verb を一つずつ叩いていて `:redraw` で
-                // 落ちた（`:refresh!` と `:image` も同じ道を通る）。
+                // 落ちた（`:refresh!` と `:image` も同じ経路を通る）。
                 if let Err(e) = terminal.clear() {
                     app.message = Some(format!(
                         "{} ({e})",

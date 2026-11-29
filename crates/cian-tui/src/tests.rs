@@ -9043,7 +9043,7 @@ use crate::ai::StoredChatExt;
     }
 
     /// `y` と `Ctrl+V` がどちらも `paste_clip` へ行くこと。**見ているのは
-    /// 道筋であって、クリップボードの中身ではない。** 中身の規則
+    /// 処理の流れであって、クリップボードの中身ではない。** 中身の規則
     /// （自前の register が OS より強い・切り取りは paste で尽きる・同じ
     /// ディレクトリへは貼らない）は `cian-core` の `clip::plan` が、OS 側を
     /// 差し替えられる形で持っている。
@@ -9057,7 +9057,7 @@ use crate::ai::StoredChatExt;
     ///
     /// 自前の register を埋めておけば OS 側は**引かれない**（`plan` は
     /// `own` が空のときだけ `os()` を呼ぶ）。行き先に既にある1本を入れて、
-    /// `AlreadyHere` の言葉が出ることで道筋を見る。この言葉は
+    /// `AlreadyHere` の言葉が出ることで処理の流れを見る。この言葉は
     /// `paste_clip` からしか出ないので、コピーや転送に逸れれば落ちる。
     #[test]
     fn y_and_ctrl_v_both_paste() {
@@ -16947,10 +16947,10 @@ mod ctrl_r_redoes {
     }
 }
 
-/// 空白の無い長い一語があっても、**お知らせの続きが消えない**。
+/// 空白の無い長い一語があっても、**メッセージの続きが消えない**。
 ///
-/// 300 文字の名前でファイルを作ろうとしたとき、お知らせに出るのは `touch` の
-/// 4文字だけで、対象の道も断られた理由（`File name too long`）も見えなかった。
+/// 300 文字の名前でファイルを作ろうとしたとき、メッセージに出るのは `touch` の
+/// 4文字だけで、対象のパスも断られた理由（`File name too long`）も見えなかった。
 /// 高さは `wrap_input`（どこででも折る）で数え、描くほうは ratatui の `Wrap`
 /// （空白でしか折らない）に任せていたので、**測ったものと描くものが違った**。
 /// 折れない一語は、どこにも置けずに消える。
@@ -17028,7 +17028,7 @@ fn the_settings_keymap_table_matches_the_actions_cian_accepts() {
 /// A refusal says **why**, not just what was attempted.
 ///
 /// `anyhow::Error`'s `Display` prints the outermost context and stops, so the
-/// 「お知らせ」 dialog said `rename /長い/パス/a.txt -> /長い/パス/a.txtx`
+/// 「メッセージ」 dialog said `rename /長い/パス/a.txt -> /長い/パス/a.txtx`
 /// and nothing more — two paths, no verb of failure, and no `Permission
 /// denied` anywhere. It reads as a report that the rename happened. Found on
 /// Found by driving the terminal build at a directory with the write bit
