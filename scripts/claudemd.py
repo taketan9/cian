@@ -158,7 +158,7 @@ def cp1252_deaths() -> list[str]:
 def tmp_venvs() -> list[str]:
     """追跡ファイルのどれかが venv を `/tmp` に向けていないか。
 
-    `tempfile.mkdtemp` のような、その場で作って捨てるものは対象外 ──
+    `tempfile.mkdtemp` のような、その場で作って捨てるものは対象外である。
     見るのは**人に渡す手順**として `/tmp` の venv を名乗るものだけ。
     """
     out = subprocess.run(
@@ -199,7 +199,7 @@ def main() -> int:
         if ok and not why.startswith("手順"):
             gated += 1
         if not ok:
-            bad.append(f"{rule[:52]} ── {why}")
+            bad.append(f"{rule[:52]}：{why}")
         if listing:
             mark = "✓" if ok else "✗"
             print(f"  {mark} {rule[:58]}")
@@ -208,7 +208,7 @@ def main() -> int:
     if len(rows) < LEAST_RULES:
         bad.append(
             f"規則が {len(rows)} 行しか読めていない（下限 {LEAST_RULES}）"
-            " ── 表の形が変わって、この検査が何も報告しない"
+            "。表の形が変わって、この検査が何も報告しない"
         )
     if gated < LEAST_GATES:
         bad.append(

@@ -325,7 +325,7 @@ impl Jobs {
                     })),
                 }
             }
-            // 実行枠を空けてから通知する。理由は上の経路と同じ ── `hash` を受けて
+            // 実行枠を空けてから通知する。理由は上の経路と同じである。`hash` を受けて
             // `:queue` を読み直した前端に、終わった仕事が「実行中」で見える。
             inner.side.lock().unwrap().retain(|j| j.op != op);
             out.event(
@@ -449,7 +449,7 @@ fn run(inner: Arc<Inner>, job: Pending) {
         // 実行枠を空ける間に thread が降ろされる。
         //
         // `Drop` ではなくここに書くのは、次の仕事がこの thread の持つ lock の
-        // 上で始まってはいけないから ── その理由は前と同じ。
+        // 上で始まってはいけないからである。その理由は前と同じ。
         *inner.running.lock().unwrap() = None;
         out.event(
             "done",

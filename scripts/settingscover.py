@@ -14,9 +14,9 @@ SSH ホストは触れるが、cian が読む設定はそれだけではない�
 
 ## 何と何を比べているか
 
-* **観点 A ── `cian.*` の API**（`cian-lua/src/lib.rs` の `cian.set(…)`）。
+* **観点 A：`cian.*` の API**（`cian-lua/src/lib.rs` の `cian.set(…)`）。
   init.lua に書けることの全部
-* **観点 B ── `:where` が挙げるファイル**（`cian-tui/src/actions.rs`）。cian が
+* **観点 B：`:where` が挙げるファイル**（`cian-tui/src/actions.rs`）。cian が
   読む設定ファイルの全部
 
 どちらも「画面が触る」か「画面が**どこで直すか**を出している」
@@ -84,7 +84,7 @@ def where_files() -> list[str]:
 
     以前は `actions.rs` に直書きされた配列を読んでいた。いまは
     **`cian-lua` の `CONFIG_FILES` が正**で、端末版も engine もそこを歩く
-    ── 一覧が2か所にあると、片方に足した日にこの検査が古いほうを数える。
+    一覧が2か所にあると、片方に足した日にこの検査が古いほうを数える。
     """
     text = CONFIG_FILES_AT.read_text(encoding="utf-8")
     m = re.search(r"pub const CONFIG_FILES: \[&str; \d+\] = \[([^\]]*)\]", text)
@@ -139,12 +139,12 @@ def main() -> int:
 
     api_gap = [a for a in api if a not in touched and a not in API_OK]
     file_gap = [f for f in files if f not in named and f not in FILE_OK]
-    # 理由を書いたのに、画面も触っていて、`elsewhere` にも出ていないもの ──
+    # 理由を書いたのに、画面も触っていて、`elsewhere` にも出ていないものである。
     # 免除が古くなっている合図。
     stale = [a for a in API_OK if a not in api]
 
     print("=" * 72)
-    print(f"  設定画面の被覆 ── API {len(touched)}/{len(api)} 個を直接触り、"
+    print(f"  設定画面の被覆：API {len(touched)}/{len(api)} 個を直接触り、"
           f"ファイル {len(named)}/{len(files)} 個の行き先を出しています")
     print("=" * 72)
     if listing:

@@ -2245,7 +2245,7 @@ fn draw_shell_inner(
                 lang,
                 "shell pane — focus here (Shift+J / click / :shell) to start a shell. \
                  Esc returns to the files",
-                "シェルパネル ── ここに焦点を移すと（Shift+J ／ クリック ／ :shell）\
+                "シェルパネル。ここに焦点を移すと（Shift+J ／ クリック ／ :shell）\
                  シェルが起動します。Esc でファイルへ戻ります",
             )
             .to_string()
@@ -5433,7 +5433,7 @@ fn draw_simple_dialog(
     //
     // 高さは上で `wrap_input`（どこででも折る）で数え、描くほうは ratatui の
     // `Wrap`（空白でしか折らない）に任せていた。**二つが食い違う**ので、
-    // 空白の無い長い一語 ── 300 文字の名前を付けたときの
+    // 空白の無い長い一語を測る。300 文字の名前を付けたときの
     // `touch /長い/パス/xxxxx…`：は、どこにも折れずに消えた。お知らせに
     // 出るのは `touch` の4文字だけで、断られた理由も対象も見えない
  // （意地の悪い名前の全件検査で出た）。

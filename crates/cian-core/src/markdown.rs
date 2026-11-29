@@ -884,7 +884,7 @@ mod tests {
         let html = to_html(&lines("- [x] done\n- [ ] not"));
         assert!(html.contains("☑"), "{html}");
         assert!(html.contains("☐"), "{html}");
-        // 押せるようにするのに要るのはこれだけ ── `note::set_check` は
+        // 押せるようにするのに要るのはこれだけである。`note::set_check` は
         // 行番号を取る。前書きの分もちゃんと数える。
         assert!(html.contains("data-line=\"0\""), "{html}");
         assert!(html.contains("data-line=\"1\""), "{html}");

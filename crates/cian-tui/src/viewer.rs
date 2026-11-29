@@ -5074,7 +5074,7 @@ fn redo_step(
 /// この表と下の `run_substitute` の腕は**一致していなければならない**。
 /// `viewer_verbs_are_all_answered` が、語ごとに viewer.rs の中を確かめている。
 /// **機能ごとに1行**。同じ行に並ぶのは同じことをする綴りで、行が分かれて
-/// いれば別の機能 ── `names.py` がこの形で「本名と別名」を読む。
+/// いれば別の機能である。`names.py` がこの形で「本名と別名」を読む。
 pub(crate) const VIEWER_VERBS: &[&[&str]] = &[
     &["sort"],
     &["rsort"],
@@ -5132,7 +5132,7 @@ pub(crate) enum FilterScope {
 /// 逆に終了コードしか返さない相手（`grep` が1を返して何も報告しないなど）では、
 /// **何が失敗したのかがこの行にしか無い**ので足す。
 ///
-/// 見るのは最初の語だけ ── シェルが名乗るのはプログラム名で、引数までは
+/// 見るのは最初の語だけである。シェルが名乗るのはプログラム名で、引数までは
 /// 繰り返さない。
 pub(crate) fn filter_failure(line: &str, why: &str, ja: bool) -> String {
     let named = line

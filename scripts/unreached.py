@@ -92,7 +92,7 @@ def judge(body: str) -> tuple[bool, str]:
         return True, f"{len(rows)} 件"
     if said_none:
         return True, "無し"
-    return False, "空 ── 「無し」と書くか、届かなかったものを書くこと"
+    return False, "空。「無し」と書くか、届かなかったものを書くこと"
 
 
 def main() -> int:
@@ -124,7 +124,7 @@ def main() -> int:
     if len(secs) < LEAST_SECTIONS:
         bad.append(
             f"章が {len(secs)} しか読めていない（下限 {LEAST_SECTIONS}）"
-            " ── 見出しの形が変わって、この検査が何も報告しない"
+            "。見出しの形が変わって、この検査が何も報告しない"
         )
 
     if bad:

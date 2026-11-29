@@ -99,7 +99,7 @@ impl App {
         // 「未設定です」と答えるので、道は塞いでいない。
         //
         // `ai_configured()` ではなく `self.ai` を直に見るのは、あれが画面に
-        // 知らせを出す関数だから ── 一覧を組み立てるだけで状態行が変わる。
+        // 知らせを出す関数だからである。一覧を組み立てるだけで状態行が変わる。
         let has_ai = self.ai.is_some();
         let items: Vec<PaletteItem> = command_list()
             .iter()

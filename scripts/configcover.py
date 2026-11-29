@@ -154,11 +154,11 @@ def main() -> int:
     print("=" * 72)
     print(f"  init.lua の設定 {len(sent)} 個のうち、窓版が読んでいるもの "
           f"{len(kept)} / {checked}（{pct}%）"
-          + (f" ── エンジン側で使うもの {len(waived)} 件は除く" if waived else ""))
+          + (f"（エンジン側で使うもの {len(waived)} 件は除く）" if waived else ""))
     if missing:
         print()
         print("  **送られているのに、窓版が一度も読んでいないもの**"
-              " ── メッセージを出さずに失敗するので、動かしても気づけません:")
+              "。メッセージを出さずに失敗するので、動かしても気づけません:")
         for name in missing:
             print(f"    ✗ {name}")
         if not listing:

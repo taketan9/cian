@@ -61,7 +61,7 @@ crmaine はこの資材を取り寄せて組み直しています。**名前・�
 - `cian-gui-win-x64.zip`（14MB）。前面だけの zip。`cian-src-win.zip` が同じ中身を
   リポジトリの形で持っています（`pack.js` はその形でしか叩けません）
 - 裸の `.exe` 2つ。`.exe` の直接ダウンロードを止める網があり、zip なら通ります
-- Mac の5点 ── ビルドは今も毎回走っていて、成果物（Actions）から取れます
+- Mac の5点について。ビルドは今も毎回走っていて、成果物（Actions）から取れます
 
 ```
 gh run download <run-id> -n cian-gui-macos     # 窓版一式（エンジン同梱）

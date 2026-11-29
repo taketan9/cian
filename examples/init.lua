@@ -401,7 +401,7 @@
 --
 --  ヘルパーは cian に同梱しています。外部から入れるものはありません。
 --
---  macOS ── 一度コンパイルするだけ（OS の API を叩く30行）:
+--  macOS の場合。一度コンパイルするだけ（OS の API を叩く30行）:
 --    swiftc -O -o ~/.local/bin/cian-ime examples/cian-ime.swift
 --
 -- cian.ime{
@@ -409,7 +409,7 @@
 --   off    = "com.apple.keylayout.ABC",   -- `cian-ime` を引数なしで実行すると
 -- }                                       -- いまの入力ソース ID が出ます
 --
---  Windows ── コンパイル不要。PowerShell がそのまま実行します:
+--  Windows の場合。コンパイル不要で、PowerShell がそのまま実行します:
 --
 -- cian.ime{
 --   helper = [[powershell -NoProfile -File C:\Users\you\cian-ime.ps1]],

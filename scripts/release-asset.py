@@ -99,7 +99,7 @@ def zip_holds_exactly(zip_path: Path, name: str, want_sha: str) -> None:
     with zipfile.ZipFile(zip_path) as z:
         names = z.namelist()
         if names != [name]:
-            sys.exit(f"✗ zip の中身が {names} ── {name} 1つだけであるべき")
+            sys.exit(f"✗ zip の中身が {names}。{name} 1つだけであるべき")
         got = hashlib.sha256(z.read(name)).hexdigest()
     if got != want_sha:
         sys.exit(f"✗ zip から取り出したものが元と違う\n  元  {want_sha}\n  zip {got}")
@@ -178,7 +178,7 @@ def main() -> int:
             out = work / name
             make_zip(src, out)
             zip_holds_exactly(out, args.zip, got)
-            print(f"③④ {name} ── 中身 1つ・{out.stat().st_size:,} バイト・取り出してバイト一致 ok")
+            print(f"③④ {name}：中身 1つ・{out.stat().st_size:,} バイト・取り出してバイト一致 ok")
         else:
             local = Path(args.add)
             if not local.is_file():
@@ -229,7 +229,7 @@ def main() -> int:
                 bad.append(f"{fname}: ハッシュが合わない")
         if bad:
             sys.exit("✗ 上げた後の照合で問題:\n  " + "\n  ".join(bad))
-        print(f"⑦ 落とし直して全 {len(sums.splitlines())} 点を照合 ── ok")
+        print(f"⑦ 落とし直して全 {len(sums.splitlines())} 点を照合：ok")
         print(f"\n✓ {args.tag} に {name} を足しました")
         return 0
     finally:

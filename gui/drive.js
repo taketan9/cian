@@ -656,7 +656,7 @@ async function main() {
     //   CIAN_CONFIG_DIR=~/.cache/cian-ollama node gui/drive.js --ai-real   Ollama
     //
     // **特定の語を期待しない。** モデルが何と答えるかは選べないので、見るのは
-    // 「答えが返り、それが打った説明の echo ではないこと」── mock はまさに
+    // 「答えが返り、それが打った説明の echo ではないこと」である。mock はまさに
     // echo を返すので、mock の設定でこの走行を回すと落ちる（それが変異テスト
     // になっている）。モデルは遅いので待ちは長い。
     const prompt = () => '(document.querySelector("#s-panes .sgrid.on")'
@@ -744,7 +744,7 @@ async function main() {
         // IME off; the window reads the physical key instead and leaves the
         // person's input method alone.
         ['ime:j', 'IME 中でも下へ'], ['ime:k', 'IME 中でも上へ'],
-        // 一覧のキー表 ── 行が読めているかは絵でしか分からない。
+        // 一覧のキー表を見る。行が読めているかは絵でしか分からない。
         // インデントが崩れているのを一度そのまま出している（`?` の表）。
         ['?', 'ヘルプを開く'], ['wait:500', ''], ['shot:help-list@#find', '一覧のキー表'],
         ['Esc', '閉じる'],
@@ -795,7 +795,7 @@ async function main() {
         ['Esc', '訊く窓を閉じる'],
 
         // シェルの状態（記録中・シンクロ）は**自分の border** で言うので、
-        // 焦点枠（padding box の内側）とは枠が別 ── 覆われない。太さが 0 に
+        // 焦点枠（padding box の内側）とは枠が別である。覆われない。太さが 0 に
         // なったらその前提が崩れる。
         ['want:(()=>{el.shell.classList.add("logging");const w=parseFloat(getComputedStyle(el.shell).borderTopWidth)||0;el.shell.classList.remove("logging");return w>0;})()', '記録中の上辺が焦点枠の外にある'],
 
@@ -847,7 +847,7 @@ async function main() {
         // 会話を運べている証拠になる）。
         //
         // `elementFromPoint` で前後を見るのは、この計画で3ラウンド溶かした
-        // 事故があるから ── `report.on === true` で「出た」と判断していたが、
+        // 事故があるからである。`report.on === true` で「出た」と判断していたが、
         // シートはエディタの裏に開いていた。
         [':', 'コマンド'], ['type:ai', ''], ['Enter', '会話を開く'], ['wait:500', ''],
         ['read:\'会話のパネル: \' + chat.on + \' / 見えている: \' + !document.getElementById(\'chat\').hidden', ''],
@@ -875,7 +875,7 @@ async function main() {
         // files are copied, and `Down` lands on a `.png` — so the whole
         // second half of the round, the editor and the save, stopped being
         // tested and said nothing about it.
-        // **Enter を挟まずに F3 ── カーソルの同期が生きているか。**
+        // **Enter を挟まずに F3 を押し、カーソルの同期が生きているかを見る。**
         //
         // 窓版はカーソルを `ask()` の `cursors` に毎回載せている（renderer.js の
         // その行のコメントに、`j` を3回押したあとの `r` が3行上を改名した、と
@@ -887,7 +887,7 @@ async function main() {
         // なる（F3 の仕様）。**どちらも「違うものが開いた」と読める。**
         // だからマークを外してから、`viewer.on` と一緒に読む。
         ['Tab', '左へ'],
-        // マークを外してから ── F3 はマーク中なら「マークした全部」を開くので、
+        // マークを外してからである。F3 はマーク中なら「マークした全部」を開くので、
         // 残ったマークを見ていると「カーソルと違うものが開いた」と読める。
         // 一度そう読んで、無いバグを追いかけた。
         ['read:(async()=>{const p=await ask(\'unmarkall\',{pane:state.focus});if(p){state[state.focus]=p;draw(state.focus);}return \'マークを外した\';})()', ''],
@@ -989,7 +989,7 @@ async function main() {
         // keycover が 70 種中 13 種と言っていた。押していないキーは
         // **動く証拠が無いキー**で、実際 Ctrl+E も vim 流の Ctrl+C/X/V も
         // この集合にいて実機で壊れているのが見つかった。1周が長くなるのは
-        // 承知の上で ── 「プッシュ前の最後に実施するから構わない」。
+        // 承知の上である。「プッシュ前の最後に実施するから構わない」。
         //
         // 順序はパネルごと。壊すものは押さない（削除は既存の一周が扱う）。
         // `Ctrl+Enter` はファイルの上では**外部アプリが起動する**ので、
@@ -1053,7 +1053,7 @@ async function main() {
         // **繋がらない相手に、窓が止まらないこと。**
         //
         // 握手はエンジンの worker で進み、結果は `connected` の知らせで届く
-        // （所見 S4）。ここで見るのはウィンドウ版のハンドラ ── 断られた理由が状態行に
+        // （所見 S4）。ここで見るのはウィンドウ版のハンドラである。断られた理由が状態行に
         // 出ること、待っていた印（`connectWaiting`）が残らないこと。相手は
         // ポート 1 なので即座に断られる。本物のサーバ相手は
         // `scripts/remote.py` が通す。
@@ -1073,7 +1073,7 @@ async function main() {
         ['F2', '次のタブ'], ['wait:400', ''], ['F1', '前のタブ'], ['wait:400', ''],
         ['w', 'タブを閉じる'], ['wait:600', ''],
 
-        // ディレクトリの上でだけ ── ファイルの上では外部アプリが起動する
+        // ディレクトリの上でだけである。ファイルの上では外部アプリが起動する
         ['land:from', 'ディレクトリへ'], ['Ctrl+Enter', '反対ペインで開く'], ['wait:800', ''],
 
         // シェル
@@ -1128,7 +1128,7 @@ async function main() {
         ['read:(async()=>{await window.cian.call("shellinput",{text:"date > "+viewer.path+"\\n"});return "シェルから書いた";})()', ''],
         ['wait:1800', ''],
         ['read:(async()=>{const r=await window.cian.call(\'save\',{lines:[\'こちらの編集\']});return \'保存 → \'+(r.conflict?\'断られた: \'+r.conflict:\'書けてしまった\');})()', ''],
-        // 対ディスク差分ガター ── 1行足して、脇に印が出るか。
+        // 対ディスク差分ガターを見る。1行足して、脇に印が出るか。
         // **「dirty」はファイル1つに1ビットしかなく、どこを直したかは
         // 覚えているしかなかった。**
         ['read:(()=>{const p=viewer.ed.getPosition();viewer.ed.executeEdits(\'t\',[{range:new monaco.Range(1,1,1,1),text:\'GUTTER TEST\\n\'}]);return \'1行入れた\';})()', ''],
@@ -1353,7 +1353,7 @@ async function main() {
  // （crmaine の紹介動画）。
         //
  // **Esc は1回で閉じる**（本人の確認項目）。ただし vim が
-        // 何かの途中なら vim のもの ── そこを分けないと、挿入を抜ける Esc で
+        // 何かの途中なら vim のものである。そこを分けないと、挿入を抜ける Esc で
         // 比較ごと閉じる。
         ['=', '比較をもう一度'], ['wait:3500', ''],
         ['want:pair.on && pair.ed.getModifiedEditor().hasTextFocus()', '開いた直後の焦点は右のエディタ'],
@@ -1390,14 +1390,14 @@ async function main() {
         ['wait:1200', ''], ['F5', '読み直し'], ['wait:800', ''],
         ['land:bag.zip', 'zip へ'], ['Enter', '中へ'], ['wait:1500', ''],
         ['read:\'アーカイブ: \' + (state[state.focus].archive || \'入れていない\').split(/[\\\\/]/).pop()', ''],
-        // 中のディレクトリの行に乗ってから ── アーカイブに入った直後の
+        // 中のディレクトリの行に乗ってからである。アーカイブに入った直後の
         // カーソルは `..` の上で、そこで `l` を押すと「入る」ではなく
         // 「出る」になる。行を選ばずに押して、結果を数えても意味がない。
         ['read:\'中身: \' + (state[state.focus].entries||[]).map(e=>e.name).join(\' \')', ''],
         ['land:from', '中のディレクトリへ'],
         ['l', '中へ'], ['wait:900', ''],
         ['read:\'l のあと: \' + (state[state.focus].entries||[]).length + \' 行\'', ''],
-        // zip の中へコピー ── **横に落ちていないこと**を確かめる。
+        // zip の中へコピーする。**横に落ちていないこと**を確かめる。
         //
         // アーカイブの表示は作り物で、ペインは入る前のディレクトリを `cwd` に
         // 覚えたままなので、素のコピーは zip の *隣* にファイルを落として
@@ -1412,7 +1412,7 @@ async function main() {
         ['Bksp', 'ひとつ戻る'], ['wait:700', ''],
         ['Bksp', 'アーカイブを出る'], ['wait:800', ''],
 
-        // コピーの取り消し ── 押せた証拠ではなく、**消えた証拠**を取る。
+        // コピーの取り消しを見る。押せた証拠ではなく、**消えた証拠**を取る。
         //
         // **行き先は新しく作る。** 一周の前半が `to/` に何本か置いている
         // ので、同じ名前がすでにあると `copy_creates` は「このコピーが
@@ -1432,7 +1432,7 @@ async function main() {
         ['Shift+ArrowLeft', 'もう一文字'], ['wait:400', ''],
         ['Shift+ArrowRight', '一文字戻す。反対向きも同じ経路'], ['wait:400', ''],
         ['must:window.getSelection().toString().length === 2', 'Shift+← ×3 と → ×1 で 2 文字'],
-        ['Escape', '解除 ── シェルには留まる'], ['wait:500', ''],
+        ['Escape', '解除。シェルには留まる'], ['wait:500', ''],
         ['read:\'Esc のあと: \' + (window.getSelection().toString().length) + \' 文字 / シェルに居る=\' + term.focused', ''],
 
         // **全角のあとのカーソルは、桁で置く。**
@@ -1481,7 +1481,7 @@ async function main() {
         // 表そのものは `cell_width_matches_unicode_width`（cian-core）が
         // 全符号点で確かめる。こちらは**画面に出た結果**を見る。
         //
-        // 混ぜてあるもの ── 半角カナ（`ｱ`）/ 半角カナの濁点（`ｶﾞ` は2符号点
+        // 混ぜてあるものである。半角カナ（`ｱ`）/ 半角カナの濁点（`ｶﾞ` は2符号点
         // で1桁）/ 絵文字（`✅` は1符号点で2桁）/ 全角（`あ` `Ａ`）/ 半角英数。
         // **この5つが同じ行に居ることが要点**で、どれか1つだけの行は
         // 壊れた版でも通ってしまう。
@@ -1510,7 +1510,7 @@ async function main() {
 
         // **F12 で広げたパネルは、キーと一緒に動く。**
         //
-        // 広げるのは「どのパネルか」ではなく「いまキーのあるパネル」── 端末版の
+        // 広げるのは「どのパネルか」ではなく「いまキーのあるパネル」である。端末版の
         // `draw_zoomed` が毎フレーム `focused` を見るのと同じ規則。窓版は
         // F12 を押した押した時点のパネルを固定していたので、一覧を広げてから Shift+J
         // すると **キーはシェルに入るのに画面は一覧のまま**だった。
@@ -1936,7 +1936,7 @@ async function main() {
             //
             // `bad`（動かなかったキー）には混ぜない。あれは「押しても何も
             // 起きないことがある」を承知の上の報告で、落とさないと決めて
-            // あるものだから ── ここは落ちるべきものなので `crashes` へ。
+            // あるものだからである。ここは落ちるべきものなので `crashes` へ。
             if (key.startsWith('must:')) {
                 const expr = key.slice(5);
                 let ok, out;

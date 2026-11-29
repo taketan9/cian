@@ -908,7 +908,7 @@ impl App {
     /// として続く。
     ///
     /// 断るのは2つ。サーバのディレクトリ（木を SFTP で歩くのは桁が違う）と、
-    /// 8MB を超えるファイル（エディタの天井と同じ ── 落としても開けない）。
+    /// 8MB を超えるファイル（エディタの天井と同じである。落としても開けない）。
     /// 4MB を超えるものは、落とす前に訊く。
     pub(crate) fn start_remote_diff(&mut self, a: &cian_core::Entry, b: &cian_core::Entry) -> bool {
         let sides = [

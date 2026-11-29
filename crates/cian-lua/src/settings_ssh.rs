@@ -17,7 +17,7 @@
 //! 規則:
 //!
 //! 1. `ssh.lua` に有効な `cian.ssh{}` があれば、そこ
-//! 2. `init.lua` にあれば、そこ ── **手で書いた人の場所を、勝手に移さない**
+//! 2. `init.lua` にあれば、そこへ書く。**手で書いた人の場所を、勝手に移さない**
 //! 3. どちらにも無ければ **`ssh.lua`**（無ければ作る）
 //!
 //! 3 が `init.lua` だった日がある。**`ssh.lua` は SSH ホストの置き場として
@@ -361,7 +361,7 @@ cian.ssh {
         let rows = hosts_in(&out);
         assert_eq!(rows.len(), 4, "{out}");
         assert_eq!(rows[3].name, "new1");
-        // 閉じ括弧の手前 ── `hosts` の中に入っている。
+        // 閉じ括弧の手前である。`hosts` の中に入っている。
         assert!(out.contains("    { name = \"new1\", host = \"192.0.2.1\" },\n  },"), "{out}");
     }
 
@@ -406,13 +406,13 @@ cian.ssh {
 
     /// **どのファイルに書くか。**
     ///
- /// 一度 `init.lua` を既定にして本人に見つかった──
+ /// 一度 `init.lua` を既定にして本人に見つかった。
     /// 「あれ・・？ ssh って別ファイルじゃなかったっけ？」。`ssh.lua` は
     /// SSH ホストの置き場として用意された別ファイルで、そこへ置かずに
     /// `init.lua` を太らせるのは、この分割を無かったことにするのと同じ。
     #[test]
     fn new_hosts_go_to_the_file_that_is_for_them() {
-        // 何も無いところ ── **`ssh.lua` を作る。**
+        // 何も無いところである。**`ssh.lua` を作る。**
         assert_eq!(pick_target(false, false), "ssh.lua");
         // `ssh.lua` に書いてあるなら、そこ。
         assert_eq!(pick_target(true, false), "ssh.lua");

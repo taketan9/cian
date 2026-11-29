@@ -125,7 +125,7 @@ def main() -> int:
             elif show:
                 print(f"  リンク {doc.name}: {target}")
 
-    print(f"設計書 {len(found)} 枚 ── 関数 {funcs} 件・パス {paths} 件・リンク {links} 件")
+    print(f"設計書 {len(found)} 枚：関数 {funcs} 件・パス {paths} 件・リンク {links} 件")
     if funcs < LEAST_FUNCS:
         bad.append(f"数えた関数が {funcs} 件しかありません（下限 {LEAST_FUNCS}）。取りこぼしを疑ってください")
     if paths < LEAST_PATHS:

@@ -257,7 +257,7 @@ struct Session {
     /// remote path, and where the copy is. Same shape and same reason as the
     /// archive member below.
     remote_member: Option<(cian_scp::Target, String, std::path::PathBuf)>,
-    /// 比べるために落とした複製 ── `一時ファイル → (どのサーバ, 向こうの道)`。
+    /// 比べるために落とした複製を覚える。鍵は `一時ファイル → (どのサーバ, 向こうの道)`。
     ///
     /// 保存はここを見て上げ直し、閉じたときにここを見て消す。**表にしてあるのは
     /// 左右の2つが同時に在りうるから**で、単体で開いたときの `remote_member` とは
@@ -473,7 +473,7 @@ impl Session {
             pane.entries.get(pane.cursor).map(|e| e.len).unwrap_or(0)
         };
         // **開けない大きさなら、落とす前に断る。** 並べて直す画面は 8MB で
-        // 断る（grep と同じ天井 ── 開けるものは直せる、を揃えてある）ので、
+        // 断る（grep と同じ天井にし、開けるものは直せるように揃えてある）ので、
         // 落としてから断るのは待たせるだけだ。
         if let Some(c) = ceiling {
             if len > c {
@@ -1605,7 +1605,7 @@ impl Session {
             // would put the decision where the files are not.
             "compare" => {
                 // **前の比較の複製は、次を始める前に捨てる。** 窓が閉じ損ねても
-                // 溜まり続けないように ── サーバから落としたものが一時領域に
+                // 溜まり続けないようにする。サーバから落としたものが一時領域に
                 // 残るのは、大きさの話ではなく中身の話だ。`=` はここから始まり、
                 // すぐ後ろの `twofiles` は**いま落としたものを使い回す**ので、
                 // 同じものを二度落とすことにはならない。
@@ -4123,7 +4123,7 @@ impl Session {
                             "kind": kind,
                             "choices": choices,
                             // 既定が**一つの値に決まる**なら、その値。決まる
-                            // ものに「（既定）」と書くのはやめた（本人の指示）──
+                            // ものに「（既定）」と書くのはやめた（本人の指示）。
                             // 答えを持っているのに何も表示しないのと同じ。
                             "default_value": f.default_value,
                             "applies": match f.applies {
@@ -4277,7 +4277,7 @@ impl Session {
             // ---- キー割当 ----
             //
             // 本人:「よくあるアプリケーションって自分のアプリの中でキーマップの
-            // 設定を見直しできるよね？」── できる。**押して決めさせる**ので、
+            // 設定を見直しできるよね？」。できる。**押して決めさせる**ので、
             // 欄に綴りを打たせるわけではない（窓版は `e.code` で物理キーを読む）。
             //
             // **足すのであって、置き換えるのではない。** `keys.rs` は人が明示的に
@@ -4456,7 +4456,7 @@ impl Session {
             }
             // 保存。**元のファイルに重ねる。丸ごと書き直さない。**
             //
-            // 受け取るのは変えるものだけ ── 画面が知らない行、手で足した行、
+            // 受け取るのは変えるものだけである。画面が知らない行、手で足した行、
             // 説明、`if`、並び順は、触らないので残る。
             "settings_write" => {
                 let (path, text, bad) = cian_lua::settings_edit::read_init();
@@ -4587,7 +4587,7 @@ impl Session {
                         if f["present"].as_bool().unwrap_or(false) { "" } else { "  (not present)" },
                     ));
                 }
-                // 遅かった要求 ── 送ってもらう診断ログにも入れる。固まったという
+                // 遅かった要求は、送ってもらう診断ログにも入れる。固まったという
                 // 報告に、何が遅かったかが付いてくるようにするためである。
                 let slow: Vec<serde_json::Value> = self
                     .slow

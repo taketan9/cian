@@ -370,7 +370,7 @@ impl View {
 /// One `offset  hex bytes  |ascii|` line of the dump (16 bytes).
 ///
 /// **1行あたり 17 回の `format!` を呼んでった。** 4MB の16進は 262,144 行
-/// なので、2GB のファイルを開くと ── 読むのは先頭 4MB だけなのに ──
+/// そのため、2GB のファイルを開くと、読むのは先頭 4MB だけなのに
 /// 組み立てだけで 1.8 秒かかっていた（所見 S7）。
 /// 桁を自分で書き出す。出す字は1字も変えていない
 /// （`the_fast_hex_line_says_exactly_what_the_plain_one_said` が縛る）。
@@ -379,7 +379,7 @@ fn hex_dump_line(index: usize, chunk: &[u8]) -> String {
     // 位置 8 桁 ＋ 空白 2 ＋ 16進の欄 49 ＋ 縦棒2本 ＋ ascii
     let mut s = String::with_capacity(8 + 2 + 49 + 2 + chunk.len());
 
-    // `{:08x}` と同じ ── 下限 8 桁で、桁が増えればその分だけ伸びる。
+    // `{:08x}` と同じである。下限 8 桁で、桁が増えればその分だけ伸びる。
     let mut digits = [b'0'; 16];
     let mut n = index * 16;
     let mut k = 0;

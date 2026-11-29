@@ -29,7 +29,7 @@ pub enum Kind {
     Int,
     /// いくつかの中から1つ。`(init.lua に書く値, 画面に出す名前)`。
     ///
-    /// 二つに分けたのは**シェル**のため ── 画面に出すのは
+    /// 二つに分けたのは**シェル**のためである。画面に出すのは
     /// 「Windows PowerShell」で、`init.lua` に書くのは `powershell.exe`。
     /// 同じにできるもの（`classic`、`vim`）は両方に同じ字を書く。
     Choice(&'static [(&'static str, &'static str)]),
@@ -193,7 +193,7 @@ pub fn fields() -> &'static [Field] {
             // 間違えたシェルがメッセージを出さずに起動しないだけになる。「パスはデフォルト
             // パスでいい」とのことなので、値は素のコマンド名で持つ。
             //
-            // 既定は `None` のまま ── **Mac で「Windows PowerShell」が既定に
+            // 既定は `None` のままである。**Mac で「Windows PowerShell」が既定に
             // 見えてはいけない**。何も書かなければ、その OS の既定のシェルが
             // 起動する（決めるのはエンジン）。並びの先頭が PowerShell なのは、
             // 会社の機械がそれだから。
@@ -467,7 +467,7 @@ pub fn elsewhere() -> &'static [Elsewhere] {
 
 /// 画面が受け取った値を、`init.lua` に書く **Lua の字面**にする。
 ///
-/// `set_option_in` が字面を要るのは、ここで型を推し量らせないため ──
+/// `set_option_in` が字面を要るのは、ここで型を推し量らせないためである。
 /// `"true"` という**文字列**を真偽値に化けさせない。空は「書かない」なので
 /// `None`。
 pub fn to_lua(kind: Kind, value: &str) -> Option<String> {
@@ -523,7 +523,7 @@ mod tests {
         let body = &src[start..start + src[start..].find("\n}").expect("its end")];
         let mut in_struct: Vec<&str> = Vec::new();
         // 見出しの行（`pub struct Options {`）も `pub ` で始まる。項目は
-        // `pub 名前: 型,` の形だけ ── 名前に空白は入らない。
+        // `pub 名前: 型,` の形だけである。名前に空白は入らない。
         for line in body.lines() {
             let t = line.trim();
             let Some(rest) = t.strip_prefix("pub ") else { continue };

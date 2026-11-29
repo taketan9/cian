@@ -51,7 +51,7 @@ const version = (() => {
 /// `gui/` から**持っていかない**もの。
 ///
 /// `node_modules` は 508MB あり、その中で実際に要るものは `vendor.js` が
-/// `gui/vendor/` にコピーし終えている。残りはツールと読み物 ── 動くのに要らない
+/// `gui/vendor/` にコピーし終えている。残りはツールと読み物で、動くのに要らない
 /// ものをアプリの中に入れると、次に中を開けた人が「これは何のために
 /// 要るのか」を考えることになる。
 const SKIP_IN_GUI = new Set([
@@ -156,12 +156,12 @@ function engineFile(platform) {
 
 /// 渡されたエンジンが**本当にそこに在るか**、組み立てを始める前に見る。
 ///
-/// **順番の話だ。** 写すのは `layApp`、つまり出力先をまるごと消したあと ──
+/// **順番の話である。** コピーするのは `layApp`、つまり出力先をまるごと消したあとである。
 /// 道が1文字違うと「前のビルドは消えた、新しいものは出来ていない」で終わる。
 /// 実機で起きた（会社の Windows）。Electron の在り処は前から
 /// ここで見ていたのに、エンジンだけ素通りだった。
 ///
-/// 出す言葉は `state.toml` のときと同じ作法で ── **解決した絶対パスを見せ、
+/// 出す言葉は `state.toml` のときと同じ作法にする。**解決した絶対パスを見せ、
 /// ありがちな原因を名指しする**。node の生のスタックは、読んだ人を
 /// 「何が無いのか」に辿り着かせない。
 function checkEngine(platform) {
@@ -250,7 +250,7 @@ function checkOut(target, appDir, platform) {
     //
     // エンジンは隣から**上へ3階まで**しか探さない（`editor::beside`）。
     // いまの Electron では `resources/app/` にいて `cian.exe` の隣がちょうど
-    // 3階目 ── **余裕がゼロ**だ。階が1つ増えた日に `:vim` が静かに効かなく
+    // 3階目である。**余裕がゼロである。** 階が1つ増えた日に `:vim` が静かに効かなく
     // なり、しかも zip は今までどおり出る。
     //
     // 数え方を Rust と揃えて書き写すと、片方を直したときに割れる。ここでは
@@ -260,7 +260,7 @@ function checkOut(target, appDir, platform) {
         const rel = path.relative(target, appDir).split(path.sep).length;
         if (rel !== 2) {
             bad.push(`エンジンが cian.exe の ${rel} 階下にいる（2 のはず）`
-                + ' ── editor::beside は上へ3階までしか探さないので、:vim が届かなくなる');
+                + '。editor::beside は上へ3階までしか探さないので、:vim が届かなくなる');
         }
     }
     if (fs.existsSync(path.join(appDir, '..', 'default_app.asar'))) {
@@ -268,7 +268,7 @@ function checkOut(target, appDir, platform) {
     }
     // **exe の隣の .lua**。これがあると、しおりの保存先がこのフォルダになる。
     for (const n of fs.readdirSync(appDir)) {
-        if (n.endsWith('.lua')) bad.push(`resources/app/${n} ── 設定を exe の隣に置かない`);
+        if (n.endsWith('.lua')) bad.push(`resources/app/${n}：設定を exe の隣に置かない`);
     }
     if (bad.length) {
         console.error('\nNG:');

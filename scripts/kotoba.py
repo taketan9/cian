@@ -161,6 +161,8 @@ def balanced(text: str, i: int, oc: str, cc: str) -> int:
 # もう片方が何も報告しない。定義はここ1つ:
 #
 #   * `tr(…)` の引数（両前端。端末版の固定文言はすべてここを通る）
+#   * `entry(…)` の引数（`?` のキー一覧。**ここは長いあいだ見ていなかった。**
+#     `tr()` を通らないので、ダッシュでつないだ一文が 21 行残っていた）
 #   * `self.message = Some(…)` / `Popup::Notice { lines: […] }`（端末版）
 #   * `say(…)`（窓版）
 #
@@ -185,7 +187,10 @@ def screen_strings():
             continue
         rel = f"crates/cian-tui/src/{path.name}"
         text = strip_line_comments(unescape_dashes(path.read_text(encoding="utf-8")))
-        for start, end in _outermost(_call_spans(text, r"\btr\(") + _msg_spans(text)):
+        for start, end in _outermost(
+                _call_spans(text, r"\btr\(")
+                + _call_spans(text, r"\bentry\(")
+                + _msg_spans(text)):
             for m in RS_LIT.finditer(text[start : end + 1]):
                 out.append((rel, text[:start].count("\n") + 1, m.group(1)))
     text = strip_line_comments(unescape_dashes(JS.read_text(encoding="utf-8")))
@@ -684,13 +689,22 @@ def coined_words():
 # 数えないものが2つある。コードをまとめる見出しの飾り（行頭のダッシュ）と、
 # cian が出力する区切り（mermaid の見出し・スライドの区切り）である。どちらも
 # 文をつなぐ用法ではない。
-PROSE_JOIN = re.compile(r"(?<![─―])[─―]{2}(?![─―])")
-PROSE_DECO = re.compile(r"[─―]{7,}")
-PROSE_BANNER = re.compile(r"^\s*(?://+!?|///|#|--|\*|<!--)\s*[─―]{2}\s")
-PROSE_DATA = re.compile(r'(?:format!\(|== )"[^"]*[─―]{2}|"[─―]{2}')
+PROSE_JOIN = re.compile(r"(?<![──])[──]{2}(?![──])")
+PROSE_DECO = re.compile(r"[──]{7,}")
+PROSE_BANNER = re.compile(r"^\s*(?://+!?|///|#|--|\*|<!--)\s*[──]{2}\s")
+PROSE_DATA = re.compile(r'(?:format!\(|== )"[^"]*[──]{2}|"\s*[──]{2}')
+# 文ではないもの。**理由を書いて外す。**
+PROSE_OK = (
+    "──▶",            # mermaid の矢印そのもの
+    "──label",         # 同じ矢印の書式の説明
+    "~ ──",            # 記録ファイルの検査の正規表現（文ではなく探す形）
+    "command line in vim style",  # キー一覧の中の罫線
+    "identical lines",  # 差分で省いた行の印
+)
 
-# 1,473 件から下げてきた数である。**ここから下げる。**
-PROSE_DASH_CEILING = {"rs": 57, "py": 43, "js": 60, "doc": 58, "other": 7}
+# 1,473 件を 0 にした。**増えた日に失敗する。** 文ではないものは `PROSE_OK` に
+# 理由を書いて外してある。
+PROSE_DASH_CEILING = {"rs": 0, "py": 0, "js": 0, "doc": 0, "other": 0}
 
 
 def prose_dashes():
@@ -703,6 +717,8 @@ def prose_dashes():
             continue
         for n, line in enumerate(without_dictionary(rel, text).splitlines(), 1):
             if PROSE_DECO.search(line) or PROSE_BANNER.match(line) or PROSE_DATA.search(line):
+                continue
+            if any(w in line for w in PROSE_OK):
                 continue
             for _ in PROSE_JOIN.finditer(line):
                 out.append((rel, n, line.strip()))
@@ -801,7 +817,7 @@ def main() -> int:
     if "--docs" in sys.argv:
         rows = doc_words()
         print("=" * 72)
-        print("  画面の外の読み物 ── 画面で言い換えた言葉が残っていないか")
+        print("  画面の外の読み物。画面で言い換えた言葉が残っていないか")
         print("=" * 72)
         for rel, n, line, better in rows:
             print(f"    {rel}:{n}")
@@ -819,7 +835,7 @@ def main() -> int:
     stiff = stiff_words()
 
     print("=" * 72)
-    print("  画面に出る言葉 ── 規則は theme.rs の tr() の doc コメント")
+    print("  画面に出る言葉。規則は theme.rs の tr() の doc コメント")
     print("=" * 72)
     bad = []
 
@@ -857,7 +873,7 @@ def main() -> int:
     if len(stiff) > STIFF_CEILING:
         bad.append(f"④ 硬い言い方が {len(stiff)} 件に増えました（天井 {STIFF_CEILING}）")
 
-    print(f"\n  ③ 型どおりの言い回し       {len(stock)} 件（天井 0 ── 監視）")
+    print(f"\n  ③ 型どおりの言い回し       {len(stock)} 件（天井 0。監視）")
     if stock:
         for path, line, lit, why in stock if listing else stock[:20]:
             print(f"    {path}:{line}")

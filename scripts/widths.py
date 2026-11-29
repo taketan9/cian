@@ -172,7 +172,7 @@ def main() -> int:
     print("=" * 72)
     if not found:
         print("  画面の幅は、どこも桁で測っています"
-              f"（免除 {len(WAIVED)} 行 ── 数字の0詰めと、半角しか入らない欄）")
+              f"（免除 {len(WAIVED)} 行。数字の0詰めと、半角しか入らない欄）")
         print("=" * 72)
         return 0
     print(f"  字数で測っているかもしれないところ {len(found)} 件")

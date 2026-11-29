@@ -227,12 +227,12 @@ use crate::ai::StoredChatExt;
     fn the_editor_line_quotes_each_word_that_needs_it() {
         use crate::edit::editor_command_line;
         let p = std::path::Path::new("/tmp/a b.txt");
-        // 設定された複数語 ── まとめて括ってはいけない
+        // 設定された複数語は、まとめて括ってはいけない
         assert_eq!(
             editor_command_line(&["code".into(), "-w".into()], p),
             "code -w \"/tmp/a b.txt\""
         );
-        // 隣の vim ── 空白のある1語は括る
+        // 隣の vim の場合は、空白のある1語を括る
         assert_eq!(
             editor_command_line(&["C:/Program Files/cian/vim/vim92/vim.exe".into()], p),
             "\"C:/Program Files/cian/vim/vim92/vim.exe\" \"/tmp/a b.txt\""
@@ -3334,7 +3334,7 @@ use crate::ai::StoredChatExt;
     #[test]
     fn saving_keeps_the_ending_the_file_arrived_with() {
         // CRLF も混ぜる。改行の種類と「終わり方」は別の軸で、CRLF で終わって
-        // **いない**ファイルがその交点 ── `trailing_eol` を足したときに測った
+        // **いない**ファイルがその交点である。`trailing_eol` を足したときに測った
         // のは LF の2通りだけだった。Windows から来るファイルはこちらなので、
         // 交点を外すと「手元では出ないが実機で出る」の形になる。
         for (name, body) in [
@@ -10905,7 +10905,7 @@ use crate::ai::StoredChatExt;
  // `{:<w$}` は `{:<14}` と同じで字で詰めるのに、
         // `scripts/widths.py` は数字の形しか見ていなかったので素通りしていた。
         //
-        // ここで押さえるのは組の約束 ── 「切ってから詰めたものは、ちょうど
+        // ここで押さえるのは組の約束である。「切ってから詰めたものは、ちょうど
         // その桁」。呼び出し側がこの組を通っているかは `widths.py` が見る。
         for name in ["deploy.log", "第四四半期の報告書.txt", "会議メモ.txt", "ｶﾞｷﾞｸﾞ"] {
             assert_eq!(
@@ -12533,7 +12533,7 @@ use crate::ai::StoredChatExt;
             .find(|(p, i, _)| *p == FocusedPane::Shell && *i == 0)
             .copied()
             .expect("シェルのタブ0の当たり判定が無い");
-        // " 日本語 " ── 5字・8桁。
+        // " 日本語 " は 5字・8桁である。
         assert_eq!(rect.width, 8, "字数(5)ではなく桁数(8)で測ること");
     }
 
@@ -13473,7 +13473,7 @@ use crate::ai::StoredChatExt;
             filter_failure("tr a-z A-Z", "tr: missing operand", true),
             "tr: missing operand。何も変えていません"
         );
-        // 終了コードだけ ── 何が失敗したのかはここにしか無い
+        // 終了コードだけである。何が失敗したのかはここにしか無い
         assert_eq!(
             filter_failure("grep foo", "exit 1", true),
             "grep foo: exit 1。何も変えていません"
@@ -13604,7 +13604,7 @@ use crate::ai::StoredChatExt;
         assert!(!said.contains("unknown"), "unknown command とは言わない: {said:?}");
 
         // 機能はあったのに名前が無かったもの。ブランチビューは worker が
-        // 走るので、ここで見るのは「仕事が始まったか」まで ── 中身は
+        // 走るので、ここで見るのは「仕事が始まったか」までである。中身は
         // `find_job` を回す別の検査の持ち場だ。
         run_cmd(&mut app, "branch");
         assert!(app.find_job.is_some(), ":branch がブランチビューを走らせる");
@@ -14004,7 +14004,7 @@ use crate::ai::StoredChatExt;
     }
 
     /// **複数行の `ci{` は、括弧を元の行に残して間の1行に打つ。** 本物の vim
-    /// （9.1）で確かめた答え ── `{` が行末、`}` が行頭のとき、内側は行単位に
+    /// （9.1）で確かめた答えである。`{` が行末、`}` が行頭のとき、内側は行単位に
     /// なる。窓版の monaco-vim はここで括弧を1行につないでいた（crmaine の
  /// 紹介動画）。`di{` は間の行を消して括弧だけを残す。
     #[test]
@@ -14026,7 +14026,7 @@ use crate::ai::StoredChatExt;
     }
 
     /// **サーバのものは、比べる前に断る2つがある。** ディレクトリ（木を SFTP で
-    /// 歩くのは桁が違う）と、8MB を超えるファイル（エディタの天井と同じ ──
+    /// 歩くのは桁が違う）と、8MB を超えるファイル（エディタの天井と同じ値である。
     /// 落としても開けないので、落としてから断るのは待たせるだけだ）。
     /// どちらも通信せずに戻るので、偽のサーバで確かめられる。
     #[test]
@@ -16985,7 +16985,7 @@ fn the_settings_keymap_table_matches_the_actions_cian_accepts() {
     let body = &src[start..start + src[start..].find("\n}").expect("its end")];
     // **別名がある。** `"mark_all" | "select_all" => Action::MarkAll` のように、
     // 一つの動作に綴りが2つ3つ。表に要るのは**動作ごとに1行**で、その行の名前が
-    // 受け取ってもらえる綴りのどれかであること ── 別名のぶん行を並べると、
+    // 受け取ってもらえる綴りのどれかであることである。別名のぶん行を並べると、
     // 同じものが画面に3回出る。
     let mut by_action: Vec<(&str, Vec<&str>)> = Vec::new();
     for line in body.lines() {

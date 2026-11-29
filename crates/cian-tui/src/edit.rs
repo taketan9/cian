@@ -343,7 +343,7 @@ pub(crate) fn editor_command_line(words: &[String], path: &std::path::Path) -> S
 mod tests {
     use super::*;
 
-    // エディタの選び方のテストは `cian-core/src/editor.rs` へ ── 判断が
+    // エディタの選び方のテストは `cian-core/src/editor.rs` に置く。判断が
     // あちらへ移ったので、検査もあちらに置く（両前端が同じものを見る）。
 
     fn v(names: &[&str]) -> Vec<String> {

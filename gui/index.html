@@ -228,7 +228,7 @@ html, body {
 .pane[data-pane="left"] { flex: 0 0 var(--panes-pct); }
 /* **並び順を数で書く。** 文書順のままでも同じ並びになるが、嵌まったパネル
    （`order: 1`、下）が「左ペインと右ペインのあいだ」に入れるのは、両側に
-   数がついているときだけ ── 既定の 0 が並んでいると、パネルだけが後ろに
+   数がついているときだけである。既定の 0 が並んでいると、パネルだけが後ろに
    行き、左に嵌めたつもりが右に出て、一覧のほうが左へずれた。 */
 .pane[data-pane="left"]  { order: 0; }
 .pane[data-pane="right"] { order: 2; }
@@ -910,7 +910,7 @@ html, body {
    than as two things. ("上辺が2つ線が入ったように見える".) At the bottom it
    is the shape a tab has always had, and it matches the editor's file tabs,
    which are the same idea one panel over. */
-/* `--mode-accent`、枠と同じ ── タブの印だけアクセント色のままだった時期が
+/* `--mode-accent`、枠と同じである。タブの印だけアクセント色のままだった時期が
    あり、3倍で撮って初めて見えた類のずれだった。同じことを言っている二つは
    同じ色で言う。 */
 #shell.on .stabs span.on { color: var(--mode-accent); box-shadow: inset 0 -2px 0 var(--mode-accent); }
@@ -1108,7 +1108,7 @@ html, body {
 }
 #view[hidden], #report[hidden], #chat[hidden], #settings[hidden] { display: none; }
 
-/* 嵌まったパネル ── 独立した枠ではなく、ペインの中身になる。
+/* 嵌まったパネルは、独立した枠ではなく、ペインの中身になる。
    **端末版はこれが正で**（`viewer_dock`、render.rs:542）、ファイルを Enter で
    開いたら、その一覧のあった場所にパネルが嵌まる。左に一覧・右に本文・下に
    一覧・本文・シェルの3つのパネルがそのまま残り、キーは行ったり来たりできる。窓版はここだけ
@@ -1125,7 +1125,7 @@ html, body {
   position: relative; inset: auto;
   flex: 1 1 auto; min-width: 0; min-height: 0;
   /* 左（0）と右（2）のあいだ。嵌まる側がどちらでも、残った一覧との前後が合う
-     ── 左に嵌まれば一覧は右、右に嵌まれば一覧は左。 */
+     左に嵌まれば一覧は右、右に嵌まれば一覧は左。 */
   order: 1;
 }
 /* 左に嵌まったら、左ペインの幅を引き継ぐ（右ペインは `flex: 1 1 auto`）。 */
@@ -1141,7 +1141,7 @@ html, body {
 #work[data-zoom="files"] #panes > #view:not(.active) { display: none; }
 /* そして、キーのあるパネルは**窓を埋める**。
    `.pane.active` の `flex: 1 1 100%` と対になる1行で、これが無いと左に
-   嵌まったパネルは広げても `--panes-pct` の幅のまま ── 右半分が空のまま
+   嵌まったパネルは広げても `--panes-pct` の幅のままである。右半分が空のまま
    「広げました」と言っていた（この行は `drive.js` の「パネルが埋める」が
    見つけた。display だけ見ていた自分の目は通り抜けている）。 */
 #work[data-zoom="files"] #panes > #view.active { flex: 1 1 100%; }

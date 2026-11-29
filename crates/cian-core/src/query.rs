@@ -66,7 +66,7 @@ mod tests {
             terms("仕事 OR 家"),
             vec![vec!["仕事".to_string()], vec!["家".to_string()]]
         );
-        // OR のほうが弱い綴じ ── (仕事 AND 週報) OR (家)。
+        // OR のほうが弱い綴じである。(仕事 AND 週報) OR (家)。
         assert_eq!(
             terms("仕事 週報 or 家"),
             vec![vec!["仕事".to_string(), "週報".to_string()], vec!["家".to_string()]]
@@ -74,7 +74,7 @@ mod tests {
         // 打ちかけの OR は、何にでも当たる空の組にしない。
         assert_eq!(terms("OR"), Vec::<Vec<String>>::new());
         assert_eq!(terms("仕事 OR OR 家").len(), 2);
-        // 全角の縦棒も同じ ── 日本語キーボードで切り替えずに出るのはこちら。
+        // 全角の縦棒も同じである。日本語キーボードで切り替えずに出るのはこちら。
         assert_eq!(terms("あ ｜ い").len(), 2);
 
         assert!(hits("週報 仕事 定型", "仕事 週報"));

@@ -29,7 +29,7 @@
   ① 起動する（問い合わせに答えて、待ちに入らない）
   ② 枠が閉じている。四隅を、いくつかの端末幅で
   ③ 叩いた場所が当たる。日本語のタブ名で当たり判定がずれないか
-  ④ 動かなかったキー ── `drive.js` と同じ基準
+  ④ 動かなかったキー：`drive.js` と同じ基準
 
 ## pyte が要る
 
@@ -110,7 +110,7 @@ _BUILT: list[bool] = []
 def binary() -> str:
     """新しいほうの cian-tui。release を優先しない。
 
-    `gui/engine.js` が同じ判断をしている理由もそこ ── 朝の release ビルドが
+    `gui/engine.js` が同じ判断をしている理由もそこにある。朝の release ビルドが
     残っているあいだに午後の `cargo build` は debug へ入り、古いほうと話し
     続けることになる。
     """
@@ -218,7 +218,7 @@ class Tui:
         return ""
 
     def highlighted(self, y) -> str:
-        """その行で背景が塗られている桁の中身 ── 選ばれているタブはそこ。
+        """その行で背景が塗られている桁の中身を返す。選ばれているタブはそこにある。
 
         字だけ読んでも分からない。選択は色でしか言われていない。
         """
@@ -229,7 +229,7 @@ class Tui:
         return "".join(row[x].data for x in cols).strip()
 
     def reversed_cells(self) -> int:
-        """反転で塗られているセルの数 ── シェルの選択はそこにしか出ない。
+        """反転で塗られているセルの数である。シェルの選択はそこにしか出ない。
 
         文字は変わらないので `text()` では見えない。`pyte` は反転を
         `char.reverse` で持つ。
@@ -367,7 +367,7 @@ ROUND = [
 
 
 def check_round(d, bad, show_screen):
-    """④ 動かなかったキー ── `drive.js` と同じ基準。
+    """④ 動かなかったキーを数える。`drive.js` と同じ基準である。
 
     「押したのに画面が何も変わらない」を数える。**下端の1行ではなく画面全部を
     見る。** ポップアップを開く手（`,` `?` `T`）も境界を動かす手も、状態行は
@@ -397,7 +397,7 @@ def check_round(d, bad, show_screen):
 
 
 def check_shell_selection(d, bad):
-    """⑤ シェルの範囲選択 ── **反転したセルの数でしか見えない。**
+    """⑤ シェルの範囲選択を見る。**反転したセルの数でしか見えない。**
 
     Shift+←/→ は画面の文字を一字も変えないので、`text()` を比べる測定方法
     （④ の「動かなかったキー」）では永久に「動かなかった」と出る。選択は色で
@@ -437,7 +437,7 @@ def check_shell_selection(d, bad):
 
 
 def check_pending_line(d, bad):
-    """⑨ 打ちかけの行 ── **コマンドを打ち込む前に、プロンプトを空にする。**
+    """⑨ 打ちかけの行を見る。**コマンドを打ち込む前に、プロンプトを空にする。**
 
     彼が会社で見たのは窓版の「右クリック ▸ SSH接続」で `clearssh host@host`。書き込みはいまの行の後ろに足すので、`clear` と打って Enter
     を押さないまま打ち込むと、前に残った字と繋がって別のコマンドになる。
@@ -450,7 +450,7 @@ def check_pending_line(d, bad):
     t = start(d)
     t.pump(3.0)
     t.send("J", 1.2)              # シェルへ
-    t.send("clear", 1.0)          # 打つだけ ── Enter は押さない
+    t.send("clear", 1.0)          # 打つだけである。Enter は押さない
     pending = "clear" in t.text()
     t.click(10, 3, 0.8)           # 一覧へ（鍵の名前に頼らない）
     t.send("j", 0.4)

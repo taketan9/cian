@@ -358,7 +358,7 @@ def main() -> int:
     a = ap.parse_args()
 
     print("=" * 72)
-    print("  動作検証 ── 走らせられるもの全部")
+    print("  動作検証：走らせられるもの全部")
     print("=" * 72)
 
     unknown = unclassified()
@@ -431,12 +431,12 @@ def main() -> int:
     for one in skipped:
         print(f"  飛ばす {one}")
     for s in bad + late:
-        print(f"  {mark(s)} {s.name} ── 記録: {s.log}")
+        print(f"  {mark(s)} {s.name}（記録: {s.log}）")
     if missing:
         print("\n揃えられなかったもの（走らせていません）")
         for m in missing:
             print(f"  ✗ {m}")
-    print("\nここから届かないもの ── 実機で見てもらうしかないもの")
+    print("\nここから届かないものである。実機で見てもらうしかないもの")
     for what, how in UNREACHED:
         print(f"  ・{pad(what, 24)} {how}")
     print("=" * 72)

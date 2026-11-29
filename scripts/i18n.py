@@ -246,11 +246,11 @@ def main():
         print(f"  ■ tr が入れ子になっています  renderer.js:{n}  {t}")
     for n, t in stuck:
         print(f"  ■ tr が読み込み時に凍っています  renderer.js:{n}  {t}"
-              "  ── 関数にして、描くたびに訊いてください")
+              "  関数にして、描くたびに訊いてください")
     if bad or stuck:
         print()
     print(f"  窓版: 両方の言葉で言えるもの {done} / {total}（{pct}%）"
-          f" ── まだ日本語だけ {len(left)} 件"
+          f"（まだ日本語だけ {len(left)} 件）"
           + (f"（訳さないと決めたもの {len(KEEP)} 件は除く）" if not left else ""))
     over = len(tui) > TUI_CEILING
     print(f"  端末版: 日本語しか言えないもの {len(tui)} 件"

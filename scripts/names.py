@@ -151,7 +151,7 @@ def main() -> int:
     alias_gap = sorted(set(alias_gap))
 
     print("=" * 72)
-    print(f"  打つ名前 ── 端末版 {len(tui_all)} 個 / 窓版 {len(gui_all)} 個")
+    print(f"  打つ名前：端末版 {len(tui_all)} 個 / 窓版 {len(gui_all)} 個")
     print("=" * 72)
     print(f"  ① 本名の食い違い   {len(primary_clash)} 件（天井 0）")
     print(f"  ② 片方にしか無い   端末版だけ {len(only_tui)} / 窓版だけ {len(only_gui)}"

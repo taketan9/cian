@@ -2686,7 +2686,7 @@ function contextRows() {
                 ? { label: tr("Stop session log  \u25cf", 'セッションログ停止  ●'), value: ':sessionlog', run: cmdShellLog }
                 : { label: tr("Start session log", 'セッションログ開始'), value: ':sessionlog', run: cmdShellLog },
             { label: tr("Text encoding", '文字コード'), value: 'e', run: () => cmdEncoding() },
-            // 同じ理由で ── シェルでも `:` は文字なので、ここが唯一の道。
+            // 同じ理由である。シェルでも `:` は文字なので、ここが唯一の道。
             { label: tr("Watch the keys", 'キーを見る'), value: ':key', run: toggleKeyEcho },
         ]));
         v.push(group(tr('Window ▸', 'ウィンドウ ▸'), () => [
@@ -2851,7 +2851,7 @@ function contextRows() {
         //
  // **並びは一つに揃えた**: クラシック → 詳細一覧。
         // 最上位の `モード ▸` は `VIEWS` を並べ、ここは同じ順を写す。端末版の
-        // `menu.rs` も同じ順 ── 順番が二つあるのは順番が無いのと同じで、
+        // `menu.rs` も同じ順にする。順番が二つあるのは順番が無いのと同じで、
         // どちらが「正しい並び」か言えなくなる。
         v.push(group(tr("View \u25b8", '表示 ▸'), () => [
             { label: tr("\u25a5 Classic", '▥ クラシック'), value: ':view classic', run: () => { setView('classic'); say(tr('listing: classic', '一覧: クラシック')); } },
@@ -2884,7 +2884,7 @@ function contextRows() {
             return rows;
         }));
     }
- // 設定。**右クリックと Shift+Enter から開ける**（依頼）──
+ // 設定。**右クリックと Shift+Enter から開ける**（依頼）。
     // コマンドを覚えないと開けない設定画面は、設定画面を必要とする人には
     // 開けない。
     v.push({ label: tr("Settings\u2026", '設定…'), value: ':settings', run: openSettings });
@@ -3384,7 +3384,7 @@ function helpRows() {
         ['F2 / Shift+F2', tr("next / previous open file", '次 / 前の開いているファイル')],
         ['Ctrl+Shift+O', tr("jump by heading (:outline in vim style)", '見出し一覧から飛ぶ（vim では :outline）')],
         ['Ctrl+Shift+B', tr("who last changed each line (:blame in vim style; again hides it)", '各行を最後に変えた人（vim では :blame、もう一度で消す）')],
-        [tr("\u2500\u2500 the rest are typed at the command line in vim style \u2500\u2500", '── 以下は vim のキー操作のコマンド行から ──'), tr("set \u201cEditor keys\u201d to vim in T's menu", 'T のメニューで「エディタのキー操作」を vim に')],
+        [tr("\u2500\u2500 the rest are typed at the command line in vim style \u2500\u2500", '── 以下は vim のキー操作のコマンド行からである。'), tr("set \u201cEditor keys\u201d to vim in T's menu", 'T のメニューで「エディタのキー操作」を vim に')],
         [':sort :rsort :uniq', tr("sort the lines / reverse / drop duplicates", '行をソート / 逆順 / 重複を落とす')],
         [tr(":s/old/new/g", ':s/古い/新しい/g'), tr("replace in the open file", '開いているファイルを置換')],
         [':han :zen', tr("full-width ASCII \u2192 half / half-width kana \u2192 full", '全角ASCII→半角 / 半角カナ→全角')],
@@ -3799,7 +3799,7 @@ function keySpec(spec) {
 /// **Ctrl と ⌘ は同じ修飾キー。**
 ///
 /// 「Windows で Ctrl+なにか としているショートカットを、Mac では
-/// Meta+なにか と一律読み替えて」── そのとおりで、`Ctrl+C` と `⌘C` は
+/// Meta+なにか と一律読み替えて」。そのとおりで、`Ctrl+C` と `⌘C` は
 /// 二つの鍵ではなく、二つの機械が同じ鍵に付けている名前である。
 /// 23 箇所は既に両方を見ていて、残りが Ctrl だけを見ていた。つまり
 /// Mac では `⌘h` でペインが移らず、`Ctrl+n` だけが下に動いた。ばらついた
@@ -3839,7 +3839,7 @@ function pressSpec(e) {
 document.addEventListener('keydown', (e) => {
     if (!keyEcho.on) return;
     // 飲み込む。この機能は「何も起きないキー」を試すためのもので、最初に
-    // 試されるのは大抵は和音 ── その半分は切り取り・削除・上書きをする。
+    // 試されるのは大抵は和音である。その半分は切り取り・削除・上書きをする。
     // Ctrl+X を表示して**かつ**ファイルを切り取るのは、最悪の答え方。
     if (e.key === 'Escape') { toggleKeyEcho(); return; }
     e.stopImmediatePropagation();
@@ -3899,7 +3899,7 @@ document.addEventListener('keydown', (e) => {
     // **訊いている間、キーボードはその欄のもの。** `askFor` と `confirm` は
     // 呼ばれたときにハンドラを登録するので**いちばん後ろ**に並び、`stopPropagation`
     // でも `stopImmediatePropagation` でも、先に並んだここを止められない。
-    // grep の結果で `r` を押し、式を打って Enter を1回 ── その打鍵が欄と
+    // grep の結果で `r` を押し、式を打って Enter を1回押す。その打鍵が欄と
     // ここの両方に届き、後ろの結果の1件目が開いていた（crmaine の紹介動画、
     // 止める側ではなく、出ない側で決める。
     if (!el.ask.hidden) return;
@@ -4026,7 +4026,7 @@ document.addEventListener('keydown', (e) => {
     else if (k === 'T' && bare) openMenu(TOGGLES);
     else if (k === 'M' && bare) openMenu(CONTEXT);
     // `q` — 終了。cian-tui は確認を出してから終わる（keys.rs:2350）。
-    // 一画面表示（詳細一覧・アイコン）では**文字**として扱うのも同じ ──
+    // 一画面表示（詳細一覧・アイコン）では**文字**として扱うのも同じである。
     // そこは端末ではなくデスクトップの見た目で、頭文字でファイルを探すのが
     // 当たり前だから、ディレクトリ名を打っている人に「出ますか」と訊かない。
     else if (k === 'q' && bare && !ONE_PANE.includes(viewMode)) cmdQuit();
@@ -4203,7 +4203,7 @@ const settings = {
     /// Lua として読めなかった訳。あるあいだは保存させない。
     error: null,
     path: '',
-    /// **ここでは直せないもの。** 画面が触らない設定の置き場 ── 出さないと
+    /// **ここでは直せないもの。** 画面が触らない設定の置き場である。出さないと
     /// 「設定画面に無い＝設定できない」と読まれる。
     elsewhere: [],
     /// SSH ホスト。**`init.lua` とは別のファイルかもしれない。** cian は
@@ -4361,7 +4361,7 @@ function drawSettings() {
             input = `<input type="text" data-k="${esc(f.name)}" value="${esc(v)}" `
                 + `placeholder="${esc(f.default[L])}" autocomplete="off" spellcheck="false">`;
         }
-        // **書いてあるものは、消せる。** 「（既定）」を落とした代わりの道 ──
+        // **書いてあるものは、消せる。** 「（既定）」を落とした代わりの道である。
         // 依頼は「更新・登録・削除」で、削除を落としてはいけない。
         const drop = isSet(f)
             ? `<button class="sdrop" data-drop="${esc(f.name)}" `
@@ -4422,7 +4422,7 @@ function drawSettings() {
     // **1行に1つで編集させない。** crmaine が「object の配列をそう編集させると
     // 保存で設定が壊れる」と書いていたのがこの形で、ホスト1台に1つのフォームを
     // 出す。`users`（鍵やパスワードが入る）は**読めるように出すだけ**で、
-    // 直すのは init.lua ── 畳んで書き直すとその形が失われる。
+    // 直すのは init.lua である。畳んで書き直すとその形が失われる。
     const hostRow = (h, i) => {
         const t2 = settings.touchedHosts;
         const cur = t2.has(h.name) ? (t2.get(h.name) || {}) : h;
@@ -4473,7 +4473,7 @@ function drawSettings() {
     // ── キー割当 ──────────────────────────────────────────────────
     //
     // **綴りを打たせない。押させる。** 本人:「よくあるアプリケーションって
-    // 自分のアプリの中でキーマップの設定を見直しできるよね？」── できる。
+    // 自分のアプリの中でキーマップの設定を見直しできるよね？」。できる。
     // 窓版は物理キーを読めるので（`e.code` ではなく、ここは文字が要るので
     // `e.key`）、欄を押したあとの打鍵をそのまま割当にする。
     //
@@ -4723,7 +4723,7 @@ function drawSettingsFoot() {
         if (!where.includes(f)) { where.push(f); }
     }
     // **保存が断られたら、シートの中に残す。** 状態行は次の知らせで流れるし、
-    // 設定の保存は「押したはずなのに効いていない」がいちばん起きる場所だ ──
+    // 設定の保存は「押したはずなのに効いていない」がいちばん起きる場所である。
     // 実機で書けないディレクトリに保存したとき、画パネルの下は「書きます」と
  // 未来形のままだった。変更は消えずに残っているので、
     // 直してもう一度押せば書ける。
@@ -4746,7 +4746,7 @@ function drawSettingsFoot() {
 /// 打鍵を、`cian.set_keymap` が受け取る綴りにする。
 ///
 /// **`e.key` を見る。** ふだん窓版が物理キーを `e.code` で当てているのは、
-/// IME が握っているあいだも `j` を `j` として読むため ── ここで欲しいのは
+/// IME が握っているあいだも `j` を `j` として読むためである。ここで欲しいのは
 /// 逆で、**その人が打った文字**そのもの（`-` も `"` も割り当てられる）。
 ///
 /// Shift は綴りに入れない。`keys.rs` の引き方が「大文字がすでに Shift を
@@ -4805,7 +4805,7 @@ async function saveSettings() {
         const s2 = await ask('settings_snips_write', { snips });
         if (!s2) { refused(); return; }
     }
-    // キーも別の呼び出し ── 書く先が `keymap.lua` のことがある。
+    // キーも別の呼び出しである。書く先が `keymap.lua` のことがある。
     if (keys.length) {
         const k = await ask('settings_keys_write', { keys });
         if (!k) { refused(); return; }
@@ -5659,7 +5659,7 @@ function viewerHasKeys() {
 /// 窓いっぱいにするのは F12 のほう。
 function dockForOpen() {
     // すでに開いているパネルの中で次のファイルを開いたとき（markdown の
-    // リンクを選択する、タブを切り替える）は、いまの置き場所のまま ── 読んで
+    // リンクを選択する、タブを切り替える）は、いまの置き場所のままである。読んで
     // いるペインが移動するのは、リンクを選択した人が頼んでいないことだ。
     if (viewer.on) return viewerDock;
     // シェルにキーがあるなら浮かせる。端末版も同じ条件で嵌めない
@@ -6362,7 +6362,7 @@ function setStyle(i, remember = true) {
     drawViewFoot();
 }
 
-/// vim の文法への登録 ── `:w` などの ex、`]]`、`za`、`cit` のタグ探し、`ci{` の
+/// vim の文法への登録である。`:w` などの ex、`]]`、`za`、`cit` のタグ探し、`ci{` の
 /// 内側。**どのエディタのものでもなく、monaco-vim 全体のもの**なので一度だけ。
 ///
 /// ふつうのエディタで vim を立てたときにだけ登録していたので、起動して
@@ -6452,7 +6452,7 @@ function armVimGrammar() {
     MonacoVim.VimMode.findEnclosingTag = tagObject;
     // eslint-disable-next-line no-undef
     MonacoVim.VimMode.findMatchingTag = () => undefined;
-    // `i{` `i(` `i[` `i<` とその別名 ── 行をまたぐ内側を vim と同じ形に
+    // `i{` `i(` `i[` `i<` とその別名を登録する。行をまたぐ内側を vim と同じ形に
     // （`innerBlock` の註）。**文脈は normal だけ。** 演算子の後はここに
     // 当たり、ビジュアルの `vi{` は今までどおり monaco-vim に任せる。
     // ふつうの `i`（挿入）は完全一致が先に決まるので、次の字を待たない。
@@ -6822,11 +6822,11 @@ document.addEventListener('keydown', (e) => {
     }
     // **嵌まっているパネルから出る鍵。**
     //
-    // `Shift+H` 左の一覧へ、`Shift+L` 右の一覧へ、`Shift+J` 下のシェルへ ──
+    // `Shift+H` 左の一覧へ、`Shift+L` 右の一覧へ、`Shift+J` 下のシェルへ移る。
     // 端末版とまったく同じ3つ（viewer.rs:800）。一覧の側はもともと `Shift+J`
     // でシェルへ行くので、覚えることは増えない。`Tab` も端末版と同じく
     // 反対側へ渡る（keys.rs:307「A floating panel covers the window; there is
-    // no other side of it to cross to」── 嵌まっていれば、向こう側がある）。
+    // no other side of it to cross to」。嵌まっていれば、向こう側がある）。
     //
     // vim の `H` `L` は画面の上端・下端、`J` は行の連結だが、**窓の鍵のほうを
     // 採る**のは端末版がそう決めたから。連結は `:combine` が持っている。
@@ -6851,12 +6851,12 @@ document.addEventListener('keydown', (e) => {
             return;
         }
     }
-    // F12 ── 嵌まっているパネルを窓いっぱいに広げる／戻す。
+    // F12 は、嵌まっているパネルを窓いっぱいに広げる／戻す。
     //
     // 一覧とシェルの F12 と同じ鍵で同じこと（端末版 viewer.rs:757「F12 zooms
     // the pane the panel is docked in — the same zoom the listings and the
     // shell have」）。ここで受けるのは、キーがパネルにあるあいだ一覧のハンドラが
-    // 降りているから ── 鍵が1つでも、ハンドラはパネルごとに必要になる。
+    // 降りているからである。鍵が1つでも、ハンドラはパネルごとに必要になる。
     // **嵌まっているときだけ。** 窓を覆っているパネルの下で広げても、見える
     // ものは何も変わらないのに「左ペインを広げました」と言う。画面に出ない
     // 変化を言葉だけが報告する、いちばん質の悪い形になる。
@@ -7168,7 +7168,7 @@ function buildCommands() {
     { name: 'aidiff', alias: ['explaindiff'], hidden: true, about: tr("AI: explain the diff on screen (:ai diff)", 'AI: 表示中の差分を説明する（:ai diff）'), run: cmdAiDiff },
     { name: 'office', about: tr("open the cloud copy of an Office document", 'Office 文書のクラウド側を開く'), run: () => cmdOffice('office') },
     { name: 'officelink', about: tr("write a .url to the cloud copy (this is the one to paste in a mail)", 'クラウド側への .url を作る（メールに貼るのはこれ）'), run: () => cmdOffice('officelink') },
-    // `:source` はここ ── 端末版がその意味で持っている語で、窓版では
+    // `:source` はここにある。端末版がその意味で持っている語で、窓版では
  // Markdown のプレビューに付いていた（外した）。**消すだけ
     // では端末版で打てる語が窓版で死ぬ**ので、端末版の意味でこちらへ。
     { name: 'reload', alias: ['source'], about: tr("reload init.lua", 'init.lua を読み直す'), run: cmdReload },
@@ -8472,7 +8472,7 @@ async function cmdOutline() {
 /// the answer back **through the editor's own edit stack rather than
 /// setValue** is the part that matters: it has to be undoable with the key
 /// that undoes everything else in here.
-/// vim の取り消しの単位 ── **挿入に入る打鍵から、抜ける Esc までが1手**。
+/// vim の取り消しの単位である。**挿入に入る打鍵から、抜ける Esc までが1手。**
 ///
 /// vim では `ciwfoo<Esc>` の後の `u` は1回で元の単語に戻る。`.` で繰り返せる
 /// 単位と同じで、「消す」と「打つ」は1つの変更だ。monaco-vim はここを2つに
@@ -8675,7 +8675,7 @@ function innerBlock(cm, head, motionArgs, vim) {
 /// 動画を撮っていて見つかった。`ci{` や `ci"` は別の道で
 /// 探しているので効いていて、仕組みが無いのではなく、ここだけ空だった。
 ///
-/// 探し方は vim と同じ ── **カーソルを含む、いちばん内側の要素**。開きタグの
+/// 探し方は vim と同じである。**カーソルを含む、いちばん内側の要素**。開きタグの
 /// 上でも閉じタグの上でも、その要素になる。閉じない要素（`<br>` `<img>`）は、
 /// 閉じタグが来たときに対の開きまで降りて読み捨てる。`<br/>`・註・宣言は
 /// 中身を持たないので数えない。
@@ -8732,7 +8732,7 @@ async function rewriteBuffer(method, params, said) {
 /// ファイルの文字コードのまま渡して同じもので読み戻す（UTF-16 だけ UTF-8）、
 /// **失敗したらバッファを変えない**、そして一手で取り消せる。
 ///
-/// 範囲は3つ。`%` はファイル全体、`.` はカーソル行、`'<,'>` は選択範囲 ──
+/// 範囲は3つである。`%` はファイル全体、`.` はカーソル行、`'<,'>` は選択範囲である。
 /// monaco-vim が範囲を解釈して `line1`/`line2` を渡してくるので、ここでは
 /// 「どこからどこまで」を数字で受け取る。
 async function filterThroughShell(cmd, from, to) {
@@ -8861,7 +8861,7 @@ function commandLine(initial = '') {
 
 /// Run whatever was typed on the command line.
 /// `:` の行で走らせた line。新しいものが末尾。**この起動のあいだだけ**
-/// （端末版と同じ ── 何を打ったかの記録を機械に残す理由がない）。
+/// （端末版と同じである。何を打ったかの記録を機械に残す理由がない）。
 const cmdLine = { history: [], at: null, draft: '' };
 
 /// ↑ と ↓。打ちかけの行は `draft` に置いておき、↓ で戻れるようにする。
@@ -9241,7 +9241,7 @@ async function cmdHistory() {
     const rows = [
         ...r.back.map((p) => ({ n: '←', label: p })),
         // 「いまここ」は口語すぎる、と言われた。一覧の中で自分の位置を示す
-        // 語は「現在地」── 地図でも案内でも使われている、説明の要らない語。
+        // 語は「現在地」とする。地図でも案内でも使われている、説明の要らない語である。
         { n: '', label: r.cwd, sub: tr('current', '現在地') },
         ...r.forward.map((p) => ({ n: '→', label: p })),
     ];
@@ -9373,7 +9373,7 @@ let diffEnc = null;
 /// サーバのファイルを、比べるために落としてよいか。
 ///
 /// **エンジンは訊けない**（画面を持たない）ので、`needs_ok` を返してここで訊く。
-/// 20MB を超えたときだけ ── 頼まれていない転送を確認なしに始めないための一呼吸。
+/// 20MB を超えたときだけである。頼まれていない転送を確認なしに始めないための一呼吸。
 /// 承知したら同じ操作を `ok` 付きで呼び直す（`cian-scp::ASK_ABOVE_BYTES`）。
 async function okToFetch(r) {
     if (!r || !r.needs_ok) return false;
@@ -10809,7 +10809,7 @@ document.addEventListener('keydown', (e) => {
         vimStepTo(from, 'undo', ed);
         if (model.getAlternativeVersionId() === from) book.redo.set(from, now);
         // monaco-vim 自身の `u` と同じく、選択を起点へ畳む。Monaco の取り消しは
-        // 戻した字を選択した形で返すので、畳まないとカーソルが選択の終わり ──
+        // 戻した字を選択した形で返すので、畳まないとカーソルが選択の終わりに来る。
  // 行末の外に残り、そこで `x` を押すと行ごと消えた。
         vim.setCursor(vim.getCursor('anchor'));
     } else if (e.ctrlKey && !e.shiftKey && e.key === 'r' && book.redo.has(now)) {
@@ -11765,7 +11765,7 @@ function applyLayout(remember = true) {
 /// gap and the foot bars all move it.
 function placeGrips() {
     const panes = el.panes.getBoundingClientRect();
-    // 左のペイン ── パネルが左に嵌まっていればそれが左のペインだ。隠れたペインを
+    // 左のペインを返す。パネルが左に嵌まっていればそれが左のペインである。隠れたペインを
     // 測ると矩形は 0 で、縦の掴み手が窓の左端に寄る（型④）。
     const left = (viewerDock === 'left' ? el.view : el.left).getBoundingClientRect();
     el.gripPanes.style.top = `${panes.top}px`;
@@ -12256,7 +12256,7 @@ function shellBytes(e) {
     }
     if (e.altKey && k === '@') return null;
     // **ここだけは Ctrl のまま。** シェルの Ctrl は端末の制御文字で、
-    // Ctrl+C は SIGINT。Mac の ⌘C は「コピー」── 名前が同じでも別のもの
+    // Ctrl+C は SIGINT。Mac の ⌘C は「コピー」で、名前が同じでも別のもの
     // なので、`mod()` で一緒にしてはいけない。
     if (e.ctrlKey && k.length === 1) {
         const up = k.toUpperCase();
@@ -12300,7 +12300,7 @@ document.addEventListener('mouseup', () => {
 /// つなぎ、折り返していない行の行末の空白は落とす**。続きかどうかはエンジンが
 /// `vt100` から持ってきて（`row_wrapped`）、行に印として付けてある。
 ///
-/// 行ごとに選択範囲と重ねて取るのは、途中から途中までを選んだときのため ──
+/// 行ごとに選択範囲と重ねて取るのは、途中から途中までを選んだときのためである。
 /// 行まるごとで読むと、選んでいない前後まで付いてくる。
 function shellSelectionText() {
     const sel = window.getSelection();

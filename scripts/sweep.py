@@ -53,7 +53,7 @@ _spec.loader.exec_module(td)
 
 
 def verbs() -> list[str]:
-    """`commands.rs` が答える verb ── `parity.py` と同じ読み方。
+    """`commands.rs` が答える verb を読む。`parity.py` と同じ読み方である。
 
     **一覧を手で書かない。** 手で書いた一覧は、コマンドが増えた日に古くなり、
     「全部触った」と言いながら新しい道を素通りする。
@@ -112,7 +112,7 @@ BACK_OK = {
     # 見かけの不具合）。
     "touch": "日時を更新する。一覧の日時が変わるので、起動時の画面には戻らない",
     "paste": "貼り付け。一覧が増えるのが仕事（`Ctrl+V` と同じ）",
-    # **Esc では閉じない。** 一括リネームは編集画面で、既定の文法は vim ──
+    # **Esc では閉じない。** 一括リネームは編集画面で、既定の文法は vim である。
     # Esc は挿入をやめるだけで、閉じるのは `:q`。エディタとしては筋が通って
     # いるが、**画面にその案内が無い**（下端に出るのは桁と `text` だけ）。
     # 素人が開いたら出られない。**直すなら案内で、挙動ではない。**
@@ -460,7 +460,7 @@ def manual_keys() -> list[str]:
 
 
 def sig(t) -> str:
-    """画面の**見た目**の指紋 ── 文字と、塗られている桁の両方。
+    """画面の**見た目**の指紋を取る。文字と、塗られている桁の両方である。
 
     `j` や `k` は文字を一字も変えない。選ばれている行は**色でしか言われて
     いない**ので、`text()` だけを比べると、カーソル移動が永久に「反応なし」に
@@ -546,7 +546,7 @@ def sweep_keys(listing: bool, fresh: bool = True) -> int:
     print(f"  ㋕ 死んだ   : {len(died)} 個" + (f"  {' '.join(died)}" if died else ""))
     print()
     print("  このツールでは押せないもの（数に入れて、別の見方を書く）:")
-    print(f"      マウス {len(mouse)} 個 ── {' / '.join(mouse)}")
+    print(f"      マウス {len(mouse)} 個：{' / '.join(mouse)}")
     print("          → `tui-drive.py` の③（叩いた桁が当たるか）と `drive.js` が見る")
     for k in untypeable:
         print(f"      {k:<22} {UNTYPEABLE[k]}")
