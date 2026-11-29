@@ -77,7 +77,7 @@ def documented() -> set[str]:
         # `/` と `、` の両方で割る。ヘルプは「C 、Ctrl+Shift+P 、Ctrl+,」の
         # ように読点で三つ並べる書き方をしていて、そこを割らないと
         # **その三つはどう押しても一致しない。** 押していないのではなく、
-        # 数え方のせいで永久に未達だった。天井が誤っていると、割合も誤りになる。
+        # 数え方のせいで永久に未達だった。上限が誤っていると、割合も誤りになる。
         for part in re.split(r"\s*/\s*|\s*、\s*", m.group(1)):
             part = part.strip()
             # `:theme` and friends are commands, tested by name elsewhere.
@@ -113,7 +113,7 @@ def driven() -> set[str]:
 
 
 # 同じキーの別の書き方である。ヘルパーが押しているのに数えられない、を無くす。
-# **天井も床も、綴りのせいで動いてはいけない。**
+# **上限も床も、綴りのせいで動いてはいけない。**
 ALIAS = {
     "←": "ArrowLeft", "→": "ArrowRight", "↑": "ArrowUp", "↓": "ArrowDown",
     "+Left": "+ArrowLeft", "+Right": "+ArrowRight", "+Up": "+ArrowUp", "+Down": "+ArrowDown",

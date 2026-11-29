@@ -27,8 +27,9 @@
 
 - **下限**（`LEAST_*`）。対象を取りこぼして「所見なし」と報告する故障を
   防ぐ。`keycover.py` が 72 種から2種に落ちたまま百分率を出し続けた型である
-- **天井**（`*_CEILING`）。上限の無い待ちが増えないようにする。下げる
-  ときは、その場所に上限を入れてから天井も一緒に下げる
+- **件数の上限**（`*_CEILING`）。時間の上限が無い待ちが増えないように
+  する。下げるときは、その場所に時間の上限を入れてから、件数の上限も
+  一緒に下げる
 
 **試験の中は見ない。** `#[cfg(test)]` の中と `tests.rs` は、相手も時間も
 こちらが決めているので、止まっても止まるのはその試験だけである。
@@ -51,7 +52,7 @@ WAITS = re.compile(r"\.(output|status|wait|wait_with_output)\(\)")
 # 読み終わりがないため、開く前に `attrs::special` で種類を確かめる必要がある。
 OPENS = re.compile(r"(fs::read_to_string\(|fs::read\(|File::open\()")
 
-# 上限が無くてよいものである。**理由を書く。** 書けないものは天井の側に残す。
+# 上限が無くてよいものである。**理由を書く。** 書けないものは件数の上限の側に残す。
 #
 # キーは「ファイル:関数名」である。行番号にしないのは、1行足すたびに一覧が
 # 誤った記述になるためである。
@@ -82,7 +83,7 @@ OPEN_OK_FILES = {
     "crates/cian-server/build.rs",
 }
 
-# いまの数である。**増やさないための天井**である。
+# いまの数である。**増やさないための件数の上限**である。
 WAIT_CEILING = 23
 OPEN_CEILING = 49
 
@@ -170,8 +171,8 @@ def main() -> int:
     print(f"  読んだファイル {scanned} 枚（試験の中は見ていません）")
     print()
     print(f"  ① 子プロセスを待つところ     上限なし {len(waits)} 件"
-          f"（天井 {WAIT_CEILING}）／理由つきで許したもの {allowed_waits} 件")
-    print(f"  ② 読む前に種類を見ないところ 候補 {len(opens)} 件（天井 {OPEN_CEILING}）")
+          f"（件数の上限 {WAIT_CEILING}）／理由つきで許したもの {allowed_waits} 件")
+    print(f"  ② ファイルを開いているところ   {len(opens)} 件（件数の上限 {OPEN_CEILING}）")
     print()
 
     if show:
@@ -195,18 +196,19 @@ def main() -> int:
     if len(opens) < LEAST_OPENS:
         bad.append(f"読み込みが {len(opens)} 件しか見つかりません（{LEAST_OPENS} 件以上のはず）")
     if len(waits) > WAIT_CEILING:
-        bad.append(f"上限の無い待ちが {len(waits)} 件に増えました（天井 {WAIT_CEILING}）")
+        bad.append(f"上限の無い待ちが {len(waits)} 件に増えました（件数の上限 {WAIT_CEILING}）")
     if len(opens) > OPEN_CEILING:
-        bad.append(f"読み込みが {len(opens)} 件に増えました（天井 {OPEN_CEILING}）")
+        bad.append(f"読み込みが {len(opens)} 件に増えました（件数の上限 {OPEN_CEILING}）")
 
     print("=" * 72)
     if bad:
         for b in bad:
             print(f"  ✗ {b}")
         print()
-        print("  上限を入れてから天井を下げてください。`--list` で場所が出ます")
+        print("  待ちに時間の上限を入れてから、件数の上限を下げてください。`--list` で場所が出ます")
         return 1
-    print("  天井の中です。触った箇所から少しずつ上限を入れて、天井も一緒に下げること")
+    print("  件数の上限の中です。触った箇所から少しずつ時間の上限を入れて、"
+          "件数の上限も一緒に下げること")
     return 0
 
 

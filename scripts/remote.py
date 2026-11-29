@@ -538,7 +538,7 @@ def main():
         copies = glob.glob(os.path.join(tempfile.gettempdir(), f"cian-compare-{e.p.pid}", "*"))
         check("落とした複製が在る", len(copies) >= 1, True)
 
-        # 大きいものは落とさずに断る。エディタの天井（8MB）を超えるものは、
+        # 大きいものは落とさずに断る。エディタの上限（8MB）を超えるものは、
         # 落としても開けない。落としてから断るのは待たせるだけだ。
         big = os.path.join(root, "big.bin")
         with open(big, "wb") as f:

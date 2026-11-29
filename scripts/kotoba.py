@@ -17,12 +17,12 @@
 機械が見ていなかったのは、そのうち句点だけ**であった
 （`nothing_cian_says_ends_in_a_full_stop`）。ここは残りを見る。
 
-## 天井で見る（`i18n.py` の `TUI_CEILING` と同じ作法）
+## 上限で見る（`i18n.py` の `TUI_CEILING` と同じ作法）
 
 ①と②は**いま多い**ので、0 を要求すると初日から落ちて読まれなくなる。
 `audit.py` が一度「当てにならない指摘が7件」で読まれなくなった形である。だから
-**いまの数を天井として書き、増えたら落とす**。減らすのは触った箇所から少しずつ。
-③だけは 0 が天井の監視で、**入り込んだ日に失敗する**。
+**いまの数を上限として書き、増えたら落とす**。減らすのは触った箇所から少しずつ。
+③だけは 0 が上限の監視で、**入り込んだ日に失敗する**。
 
 ## 項目① 英語しか言えないメッセージ
 
@@ -60,7 +60,7 @@
 ## 項目③ 型どおりの言い回し
 
 「AI っぽい」の正体は、**書き手が一度も声に出していない言い回し**である。
-いまは 0 件である。だからこの項目は**監視**で、天井は 0。増えた日に失敗する。
+いまは 0 件である。だからこの項目は**監視**で、上限は 0。増えた日に失敗する。
 
 **辞書に足すときは変異テストを。** 「指摘が消えた」ではなく「検査が何も報告しなかった」を
 cian では5回やっている（`keycover.py` が 72 → 2 種に落ちたまま百分率を
@@ -98,12 +98,12 @@ JA_FIELD = re.compile(
     r'\b(?:default|category|label|help|what|how)_ja\s*:\s*"((?:[^"\\\n]|\\.)*)"')
 JS_LIT = re.compile(r"'((?:[^'\\\n]|\\.)*)'|\"((?:[^\"\\\n]|\\.)*)\"|`((?:[^`\\]|\\.)*)`")
 
-# ── 天井 ──────────────────────────────────────────────────────────────
+# ── 上限 ──────────────────────────────────────────────────────────────
 #
 # **増えたら落ちる。減らすのは別の日。** 直したら、その日の数まで下げること
 # （下げ忘れると、直したぶんの余白でまた増やせてしまう）。
 ENGLISH_ONLY_CEILING = 0  # 端末版。既定が日本語なのに英語しか言えないメッセージ
-# 103 → 102（`:key` の案内を tr() に通した）。**直したら天井も
+# 103 → 102（`:key` の案内を tr() に通した）。**直したら上限も
 #   その日の数まで下げる。** 下げ忘れると、直したぶんの余白でまた増やせる
 # 102 → 100（`:theme` の「覚えました／覚えられません」を
 #   日本語でも言えるようにした。触った箇所から少しずつ）
@@ -119,11 +119,11 @@ ENGLISH_ONLY_JS_CEILING = 0  # ウィンドウ版。片付いた（`:view` の�
 DASH_CEILING_RS = 0        # 端末版。`tr()` の両方の言葉ぶんを数えるので、報せの数のほぼ倍
 # 124 → 125。**文章が増えたのではなく、見る場所が増えた。**
 #   エンジン（`cian-server`）の断りの言葉を読むようにしたら、そこに1本あった
-#   （`中身が違います — 手元 … ≠ 向こう …`）。数え上げの天井を上げるのは
+#   （`中身が違います — 手元 … ≠ 向こう …`）。数え上げの上限を上げるのは
 #   これだけが理由で、書き手が増やしたぶんは**一つも入っていない**
 DASH_CEILING_JS = 0        # ウィンドウ版
 # 156 → 155。`vim（既定）／ メモ帳。…` を `notepad / vim` に
-#   書き直したときにダッシュが1本減った。**直したら天井も下げる**
+#   書き直したときにダッシュが1本減った。**直したら上限も下げる**
 # 硬い言い方である。**ここは 0 を目指す。** 数が少なく、直し方が一つに決まる。
 STIFF_CEILING = 0
 
@@ -221,7 +221,7 @@ def screen_strings():
 def _outermost(spans):
     """入れ子は外側だけ。`self.message = Some(tr(...))` は一つの報せで、
     `tr(` の span と `Some(` の span で**同じ文字列を二度数える**。
-    数を数える検査で二度数えると、天井が実際の倍を許してしまう。"""
+    数を数える検査で二度数えると、上限が実際の倍を許してしまう。"""
     spans = sorted(set(spans))
     return [s for s in spans if not any(a <= s[0] and s[1] <= b for a, b in spans if (a, b) != s)]
 
@@ -448,7 +448,7 @@ def doc_words(listing=False):
     `「この端末を経由して」` を、`ROADMAP` が `この枠を広げる` を探させていた。
     どちらも、その字を画面から消した日に置き去りになっていた）。
 
-    天井では見ない。辞書は「画面でこう言い換えた」の記録で、読み物の中には
+    上限では見ない。辞書は「画面でこう言い換えた」の記録で、読み物の中には
     **その言い換えを説明している行**（この項目、`REQUESTS` の依頼 194、
     `massara-check`）が必ずあるから。数えると、説明が毎回指摘される。
     `--docs` で一覧を出し、直すかどうかは人が決める。
@@ -585,6 +585,9 @@ COINED = {
     "宿主": "埋め込み先",
     r"壁(?!打)": "上限 / 制限",
     r"(?<!ゴミ)箱": "枠",
+    # 件数の最大値は「上限」である。時間と件数の両方を言う検査
+    # （`deadline.py`）では「時間の上限」「件数の上限」と書き分ける。
+    "天井": "上限",
     # 「使い道」「近道」「片道」「道具」「道連れ」「道路」は普通の日本語なので
     # 除く。「道具」は上の行が別に拾う。
     r"(?<!使い)(?<![近片])道(?![具連路])": "パス / 経路 / 手段",
@@ -686,14 +689,14 @@ COINED_OK_LINE = ("ベル", "bell", "語の引用")
 
 COINED_FILES = (".rs", ".py", ".js", ".md", ".txt", ".html", ".lua")
 
-# いまの数を天井とし、直した分だけ下げる。下限は辞書が縮んだときに失敗する。
+# いまの数を上限とし、直した分だけ下げる。下限は辞書が縮んだときに失敗する。
 # **全部 0 である。** 初回は 839 箇所（doc 360・py 190・js 163・
 # rs 102・その他 24）で、同じ日に 0 まで下げた。入り込んだ日に失敗する。
 COINED_CEILING = {"rs": 0, "py": 0, "js": 0, "doc": 0, "other": 0}
 # **いまの語数を下限にする。** 30 に据えていたあいだ、辞書から1語消しても
 # 検査は緑のままだった。語を1つ外すだけで、その語は永久に通るようになる。
 # 語を足したらこの数も上げる。
-LEAST_COINED_WORDS = 48
+LEAST_COINED_WORDS = 49
 
 
 def tracked_text_files() -> list[str]:
@@ -701,7 +704,7 @@ def tracked_text_files() -> list[str]:
 
     **まだ `git add` していないファイルも含める。** `git ls-files` は索引に
     在るものだけを並べるため、新しく書いたファイルは `git add` するまで
-    この検査に出てこない。設計書3枚を書いた日、3枚とも天井 0 の検査を
+    この検査に出てこない。設計書3枚を書いた日、3枚とも上限 0 の検査を
     素通りし、コミットした直後に初めて 2 件を報告した。
     """
     args = ["git", "ls-files", "--cached", "--others", "--exclude-standard"]
@@ -899,7 +902,7 @@ def polite_comments():
 # あちらも例外の文を日本語で書く（指示「エンジンの断り文も crmaine に合わせる」）。
 #
 # `cian-core` 以外（エンジン・SFTP・pty・端末版）は、利用者が読む文なので
-# 日本語で書く。天井は 0 である。
+# 日本語で書く。上限は 0 である。
 ENG_BAIL = re.compile(r'\b(?:anyhow::)?(?:bail!|anyhow!)\s*\(\s*"((?:[^"\\]|\\.)*)"')
 ENG_WORDS = re.compile(r"[A-Za-z]{3,}\s+[A-Za-z]{2,}")
 
@@ -1030,7 +1033,7 @@ def main() -> int:
             print(f"    {rel}:{n}")
             print(f"      {line[:88]}")
             print(f"      → {better}")
-        print(f"\n  {len(rows)} 件。**天井は無い。** 言い換えを説明している行も混ざるので、")
+        print(f"\n  {len(rows)} 件。**上限は無い。** 言い換えを説明している行も混ざるので、")
         print("  直すかどうかは読んで決める（`kotoba.py` 本体は画面の字だけを見る）")
         return 0
     eng_rs = english_only_rs()
@@ -1047,28 +1050,28 @@ def main() -> int:
     bad = []
 
     print(f"\n  ① 英語しか言えないメッセージ   端末版 {len(eng_rs):3} 件"
-          f"（天井 {ENGLISH_ONLY_CEILING}）  ウィンドウ版 {len(eng_js)} 件"
-          f"（天井 {ENGLISH_ONLY_JS_CEILING}）")
+          f"（上限 {ENGLISH_ONLY_CEILING}）  ウィンドウ版 {len(eng_js)} 件"
+          f"（上限 {ENGLISH_ONLY_JS_CEILING}）")
     print("     端末版の既定は日本語です。失敗のメッセージほどここに多い")
     if eng_rs or eng_js:
         show(eng_rs + eng_js, listing)
     if len(eng_rs) > ENGLISH_ONLY_CEILING:
-        bad.append(f"① 端末版が {len(eng_rs)} 件に増えました（天井 {ENGLISH_ONLY_CEILING}）")
+        bad.append(f"① 端末版が {len(eng_rs)} 件に増えました（上限 {ENGLISH_ONLY_CEILING}）")
     if len(eng_js) > ENGLISH_ONLY_JS_CEILING:
-        bad.append(f"① ウィンドウ版が {len(eng_js)} 件に増えました（天井 {ENGLISH_ONLY_JS_CEILING}）")
+        bad.append(f"① ウィンドウ版が {len(eng_js)} 件に増えました（上限 {ENGLISH_ONLY_JS_CEILING}）")
 
     print(f"\n  ② ダッシュでつないだ一文   端末版 {len(dash_rs):3} 件"
-          f"（天井 {DASH_CEILING_RS}）  ウィンドウ版 {len(dash_js)} 件"
-          f"（天井 {DASH_CEILING_JS}）")
+          f"（上限 {DASH_CEILING_RS}）  ウィンドウ版 {len(dash_js)} 件"
+          f"（上限 {DASH_CEILING_JS}）")
     print("     「〜です。〜できます」の2文に。doc の悪い例がそのまま生きています")
     if dash_rs or dash_js:
         show(dash_rs + dash_js, listing)
     if len(dash_rs) > DASH_CEILING_RS:
-        bad.append(f"② 端末版が {len(dash_rs)} 件に増えました（天井 {DASH_CEILING_RS}）")
+        bad.append(f"② 端末版が {len(dash_rs)} 件に増えました（上限 {DASH_CEILING_RS}）")
     if len(dash_js) > DASH_CEILING_JS:
-        bad.append(f"② ウィンドウ版が {len(dash_js)} 件に増えました（天井 {DASH_CEILING_JS}）")
+        bad.append(f"② ウィンドウ版が {len(dash_js)} 件に増えました（上限 {DASH_CEILING_JS}）")
 
-    print(f"\n  ④ 硬い言い方               {len(stiff)} 件（天井 {STIFF_CEILING}）")
+    print(f"\n  ④ 硬い言い方               {len(stiff)} 件（上限 {STIFF_CEILING}）")
     print("     日常語を、その人が声に出して言わない一字の漢語で書いている")
     if stiff:
         for path, line, lit, better in (stiff if listing else stiff[:20]):
@@ -1078,9 +1081,9 @@ def main() -> int:
         if not listing and len(stiff) > 20:
             print(f"    …ほか {len(stiff) - 20} 件（--list で全部）")
     if len(stiff) > STIFF_CEILING:
-        bad.append(f"④ 硬い言い方が {len(stiff)} 件に増えました（天井 {STIFF_CEILING}）")
+        bad.append(f"④ 硬い言い方が {len(stiff)} 件に増えました（上限 {STIFF_CEILING}）")
 
-    print(f"\n  ③ 型どおりの言い回し       {len(stock)} 件（天井 0。監視）")
+    print(f"\n  ③ 型どおりの言い回し       {len(stock)} 件（上限 0。監視）")
     if stock:
         for path, line, lit, why in stock if listing else stock[:20]:
             print(f"    {path}:{line}")
@@ -1096,7 +1099,7 @@ def main() -> int:
         g = coined_group(rel)
         by[g] = by.get(g, 0) + 1
     print(f"\n  ⑤ 作った言い回し           " + "  ".join(
-        f"{g} {by.get(g, 0)} 件（天井 {COINED_CEILING[g]}）" for g in ("rs", "py", "js", "doc")))
+        f"{g} {by.get(g, 0)} 件（上限 {COINED_CEILING[g]}）" for g in ("rs", "py", "js", "doc")))
     print("     たとえの言葉・擬人化・経験談。画面の外も同じ言葉で書く")
     if coined:
         for rel, n, line, better in (coined if listing else coined[:20]):
@@ -1107,7 +1110,7 @@ def main() -> int:
             print(f"    …ほか {len(coined) - 20} 件（--list で全部）")
     for g, top in COINED_CEILING.items():
         if by.get(g, 0) > top:
-            bad.append(f"⑤ {g} が {by[g]} 件に増えました（天井 {top}）")
+            bad.append(f"⑤ {g} が {by[g]} 件に増えました（上限 {top}）")
 
     prose = prose_dashes()
     pby = {}
@@ -1115,7 +1118,7 @@ def main() -> int:
         g = coined_group(rel)
         pby[g] = pby.get(g, 0) + 1
     print("\n  ⑥ コメントと文書のダッシュ " + "  ".join(
-        f"{g} {pby.get(g, 0)} 件（天井 {PROSE_DASH_CEILING[g]}）" for g in ("rs", "py", "js", "doc")))
+        f"{g} {pby.get(g, 0)} 件（上限 {PROSE_DASH_CEILING[g]}）" for g in ("rs", "py", "js", "doc")))
     print("     画面の字と同じ規則。見出しの飾りと、出力される区切りは数えない")
     if prose and listing:
         for rel, n, line in prose:
@@ -1123,32 +1126,32 @@ def main() -> int:
             print(f"      {line[:80]}")
     for g, top in PROSE_DASH_CEILING.items():
         if pby.get(g, 0) > top:
-            bad.append(f"⑥ {g} が {pby[g]} 件に増えました（天井 {top}）")
+            bad.append(f"⑥ {g} が {pby[g]} 件に増えました（上限 {top}）")
 
     cdates = comment_dates()
-    print(f"\n  ⑦ コメントの日付           {len(cdates)} 件（天井 {DATE_CEILING}）")
+    print(f"\n  ⑦ コメントの日付           {len(cdates)} 件（上限 {DATE_CEILING}）")
     print("     経緯は git と記録ファイルで辿る。値の説明は数えない")
     if cdates and listing:
         for rel, n, line in cdates:
             print(f"    {rel}:{n}")
             print(f"      {line[:80]}")
     if len(cdates) > DATE_CEILING:
-        bad.append(f"⑦ コメントの日付が {len(cdates)} 件に増えました（天井 {DATE_CEILING}）")
+        bad.append(f"⑦ コメントの日付が {len(cdates)} 件に増えました（上限 {DATE_CEILING}）")
 
     polite = polite_comments()
-    print(f"\n  ⑧ コメントの文体           敬体 {len(polite)} 件（天井 {POLITE_CEILING}）")
+    print(f"\n  ⑧ コメントの文体           敬体 {len(polite)} 件（上限 {POLITE_CEILING}）")
     print("     画面の文言は敬体、コメントは である調。引用の中は数えない")
     if polite and listing:
         for rel, n, line in polite:
             print(f"    {rel}:{n}")
             print(f"      {line[:80]}")
     if len(polite) > POLITE_CEILING:
-        bad.append(f"⑧ コメントの敬体が {len(polite)} 件に増えました（天井 {POLITE_CEILING}）")
+        bad.append(f"⑧ コメントの敬体が {len(polite)} 件に増えました（上限 {POLITE_CEILING}）")
 
     core_bail, other_bail = engine_refusals()
     print(f"\n  ⑨ エンジンが返す断り文     cian-core {len(core_bail)} 件"
-          f"（天井 {CORE_BAIL_CEILING}）  それ以外 {len(other_bail)} 件"
-          f"（天井 {OTHER_BAIL_CEILING}）")
+          f"（上限 {CORE_BAIL_CEILING}）  それ以外 {len(other_bail)} 件"
+          f"（上限 {OTHER_BAIL_CEILING}）")
     print("     返事の error は状態行にそのまま出る。どの層でも日本語で書く")
     if other_bail:
         for rel, n, lit in other_bail:
@@ -1158,18 +1161,18 @@ def main() -> int:
         for rel, n, lit in core_bail:
             print(f"    （core）{rel}:{n}  {lit[:70]}")
     if len(core_bail) > CORE_BAIL_CEILING:
-        bad.append(f"⑨ cian-core が {len(core_bail)} 件に増えました（天井 {CORE_BAIL_CEILING}）")
+        bad.append(f"⑨ cian-core が {len(core_bail)} 件に増えました（上限 {CORE_BAIL_CEILING}）")
     if len(other_bail) > OTHER_BAIL_CEILING:
-        bad.append(f"⑨ core 以外が {len(other_bail)} 件あります（天井 {OTHER_BAIL_CEILING}）")
+        bad.append(f"⑨ core 以外が {len(other_bail)} 件あります（上限 {OTHER_BAIL_CEILING}）")
 
     taigen = taigen_comments()
-    print(f"\n  ⑩ コメントの体言止め       {len(taigen)} 件（天井 {TAIGEN_CEILING}）")
+    print(f"\n  ⑩ コメントの体言止め       {len(taigen)} 件（上限 {TAIGEN_CEILING}）")
     print("     コメントは述語で終わる。測り方に癖があるので、増えないことを見る")
     if taigen and listing:
         for rel, n, said in taigen[:40]:
             print(f"    {rel}:{n}  {said}")
     if len(taigen) > TAIGEN_CEILING:
-        bad.append(f"⑩ 体言止めが {len(taigen)} 件に増えました（天井 {TAIGEN_CEILING}）")
+        bad.append(f"⑩ 体言止めが {len(taigen)} 件に増えました（上限 {TAIGEN_CEILING}）")
 
     print()
     print("=" * 72)
@@ -1178,7 +1181,7 @@ def main() -> int:
             print(f"  ✗ {b}")
         print("=" * 72)
         return 1
-    print("  天井の中です。触った箇所から少しずつ下げて、天井も一緒に下げること")
+    print("  上限の中です。触った箇所から少しずつ下げて、上限も一緒に下げること")
     print("=" * 72)
     return 0
 

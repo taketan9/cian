@@ -15,8 +15,8 @@
   ② 片方にしか無い名前  打てば動くものが、もう片方では unknown command
   ③ 別名の落差       別名がどちらかにしか無い（手が覚えた綴りが片方で死ぬ）
 
-**①は 0 が天井である。** ②と③は「ウィンドウ版にしか無い機能」「端末版にしか無い
-機能」があるぶん 0 にはならないので、いまの数を天井として書き、増えたら
+**①は 0 が上限である。** ②と③は「ウィンドウ版にしか無い機能」「端末版にしか無い
+機能」があるぶん 0 にはならないので、いまの数を上限として書き、増えたら
 落とす（`i18n.py` と同じ作法）。
 
     python3 scripts/names.py          # 数える
@@ -35,7 +35,7 @@ GUI = ROOT / "gui" / "renderer.js"
 PALETTE = ROOT / "crates" / "cian-tui" / "src" / "palette.rs"
 VIEWER = ROOT / "crates" / "cian-tui" / "src" / "viewer.rs"
 
-# ②③の天井である。** 0 になった**（依頼221）：ウィンドウ版で打てる43語が
+# ②③の上限である。** 0 になった**（依頼221）：ウィンドウ版で打てる43語が
 # 端末版で打てなかったのを、一覧の `:` からビューアへ回す・機能はあるのに名前が
 # 無かったものに名前を付ける・本当にウィンドウ版だけのものは理由を言う、の3つで潰した。
 # 0 を割るには、どちらかにしか無い名前を足すことになる。
@@ -153,10 +153,10 @@ def main() -> int:
     print("=" * 72)
     print(f"  打つ名前：端末版 {len(tui_all)} 個 / ウィンドウ版 {len(gui_all)} 個")
     print("=" * 72)
-    print(f"  ① 本名の食い違い   {len(primary_clash)} 件（天井 0）")
+    print(f"  ① 本名の食い違い   {len(primary_clash)} 件（上限 0）")
     print(f"  ② 片方にしか無い   端末版だけ {len(only_tui)} / ウィンドウ版だけ {len(only_gui)}"
-          f"（合計の天井 {ONLY_ONE_SIDE_CEILING}）")
-    print(f"  ③ 別名の落差       {len(alias_gap)} 件（天井 {ALIAS_GAP_CEILING}）")
+          f"（合計の上限 {ONLY_ONE_SIDE_CEILING}）")
+    print(f"  ③ 別名の落差       {len(alias_gap)} 件（上限 {ALIAS_GAP_CEILING}）")
 
     if listing or primary_clash:
         print()
