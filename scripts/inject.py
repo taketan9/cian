@@ -7,7 +7,7 @@ Electron 版の画面は全体が応答しなくなる。待ちに上限を持�
 3種類で、どれも要求の処理から呼ぶ（詳しくは `docs/sweep-plan.ja.md`）。
 
 このツールは窓を介さない。エンジンに要求を1件流し、**5秒で切って**何が返った
-かを見る。5秒は本人が答えた上限である。
+かを見る。5秒が上限である。
 
     python3 scripts/inject.py              全部
     python3 scripts/inject.py fifo zero    名前を指定して
@@ -66,7 +66,7 @@ def engine() -> Path:
 
     **debug 版で時間を測るのは、製品の時間を測っていない。** 2GB の疎
     ファイルの返事は 21MB あり、debug 版ではその組み立てだけで数秒かかる。
-    本人が答えた5秒の上限が、正当な1操作でほぼ埋まってしまい、機械の混み方で
+    5秒の上限が、正当な1操作でほぼ埋まってしまい、機械の混み方で
     赤くなる（同じ要求が release 版では 0.4 秒である）。
     """
     out = ROOT / "target" / "release" / "cian-server"
@@ -282,7 +282,7 @@ def cases(d: Path, port: int) -> list[dict]:
          "method": "viewpath", "params": {"path": str(d / "denied.txt")}},
         {"name": "huge", "what": "2GB の疎ファイルを読む",
          "method": "viewpath", "params": {"path": str(d / "huge.txt")}},
- # **裏に回した**（本人の指示）。要求はすぐ返るので、
+ # **裏に回した。**要求はすぐ返るので、
         # ここで見るのは「返ったか」ではない。計算している間もエンジンが
         # 他の要求に答えるか、そして本当に計算されたかの2つである。
         {"name": "huge-hash", "what": "2GB の疎ファイルのチェックサム",
@@ -294,7 +294,7 @@ def cases(d: Path, port: int) -> list[dict]:
          "method": "list", "params": {"pane": "left", "path": str(d / "many")}},
         {"name": "many-du", "what": "5万件の容量",
          "method": "du", "params": {"pane": "left"}, "cursor_on": "many"},
- # **裏に回した**（本人の指示）。握手の上限は 20 秒
+ # **裏に回した。**握手の上限は 20 秒
         # （`cian-scp` の `HANDSHAKE`）で、それ自体は変わらない。変えたのは
         # 「その 20 秒のあいだ窓が止まるかどうか」である。要求はすぐ返り、
         # 結果は `connected` の知らせで届く。

@@ -64,8 +64,8 @@ fn copy_failed(lang: Lang, why: &str) -> String {
 /// ギャラリーの2か所で同じことを言うので、片方だけ直すと食い違う。
 ///
 /// **「保存しました」と言い切れるのは、書けたときだけ。** 書けなかったのに
-/// 書けたと言うのがいちばん高くつく（実機で「選んでも次の起動で
-/// 戻る」が出て、書けていないのか読めていないのかが分からなかった）。
+/// 書けたと言うのがいちばん高くつく（「選んでも次の起動で戻る」が
+/// 起きたときに、書けていないのか読めていないのかが分からない）。
 fn theme_said(lang: Lang, name: &str, why: Option<String>) -> String {
     match why {
         None if lang == Lang::Ja => format!("配色: {name}（覚えました）"),
@@ -2160,9 +2160,9 @@ impl App {
             .unwrap_or_default()
             .into_iter()
             .collect();
-        // **選んだものが通常ファイルでないなら、そう言う。** 以前は通知なしに
-        // 落として「ファイルが選択されていません」と言っていたので、選んだ
-        // 本人には何が起きたのか分かりなかった。
+        // **選んだものが通常ファイルでないなら、そう言う。** 通知なしに
+        // 落として「ファイルが選択されていません」と言うと、選んだ
+        // 利用者には何が起きたのかが分からない。
         let (paths, dropped): (Vec<PathBuf>, Vec<PathBuf>) = paths
             .into_iter()
             .partition(|p| cian_core::attrs::special(p).is_none());

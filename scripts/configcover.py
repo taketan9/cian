@@ -23,8 +23,8 @@ settings cian-tui reads — silently, which is the worst way to ignore a config*
 * **読む側。** `gui/renderer.js` の中の `c.<名前>`（`const c = s.cfg` の
   `c`）と、`cfg.<名前>`（menu の出し分けに使う保存先）
 
-**下限を書いてある。** `keycover.py` は窓版を `tr()` に通した回に 72 → 2 種へ
-落ちたまま百分率を出し続けた。数を数える検査には下限が要る。送る側の名前が
+**下限を書いてある。** 数える対象を取り落とすと、件数が減ったまま百分率を
+出し続ける。数を数える検査には下限が要る。
 1つも拾えなくなったら、それは「全部読まれている」ではなく「読めていない」。
 """
 
@@ -105,7 +105,7 @@ def engine_uses() -> set[str]:
     at, end = cfg_block()
     outside = src[:at] + src[end:]
     # 改行をまたぐ書き方も拾う（`cian_lua::load()\n    .options\n    .home`）。
-    # rustfmt が折り返しただけで免除が「使っていない」に化けたことがある。
+    # rustfmt が折り返すと、免除が「使っていない」に化ける。
     return set(re.findall(r"\boptions\s*\.\s*([a-z_]+)\b", outside))
 
 

@@ -222,8 +222,8 @@ impl App {
     /// 中で終わり、あとから直せる。svn のコミットは成功した瞬間にサーバへ届き、
     /// 他の人がもう見ている。名前を揃えた以上、その差は**訊く画面のほうで**
     /// 言わなければならない。git の枠は「手元のリポジトリに記録します」と
- /// 書き、svn の入力欄は「サーバに送ります」と書く（本人:
-    /// 「確認ダイアログで差を出すで良い」）。
+    /// 書き、svn の入力欄は「サーバに送ります」と書く（差は確認
+    /// ダイアログで出す）。
     pub(crate) fn commit_prompt(&mut self) {
         match self.vcs_dir() {
             Some((_, Vcs::Svn)) => self.svn_commit_prompt(),
@@ -282,7 +282,7 @@ impl App {
         if kind != Vcs::Svn {
             // **git に `:update` は入れていない。** `git pull` は fetch と
  // merge で、merge は cian が引き受けないと決めたもの（
-            // 本人: git は素のコミットだけ）。「svn 専用です」とだけ言うと、
+            // git は素のコミットだけである）。「svn 専用です」とだけ言うと、
             // 忘れられているのか断られているのかが分からない。
             self.message = Some(
                 tr(

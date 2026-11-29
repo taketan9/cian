@@ -208,7 +208,7 @@ impl App {
             // 何が外れたかを言う。通知なしに全部出ると、直前に何を見ていたのか
             // が分からなくなる。
             "mask" => self.cmd_mask(rest),
-            // 二画面の同期移動。名前は本人が選んだ（`:sync` はシェルの
+            // 二画面の同期移動。名前は `:mirror` とする（`:sync` はシェルの
             // シンクロ入力で埋まっている）。
             "mirror" => self.toggle_mirror(),
             // `r` and the menu have always had this; the command line never
@@ -408,7 +408,7 @@ impl App {
             // protocol. `scp` named the fallback rather than the thing, and
             // `browse`/`remotepane` named an action and a piece of the UI.
             "remote" | "sftp" => self.start_scp(ScpDir::BrowsePane),
- // **AI の入口は2語**（本人: 実務ではほぼ使わない、たまに
+            // **AI の入口は2語。** 実務ではほぼ使わず、たまに
             // コマンドを訊くくらい）。`:ai` が引数で振り分け、`:aicmd` だけ別に
             // 残る。あれはシェル向けで、返るのが会話ではなく一行のコマンドだ
             // から。古い名前（`:aierror` `:aidiff` `:ailog` `:aicommit`）は
@@ -421,7 +421,7 @@ impl App {
                 "log" => self.triage_log(),
                 // 一語のキーワードでなければ質問。`:ai commit` と打って「commit とは
                 // 何か」を訊きたい人は想定していない。**打ち込むだけで送らない**
-                // ── 何が機械から出ていくかを最後に見るのは本人。
+                // 何がこのパソコンから出ていくかは、利用者が最後に見る。
                 q => {
                     if self.ai_ready_for_chat() {
                         self.new_ai_chat_with(q);

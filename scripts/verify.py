@@ -24,11 +24,11 @@
 
 各段の出力はファイルに落とし、**終了コードは別に受け取る**。
 `cargo test | tail` の 0 を cargo の 0 と読み、2件落ちていたのに「全部緑」と
-報告した事故があるためである。
+報告することがあるためである。
 
 ## 記録の置き場は `~/.cache/cian-verify`
 
-`/tmp` は macOS の掃除で消える（2回発生している）。
+`/tmp` は macOS の掃除で消える。
 """
 
 from __future__ import annotations
@@ -159,7 +159,7 @@ def sweep_leftovers() -> None:
 
     直接の子は `subprocess` が落とすが、窓版の Electron と注入で立てた
     エンジンは孫なので残る。実際に `/dev/zero` を読み続けるエンジンが
-    1つ残り、メモリを使い続けたことがある。
+    1つ残り、メモリを使い続ける。
     """
     for one in (f"{ROOT}/gui/node_modules/[e]lectron",
                 f"{ROOT}/target/debug/[c]ian-server",

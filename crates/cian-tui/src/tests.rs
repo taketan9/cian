@@ -3327,7 +3327,7 @@ use crate::ai::StoredChatExt;
     /// ここは `join(sep) + sep` で必ず改行を足していて、改行で終わって
     /// いないファイルを開いて保存しただけで1バイト増えた。窓版は
     /// `grepedit::write_text` を通るので元のままで、**同じファイルを2つの
- /// 前端で保存すると結果が違った**（本人の裁定で「元のまま」）。
+    /// 前端で保存すると結果が違う**（そろえる先は「元のまま」）。
     ///
     /// 1バイトの差は画面に出ない。git の差分で初めて出る種類なので、
     /// **バイトで確かめる**。
@@ -3336,7 +3336,7 @@ use crate::ai::StoredChatExt;
         // CRLF も混ぜる。改行の種類と「終わり方」は別の軸で、CRLF で終わって
         // **いない**ファイルがその交点である。`trailing_eol` を足したときに測った
         // のは LF の2通りだけだった。Windows から来るファイルはこちらなので、
-        // 交点を外すと「手元では出ないが実機で出る」の形になる。
+        // 交点を外すと、手元では出ない形だけが残る。
         for (name, body) in [
             ("no-eol.txt", "ひとつめ\nふたつめ"),
             ("with-eol.txt", "ひとつめ\nふたつめ\n"),
@@ -12493,7 +12493,7 @@ use crate::ai::StoredChatExt;
     /// ポップアップのボタンは**描かれた桁数**の箱に入る。
     ///
     /// `[ コピー ]` は7字だが10桁。字数で作った箱に入れると ratatui が7桁で
-    /// 切って `[ コピ` になる。実機の画面でそう出た。押せる幅も同じ箱なので、
+    /// 切って `[ コピ` になる。押せる幅も同じ箱なので、
     /// 見えているボタンの右半分が押せていなかった。
     #[test]
     fn a_popup_button_is_as_wide_as_it_is_drawn() {
@@ -13457,7 +13457,7 @@ use crate::ai::StoredChatExt;
     }
 
     /// **同じ名前を1行に二度出さない。** シェルの `command not found: xyz` に
-    /// `xyz:` を被せていた。画面に出る言葉で、実機で読んで初めて気づいた。
+    /// `xyz:` を被せていた。画面に出る言葉なので、読まないと気づけない。
     /// 逆に終了コードしか返さない相手では、何が失敗したのかがこの行にしか
     /// 無いので頭を残す。
     #[test]
@@ -14005,8 +14005,8 @@ use crate::ai::StoredChatExt;
 
     /// **複数行の `ci{` は、括弧を元の行に残して間の1行に打つ。** 本物の vim
     /// （9.1）で確かめた答えである。`{` が行末、`}` が行頭のとき、内側は行単位に
-    /// なる。窓版の monaco-vim はここで括弧を1行につないでいた（crmaine の
- /// 紹介動画）。`di{` は間の行を消して括弧だけを残す。
+    /// なる。窓版の monaco-vim はここで括弧を1行につなぐ。
+    /// `di{` は間の行を消して括弧だけを残す。
     #[test]
     fn a_multiline_inner_block_keeps_its_braces_on_their_own_lines() {
         let (_d, mut app) = viewer_on("String joined() {\n    return joinedCache;\n}\n");
@@ -16977,7 +16977,7 @@ fn a_notice_with_one_very_long_word_still_shows_the_rest() {
 /// `theme::action_from_name` のほうなので、**二つがずれないことをここで見る**
 /// ── 動作を1つ足した日に、設定画面から縛れないまま気づかない、を防ぐ。
 ///
-/// 本人:「実装とずれた設定画面になっていないか心配だ」。
+/// 設定画面が実装とずれていないことを、この試験が確かめる。
 #[test]
 fn the_settings_keymap_table_matches_the_actions_cian_accepts() {
     let src = include_str!("theme.rs");

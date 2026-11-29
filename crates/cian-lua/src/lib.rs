@@ -1366,9 +1366,9 @@ pub fn state_get_in(text: &str, key: &str) -> Option<String> {
 
 /// Set one value, keeping the others. Returns where it was written.
 ///
-/// **通知なしに捨てない。** ここは長いあいだ「best-effort、書けなければ選択が
-/// 残らないだけ」だった。そして実機で「`:theme` が次の起動で戻る」が出た
-/// とき、**書けなかったのか、読めていないのか、誰にも分からなかった**
+/// **通知なしに捨てない。** 「書けなければ選択が残らないだけ」とすると、
+/// 「`:theme` が次の起動で戻る」という形で表に出たときに、
+/// **書けなかったのか、読めていないのかが分からない**
 /// 書けなかったことは、書けなかったと言えるようにする。
 /// 呼ぶ側が何も報告しないのは自由だが、何も報告しないと決められるのは呼ぶ側だけだ。
 pub fn state_set(key: &str, value: &str) -> Result<PathBuf, String> {
@@ -1390,8 +1390,8 @@ pub fn state_set(key: &str, value: &str) -> Result<PathBuf, String> {
     }
     // **掴まれていたら、少し待ってやり直す。**
     //
-    // Windows の実機で `os error 1224`（ERROR_USER_MAPPED_FILE）が出た
-    // ── 「そのファイルをメモリにマップして開いているものがある」という意味で、
+    // Windows では `os error 1224`（ERROR_USER_MAPPED_FILE）が返る。
+    // 「そのファイルをメモリにマップして開いているものがある」という意味で、
     // 掴んでいるのは cian ではない（cian はどこもマップしていない）。会社の
     // 機械ではウイルス対策や索引がファイルを一瞬マップする。`fs::write` は
     // **切り詰めてから書く**ので、その一瞬に当たると弾かれる。
@@ -1456,8 +1456,8 @@ pub fn state_with(text: &str, key: &str, value: &str) -> String {
 mod tests {
 
     /// **同じ値なら書かない。** 書かなければ、掴まれている隙に当たることもない
-    /// ── Windows の実機で `os error 1224`（誰かがファイルをメモリにマップして
- /// いる）が出たのがきっかけ。書けない場所に置いて確かめる:
+    /// Windows では `os error 1224`（誰かがファイルをメモリにマップして
+    /// いる）が返る。書けない場所に置いて確かめる:
     /// 変わらない値なら通り、変わる値なら「書けません」と言う。
     #[test]
     fn the_state_file_is_left_alone_when_nothing_changed() {

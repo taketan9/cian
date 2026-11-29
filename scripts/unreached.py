@@ -78,7 +78,7 @@ def judge(body: str) -> tuple[bool, str]:
         for l in body.splitlines()
         if l.startswith("|") and not set(l) <= set("| -:") and not l.startswith("| 何が")
     ]
-    # **その章自身の宣言だけを見る。** 以前は本文のどこかに「なし」の3文字があれば
+    # **その章自身の宣言だけを見る。** 本文のどこかに「なし」の3文字があれば
     # 「無しと書いてある」と読んでいたため、「通知なしに壊れる」のような普通の
     # 文で誤検知した。宣言は、強調と記号を外すと「無し」そのものになる1行である。
     said_none = any(

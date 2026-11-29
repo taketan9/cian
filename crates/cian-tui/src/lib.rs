@@ -3681,8 +3681,8 @@ fn load_saved_theme() -> Option<String> {
 
 /// Persist the chosen whole-app theme so the next launch keeps it.
 ///
-/// **書けなかったら言う。** 以前は何も表示せず、「選んだのに次の起動で戻る」が
-/// 出たときに、書けていないのか読めていないのかが誰にも分からなかった
+/// **書けなかったら言う。** 何も表示しないと、「選んだのに次の起動で戻る」が
+/// 起きたときに、書けていないのか読めていないのかが分からない
 /// 返すのは知らせの一行で、呼ぶ側が状態行に混ぜる。
 pub(crate) fn save_theme_pref(name: &str) -> Option<String> {
     state_set("theme", name).err()

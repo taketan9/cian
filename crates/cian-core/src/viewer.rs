@@ -206,8 +206,8 @@ pub struct View {
     /// 書き戻すときに区別がつかない。端末版は `join(sep) + sep` で**必ず
     /// 足して**いて、改行で終わっていないファイルを開いて保存しただけで
     /// 1バイト増えていた（窓版は `grepedit::write_text` を通るので元のまま
- /// で、前端どうしでずれていた。本人の裁定で「元のまま」に
-    /// 揃えた）。見ただけのファイルが git の差分に出るのは、会社で困る。
+        /// で、前端どうしでずれる。「元のまま」に
+    /// 揃える）。見ただけのファイルが git の差分に出るのは、会社で困る。
     pub trailing_eol: bool,
     /// The raw prefix that was read, kept so [`View::redecode`] can rebuild
     /// `lines` in a different encoding.

@@ -15,8 +15,8 @@
 
 ## なぜ要るか
 
-**v3.4.14 と v3.4.15 の `cian-tui-win-x64.exe` は、どちらも `-dirty` と名乗って
-いた。** 原因は Windows ジョブが `cargo build` の前に書く `font.zip` と `font/`
+**`-dirty` と名乗る資材が出る。** 原因は Windows ジョブが `cargo build` の前に
+書く `font.zip` と `font/`
 で、`.gitignore` に無いので `crates/cian-tui/build.rs` の
 `git status --porcelain` が空でなくなる。ビルド自体はタグの commit そのもの
 なのに、資材は「手元で編集が乗っている」と言い続けていた。

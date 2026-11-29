@@ -52,7 +52,7 @@ def tui_commands() -> list[list[str]]:
     """`run_command` の match の腕。各腕の名前を、書かれた順に。"""
     text = TUI.read_text(encoding="utf-8")
     start = text.index("match verb {")
-    # **文言ではなく「腕そのもの」で終わりを見つける。** 以前は
+    # **文言ではなく「腕そのもの」で終わりを見つける。** 文言で探すと、
     # `other => self.message = Some(format!("unknown command` という1行に
     # 合わせていたので、その知らせを日本語でも言えるように直した日に、
  # この検査が例外で止まった。知らせの書き方は変わる。
