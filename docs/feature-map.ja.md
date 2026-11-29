@@ -65,8 +65,11 @@
 | テスト | `archive::` の19件すべて。`a_link_in_a_tar_comes_out_as_a_link`、`member_paths_cannot_escape_the_destination`、`creates_tar_and_tar_gz_that_round_trip` |
 
 > **補足**
-> 一覧のアイコンと色は `.gz` `.7z` `.rar` `.bz2` `.xz` `.zst` も書庫として表示します。
-> 対応する形式と一致していないため、利用者には「書庫に見えるのに開かない」状態です。
+> **対応する形式は `.zip` と `.tar.gz` の系統のままとします**（2026-11-29 に Taketan が決めました）。
+> `.7z` `.rar` `.bz2` `.xz` `.zst` に対応するには、それぞれクレートを足すことになります。
+>
+> ただし一覧のアイコンと色は `.gz` `.7z` `.rar` `.bz2` `.xz` `.zst` も書庫として
+> 表示します。対応する形式と一致していないため、利用者には「書庫に見えるのに開かない」状態です。
 
 ## AI（設定したときだけ有効）
 

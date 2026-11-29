@@ -682,8 +682,17 @@ LEAST_COINED_WORDS = 30
 
 
 def tracked_text_files() -> list[str]:
-    out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True)
-    return [f for f in out.stdout.split() if f.endswith(COINED_FILES)]
+    """検査の対象になるファイルである。
+
+    **まだ `git add` していないファイルも含める。** `git ls-files` は索引に
+    在るものだけを並べるため、新しく書いたファイルは `git add` するまで
+    この検査に出てこない。設計書3枚を書いた日、3枚とも天井 0 の検査を
+    素通りし、コミットした直後に初めて 2 件を報告した。
+    """
+    args = ["git", "ls-files", "--cached", "--others", "--exclude-standard"]
+    out = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
+    seen = dict.fromkeys(f for f in out.stdout.split() if f.endswith(COINED_FILES))
+    return list(seen)
 
 
 def coined_group(rel: str) -> str:

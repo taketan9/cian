@@ -161,8 +161,14 @@ def tmp_venvs() -> list[str]:
     `tempfile.mkdtemp` のような、その場で作って捨てるものは対象外である。
     見るのは**人に渡す手順**として `/tmp` の venv を名乗るものだけ。
     """
+    # **まだ `git add` していないファイルも見る。** `git ls-files` だけでは、
+    # 新しく書いた手順書が `git add` するまでこの検査に出てこない。
     out = subprocess.run(
-        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout.split()
     bad = []
     for rel in out:

@@ -50,7 +50,7 @@
 | | 中身 |
 | --- | --- |
 | `crates/cian-core/` | I/O と UI に依存しない純ロジックです。**`cian-tui → cian-core` の片方向依存を保ちます** |
-| `crates/cian-tui/` | 端末版です。**こちらが正で**、窓版はここのキー表から写します |
+| `crates/cian-tui/` | 端末版です。**こちらが正で**、窓版はここのキー表を見て同じ割り当てにします |
 | `crates/cian-server/` | 窓版が話す相手（エンジン）です。要求を1件ずつ処理します |
 | `crates/cian-lua/` | 設定（`init.lua`）の読み書きと、設定画面の項目の表です |
 | `crates/cian-scp/` | SFTP です。`crates/cian-pty/` は端末の擬似端末です |
