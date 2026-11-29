@@ -625,9 +625,13 @@ def without_rule_text(text: str) -> str:
         return text
     out, inside = [], False
     for line in text.splitlines():
-        if RULE_FROM in line and "RULE_FROM" not in line:
+        # **目印は行全体で見る。** 文の中で目印に触れただけの行から免除が
+        # 始まると、そこから先が丸ごと読まれなくなる。記録ファイルの本文で
+        # 目印を引用したときに実際にそうなった。
+        bare = line.strip().strip("#").strip("<!->").strip()
+        if bare == RULE_FROM:
             inside = True; out.append(""); continue
-        if RULE_TO in line and "RULE_TO" not in line:
+        if bare == RULE_TO:
             inside = False; out.append(""); continue
         out.append("" if inside else line)
     return "\n".join(out)
@@ -652,8 +656,11 @@ def without_dictionary(rel: str, text: str) -> str:
         text = text[:a] + "\n" * text.count("\n", a, b) + text[b:]
     return text
 
-# 本物のベルの話は残す。
-COINED_OK_LINE = ("ベル", "bell", "COINED")
+# 本物のベルの話は残す。`語の引用` は、利用者の言葉をそのまま引いている行に
+# 付ける印である（記録ファイルは頼まれた言葉をそのまま残す）。
+# `COINED` は入れない。**その語に触れただけの行が丸ごと対象外になる。**
+# 辞書の範囲は目印で囲んであるので、語での免除は要らない。
+COINED_OK_LINE = ("ベル", "bell", "語の引用")
 
 COINED_FILES = (".rs", ".py", ".js", ".md", ".txt", ".html", ".lua")
 
