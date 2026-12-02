@@ -279,10 +279,17 @@ def check_starts(d, bad):
     **問い合わせに答えないと、ここで止まる。** 止まったことは「画面に何も
     書かれない」として出るので、行が1本も無ければそれが答え。
     """
-    t = start(d)
-    t.pump(3.0)
-    t.send("Esc", 0.6)
-    drew = sum(1 for y in range(t.rows) if t.line(y).strip())
+    # **建て直した直後の1回目は遅い。** 実行ファイルがまだページキャッシュに
+    # 乗っていないため、3秒では1行しか描けないことがある。待ち切りで赤を出すと
+    # 「落ちたのか遅いのか」を人が毎回確かめることになるので、3回まで待ち直す。
+    for attempt in range(3):
+        t = start(d)
+        t.pump(3.0)
+        t.send("Esc", 0.6)
+        drew = sum(1 for y in range(t.rows) if t.line(y).strip())
+        if drew >= 10 or t.dead or attempt == 2:
+            break
+        t.close()
     print(f"① 起動          : {drew} 行を描いた（問い合わせに答えて止まらない）")
     if drew < 10:
         bad.append("起動して画面が組み上がらない（問い合わせの答えが足りない？）")

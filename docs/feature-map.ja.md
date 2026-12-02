@@ -65,11 +65,14 @@
 | テスト | `archive::` の19件すべて。`a_link_in_a_tar_comes_out_as_a_link`、`member_paths_cannot_escape_the_destination`、`creates_tar_and_tar_gz_that_round_trip` |
 
 > **補足**
-> **対応する形式は `.zip` と `.tar.gz` の系統のままとします**（2026-11-29 に Taketan が決めました）。
+> **対応する形式は `.zip` と `.tar.gz` の系統のままとします**（Taketan が決めました）。
 > `.7z` `.rar` `.bz2` `.xz` `.zst` に対応するには、それぞれクレートを足すことになります。
 >
-> ただし一覧のアイコンと色は `.gz` `.7z` `.rar` `.bz2` `.xz` `.zst` も書庫として
-> 表示します。対応する形式と一致していないため、利用者には「書庫に見えるのに開かない」状態です。
+> **一覧のアイコンと色は、中に入れる形式にだけ付けます。** 判定は
+> `cian_core::archive::is_archive()` ひとつで、拡張子の一覧を前端に持ちません。
+> 検査は `the_archive_look_matches_what_can_be_opened`（cian-core）と
+> `only_archives_cian_can_open_look_like_archives`（端末版）の2本です。
+> `.7z` などは、種類の欄では「7-Zip」と正しく名乗りますが、書庫の見た目は付きません。
 
 ## AI（設定したときだけ有効）
 

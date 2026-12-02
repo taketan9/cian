@@ -1890,6 +1890,22 @@ function extOf(row) {
     return (row.name.match(/\.([a-z0-9]+)$/i) || [, ''])[1].toLowerCase();
 }
 
+/// 中を開ける書庫の拡張子。**`cian-core` の `archive::ICON_EXTS` と同じ並びである。**
+///
+/// 開けない形式（7z・rar・bz2・xz・zst・単体の gz）を書庫の見た目にすると、
+/// 利用者には「書庫に見えるのに開かない」になる。`.tar.gz` は最後の拡張子が
+/// `gz` なので、`looksLikeArchive()` が名前で判定する。
+///
+/// ずれたら cian-core の `the_archive_look_matches_what_can_be_opened` が落ちる。
+const ARCHIVE_EXTS = ['zip', 'jar', 'xpi', 'whl', 'epub', 'tar', 'tgz'];
+
+/// 中を開ける書庫か。名前で見るのは `.tar.gz` のためである。
+function looksLikeArchive(name) {
+    const low = String(name || '').toLowerCase();
+    if (low.endsWith('.tar.gz')) return true;
+    return ARCHIVE_EXTS.includes((low.match(/\.([a-z0-9]+)$/) || [, ''])[1]);
+}
+
 /// What kind of thing this is, said in a word. Explorer's "種類" column —
 /// which is more useful than the extension it is derived from, because the
 /// extension is already right there in the name.
@@ -1927,7 +1943,7 @@ function kindClassOf(row) {
     if (/^(md|markdown|txt|log|pdf|docx?|xlsx?|pptx?|rtf|csv|tsv)$/.test(ext)) return ' k-doc';
     if (/^(png|jpe?g|gif|bmp|svg|webp|ico|tiff?)$/.test(ext)) return ' k-image';
     if (/^(mp3|wav|flac|ogg|m4a|aac|mp4|mov|mkv|avi|webm|wmv)$/.test(ext)) return ' k-media';
-    if (/^(zip|tar|gz|7z|rar|bz2|xz|zst|tgz)$/.test(ext)) return ' k-archive';
+    if (looksLikeArchive(row.name)) return ' k-archive';
     if (/^(exe|msi|bat|cmd|ps1|sh|bash|zsh|fish|app|dll|so|dylib)$/.test(ext)) return ' k-exec';
     return '';
 }
@@ -2049,8 +2065,6 @@ function iconFor(row) {
         mp4: '\u{f03d}', mov: '\u{f03d}', mkv: '\u{f03d}', avi: '\u{f03d}',
         webm: '\u{f03d}', wmv: '\u{f03d}',
         pdf: '\u{f1c1}',
-        zip: '\u{f1c6}', tar: '\u{f1c6}', gz: '\u{f1c6}', '7z': '\u{f1c6}',
-        rar: '\u{f1c6}', bz2: '\u{f1c6}', xz: '\u{f1c6}',
         txt: '\u{f0f6}', log: '\u{f0f6}',
         exe: '\u{f013}', dll: '\u{f013}', so: '\u{f013}', dylib: '\u{f013}',
     };
@@ -2065,7 +2079,7 @@ function glyphFor(row) {
     if (row.is_dir) return '📁';
     const ext = extOf(row);
     if (/^(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/.test(ext)) return '🖼️';
-    if (/^(zip|tar|gz|tgz|7z|rar|jar)$/.test(ext)) return '📦';
+    if (looksLikeArchive(row.name)) return '📦';
     if (/^(pdf)$/.test(ext)) return '📕';
     if (/^(md|txt|log)$/.test(ext)) return '📝';
     if (/^(rs|js|ts|py|lua|c|h|cpp|go|java|sh|bat|ps1|toml|ya?ml|json|html|css)$/.test(ext)) return '📜';

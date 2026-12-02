@@ -16947,6 +16947,43 @@ mod ctrl_r_redoes {
     }
 }
 
+/// **書庫の見た目は、中に入れるものだけに付く。**
+///
+/// `.7z` や `.rar` に書庫のアイコンと色を付けていた。cian はそれを開けないので、
+/// 利用者には「書庫に見えるのに `Enter` で入れない」になる。判定は
+/// `cian_core::archive::is_archive` ひとつに任せ、拡張子の一覧をここに
+/// 書き写さない。並びがウィンドウ版とずれた場合は cian-core の
+/// `the_archive_look_matches_what_can_be_opened` が落ちる。
+#[test]
+fn only_archives_cian_can_open_look_like_archives() {
+    fn entry(name: &str) -> cian_core::Entry {
+        // 名前だけで決まる判定なので、存在しないパスでよい。
+        cian_core::Entry::remote(name, name, false, 0, false)
+    }
+    // **アイコンは Nerd Font を入れている人にだけ出る。** 入れていない機械では
+    // `icon_for` が空を返すので、その場合は色だけを見る（色は常に出る）。
+    const ARCHIVE_ICON: &str = "\u{f1c6}";
+    let icons = crate::theme::nerd_fonts();
+    for name in ["a.zip", "a.jar", "a.xpi", "a.whl", "a.epub", "a.tar", "a.tgz", "a.tar.gz"] {
+        let e = entry(name);
+        assert_eq!(crate::render::kind_for(&e), crate::render::FileKind::Archive, "{name} の色");
+        if icons {
+            assert_eq!(crate::render::icon_for(&e), ARCHIVE_ICON, "{name} のアイコン");
+        }
+    }
+    for name in ["a.7z", "a.rar", "a.bz2", "a.xz", "a.zst", "a.gz"] {
+        let e = entry(name);
+        assert_ne!(crate::render::kind_for(&e), crate::render::FileKind::Archive, "{name} の色");
+        if icons {
+            assert_ne!(
+                crate::render::icon_for(&e),
+                ARCHIVE_ICON,
+                "{name} は開けないので書庫のアイコンを付けない"
+            );
+        }
+    }
+}
+
 /// 空白の無い長い一語があっても、**メッセージの続きが消えない**。
 ///
 /// 300 文字の名前でファイルを作ろうとしたとき、メッセージに出るのは `touch` の

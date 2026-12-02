@@ -1343,6 +1343,12 @@ pub(crate) fn icon_for(entry: &cian_core::Entry) -> &'static str {
         "package.json" | "package-lock.json" | "yarn.lock" => return "\u{e60b}",
         _ => {}
     }
+    // **書庫の見た目は、開ける形式だけに付ける。** 判定は `cian-core` の
+    // `is_archive()` ひとつに任せる。拡張子の一覧をここに書き写すと、
+    // 開けない `.7z` に書庫のアイコンが付いて「書庫に見えるのに開かない」になる。
+    if cian_core::archive::is_archive(std::path::Path::new(&entry.name)) {
+        return "\u{f1c6}";
+    }
     let ext = std::path::Path::new(&entry.name)
         .extension()
         .and_then(|e| e.to_str())
@@ -1376,7 +1382,6 @@ pub(crate) fn icon_for(entry: &cian_core::Entry) -> &'static str {
         "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" => "\u{f001}",
         "mp4" | "mov" | "mkv" | "avi" | "webm" | "wmv" => "\u{f03d}",
         "pdf" => "\u{f1c1}",
-        "zip" | "tar" | "gz" | "7z" | "rar" | "bz2" | "xz" => "\u{f1c6}",
         "txt" | "log" => "\u{f0f6}",
         "exe" | "dll" | "so" | "dylib" => "\u{f013}",
         _ => "\u{f15c}",
@@ -1389,7 +1394,7 @@ pub(crate) fn icon_for(entry: &cian_core::Entry) -> &'static str {
 /// "archive" from "image", not that every extension gets its own hue. Too many
 /// colors read as noise rather than structure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FileKind {
+pub(crate) enum FileKind {
     Directory,
     Code,
     Config,
@@ -1429,13 +1434,17 @@ impl FileKind {
 
 /// Classify an entry for coloring. Mirrors the categories [`icon_for`] draws
 /// from, so a file's icon and its color always agree.
-fn kind_for(entry: &cian_core::Entry) -> FileKind {
+pub(crate) fn kind_for(entry: &cian_core::Entry) -> FileKind {
     if entry.is_dir {
         return FileKind::Directory;
     }
     // Dotfiles recede: they are rarely the thing being looked for.
     if entry.name.starts_with('.') {
         return FileKind::Muted;
+    }
+    // 色もアイコンと同じ判定である（`icon_for` の註を見ること）。
+    if cian_core::archive::is_archive(std::path::Path::new(&entry.name)) {
+        return FileKind::Archive;
     }
     let ext = std::path::Path::new(&entry.name)
         .extension()
@@ -1456,7 +1465,6 @@ fn kind_for(entry: &cian_core::Entry) -> FileKind {
         }
         "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "mp4" | "mov" | "mkv" | "avi" | "webm"
         | "wmv" => FileKind::Media,
-        "zip" | "tar" | "gz" | "7z" | "rar" | "bz2" | "xz" | "zst" | "tgz" => FileKind::Archive,
         "exe" | "msi" | "bat" | "cmd" | "ps1" | "sh" | "bash" | "zsh" | "fish" | "app"
         | "dll" | "so" | "dylib" => FileKind::Executable,
         _ => FileKind::Plain,

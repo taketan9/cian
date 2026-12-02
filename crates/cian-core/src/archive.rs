@@ -51,6 +51,16 @@ pub fn kind(path: &Path) -> Option<Kind> {
     }
 }
 
+/// 一覧のアイコンと色が「書庫」として扱う拡張子である。
+///
+/// **`kind()` が開ける形式だけを並べる。** 開けない形式を書庫の見た目で出すと、
+/// 利用者には「書庫に見えるのに開かない」になる。`.tar.gz` は最後の拡張子が
+/// `gz` なので、この一覧ではなく `is_archive()` が名前で判定する。
+///
+/// ウィンドウ版も同じ一覧を持つ（`gui/renderer.js` の `ARCHIVE_EXTS`）。
+/// ずれたら `the_archive_look_matches_what_can_be_opened` が落ちる。
+pub const ICON_EXTS: &[&str] = &["zip", "jar", "xpi", "whl", "epub", "tar", "tgz"];
+
 /// Whether cian can look inside this file, judged by extension.
 ///
 /// Extension rather than content sniffing: the answer decides what a keypress
@@ -1195,6 +1205,66 @@ fn member_name(read: &str, raw: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// **書庫の見た目は、開ける形式とちょうど一致する。**
+    ///
+    /// アイコンと色が「書庫」と言っているのに `Enter` で中に入れないと、
+    /// 利用者には壊れて見える。一覧は3か所にある（この `ICON_EXTS`、
+    /// ウィンドウ版の `ARCHIVE_EXTS`、そして `kind()` そのもの）ので、
+    /// 3つが同じであることをここで見る。
+    ///
+    /// ウィンドウ版の一覧はソースの字を読む。JS を動かさなくても読める形で
+    /// 書いてあり、ずれた日にここが落ちる。
+    #[test]
+    fn the_archive_look_matches_what_can_be_opened() {
+        // ① `ICON_EXTS` のどれも、本当に開ける。
+        for ext in ICON_EXTS {
+            let name = format!("sample.{ext}");
+            assert!(
+                is_archive(std::path::Path::new(&name)),
+                "ICON_EXTS の {ext} を kind() が開けません"
+            );
+        }
+        // ② 開けない形式は、ひとつも入っていない。
+        for ext in ["7z", "rar", "bz2", "xz", "zst", "gz", "lzh", "cab"] {
+            assert!(
+                !ICON_EXTS.contains(&ext),
+                "開けない {ext} が ICON_EXTS に入っています"
+            );
+            let name = format!("sample.{ext}");
+            assert!(
+                !is_archive(std::path::Path::new(&name)),
+                "{ext} を kind() が開けると答えています"
+            );
+        }
+        // ③ `.tar.gz` は名前で拾う（最後の拡張子は `gz` である）。
+        assert!(is_archive(std::path::Path::new("sample.tar.gz")));
+
+        // ④ ウィンドウ版の一覧が同じであること。
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../gui/renderer.js");
+        if !path.exists() {
+            eprintln!("gui/renderer.js not found at {}; skipping", path.display());
+            return;
+        }
+        let src = std::fs::read_to_string(&path).unwrap();
+        let head = "const ARCHIVE_EXTS = [";
+        let at = src.find(head).expect("renderer.js に ARCHIVE_EXTS が無い");
+        let rest = &src[at + head.len()..];
+        let end = rest.find(']').expect("閉じ括弧が無い");
+        let mut theirs: Vec<String> = rest[..end]
+            .split(',')
+            .map(|x| x.trim().trim_matches('\'').trim_matches('"').to_string())
+            .filter(|x| !x.is_empty())
+            .collect();
+        theirs.sort();
+        let mut ours: Vec<String> = ICON_EXTS.iter().map(|x| x.to_string()).collect();
+        ours.sort();
+        assert_eq!(
+            ours, theirs,
+            "ウィンドウ版の ARCHIVE_EXTS が cian-core の ICON_EXTS と違います"
+        );
+    }
+
     use super::*;
     use std::io::Write;
     use std::sync::atomic::AtomicBool;
