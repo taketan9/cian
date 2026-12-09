@@ -10659,7 +10659,9 @@ use crate::ai::StoredChatExt;
         assert_eq!(app.focused, FocusedPane::Shell, "should hand over to the shell");
         assert_eq!(
             app.pending_shell_input.as_deref(),
-            Some("ssh postgres@10.0.2.31 -p 2222\n"),
+            // 走らせる改行は CR である（`cian_core::shellwhere::ENTER`）。LF では
+            // PowerShell が継続プロンプトで待ち、コマンドが走らない。
+            Some("ssh postgres@10.0.2.31 -p 2222\r"),
             "port should be carried through"
         );
     }

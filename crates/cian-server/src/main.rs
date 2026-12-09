@@ -685,7 +685,9 @@ impl Session {
             anyhow::bail!("シェルが開いていません");
         };
         sh.write(clear);
-        sh.write(format!("{line}\n").as_bytes());
+        sh.write(line.as_bytes());
+        // 走らせる改行は CR である。LF では PowerShell が継続プロンプトで待つ。
+        sh.write(cian_core::shellwhere::ENTER);
         Ok(())
     }
 
@@ -4019,12 +4021,14 @@ impl Session {
                     let handle = sh.handle();
                     std::thread::spawn(move || {
                         if let Some(cmd) = cmd {
-                            handle.write(format!("{cmd}\n").as_bytes());
+                            handle.write(cmd.as_bytes());
+                            handle.write(cian_core::shellwhere::ENTER);
                         }
                         for s in &steps {
                             match s {
                                 cian_lua::macros::Step::Send(line) => {
-                                    handle.write(format!("{line}\n").as_bytes());
+                                    handle.write(line.as_bytes());
+                                    handle.write(cian_core::shellwhere::ENTER);
                                 }
                                 cian_lua::macros::Step::Wait(secs) => {
                                     std::thread::sleep(std::time::Duration::from_secs_f64(*secs));

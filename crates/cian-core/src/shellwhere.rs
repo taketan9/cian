@@ -103,6 +103,15 @@ pub fn shell_looks_unix(screen: &str) -> Option<bool> {
 }
 
 
+/// 打ち込んだコマンドを走らせる改行である。**コマンドを送る経路は全部これを使う。**
+///
+/// **`\n` ではなく `\r` を送る。** 端末の Enter は CR であり、PSReadLine は LF を
+/// 「行を継ぎ足す」として扱う。LF を送ると PowerShell は継続プロンプト `>>` を
+/// 出して待ち、打ち込んだコマンドは走らない。画面には行が見えているので、
+/// 利用者には「押しても何も起きない」になる。Unix の pty は ICRNL で CR を LF に
+/// 直すため、どちらの相手でも CR でよい。
+pub const ENTER: &[u8] = b"\r";
+
 /// 打ちかけの行を消すバイト列である。**コマンドを打ち込む前に送るものである。**
 ///
 /// cian がシェルにコマンドを書くとき、プロンプトに**打ちかけの字が残っている**
@@ -225,6 +234,31 @@ mod tests {
         assert_eq!(line_clear("powershell.exe", Some("PS C:\\Users\\t> ")), esc);
     }
 
+
+    /// **走らせる改行は1か所が持つ。** 送る経路が `\n` に戻ると、PowerShell は
+    /// 継続プロンプト `>>` で待ち、コマンドは走らない。画面には打ち込んだ行が
+    /// 見えているため、利用者には「押しても何も起きない」としか分からない。
+    #[test]
+    fn every_path_that_sends_a_command_uses_the_same_enter() {
+        assert_eq!(ENTER, b"\r".as_slice(), "走らせる改行は CR である");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let senders = [
+            "crates/cian-tui/src/actions.rs",
+            "crates/cian-tui/src/macro_run.rs",
+            "crates/cian-server/src/main.rs",
+        ];
+        for rel in senders {
+            let src = std::fs::read_to_string(root.join(rel))
+                .unwrap_or_else(|e| panic!("{rel} を読めません: {e}"));
+            assert!(
+                src.contains("shellwhere::ENTER"),
+                "{rel} がコマンドを送る改行を自分で持っています（`shellwhere::ENTER` を使ってください）"
+            );
+            for bad in ["format!(\"{line}\\n\")", "format!(\"{cmd}\\n\")", "cmd.push('\\n')"] {
+                assert!(!src.contains(bad), "{rel} に {bad} が戻っています");
+            }
+        }
+    }
 
     #[test]
     fn a_title_names_its_host() {

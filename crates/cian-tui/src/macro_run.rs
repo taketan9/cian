@@ -325,7 +325,7 @@ impl App {
     fn type_line_in_active(&mut self, line: &str) {
         if let Some(s) = self.shell.active_session_mut() {
             let mut bytes = line.as_bytes().to_vec();
-            bytes.push(b'\r');
+            bytes.extend_from_slice(cian_core::shellwhere::ENTER);
             s.write_input(&bytes);
         }
     }

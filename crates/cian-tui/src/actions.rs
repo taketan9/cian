@@ -892,7 +892,9 @@ impl App {
 
     /// Send a command line to the shell panel, starting the shell if needed.
     pub(crate) fn run_in_shell(&mut self, mut cmd: String) {
-        cmd.push('\n');
+        // 走らせる改行は `cian_core::shellwhere::ENTER`（CR）である。LF を送ると
+        // PowerShell は継続プロンプトで待ち、コマンドが走らない。
+        cmd.push_str(std::str::from_utf8(cian_core::shellwhere::ENTER).unwrap_or("\r"));
         let cwd = self.shell_cwd();
         self.shell.ensure(&cwd);
         self.focus(FocusedPane::Shell);
@@ -948,7 +950,7 @@ impl App {
             return;
         }
         let n = lines.len();
-        self.run_in_shell(lines.join("\n"));
+        self.run_in_shell(lines.join("\r"));
         self.message = Some(if self.lang == Lang::Ja {
             if skipped > 0 {
                 format!("each: {n} 件のコマンドを送信し、{skipped} 件を飛ばしました")
