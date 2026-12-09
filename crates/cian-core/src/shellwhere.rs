@@ -111,9 +111,12 @@ pub fn shell_looks_unix(screen: &str) -> Option<bool> {
 /// を受け取って走らせる（本物の pty で再現した。`zsh: command not found:
 /// clearecho`）。**打ち込む側が、行を空にしてから書く。**
 ///
-/// `Ctrl+E` で行末へ、`Ctrl+U` で行頭まで削る。readline（bash）・zle（zsh）・
-/// PSReadLine（PowerShell）のどれでも、この2つで行が空になる。`cmd.exe` だけは
-/// その2つを知らず、行を消すのは `Esc` なので分ける。
+/// `Ctrl+E` で行末へ、`Ctrl+U` で行頭まで削る。readline（bash）と zle（zsh）は
+/// この2つで行が空になる。**PowerShell と `cmd.exe` は空にならない。**
+/// PSReadLine の既定の編集モードは Windows であり、`Ctrl+E` と `Ctrl+U` は
+/// Emacs モードの割り当てである。割り当ての無いキーは字として行に入るため、
+/// 送ると `^E^Ussh user@host` という行ができあがる。この2つには `Esc` を送る
+/// （PSReadLine では行の取り消し、`cmd.exe` では行の消去である）。
 ///
 /// **`Ctrl+C` にしていない。** どのシェルでも行を捨てられるが、前面で何かが
 /// 走っていればそれを殺す。行を削るバイトなら、走っているプログラムの標準入力へ
@@ -127,8 +130,12 @@ pub fn line_clear(started: &str, screen: Option<&str>) -> &'static [u8] {
     if screen.and_then(shell_looks_unix) == Some(true) {
         return KILL;
     }
+    // **Windows のシェルは `Esc` である。** `powershell.exe` は PSReadLine が、
+    // `cmd.exe` は自身が、`Esc` で行を捨てる。
+    const ESC_SHELLS: &[&str] =
+        &["cmd.exe", "cmd", "powershell.exe", "powershell", "pwsh.exe", "pwsh"];
     let name = started.rsplit(['/', '\\']).next().unwrap_or(started).to_ascii_lowercase();
-    if name == "cmd.exe" || name == "cmd" {
+    if ESC_SHELLS.contains(&name.as_str()) {
         ESC
     } else {
         KILL
@@ -182,15 +189,20 @@ mod tests {
     fn the_line_is_cleared_with_what_that_shell_understands() {
         let kill = b"\x05\x15".as_slice();
         let esc = b"\x1b".as_slice();
-        // readline / zle / PSReadLine
+        // readline / zle
         assert_eq!(line_clear("zsh", None), kill);
         assert_eq!(line_clear("/bin/bash", None), kill);
-        assert_eq!(line_clear("powershell.exe", None), kill);
+        // **PowerShell は Esc である。** PSReadLine の既定の編集モードは Windows で、
+        // `Ctrl+E` と `Ctrl+U` は Emacs モードの割り当てである。送ると字として
+        // 行に入り、`^E^Ussh user@host` ができる（Windows 11 の実機で再現した）。
+        assert_eq!(line_clear("powershell.exe", None), esc);
         assert_eq!(
             line_clear("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", None),
-            kill
+            esc
         );
-        // cmd.exe だけ Esc
+        assert_eq!(line_clear("pwsh.exe", None), esc);
+        assert_eq!(line_clear("C:\\Program Files\\PowerShell\\7\\pwsh.exe", None), esc);
+        // cmd.exe も Esc
         assert_eq!(line_clear("cmd.exe", None), esc);
         assert_eq!(line_clear("C:\\Windows\\System32\\cmd.exe", None), esc);
         // **Ctrl+C は送らない。** 前面のプログラムを殺さないため
@@ -204,9 +216,13 @@ mod tests {
         let kill = b"\x05\x15".as_slice();
         let esc = b"\x1b".as_slice();
         assert_eq!(line_clear("cmd.exe", Some("taketan@web01:~/proj$ ")), kill);
-        // PowerShell と読めても Ctrl+U は効く。cmd.exe だけが Esc
+        // **PowerShell から ssh した先が Unix なら Ctrl+U である。** 相手は
+        // 向こうの shell で、PSReadLine はもう行を読んでいない。
+        assert_eq!(line_clear("powershell.exe", Some("taketan@web01:~/proj$ ")), kill);
+        // 画面が PowerShell に見えても、起動したのが zsh なら Ctrl+U である
         assert_eq!(line_clear("zsh", Some("PS C:\\Users\\t> ")), kill);
         assert_eq!(line_clear("cmd.exe", Some("PS C:\\Users\\t> ")), esc);
+        assert_eq!(line_clear("powershell.exe", Some("PS C:\\Users\\t> ")), esc);
     }
 
 
