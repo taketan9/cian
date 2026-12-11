@@ -239,7 +239,7 @@ function checkOut(target, appDir, platform) {
                                           : path.join(target, `${NAME}.app`);
     if (!fs.existsSync(launcher)) bad.push(`${path.basename(launcher)} が無い`);
     // **Windows は vim も検証する。** 一式（`cian-src-win.zip`）には必ず
-    // 入っている。入っていなければ、`:vim` の効かない cian ができて、
+    // 入っている。入っていなければ、`:vim` が使えない cian ができて、
     // それは気づかれないまま出る。無い理由は「一式ではなく git の作業ツリーから
     // 叩いた」がほとんどなので、取り方をそのまま言う。
     if (platform === 'win32' && !fs.existsSync(path.join(target, 'vim'))) {
@@ -249,7 +249,7 @@ function checkOut(target, appDir, platform) {
     //
     // エンジンは隣から**上へ3階まで**しか探さない（`editor::beside`）。
     // いまの Electron では `resources/app/` にいて `cian.exe` の隣がちょうど
-    // 3階目である。**余裕がゼロである。** 階が1つ増えた日に `:vim` が静かに効かなく
+    // 3階目である。**余裕がゼロである。** 階が1つ増えると `:vim` が通知なしに使えなく
     // なり、しかも zip は今までどおり出る。
     //
     // 数え方を Rust と揃えて書き写すと、片方を直したときに割れる。ここでは
@@ -502,7 +502,7 @@ function main() {
         process.exit(1);
     }
     console.log(`Electron: ${dist}`);
-    // `force` は「無いときに怒らない」だけで、掴まれているものには効かない。
+    // `force` は「無いときに怒らない」だけで、掴まれているものには適用されない。
     // Windows では前に組んだ `cian.exe` が走っていると、その実体ファイルが
         // ロックされていて消せない（EBUSY）。
     // 数回待てば解けることが多いので待ち、それでも駄目なら**誰が掴んで

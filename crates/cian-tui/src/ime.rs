@@ -148,7 +148,7 @@ impl App {
             tr(
                 self.lang,
                 "IME was on. switched off so the keys work again",
-                "IME が ON でした。コマンドが効くよう OFF に戻しました",
+                "IME が ON でした。コマンドを受け取れるよう OFF に戻しました",
             )
             .into()
         } else {

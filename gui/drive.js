@@ -728,7 +728,7 @@ async function main() {
         // 配色を暗くしたら、**ウィンドウの縁も**暗くなること。タイトルバーは OS が
         // 描くので CSS では届かない。暗い配色に白い枠が乗っていた。
         ['read:\'frame の口: \' + (window.cian && typeof window.cian.frame === \'function\')', ''],
-        // init.lua が届いているか。「設定を直したのに効かない」はこの
+        // init.lua が届いているか。「設定を直したのに適用されない」はこの
         // プロジェクトで一番よく出るバグなので、毎回1つは読み返す。
         ['read:\'init.lua の notify_min_secs: \' + (notifyAfterMs / 1000)', ''],
         ['read:(()=>{setLook(1, false);return \'陰翳に\';})()', ''], ['wait:500', ''],
@@ -1078,7 +1078,7 @@ async function main() {
 
         // シェル
         ['Shift+J', 'シェルへ'], ['wait:1200', ''],
- // **分割が無い状態で、四方向とも効くこと。**依頼 152。
+ // **分割が無い状態で、四方向とも動くこと。**依頼 152。
         // ここに分割を作る前でなければ試せない。分割があると内側の境界が
         // 動いてしまい、外側の境界へ落ちる経路が確かめられない。
         ['read:"境界の前: main="+layout.main+" panes="+layout.panes', ''],
@@ -1103,11 +1103,11 @@ async function main() {
 
         // エディタ
         // 中へ戻る。上で親へ上がったままなので、`b.md` はここには無い。
-        // 「その行が無い」と「そのキーが効かない」は別のことで、`land:` は
+        // 「その行が無い」と「そのキーで動かない」は別のことで、`land:` は
         // 前者を「なし」と言って落ちるが、区別は書いた側の仕事である。
         // 素の `l` は「入る」ではない。ヘルプが `Enter/l` と書くのは
         // アーカイブの中の行だけで、普通の一覧では割り当てが無い。
-        // 押して何も起きないのを「効かない」と読むところだった。
+        // 押して何も起きないのを「動かない」と読むところだった。
         ['land:from', 'from へ'], ['Enter', '入る'], ['wait:900', ''],
         // 見出しの多いほうを開く。`zu.md` は見出しが一つで、`Mod+]` が
         // 「動かない」のか「行き先が無い」のか区別がつかない。
@@ -1193,7 +1193,7 @@ async function main() {
 
         // 範囲の無い `:!cmd` は vi では「走らせて見せる」で filter ではない。
         // cian は一覧側の `:!` にその意味を渡してあるので、ここでは断って
-        // 綴りを言う。通知なしに何もしないと「効かない」と読まれる。
+        // 綴りを言う。通知なしに何もしないと「動かない」と読まれる。
         ['type::!date', '範囲なしの :!'], ['Enter', ''], ['wait:1500', ''],
         ['want:viewer.ed.getValue() === window.__f', '範囲なしは何も変えない'],
         ['want:(document.getElementById("status")||{textContent:""}).textContent.includes("%!")', '綴りを教えている'],
@@ -1201,7 +1201,7 @@ async function main() {
 
         // ── `cit` / `cat` ── タグの中身 ──────────────────────────────────
         //
-        // **monaco-vim は `t` を持っているのに効かなかった**（renderer.js
+        // **monaco-vim は `t` を持っているのに動かなかった**（renderer.js
         // `tagObject` の註）。探すのを CodeMirror の xml-fold に任せていて、
         // Monaco の上にはそれが無い。長さ0の範囲が返り、`cit` は打った字を
         // カーソルの位置に入れるだけになる。
@@ -1359,7 +1359,7 @@ async function main() {
         ["read:(()=>{const e=pair.ed.getModifiedEditor();window.__p=e.getValue();e.setPosition({lineNumber:1,column:1});return '控えた';})()", ''],
         ['type:A', ''], ['type:ZZ', ''], ['Esc', '挿入を抜ける'], ['wait:400', ''],
         ['want:pair.on', '挿入を抜ける Esc では閉じない'],
-        ['want:pair.ed.getModifiedEditor().getModel().getLineContent(1).endsWith("ZZ")', '右のエディタで vim が効く'],
+        ['want:pair.ed.getModifiedEditor().getModel().getLineContent(1).endsWith("ZZ")', '右のエディタで vim が動く'],
         ['Esc', '未保存のまま閉じようとする'], ['wait:700', ''],
         ['want:!el.ask.hidden && pair.on', '未保存なら訊く'],
         ['Esc', 'いいえ'], ['wait:500', ''],
@@ -1367,7 +1367,7 @@ async function main() {
         // **足元が隠れていると `:` の欄に焦点が渡らない**（renderer.js
         // `setStyle` の註）。vim のエディタを閉じた後はずっと隠れたままで、
         // 一周の前半がそれをやっている。手元で単体で試すと通るのに、
-        // 一周でだけ `:w` が効かなかった。
+        // 一周でだけ `:w` が動かなかった。
         ['want:getComputedStyle(el.vFoot).display !== "none"', '並べた画面の足元が見えている'],
         ['type::w', ':w で保存'],
         ['Enter', ''], ['wait:1800', ''],
@@ -1423,7 +1423,7 @@ async function main() {
         // 長さを直接読む。ウィンドウ版の選択はブラウザのもの（`Selection.modify`）。
         ['Shift+J', 'シェルへ'], ['wait:1200', ''],
         // **大文字の J で。** 小文字だとシェルに入らず、選択が 0 文字のまま
-        // 「ウィンドウ版では効かない」と読んだ。入れたことを先に確かめる。
+        // 「ウィンドウ版では動かない」と読んだ。入れたことを先に確かめる。
         ['read:\'シェルに居る: \' + term.focused', ''],
         ['Enter', 'プロンプトを一行進める'], ['wait:900', ''],
         ['Shift+ArrowLeft', '一文字えらぶ'], ['wait:400', ''],
@@ -1646,7 +1646,7 @@ async function main() {
         // 断られるものがある: `navigator.clipboard.writeText` は
         // `NotAllowedError: Document is not focused` で落ち、**コピーと
     // 貼り付けの検証がそもそも始められない**ためである。
-        // 打鍵が効かなくなる回があったのも、同じ理由を疑っている。
+        // 打鍵が通らなくなる回があったのも、同じ理由を疑っている。
         //
         // `setFocusEmulationEnabled` は「この頁はいつも焦点がある」と頁に
         // 言わせる CDP の設定で、人が前に出している状態に近づける。
@@ -2049,7 +2049,7 @@ async function main() {
         // **5秒の締切は、エンジン自身の記録で見る。**
         //
         // `ask` を包んで測ると、`window.cian.call` は contextBridge の
-        // 読み取り専用の入口で代入が効かず、`ask` を包むと**一部の要求しか
+        // 読み取り専用の入口で代入ができず、`ask` を包むと**一部の要求しか
         // 通らなかった**（`T`＋Enter で記録は1件だけ）。エンジンは要求を
         // 1本ずつ処理し、`note_slow` がその1本の所要時間を必ず測るので、
         // そこが唯一の正しい測り場所になる。

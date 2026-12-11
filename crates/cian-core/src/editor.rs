@@ -48,7 +48,7 @@ pub fn pick(
 /// portable-first の置き方だ。
 ///
 /// **PATH の vim には勝たせない。** 自分で vim を入れている人は、自分の
-/// `_vimrc` が効くほうを使いたい。隣のものは「他に何も無いとき」の最後の手で、
+/// `_vimrc` が読まれるほうを使いたい。隣のものは「他に何も無いとき」の最後の手で、
 /// [`pick`] でもその順に並べてある。
 ///
 /// 配置は配布元の zip のままである。`vim/vim92/vim.exe` のように、実行ファイルの
@@ -202,7 +202,7 @@ mod tests {
     }
     /// 会社の Windows に vim が無い機械の話である。**PATH に何も無いときだけ**
     /// 隣のものに落ちる。自分で入れた vim があるなら、自分の `_vimrc` が
-    /// 効くほうが勝つ。
+    /// 読まれるほうが勝つ。
     #[test]
     fn the_one_next_to_the_exe_is_the_last_resort() {
         let beside = Some("C:/cian/vim/vim92/vim.exe");
@@ -261,7 +261,7 @@ mod tests {
     }
     /// **ウィンドウ版のエンジンは `resources/app/` に埋まっている。** 人が置くのは
     /// `cian.exe` の隣で、そこはエンジンから見て2階上だ。ここが届かないと、
-    /// 端末版だけ同梱が効いてウィンドウ版だけ効かない、という形になる。
+    /// 端末版だけ同梱のものを使い、ウィンドウ版は使わない、という形になる。
     #[cfg(unix)]
     #[test]
     fn the_window_engine_finds_a_vim_two_floors_above_it() {
@@ -293,14 +293,14 @@ mod tests {
         assert_eq!(choose("vim", none, beside), Some("C:/cian/vim/vim92/vim.exe".into()));
         assert_eq!(choose("vi", none, beside), Some("C:/cian/vim/vim92/vim.exe".into()));
         assert_eq!(choose("nvim", none, beside), None, "nvim は vim ではない");
-        // PATH にあればそちらが勝つ。自分の _vimrc が効くほう
+        // PATH にあればそちらが勝つ。自分の _vimrc が読まれるほう
         assert_eq!(choose("vim", |n| n == "vim", beside), Some("vim".into()));
         // 隣にも無ければ断る
         assert_eq!(choose("vim", none, None), None);
     }
 
     /// 空白のある実行ファイル名。隣に置いた vim が `C:\\Program Files\\…`
-    /// に来たときだけ効く。**両前端が同じ括り方をすること。**
+    /// に来たときだけ当てはまる。**両前端が同じ括り方をすること。**
     #[test]
     fn a_word_with_a_space_in_it_is_quoted() {
         assert_eq!(shell_word("vim"), "vim");

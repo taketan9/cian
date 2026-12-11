@@ -126,7 +126,7 @@ jobs:
         run: python3 scripts/widths.py
 
       # init.lua の設定を、窓版がいくつ読んでいるか。「設定を直したのに
-      # 効かない」は cian で最頻のバグなのに、そこだけ物差しが無かった。
+      # 適用されない」は cian で最頻のバグなのに、そこだけ物差しが無かった。
       - name: How many settings the window actually reads
         run: python3 scripts/configcover.py
 
@@ -149,7 +149,7 @@ jobs:
       # `/tmp` に向けたファイルが戻っていないかを見る。2026-10-30 に、
       # 「`/tmp` に置かない」規則があるのに手順を出す4か所が全部 `/tmp` の
       # ままだったのが、この検査の生まれた理由。**規則は、落ちる関門が付く
-      # まで効いていない。**
+      # まで守られていない。**
       - name: Every rule in CLAUDE.md names a gate that exists
         run: python3 scripts/claudemd.py
 

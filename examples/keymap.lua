@@ -2,7 +2,7 @@
 --
 -- 任意。init.lua と同じディレクトリに置いてください。cian は init.lua の直後に
 -- このファイルを「同じ設定」として読み込むので、ここに書いた
--- `cian.set_keymap(…)` は init.lua に書いたのと全く同じに効きます — init.lua を
+-- `cian.set_keymap(…)` は init.lua に書いたのと全く同じに適用されます — init.lua を
 -- 表示 / Git・SVN / AI まわりに集中させておくための分割です。
 --
 -- `key` は1文字。それをアクション名に割り当てます（一覧は examples/init.lua、

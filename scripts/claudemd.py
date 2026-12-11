@@ -230,7 +230,7 @@ def main() -> int:
         print(f"\n  検査の無い規則・届かない検査が {len(bad)} 件あります。\n")
         for b in bad:
             print(f"  ✗ {b}")
-        print("\n  規則は、落ちる検査が付くまで効いていません。")
+        print("\n  規則は、落ちる検査が付くまで守られません。")
         print("=" * 72)
         return 1
     print(f"  規則 {len(rows)} 行、うち {gated} 行に実在する検査が付いています")

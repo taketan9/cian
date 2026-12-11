@@ -123,7 +123,7 @@ pub const ENTER: &[u8] = b"\r";
 /// 流れても何も壊さない。判定を外したときの被害が軽いほうを選ぶ。
 ///
 /// `screen` は pty の見えている中身。`ssh` した先が Unix なら、手元の `cmd.exe`
-/// ではなく**向こうの shell が相手**なので、画面の判定を先に効かせる。
+/// ではなく**向こうの shell が相手**なので、画面の判定を先に使う。
 pub fn line_clear(started: &str, screen: Option<&str>) -> &'static [u8] {
     const KILL: &[u8] = b"\x05\x15"; // Ctrl+E, Ctrl+U
     const ESC: &[u8] = b"\x1b";

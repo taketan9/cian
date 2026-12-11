@@ -3,7 +3,7 @@
 
 **cian でいちばんよく出るバグに、測定方法だけが無かった。**
 
-「設定を直したのに効かない」は cian の最頻のバグで、renderer.js には
+「設定を直したのに適用されない」は cian の最頻のバグで、renderer.js には
 その顛末が書いてある。*the window was ignoring seventeen of the twenty
 settings cian-tui reads — silently, which is the worst way to ignore a config*。
 17 個は直った。**そして 同じものが3つ残っていた**

@@ -2247,7 +2247,7 @@ function hintsNow() {
         return [['Ctrl+S', tr('save', '保存')], ['Esc', tr('leave the editor', '編集終了')], ['/', tr('search', '検索')], ['i', tr('edit', '編集')],
             ['v', tr('select', '選択')], ['y', tr('copy', 'コピー')], ['d c y', tr('+ motion', '＋モーション')], [':q', tr('close', '閉じる')],
             // **ペインに嵌まっているときだけである。** ウィンドウを覆っているパネルから見ると
-            // 渡る先が無く、効かないキーを並べることになる。シェルの行が
+            // 渡る先が無く、動かないキーを並べることになる。シェルの行が
             // 「2つめのペインがあるときだけ」を見ているのと同じ作りである。
             // 1つずつ挙げるのも同じ理由である（`keycover.py` は家族にまとめた行を
             // 1件と数え、残り半分が押されていないことを隠す）。
@@ -2548,7 +2548,7 @@ function viewerRows() {
     // あれは押されたキーを全部飲み込む。それが目的なので正しい。だが
     // Enter も飲み込むので、**echo を点けてからファイルを開くことはできない**。
     // そしてエディタの中では `:` は vim のもので、cian のコマンド行ではない。
-    // つまり「エディタでこのキーが効かない」を調べる手段が、エディタの中には
+    // つまり「エディタでこのキーが動かない」を調べる手段が、エディタの中には
     // 一本も無かった。ファイルを開いてから、ここで点ける。
     v.push({ label: tr("Watch the keys", 'キーを見る'), value: ':key', run: toggleKeyEcho });
     return v;
@@ -2608,7 +2608,7 @@ const cfg = { ai: false, snippets: false, macros: false, hosts: false, tabWidth:
 ///
 /// **`create` の options ではなくモデルの側である。** タブ幅は Monaco では文書の
 /// 性質（`ITextModelUpdateOptions`）で、エディタの表示設定ではない。作る
-/// ときに渡しても効かない。差分エディタは2つのモデルを持つので、両方に渡す。
+/// ときに渡しても適用されない。差分エディタは2つのモデルを持つので、両方に渡す。
 function applyTabWidth() {
     if (!cfg.tabWidth) return;
     const opts = { tabSize: cfg.tabWidth };
@@ -3173,7 +3173,7 @@ function dismissFind() {
 /// 嵌まったパネルを**クリックしたら、キーもそこへ移す。**
 ///
 /// Monaco は押された時点で自分の textarea に焦点を取る。こちらの
-/// `state.focus` がまだ隣の一覧を指していると、打った字が二重に効く
+/// `state.focus` がまだ隣の一覧を指していると、打った字が二重に入る
 /// （一覧が拾い、拾い残しが Monaco に入る）。端末版も同じことを
 /// `inside_panel` で見ている（mouse.rs:145）。
 el.view.addEventListener('mousedown', () => {
@@ -3333,7 +3333,7 @@ function helpRows() {
         [':copyto / :moveto', tr("somewhere other than the opposite pane", '反対ペイン以外の場所へ')],
         [':edit', tr("open in the external editor ($EDITOR)", '外部エディタ（$EDITOR）で開く')],
         [':where', tr("where the config files actually are", '設定ファイルがどこにあるか')],
-        [':key', tr("report each key as received (for a key that does nothing)", '押したキーをそのまま表示（効かないキーの調査に）')],
+        [':key', tr("report each key as received (for a key that does nothing)", '押したキーをそのまま表示（動かないキーの調査に）')],
         [':reload', tr("re-read init.lua", 'init.lua を読み直す')],
         [':office / :officelink', tr("open the cloud copy of an Office document / write a .url to it", 'Office 文書のクラウド側を開く / .url を作る')],
     ]],
@@ -3356,7 +3356,7 @@ function helpRows() {
         [':ai log', tr("triage the selected log (errors, likely cause, what to check next)", '選択中のログを診断（エラー・原因・次の確認）')],
         [tr(":aicmd <description>", ':aicmd 説明'), tr("a shell command from a description. it is placed, never run", '説明からシェルコマンドを生成します。置くだけで、実行はしません')],
         [':ime', tr("switch the input method off in vim's normal mode (init.lua's cian.ime)", 'vim のノーマルモードで IME を自動オフ（init.lua の cian.ime）')],
-        [tr("  with the IME on", '  IME オンのまま'), tr("the listing keys still work. this build reads the physical key, so no helper is needed", '一覧のキーはそのまま効きます。ウィンドウ版は物理キーを読みます（ヘルパー不要）')],
+        [tr("  with the IME on", '  IME オンのまま'), tr("the listing keys still work. this build reads the physical key, so no helper is needed", '一覧のキーはそのまま使えます。ウィンドウ版は物理キーを読みます（ヘルパー不要）')],
     ]],
     [tr("Shell panel", 'シェル'), [
         ['Shift+J  /  :shell', tr("the shell panel (it lives in the lower half)", 'シェルパネル（下半分に出る）')],
@@ -3429,7 +3429,7 @@ function helpRows() {
         ['  Ctrl+Q', tr("vim's block selection (Ctrl+V stays paste)", 'vim の矩形選択（Ctrl+V は貼り付けのまま）')],
         ['  Ctrl+A', tr("add 1 to the number under the cursor (Ctrl+X is cut, so there is no key to subtract)", 'カーソルの数に1を足す（Ctrl+X は切り取りなので、引くキーはありません）')],
         ['Ctrl+] / Ctrl+[', tr("move by heading (works in notepad style too)", '見出し移動（notepad のキー操作でも使えます）')],
-        [tr("  in notepad style", '  notepad のとき'), tr("Ctrl+C/V/Z/F and the rest of the Windows hand", 'Ctrl+C/V/Z/F など Windows の手が効く')],
+        [tr("  in notepad style", '  notepad のとき'), tr("Ctrl+C/V/Z/F and the rest of the Windows hand", 'Ctrl+C/V/Z/F など Windows の手が使える')],
         ['jj  /  ｊｊ  /  っｊ', tr("leave insert mode. the last two are what a Japanese IME makes of pressing j twice", '挿入モードを抜ける。後ろ2つは、IME オンで j を2回押したときに出るもの')],
         ['ZZ  /  ZQ', tr("save and close / close without saving", '保存して閉じる ／ 保存せずに閉じる')],
     ]],
@@ -3841,7 +3841,7 @@ function pressSpec(e) {
 
 /// `:key` — 何が届いているかを見る。**どこにいても。**
 ///
-/// これは一覧のキー処理の中にあった。つまり**一覧でしか効かなかった**。
+/// これは一覧のキー処理の中にあった。つまり**一覧でしか動かなかった**。
 /// エディタでは viewer の capture が先に止め、シェルではシェルの capture が
 /// 先に止めるので、いちばん知りたい二つの場所で答えが出なかった。
 /// 「押しても何も起きない」を追うためのツールが、押しても何も起きない場所で
@@ -4186,7 +4186,7 @@ document.addEventListener('keydown', (e) => {
 /// unreadable; sending the label would make the follow-up meaningless.
 /// 設定画面である。**正は `init.lua` ひとつ**。ここで
 /// 直すのは、その `init.lua` そのものだ。別の設定ファイルを増やせば「どちらが
-/// 勝つか」が生まれ、cian で最頻のバグ（設定を直したのに効かない）に新しい
+/// 勝つか」が生まれ、cian で最頻のバグ（設定を直したのに適用されない）に新しい
 /// 発生源を足すことになる。
 ///
 /// 作りは crmaine の設定画面（`~/workspace/crmaine/gui/settings.js`）と同じにする。
@@ -4206,7 +4206,7 @@ document.addEventListener('keydown', (e) => {
 const settings = {
     on: false,
     /// 保存が断られた理由である。**シートの中に残す。** 状態行は次のメッセージで流れ、
-    /// 設定の保存は「押したはずなのに効いていない」がいちばん起きる場所だ。
+    /// 設定の保存は「押したはずなのに適用されていない」がいちばん起きる場所だ。
     failed: null,
     /// エンジンが渡した項目の表。
     fields: [],
@@ -4383,8 +4383,8 @@ function drawSettings() {
               + `title="${esc(tr('remove this line from init.lua', 'この行を init.lua から消します'))}">`
               + esc(tr('remove', '消す')) + '</button>'
             : '';
-        // 片方でしか効かない設定は、そう言う。**効かない設定を効くふりで
-        // 並べない。** cian で最頻のバグは「設定を直したのに効かない」。
+        // 片方にしか適用されない設定は、そう言う。**適用されない設定を、適用されるふりで
+        // 並べない。** cian で最頻のバグは「設定を直したのに適用されない」。
         const only = f.applies === 'tui'
             ? `<span class="sonly">${esc(tr('terminal build only', '端末版だけ'))}</span>`
             : f.applies === 'gui'
@@ -4526,7 +4526,7 @@ function drawSettings() {
               : '')
           + '</summary>'
           + `<div class="shelp">${esc(tr('what you bind here is looked at first. every key you do not bind keeps working as it does now, and ? lists those',
-                'ここで割り当てたキーが先に効きます。割り当てていないキーは今までどおり動きます。既定の一覧は ? にあります'))}</div>`
+                'ここで割り当てたキーが先に適用されます。割り当てていないキーは今までどおり動きます。既定の一覧は ? にあります'))}</div>`
           + keysWhere + settings.keys.binds.map(keyRow).join('') + '</details>'
         : '';
 
@@ -4738,7 +4738,7 @@ function drawSettingsFoot() {
         if (!where.includes(f)) { where.push(f); }
     }
     // **保存が断られたら、シートの中に残す。** 状態行は次のメッセージで流れるし、
-    // 設定の保存は「押したはずなのに効いていない」がいちばん起きる場所である。
+    // 設定の保存は「押したはずなのに適用されていない」がいちばん起きる場所である。
     // 書けないディレクトリに保存したとき、画面の下は「書きます」と
  // 未来形のままだった。変更は消えずに残っているので、
     // 直してもう一度押せば書ける。
@@ -4837,7 +4837,7 @@ async function saveSettings() {
         if (!r) { refused(); return; }
     }
     // **設定を直したら、読み直す。** cian で最頻のバグは「設定を直したのに
-    // 効かない」で、書いたあと画面が古い値を出し続けるのもその一種である。
+    // 適用されない」で、書いたあと画面が古い値を出し続けるのもその一種である。
     await openSettings();
     say(tr(`saved into ${r.path}. the previous file is ${r.backup}`,
            `${r.path} に保存しました。直前の中身は ${r.backup} にあります`));
@@ -5303,7 +5303,7 @@ function show(title, about, rows, opts = {}) {
         delete el.report.dataset.align;
         el.report.style.removeProperty('--name-w');
     }
-    // 折り返すか、1行で切るか。パスの一覧は切るのが正しく（末尾が効く）、
+    // 折り返すか、1行で切るか。パスの一覧は切るのが正しく（末尾のほうが手がかりになる）、
     // 説明の一覧は折り返すのが正しい（後半が本文であるため）。
     if (opts.wrap) el.report.dataset.wrap = '1';
     else delete el.report.dataset.wrap;
@@ -7289,7 +7289,7 @@ function buildCommands() {
 
     { name: 'cd', alias: ['goto'], about: tr(":cd <path> / :cd .. / :cd - / :cd ~", ':cd <パス> / :cd .. / :cd - / :cd ~'), arg: tr('path', 'パス'), run: cmdCd },
     { name: 'mirror', about: tr("the other pane makes the same move", '反対のペインが同じ動きをする'), run: cmdMirror },
-    // AFXW のマスク。`/` の絞り込みと違って、ディレクトリを移っても効き続ける。
+    // AFXW のマスク。`/` の絞り込みと違って、ディレクトリを移っても残り続ける。
     { name: 'mask', about: tr("a standing filter that follows you: :mask *.log", '付けたまま歩くフィルタ: :mask *.log'), arg: tr('*.log, or /regex/ (empty takes it off)', '*.log か /正規表現/（省略で解除）'), optional: true, run: cmdMask },
     { name: 'hidden', about: tr("show / hide dotfiles", '隠しファイルの表示切替'), run: toggleHidden },
     { name: 'refresh', alias: ['rescan'], about: tr("reload", '読み直す'), run: reread },
@@ -8681,12 +8681,12 @@ function innerBlock(cm, head, motionArgs, vim) {
 
 /// `cit` / `dat` の「タグ」を見つける。monaco-vim の `t` の対象の中身。
 ///
-/// **monaco-vim は `t` を持っているのに、効かなかった。** 探すのを CodeMirror の
+/// **monaco-vim は `t` を持っているのに、動かなかった。** 探すのを CodeMirror の
 /// xml-fold（`findMatchingTag` / `findEnclosingTag`）に任せていて、Monaco の上
 /// にはそれが無い。無いと長さ0の範囲が返り、`cit` は「カーソルの位置で挿入に
 /// 入る」だけになる。**中身が消えず、打った字がそこに入る。**
 /// 動画を撮っていて見つかった。`ci{` や `ci"` は別の経路で
-/// 探しているので効いていて、仕組みが無いのではなく、ここだけ空だった。
+/// 探しているので動いていて、仕組みが無いのではなく、ここだけ空だった。
 ///
 /// 探し方は vim と同じである。**探すのはカーソルを含む、いちばん内側の要素である。** 開きタグの
 /// 上でも閉じタグの上でも、その要素になる。閉じない要素（`<br>` `<img>`）は、
@@ -12496,7 +12496,7 @@ document.addEventListener('keydown', (e) => {
     // **F11 もウィンドウの話である。** F12 はここに書いてあったのに F11 は無く、シェルに
     // キーがあるあいだ全画面にできなかった。そのまま子プロセスへ流れて
  // いた。ウィンドウそのものを動かすキーは、どちらのペインに
-    // キーがあっても同じように効くのが筋である。
+    // キーがあっても同じように動くのが筋である。
     if (e.key === 'F11') {
         e.stopPropagation();
         e.preventDefault();
@@ -12981,7 +12981,7 @@ async function recall() {
     // on a keystroke, and a row that appears a moment after the menu does is
     // worse than one that never appears.
     // `cian.set_option("tab_width", n)`。**端末版は `viewer::set_tab_width`
-    // でずっと効いていて、ウィンドウ版は受け取って捨てていた。** Monaco の既定の 4
+    // でずっと適用されていて、ウィンドウ版は受け取って何もしていなかった。** Monaco の既定の 4
     // のままである。開いているものにも、次に開くものにも当てる。
     if (Number.isFinite(c.tab_width) && c.tab_width > 0) {
         cfg.tabWidth = c.tab_width;

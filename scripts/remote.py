@@ -486,7 +486,7 @@ def main():
         e.wait_done(30)
         fast = time.time() - t0
         # 400KB を 200KB/s で送れば2秒前後。上限なしは loopback なので一瞬。
-        check("上限が実際に効いている", slow > 1.4 and slow > fast * 2,
+        check("上限が実際に適用されている", slow > 1.4 and slow > fast * 2,
               True)
         print(f"       上限あり {slow:.2f}s / なし {fast:.2f}s")
 

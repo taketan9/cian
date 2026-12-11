@@ -437,7 +437,7 @@ def stopped_halfway(eng: Engine, c: dict, op: int, busy: float) -> tuple[str, st
         ]
     _, stop = eng.ask("cancel", {"op": op})
     if not ((stop or {}).get("ok") or {}).get("stopping"):
-        return "✗", "止められません", [f"{c['name']}: cancel が効きません"]
+        return "✗", "止められません", [f"{c['name']}: cancel で止められません"]
     took, ev = eng.wait_event(c["background"], 15.0)
     if ev is None:
         return "✗", "止めたあと、完了の通知が来ません", [

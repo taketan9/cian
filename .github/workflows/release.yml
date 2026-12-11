@@ -324,7 +324,7 @@ jobs:
       # Windows 11 で起動せず、画面には何も出ないまま終了コードだけが
       # `0xC0000135`（DLL が見つかりません）だった。要っていたのは
       # `VCRUNTIME140.dll` ── 再頒布可能パッケージの中身で、Windows の素の
-      # 状態には無い。`.cargo/config.toml` の `crt-static` が効いているかを、
+      # 状態には無い。`.cargo/config.toml` の `crt-static` が適用されているかを、
       # exe を走らせずに読んで確かめる。
       - name: The package starts on a Windows with nothing installed
         shell: pwsh

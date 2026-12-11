@@ -627,13 +627,13 @@ impl App {
                         tr(
                             self.lang,
                             "that one works on an open file. Enter or F3 first",
-                            "これは開いているファイルに効きます。先に Enter か F3 で開いてください",
+                            "これは開いているファイルに適用されます。先に Enter か F3 で開いてください",
                         )
                         .into(),
                     );
                 }
             }
-            // 機能はあるのに名前が無かったものである。キーは今までどおり効く。
+            // 機能はあるのに名前が無かったものである。キーは今までどおり使える。
             "branch" => self.toggle_branch_view(),
             "bookmark" => self.start_shortcuts(),
             "visual" => self.visual_start(),

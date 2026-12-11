@@ -36,10 +36,10 @@ pub enum Kind {
     List,
 }
 
-/// どちらの前端で効くか。
+/// どちらの前端に適用されるか。
 ///
-/// **効かない設定を、効くふりをして並べない。** cian で最頻のバグは
-/// 「設定を直したのに効かない」で、設定画面は放っておくとその発生源になる。
+/// **適用されない設定を、適用されるふりをして並べない。** cian で最頻のバグは
+/// 「設定を直したのに適用されない」で、設定画面は放っておくとその発生源になる。
 /// `Options` の全部を並べれば、ウィンドウ版が読みもしない `nerd_fonts` にも欄が付く。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Applies {
@@ -65,7 +65,7 @@ pub struct Field {
     /// 同じである。決まらないもの（枠の角は端末ごと、メニューの言葉は画面に従う）は
     /// `None` で、そのとき先頭に出るのは `default_ja` の**言葉**になる。
     pub default_value: Option<&'static str>,
-    /// どちらの前端で効くか。
+    /// どちらの前端に適用されるか。
     pub applies: Applies,
     /// **何も書かなかったときどうなるか**を、人の言葉で書く。値そのものではない。
     /// `home` の既定は「デスクトップ、無ければ作業ディレクトリ」で、
@@ -512,7 +512,7 @@ pub fn config_reference_markdown() -> String {
         if f.category_ja != category {
             category = f.category_ja;
             out.push_str(&format!("\n### {category}\n\n"));
-            out.push_str("| 設定 | 型 | 既定値 | 効く前端 | 説明 |\n");
+            out.push_str("| 設定 | 型 | 既定値 | 適用される前端 | 説明 |\n");
             out.push_str("| --- | --- | --- | --- | --- |\n");
         }
         let kind = match f.kind {
@@ -558,7 +558,7 @@ const HEADER: &str = r#"# 設定リファレンス（自動生成）
 ```
 
 - **exe の隣のコピーが `~/.config/cian` より勝ちます。** USB で持ち運べる
-  ようにするための仕組みです。「設定を直したのに効かない」は、ほとんど
+  ようにするための仕組みです。「設定を直したのに適用されない」は、ほとんど
   この順番が原因です
 - **どこを読んでいるかは `:where` で分かります。** 読んだファイルと、書く
   ときの行き先を両方表示します

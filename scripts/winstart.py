@@ -130,7 +130,7 @@ def main() -> int:
         for one in bad:
             print(f"  ✗ {one}")
         print("\n  素の Windows では起動しません（終了コード 0xC0000135）。")
-        print("  `.cargo/config.toml` の `crt-static` が効いているか確かめてください。")
+        print("  `.cargo/config.toml` の `crt-static` が適用されているか確かめてください。")
         return 1
     print("  素の Windows で起動します")
     return 0

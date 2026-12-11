@@ -50,7 +50,7 @@ pub(crate) fn field_of(lines: &[String], from: usize, to: usize, key: &str) -> S
         //
         // **`entries` の同じ判定と二重になっている。** 片方を外しても検査は
         // 何も報告しない（もう片方が拾う）ので、変異テストで確かめるときは**両方**を
-        // 外すことである。片方だけ外すと「検査が効いていない」と読み取れる。
+        // 外すことである。片方だけ外すと「検査が動いていない」と読み取れる。
         // 片方だけ消すのも駄目で、そのときは報告されないまま通る。
         let line_start = body[..i].rfind('\n').map(|b| b + 1).unwrap_or(0);
         if body[line_start..i].trim_start().starts_with("--") {

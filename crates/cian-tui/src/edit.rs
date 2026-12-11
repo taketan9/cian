@@ -323,7 +323,7 @@ pub(crate) fn tr_plan_error(lang: crate::Lang, e: &PlanError) -> String {
 pub(crate) fn resolve_editor(config: &cian_lua::Config) -> Option<Vec<String>> {
     // **判断は `cian_core::editor`。** ここに持っていたときは、ウィンドウ版のエンジンが
     // `$VISUAL`/`$EDITOR` しか見ておらず、`cian.set_option("editor", …)` が
- // 端末版でだけ効いていた（`configcover.py` が見つけた）。
+ // 端末版でだけ適用されていた（`configcover.py` が見つけた）。
     cian_core::editor::resolve(config.options.editor.as_deref())
 }
 
