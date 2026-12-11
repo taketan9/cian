@@ -176,6 +176,26 @@ Mac で通っても JIS では外れる）。
 - **マイルストーンで `cargo clean`**（コミット・push 済みでグリーンのとき）。
   `target/` は 20GB 超まで育つ。反復の途中では消さない
 
+### 手元の Mac では、共通の hook と skill が動く
+
+**この仕組みはリポジトリの外（`~/.claude`）にあり、CI には無い。** 止められた理由が
+分からなくなるため、ここに書く。設定は `~/.claude/hooks/projects.json` の `cian` の
+項目が持つ（実行するテスト・言葉の検査・コードとみなす拡張子）。
+
+| いつ | 何が起きるか |
+| --- | --- |
+| Bash を実行する前 | `git add -A`・`git add .`・`git add --all` を止める。追加するファイルは名前で指定する |
+| Edit・Write の後 | 足したコメントを点検する。使わない言い回しの一覧は `scripts/kotoba.py` の `COINED` を読む |
+| 返事を終える前 | コードを変えた後に `cargo test` と `cargo clippy` を実行していない場合と、未コミットの変更で `python3 scripts/kotoba.py` が失敗する場合は、作業を続けさせる |
+| コミットの前 | `.git/hooks/pre-commit` が、足したコメントを点検して止める。意図して残す場合は、理由をコミットのメッセージに書いて `--no-verify` で通す |
+
+- **作業を報告する前にスキルの `/finish` を実行する。** テスト・検査・コメント・
+  `gui/REQUESTS.ja.md`・文書を順に点検し、結果を表で報告するためである。
+  **cian の検査の一覧は `scripts/verify.py` の `GATES` が持つ**（書き写さない）
+- **push と資材はスキルの `/upload`。** ただし**版番号とタグは Taketan が決める**
+  決まりが優先する（上の章）
+- **コメントを直すのはスキルの `/comment-review`。** pre-commit と同じ点検である
+
 ---
 
 ## 設計の筋
