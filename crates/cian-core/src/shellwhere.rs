@@ -103,13 +103,8 @@ pub fn shell_looks_unix(screen: &str) -> Option<bool> {
 }
 
 
-/// 打ち込んだコマンドを走らせる改行である。**コマンドを送る経路は全部これを使う。**
-///
-/// **`\n` ではなく `\r` を送る。** 端末の Enter は CR であり、PSReadLine は LF を
-/// 「行を継ぎ足す」として扱う。LF を送ると PowerShell は継続プロンプト `>>` を
-/// 出して待ち、打ち込んだコマンドは走らない。画面には行が見えているので、
-/// 利用者には「押しても何も起きない」になる。Unix の pty は ICRNL で CR を LF に
-/// 直すため、どちらの相手でも CR でよい。
+/// 打ち込んだコマンドを走らせる改行である。送る経路は全部これを使う。
+/// LF では PSReadLine が行を継ぎ足すものとして扱い、PowerShell が `>>` で待つためである。
 pub const ENTER: &[u8] = b"\r";
 
 /// 打ちかけの行を消すバイト列である。**コマンドを打ち込む前に送るものである。**
@@ -120,12 +115,8 @@ pub const ENTER: &[u8] = b"\r";
 /// を受け取って走らせる（本物の pty で再現した。`zsh: command not found:
 /// clearecho`）。**打ち込む側が、行を空にしてから書く。**
 ///
-/// `Ctrl+E` で行末へ、`Ctrl+U` で行頭まで削る。readline（bash）と zle（zsh）は
-/// この2つで行が空になる。**PowerShell と `cmd.exe` は空にならない。**
-/// PSReadLine の既定の編集モードは Windows であり、`Ctrl+E` と `Ctrl+U` は
-/// Emacs モードの割り当てである。割り当ての無いキーは字として行に入るため、
-/// 送ると `^E^Ussh user@host` という行ができあがる。この2つには `Esc` を送る
-/// （PSReadLine では行の取り消し、`cmd.exe` では行の消去である）。
+/// `Ctrl+E` と `Ctrl+U` で行が空になるのは readline と zle だけである。
+/// PSReadLine では割り当てが無く字として行に入るため、Windows のシェルには `Esc` を送る。
 ///
 /// **`Ctrl+C` にしていない。** どのシェルでも行を捨てられるが、前面で何かが
 /// 走っていればそれを殺す。行を削るバイトなら、走っているプログラムの標準入力へ
@@ -139,8 +130,8 @@ pub fn line_clear(started: &str, screen: Option<&str>) -> &'static [u8] {
     if screen.and_then(shell_looks_unix) == Some(true) {
         return KILL;
     }
-    // **Windows のシェルは `Esc` である。** `powershell.exe` は PSReadLine が、
-    // `cmd.exe` は自身が、`Esc` で行を捨てる。
+    // Windows のシェルには `Esc` を送る。`powershell.exe` は PSReadLine が、
+    // `cmd.exe` は自身が、`Esc` で行を取り消す。
     const ESC_SHELLS: &[&str] =
         &["cmd.exe", "cmd", "powershell.exe", "powershell", "pwsh.exe", "pwsh"];
     let name = started.rsplit(['/', '\\']).next().unwrap_or(started).to_ascii_lowercase();
@@ -201,9 +192,8 @@ mod tests {
         // readline / zle
         assert_eq!(line_clear("zsh", None), kill);
         assert_eq!(line_clear("/bin/bash", None), kill);
-        // **PowerShell は Esc である。** PSReadLine の既定の編集モードは Windows で、
-        // `Ctrl+E` と `Ctrl+U` は Emacs モードの割り当てである。送ると字として
-        // 行に入り、`^E^Ussh user@host` ができる（Windows 11 の実機で再現した）。
+        // PowerShell は `Esc` である。PSReadLine の既定の編集モードは Windows であり、
+        // `Ctrl+E` と `Ctrl+U` は字として行に入る。
         assert_eq!(line_clear("powershell.exe", None), esc);
         assert_eq!(
             line_clear("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", None),
@@ -225,8 +215,8 @@ mod tests {
         let kill = b"\x05\x15".as_slice();
         let esc = b"\x1b".as_slice();
         assert_eq!(line_clear("cmd.exe", Some("taketan@web01:~/proj$ ")), kill);
-        // **PowerShell から ssh した先が Unix なら Ctrl+U である。** 相手は
-        // 向こうの shell で、PSReadLine はもう行を読んでいない。
+        // PowerShell から ssh した先が Unix なら `Ctrl+U` である。相手は向こうの
+        // shell であり、PSReadLine はもう行を読んでいないためである。
         assert_eq!(line_clear("powershell.exe", Some("taketan@web01:~/proj$ ")), kill);
         // 画面が PowerShell に見えても、起動したのが zsh なら Ctrl+U である
         assert_eq!(line_clear("zsh", Some("PS C:\\Users\\t> ")), kill);
@@ -235,9 +225,8 @@ mod tests {
     }
 
 
-    /// **走らせる改行は1か所が持つ。** 送る経路が `\n` に戻ると、PowerShell は
-    /// 継続プロンプト `>>` で待ち、コマンドは走らない。画面には打ち込んだ行が
-    /// 見えているため、利用者には「押しても何も起きない」としか分からない。
+    /// 走らせる改行は1か所が持つ。`\n` に戻ると PowerShell は継続プロンプト `>>` で待ち、
+    /// 画面に行は見えたままコマンドが走らないため、利用者は原因を読み取れない。
     #[test]
     fn every_path_that_sends_a_command_uses_the_same_enter() {
         assert_eq!(ENTER, b"\r".as_slice(), "走らせる改行は CR である");
