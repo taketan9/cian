@@ -423,6 +423,12 @@ fn draw_frame(f: &mut Frame, app: &mut App) {
         matches!(app.mode, Mode::Command | Mode::Filter) || docked_prompt.is_some();
     let hint_line = app.show_key_hints && area.height >= 12;
     let bottom_lines = 1 + u16::from(prompt_line) + u16::from(hint_line);
+    // 画面の下にある行が増え減りすると、その上の枠が1行ずれる。
+    // ずれた分の古い字が残る端末があるので、そのフレームは全部を塗り直す。
+    if app.bottom_lines != Some(bottom_lines) {
+        app.bottom_lines = Some(bottom_lines);
+        app.full_repaint = true;
+    }
     let vertical = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Min(1), Constraint::Length(bottom_lines)])

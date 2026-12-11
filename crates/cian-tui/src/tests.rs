@@ -8374,6 +8374,27 @@ use crate::ai::StoredChatExt;
         }
     }
 
+    /// 画面の下にある行が増え減りしたフレームは、全部を塗り直す。
+    /// 塗り直さないと、1行ずれた分の古い字（枠の罫線）が残る端末がある。
+    #[test]
+    fn one_more_line_at_the_bottom_paints_the_whole_screen_again() {
+        let (_d, mut app) = app_with(&["a.txt"]);
+        let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+        app.full_repaint = false;
+        // 同じ姿をもう一度描いても、塗り直しは要らない。
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+        assert!(!app.full_repaint, "姿が変わっていないのに塗り直しています");
+        // `:` を押すと下の行が1行増え、その上の枠が1行ずれる。
+        app.mode = Mode::Command;
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+        assert!(app.full_repaint, "下の行が1行増えたのに塗り直していません");
+        app.full_repaint = false;
+        app.mode = Mode::Normal;
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+        assert!(app.full_repaint, "下の行が1行減ったのに塗り直していません");
+    }
+
     /// シェルパネルは、枠の中を毎回すべて塗る。
     /// 塗り残した桁には前のフレームの字が残り、PowerShell の出力が読めなくなる。
     #[test]

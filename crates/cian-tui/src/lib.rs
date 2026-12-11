@@ -2699,6 +2699,9 @@ pub struct App {
     /// asks for the whole surface to be repainted, which is cheap once and
     /// exact.
     popup_shape: Option<(std::mem::Discriminant<Popup>, usize)>,
+    /// 画面の下にある行が何行だったか。行数が変わると、上の枠が1行ずれる。
+    /// ずれた分の古い字が残る端末があるので、変わったフレームで全部を塗り直す。
+    bottom_lines: Option<u16>,
     /// Transition length; zero disables animation.
     anim_dur: Duration,
     /// The focused surface's rect from before it was zoomed.
@@ -3007,6 +3010,7 @@ impl App {
             last_pulse: Instant::now(),
             blank_said: 0,
             popup_shape: None,
+            bottom_lines: None,
             anim_dur: Duration::from_millis(
                 config.options.animation_ms.unwrap_or(DEFAULT_ANIM_MS),
             ),
