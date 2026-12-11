@@ -1392,11 +1392,8 @@ impl MenuItem {
             MenuItem::TogglesMenu => tr(lang, "Switches…  (T)", "トグル…  (T)"),
             MenuItem::SessionMenu => tr(lang, "Session ▸", "セッション ▸"),
             MenuItem::CopyPathText => tr(lang, "Copy path text  (p)", "パスをコピー  (p)"),
-            MenuItem::CopyFileRef => tr(
-                lang,
-                "Copy file(s). paste into Finder/Explorer  (Shift+P)",
-                "ファイルをコピー。Finder/エクスプローラに貼り付け  (Shift+P)",
-            ),
+            // 貼り付け先は、この OS のファイル管理ソフトの名前で言う。
+            MenuItem::CopyFileRef => tr(lang, FILER_MENU_EN, FILER_MENU_JA),
             MenuItem::ShellSplitLR => tr(lang, "Split left / right  (S-F8)", "左右に分割  (S-F8)"),
             MenuItem::ShellSplitTB => tr(lang, "Split top / bottom  (S-F9)", "上下に分割  (S-F9)"),
             MenuItem::ShellNewTab => tr(lang, "New tab  (F9)", "新規タブ  (F9)"),
@@ -4066,6 +4063,46 @@ impl ManualEntry {
     }
 }
 
+#[cfg(windows)]
+const FILER_REVEAL_EN: &str = "show the file in Explorer (:showinfinder is the same)";
+#[cfg(not(windows))]
+const FILER_REVEAL_EN: &str = "show the file in Finder (:showinfinder is the same)";
+#[cfg(windows)]
+const FILER_REVEAL_JA: &str = "エクスプローラーで表示（:showinfinder も同じ）";
+#[cfg(not(windows))]
+const FILER_REVEAL_JA: &str = "Finder で表示（:showinfinder も同じ）";
+#[cfg(windows)]
+const FILER_MENU_EN: &str = "Copy file(s). paste into Explorer  (Shift+P)";
+#[cfg(not(windows))]
+const FILER_MENU_EN: &str = "Copy file(s). paste into Finder  (Shift+P)";
+#[cfg(windows)]
+const FILER_MENU_JA: &str = "ファイルをコピー。エクスプローラーに貼り付け  (Shift+P)";
+#[cfg(not(windows))]
+const FILER_MENU_JA: &str = "ファイルをコピー。Finder に貼り付け  (Shift+P)";
+
+/// この OS のファイル管理ソフトの名前である。Windows はエクスプローラー、
+/// macOS は Finder であり、キー一覧はそちらの名前で言う。
+#[cfg(windows)]
+const FILER_DRAG_KEY: &str = "drag in from Explorer";
+#[cfg(not(windows))]
+const FILER_DRAG_KEY: &str = "drag in from Finder";
+#[cfg(windows)]
+const FILER_DRAG_EN: &str = "drop files on the window: they MOVE into this pane (asks first)";
+#[cfg(not(windows))]
+const FILER_DRAG_EN: &str = "drop files on the window: they MOVE into this pane (asks first)";
+#[cfg(windows)]
+const FILER_DRAG_JA: &str = "エクスプローラー等からドロップ：このペインへ移動（先に確認）";
+#[cfg(not(windows))]
+const FILER_DRAG_JA: &str = "Finder 等からドロップ：このペインへ移動（先に確認）";
+#[cfg(windows)]
+const FILER_CLIP_EN: &str = "put the selection on the clipboard for Explorer to paste";
+#[cfg(not(windows))]
+const FILER_CLIP_EN: &str = "put the selection on the clipboard for Finder to paste";
+#[cfg(windows)]
+const FILER_CLIP_JA: &str = "選択をクリップボードへ（エクスプローラーで貼り付け）";
+#[cfg(not(windows))]
+const FILER_CLIP_JA: &str = "選択をクリップボードへ（Finder で貼り付け）";
+
 const fn entry(
     keys: &'static str,
     action: Option<Action>,
@@ -4101,8 +4138,10 @@ fn manual_sections() -> Vec<((&'static str, &'static str), Vec<ManualEntry>)> {
                 entry("G", Some(CursorBottom), "jump to bottom", "末尾へジャンプ"),
                 entry("Enter", Some(EnterDir), "enter folder / read the file / go into an archive (Ctrl+Enter launches it)", "ディレクトリに入る／ファイルを読む／アーカイブの中へ（Ctrl+Enter でアプリ起動）"),
                 entry("Backspace", Some(Parent), "up one level", "1階層上へ"),
-                entry("drag in from Finder", None, "drop files on the window: they MOVE into this pane (asks first)", "Finder等からドロップ：このペインへ移動（先に確認）"),
-                entry("Shift+P", Some(CopyFileRef), "put the selection on the clipboard for Finder/Explorer to paste", "選択をクリップボードへ（Finder/エクスプローラで貼り付け）"),
+                // 鍵の欄も説明も、この OS のファイル管理ソフトの名前で言う。
+                // Windows に Finder は無く、名前が違えば操作の指示として読めない。
+                entry(FILER_DRAG_KEY, None, FILER_DRAG_EN, FILER_DRAG_JA),
+                entry("Shift+P", Some(CopyFileRef), FILER_CLIP_EN, FILER_CLIP_JA),
                 entry("Alt+← / Alt+h", None, "back to the previous directory (or click ◀ in the title)", "直前のディレクトリへ戻る（タイトルの ◀ クリックでも）"),
                 entry("Alt+→ / Alt+l", None, "forward again (or click ▶)", "進む（▶ クリックでも）"),
                 entry("h", None, "this pane's directory history (also :back)", "このペインの移動履歴（:back でも）"),
@@ -4206,7 +4245,7 @@ fn manual_sections() -> Vec<((&'static str, &'static str), Vec<ManualEntry>)> {
                 entry(":du", None, "disk usage: what's biggest here (Enter into a folder, - up)", "容量分析: 何が大きいか（Enter でディレクトリへ、- で上へ）"),
                 entry(":hidden", None, "show / hide dotfiles (also right-click)", "ドットファイルの表示切替（右クリックでも）"),
                 entry(":mirror", None, "the other pane makes the same move: into a folder, or up. it says so when there is no such folder on that side", "反対のペインが同じ動きをします（下へ・上へ）。向こうに無いときは、そう言って止まります"),
-                entry(":mask", None, "a standing filter that follows you into the next directory;  :mask *.log  (:mask alone takes it off)", "付けたまま歩くフィルタ。ディレクトリを移っても効きます；  :mask *.log  （:mask だけで解除）"),
+                entry(":mask", None, "a standing filter that follows you into the next directory;  :mask *.log  (:mask alone takes it off)", "付けたまま歩くフィルタ。ディレクトリを移っても残ります；  :mask *.log  （:mask だけで解除）"),
                 entry(":attr", None, "attributes;  :chmod 644,  :readonly on|off", "属性；  :chmod 644,  :readonly on|off"),
                 entry(":hash", None, "checksum;  :hash md5  /  :hash sha256", "チェックサム；  :hash md5  /  :hash sha256"),
                 entry(":stage / :unstage", None, "git add / git reset the selection (in a repo)", "選択を git add / git reset（リポジトリ内）"),
@@ -4269,7 +4308,7 @@ fn manual_sections() -> Vec<((&'static str, &'static str), Vec<ManualEntry>)> {
                 entry(":log", None, "what this build is, where it reads from, what the terminal can do. and a copy on disk to send", "この版・設定の在り処・端末の素性を1枚で（送れるようにファイルにも書きます）"),
                 entry("  :log on / off", None, "start or stop writing diagnostics, without restarting (:log <path> to choose)", "診断ログの開始／停止（再起動不要。:log <パス> で場所を指定）"),
                 entry("  keys, spelled as words", None, ":branch (b)  :bookmark (s)  :visual (v)  :zoom (F12)  :forward (Alt+→)  :local (Esc, from a server)  :tab / :tabclose", "キーと同じものを名前でも: :branch (b)  :bookmark (s)  :visual (v)  :zoom (F12)  :forward (Alt+→)  :local (サーバから戻る Esc)  :tab / :tabclose"),
-                entry("  :revealos", None, "show the file in Finder / Explorer (:showinfinder is the same)", "Finder / エクスプローラで表示（:showinfinder も同じ）"),
+                entry("  :revealos", None, FILER_REVEAL_EN, FILER_REVEAL_JA),
                 entry("  :diffedit / :lsar / :filelog", None, "compare the two panes, list an archive, this file's history. the same as `=`, Enter on an archive, and :gitlog", "左右を比較／アーカイブの中身／このファイルの履歴。`=`・アーカイブで Enter・:gitlog と同じ"),
                 entry("  :settings", None, "the window build's settings screen. in a terminal, edit init.lua (`:log` says where)", "ウィンドウ版の設定画面。端末版では init.lua を直接（場所は `:log`）"),
                 entry("  the viewer's verbs", None, "`:sort` `:blame` `:ws` … also work from the listing's `:` while a file is open", "`:sort` `:blame` `:ws` などは、ファイルを開いていれば一覧の `:` からも打てます"),

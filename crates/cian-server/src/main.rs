@@ -4092,7 +4092,7 @@ impl Session {
             // **正は `init.lua` ひとつ。** 画面はそれを読んで並べ、保存も
  // そこへ書く。設定ファイルを増やせば
             // 「どちらが勝つか」が生まれ、cian で最頻のバグ（設定を直したのに
-            // 効かない）に新しい発生源を足すことになる。
+            // 適用されない）に新しい発生源を足すことになる。
             //
             // 項目の表は `cian_lua::settings_schema`：`Options` と1対1で
             // あることを検査が見ているので、設定を足した日に取り残されない。
@@ -4340,7 +4340,7 @@ impl Session {
                     let key = change["key"].as_str().filter(|k| !k.trim().is_empty());
                     // `cian.set_keymap` が受け取るのは「1文字」か「修飾+1文字」である。
                     // 受け取らない綴りを書き込むと、起動時に苦情が出るだけで
-                    // **効かない設定**になる。ここで断る。
+                    // **適用されない設定**になる。ここで断る。
                     if let Some(k) = key {
                         let last = k.rsplit('+').next().unwrap_or("");
                         if last.chars().count() != 1 || k.ends_with('+') {
@@ -4697,7 +4697,7 @@ impl Session {
                 }
                 // **init.lua が先。** ここは `$VISUAL`/`$EDITOR` しか見て
                 // いなかったので、`cian.set_option("editor", "code")` は端末版
-                // でだけ効いていた。同じ設定で二つの前端が別のものを開く。
+                // でだけ適用されていた。同じ設定で二つの前端が別のものを開く。
                 // 判断は `cian_core::editor` が行う（端末版と同じ1か所である）。
                 let cfg = cian_lua::load();
                 let words = cian_core::editor::resolve(cfg.options.editor.as_deref())
@@ -6269,6 +6269,12 @@ fn sweep_old_fetches() {
 }
 
 fn main() -> anyhow::Result<()> {
+    // どのビルドかを答える。端末版と同じ形（版と git の SHA）である。
+    // 答えない場合、引数は開く場所として読まれ、パスとして失敗する。
+    if std::env::args().skip(1).any(|a| matches!(a.as_str(), "-v" | "-V" | "--version")) {
+        println!("cian {} ({})", env!("CARGO_PKG_VERSION"), env!("CIAN_COMMIT"));
+        return Ok(());
+    }
     sweep_old_fetches();
     // 開く場所である。**引数が無いときは init.lua の `home`。** 端末版の
     // `default_home` と同じ順で、書いてあるものが先。ウィンドウ版は場所を渡さずに

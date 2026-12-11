@@ -8356,6 +8356,66 @@ use crate::ai::StoredChatExt;
         assert!(matches!(app.popup, Popup::SortPicker { .. }), "S opens the sort picker");
     }
 
+    /// キー一覧は、この OS のファイル管理ソフトの名前で言う。
+    ///
+    /// Windows に Finder は無く、名前が違えば操作の指示として読めない。
+    #[test]
+    fn the_key_list_names_the_file_manager_of_this_os() {
+        let lines = manual_lines(&HashMap::new(), Lang::Ja).join("\n");
+        let en = manual_lines(&HashMap::new(), Lang::En).join("\n");
+        if cfg!(windows) {
+            assert!(lines.contains("エクスプローラー"), "日本語で、エクスプローラーと言っていません");
+            assert!(!lines.contains("Finder"), "Windows の一覧が Finder を名乗っています");
+            assert!(!en.contains("Finder"), "英語の一覧が Finder を名乗っています");
+        } else {
+            assert!(lines.contains("Finder"), "日本語で、Finder と言っていません");
+            assert!(!lines.contains("エクスプローラー"), "macOS の一覧がエクスプローラーを名乗っています");
+            assert!(!en.contains("Explorer"), "英語の一覧が Explorer を名乗っています");
+        }
+    }
+
+    /// シェルパネルは、枠の中を毎回すべて塗る。
+    /// 塗り残した桁には前のフレームの字が残り、PowerShell の出力が読めなくなる。
+    #[test]
+    fn the_shell_panel_paints_every_cell_it_covers() {
+        let (_d, mut app) = app_with(&["a.txt"]);
+        let (w, h) = (100_u16, 40_u16);
+        let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+        let (rows, cols) = (app.shell.rows, app.shell.cols);
+        // 次に描く下敷きへ印を入れる。塗り残した桁は、この印のまま残る。
+        {
+            let buf = terminal.current_buffer_mut();
+            for y in 0..h {
+                for x in 0..w {
+                    buf[(x, y)].set_symbol("Z");
+                }
+            }
+        }
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+        let buf = terminal.backend().buffer().clone();
+        // パネルの枠の中は、案内文の行から下へ `rows` 行である。
+        let top = (0..h)
+            .find(|y| {
+                (0..w).map(|x| buf[(x, *y)].symbol()).collect::<String>().contains("shell pane")
+            })
+            .expect("案内文の行が見つかりません");
+        let mut left = Vec::new();
+        for y in top..top.saturating_add(rows).min(h) {
+            for x in 1..cols.saturating_add(1).min(w) {
+                if buf[(x, y)].symbol() == "Z" {
+                    left.push(format!("{x},{y}"));
+                }
+            }
+        }
+        assert!(
+            left.is_empty(),
+            "シェルパネルが {} 桁を塗り残しました（前のフレームの字が残ります）。最初の数か所: {}",
+            left.len(),
+            left.iter().take(8).cloned().collect::<Vec<_>>().join(" ")
+        );
+    }
+
     /// Render and hand back the raw buffer, for checking colors.
     fn render_buf(app: &mut App, w: u16, h: u16) -> ratatui::buffer::Buffer {
         let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
