@@ -243,7 +243,7 @@ fn highlight_markup_line(chars: &[char], cats: &mut [Category], in_block: &mut b
     }
 }
 
-// ─────────────────────────── small scanners ───────────────────────────
+// small scanners
 
 fn scan_string(chars: &[char], start: usize, quote: char) -> usize {
     let n = chars.len();

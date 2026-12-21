@@ -110,7 +110,7 @@ fn find_run(lua: &Lua, source: &str, name: &str) -> Result<mlua::Function, Strin
     Err(format!("macro {:?} not found in the file", name))
 }
 
-// ── the `cx` API ─────────────────────────────────────────────────────────────
+// the `cx` API
 
 fn to_lua_err(e: impl std::fmt::Display) -> mlua::Error {
     mlua::Error::runtime(e.to_string())
@@ -159,7 +159,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
     let cx = lua.create_table()?;
     let dir = shared.borrow().ctx.dir.clone();
 
-    // ── query ──
+    // query
     {
         let sh = Rc::clone(shared);
         cx.set("dir", lua.create_function(move |_, ()| Ok(s(&sh.borrow().ctx.dir)))?)?;
@@ -223,7 +223,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
         )?;
     }
 
-    // ── operations (each marks the panes dirty) ──
+    // operations (each marks the panes dirty)
     // copy(paths, dest_dir)
     {
         let base = dir.clone();
@@ -362,7 +362,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
         )?;
     }
 
-    // ── subprocess ──
+    // subprocess
     // sh(cmd) — run a shell command in the working dir; returns {code,out,err}.
     {
         let base = dir.clone();
@@ -385,7 +385,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
         )?;
     }
 
-    // ── feedback ──
+    // feedback
     {
         let sh = Rc::clone(shared);
         cx.set(
@@ -397,7 +397,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
         )?;
     }
 
-    // ── path helpers (pure) ──
+    // path helpers (pure)
     cx.set(
         "basename",
         lua.create_function(|_, p: String| {

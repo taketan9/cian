@@ -403,7 +403,7 @@ pub fn common_affixes(a: &str, b: &str) -> (usize, usize) {
     (p, s)
 }
 
-// ── Exporting a diff to a readable report ────────────────────────────────────
+// Exporting a diff to a readable report
 //
 // The on-screen view is side-by-side, but the saved-to-disk form used to be a
 // unified `-`/`+` dump that is hard to read after the fact. These render the

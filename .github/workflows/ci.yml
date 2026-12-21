@@ -107,13 +107,14 @@ jobs:
       - name: The comments in the source
         run: python3 scripts/comments.py
 
+
       # How much of the window can speak English yet. Not a gate — it is a
       # number that should go up — so it never fails the build; it prints so
       # that a pull request which adds twenty Japanese-only strings says so.
       - name: How far the second language has got
         run: python3 scripts/i18n.py
 
-      # ── ここから下の5本は、長いあいだ手元でしか走っていなかった ────────
+      # ここから下の5本は、長いあいだ手元でしか走っていなかった
       #
       # 2026-09-21 に足した。**僕が忘れた日は誰も測らない**のが、検査として
       # いちばん弱い形だった ── `audit.py` から `i18n.py` までの5本が CI に

@@ -240,7 +240,7 @@ pub fn set_mtime(path: &Path, t: SystemTime) -> std::io::Result<()> {
     fs::OpenOptions::new().write(true).open(path)?.set_modified(t)
 }
 
-// ── Exporting a folder comparison to a readable report ───────────────────────
+// Exporting a folder comparison to a readable report
 
 fn counts(entries: &[Entry]) -> (usize, usize, usize) {
     let (mut m, mut a, mut d) = (0, 0, 0);

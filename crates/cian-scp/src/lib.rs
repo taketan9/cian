@@ -569,7 +569,7 @@ async fn remove_tree(sftp: &SftpSession, root: &str) -> Result<()> {
     Ok(())
 }
 
-// ── SFTP ────────────────────────────────────────────────────────────────────
+// SFTP
 
 async fn sftp_upload(
     sftp: &SftpSession,
@@ -749,7 +749,7 @@ async fn sftp_fetch(
     Ok(())
 }
 
-// ── classic SCP ───────────────────────────────────────────────────────────────
+// classic SCP
 //
 // The protocol (see OpenSSH's scp.c): one side runs `scp -t DIR` (sink, accepts
 // what we push) or `scp -f FILE` (source, streams to us). Control messages and
@@ -960,7 +960,7 @@ where
     Ok(())
 }
 
-// ── connection ────────────────────────────────────────────────────────────────
+// connection
 
 /// Run a future to completion on a private current-thread runtime, so the async
 /// client can be driven from a plain (non-async) worker thread.

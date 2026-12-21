@@ -178,7 +178,7 @@ pub fn blame(dir: &Path, file: &Path) -> Option<Vec<BlameLine>> {
     Some(lines)
 }
 
-// ─────────────────────────────── mutations ───────────────────────────────
+// mutations
 
 fn run_svn(dir: &Path, args: &[String]) -> Result<()> {
     let out = crate::proc::quiet("svn")

@@ -200,7 +200,7 @@ pub fn extract(path: &Path) -> Result<(Doc, Vec<String>)> {
     Ok((doc, lines))
 }
 
-// ─────────────────────────── OOXML (docx/xlsx/pptx) ───────────────────────────
+// OOXML (docx/xlsx/pptx)
 
 type Zip = zip::ZipArchive<std::fs::File>;
 
@@ -526,7 +526,7 @@ fn tidy_lines(text: &str) -> Vec<String> {
     out
 }
 
-// ─────────────────────────────────── PDF ───────────────────────────────────
+// PDF
 
 fn pdf(path: &Path) -> Result<Vec<String>> {
     let mut f = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
@@ -665,7 +665,7 @@ fn inflate(raw: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-// ────────────────────────────── legacy binary ──────────────────────────────
+// legacy binary
 
 /// Best-effort text from a pre-2007 OLE binary (`.doc` / `.xls` / `.ppt`): the
 /// printable runs, tried both as UTF-16LE (Word stores text that way) and as
@@ -730,7 +730,7 @@ fn flush_run(out: &mut String, run: &mut String) {
     run.clear();
 }
 
-// ─────────────────────────────── byte helpers ───────────────────────────────
+// byte helpers
 
 fn find_sub(hay: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() || hay.len() < needle.len() {

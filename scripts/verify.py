@@ -47,7 +47,7 @@ VENV = Path.home() / ".cache" / "cian-tui-env"
 MOCK = Path.home() / ".cache" / "cian-mock"
 LOGS = Path.home() / ".cache" / "cian-verify"
 
-# ── 機械による検査（②で走らせる。引数は要らない）────────────────────
+# 機械による検査（②で走らせる。引数は要らない）
 GATES = {
     "audit.py": "死にコード・重複・名前の割れ（辿り着けない項目を含みます）",
     "claudemd.py": "CLAUDE.md が名乗る検査が実在するか",
@@ -67,7 +67,7 @@ GATES = {
     "widths.py": "画面の幅を字数で測っているところ（日本語でずれます）",
 }
 
-# ── 検査でないもの（理由つきで外す）────────────────────────────────
+# 検査でないもの（理由つきで外す）
 NOT_A_CHECK = {
     "append_before_tests.py": "テストの手前に書き足すツールです",
     "comment_review.py": "comments.py が読み込む、コメントの判定の部品です",
@@ -76,7 +76,7 @@ NOT_A_CHECK = {
     "verify.py": "このツールそのものです",
 }
 
-# ── 引数が要るもの（別に扱う）────────────────────────────────────────
+# 引数が要るもの（別に扱う）
 NEEDS_ARG = {
     "buildstamp.py": "資材の版名乗りを見る検査です。配る資材を引数に取るため、"
                      "CI が staging の直後に当てます",
@@ -84,7 +84,7 @@ NEEDS_ARG = {
                    "exe を引数に取るため、CI が資材を上げる前に当てます",
 }
 
-# ── 本物で動かすもの（③で走らせる）────────────────────────────────────
+# 本物で動かすもの（③で走らせる）
 HARNESS = {
     "tui-drive.py": "端末版を本物の pty で動かします",
     "sweep.py": "端末版の verb を一つずつ叩きます",
@@ -93,7 +93,7 @@ HARNESS = {
     "remote.py": "自分専用の sshd を立て、本物の SFTP で通します",
 }
 
-# ── ここから届かないもの（毎回最後に出す）──────────────────────────
+# ここから届かないもの（毎回最後に出す）
 # 3つに減った。仮想環境の Windows（`~/workspace/edge-vm`）と、
 # 手元で本物の答えを返す AI（Claude CLI・Ollama）が入ったためである。
 # **ここが正本である。** 説明は `docs/verify-plan.ja.md` にある。
@@ -178,7 +178,7 @@ def mark(step: Step) -> str:
     return "✗ "
 
 
-# ── 準備 ────────────────────────────────────────────────────────────────
+# 準備
 
 def ollama_here() -> str | None:
     """Ollama が答えるか。答えないなら理由を返します。"""
@@ -296,7 +296,7 @@ def prepare(quiet=False) -> list[str]:
     return missing
 
 
-# ── 段取り ──────────────────────────────────────────────────────────────
+# 段取り
 
 def plan() -> list[tuple[str, list[Step]]]:
     py = str(VENV / "bin" / "python")

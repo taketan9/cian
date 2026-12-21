@@ -4408,7 +4408,7 @@ impl Session {
                     anyhow::bail!("書き込み先が分かりません");
                 };
                 // まだどこにも `cian.ssh{}` が無いなら、書き先の中身から始める
-                // ── 行き先は `ssh.lua`（SSH ホストの置き場）で、まだ無ければ
+                // 行き先は `ssh.lua`（SSH ホストの置き場）で、まだ無ければ
                 // 何のファイルかを書いた見出しから作る。
                 let fresh = path.is_none() && !write_to.exists();
                 let mut out = match path {

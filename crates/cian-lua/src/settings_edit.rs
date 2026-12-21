@@ -437,7 +437,7 @@ fn append_block(lines: &mut Vec<String>, call: &str, key: &str, value: &str) {
     lines.push("}".to_string());
 }
 
-// ── ファイルとして読み書きする ─────────────────────────────────────────
+// ファイルとして読み書きする
 
 /// `init.lua` を読む。返すのは、場所と中身と、Lua として読めなかった理由の3つである。
 ///
@@ -628,7 +628,7 @@ cian.set_option(\"shell\", \"/bin/zsh\")
         assert!(out.contains(ADDED_HEAD), "{out}");
     }
 
-    // ── ファイルとして ───────────────────────────────────────────
+    // ファイルとして
 
     /// **読めないファイルでは保存させない**ための判定。
     #[test]
@@ -671,7 +671,7 @@ cian.set_option(\"shell\", \"/bin/zsh\")
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    // ── 読む側 ───────────────────────────────────────────────────
+    // 読む側
 
     #[test]
     fn reads_back_what_is_actually_written() {
@@ -706,7 +706,7 @@ cian.set_option(\"shell\", \"/bin/zsh\")
         assert_eq!(get_field_in(one, "font", "size").as_deref(), Some("14"));
     }
 
-    // ── ブロック（`cian.ai { … }`）─────────────────────────────────
+    // ブロック（`cian.ai { … }`）
 
     const AI: &str = "\
 -- 設定例:

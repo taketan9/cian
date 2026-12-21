@@ -524,7 +524,7 @@ def main():
         # 出るだけだった。いまは一時ファイルへ落とし、閉じたら消す。
         #
         # **手元のサーバではパスが両方に在る**ので、「落とさなくても読めてしまう」
-        # ── だから中身ではなく、**落とした複製が在るか**で見る。
+        # だから中身ではなく、**落とした複製が在るか**で見る。
         lv = e.call("list", pane="left", path=local)
         lrows = [x["name"] for x in (lv.get("pane") or lv)["entries"]]
         v = e.call("remotelist", pane="right", path=root)

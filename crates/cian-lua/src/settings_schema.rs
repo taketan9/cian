@@ -84,7 +84,7 @@ pub struct Field {
 /// のが理由である。cian は 20 項目だが、同じやり方にする。
 pub fn fields() -> &'static [Field] {
     &[
-        // ── 表示 ──
+        // 表示
         Field {
             name: "view",
             default_value: Some("classic"),
@@ -169,7 +169,7 @@ pub fn fields() -> &'static [Field] {
             help_en: "split, zoom and close. 0 turns the motion off",
             help_ja: "分割・ズーム・閉じるの動きです。0 で動きません",
         },
-        // ── ファイル ──
+        // ファイル
         Field {
             name: "home",
             default_value: None,
@@ -256,7 +256,7 @@ pub fn fields() -> &'static [Field] {
             help_en: "added to the forty-odd kinds cian already leaves alone (vsix, iso, pdf). no dot, case ignored",
             help_ja: "cian が初めから対象外にしている40種ほど（vsix・iso・pdf など）に足します。点は付けません。大文字小文字は問いません",
         },
-        // ── 編集 ──
+        // 編集
         Field {
             name: "edit_style",
             default_value: Some("vim"),
@@ -299,7 +299,7 @@ pub fn fields() -> &'static [Field] {
             help_en: "4 or 8 is the recommendation for tab-separated data",
             help_ja: "タブ区切りのデータは4または8を推奨",
         },
-        // ── 転送 ──
+        // 転送
         Field {
             name: "transfer_limit",
             default_value: None,
@@ -328,7 +328,7 @@ pub fn fields() -> &'static [Field] {
             help_en: "reads the file back and compares checksums. needs SFTP, and doubles the reading",
             help_ja: "送ったあと読み直してチェックサムを照合します。SFTP が要り、読む量は倍になります",
         },
-        // ── 通知 ──
+        // 通知
         Field {
             name: "notify",
             default_value: Some("true"),
@@ -357,7 +357,7 @@ pub fn fields() -> &'static [Field] {
             help_en: "notifies when a job runs longer than this",
             help_ja: "対象秒数を超過した場合に通知します",
         },
-        // ── 言葉 ──
+        // 言葉
         Field {
             name: "lang",
             default_value: Some("ja"),

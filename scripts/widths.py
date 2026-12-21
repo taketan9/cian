@@ -58,7 +58,7 @@ WAIVED = {
     'format!("{:<10}: {}", "off", cfg.off.clone().unwrap_or(dash)),',
     'format!("{:<10}: {}", "restore", cfg.restore),',
     'format!("{:<10}: {}", "last", last),',
-    # ── render.rs の `chars().count()` のうち、**文字の位置**の話 ──
+    # render.rs の `chars().count()` のうち、**文字の位置**の話
     #
     # どれも「画面の何桁目か」ではなく「文字列の何文字目か」。桁に直すと
     # 逆に壊れる。カーソルは文字の上に乗るもので、桁の上には乗らない。
@@ -79,7 +79,7 @@ WAIVED = {
     'let badge = format!("{:<6} ", c.mode().badge());',  # badge() は "simple" だけ
     'format!("{:<7} {} ", shown_hash, pad_to(&shown_who, 11)),',  # git のハッシュ
     'format!("{:08x}  {:<49}|{}|", index * 16, hex, ascii)',      # 16進ダンプ
-    # ── `{:<w$}` のうち、詰める中身が**作りからして半角**のもの ──
+    # `{:<w$}` のうち、詰める中身が**作りからして半角**のもの
     #
  # 幅を変数で渡す形も見るようにした。実際に崩れていた6か所は
     # 直したが、この2つは中身が動かない。

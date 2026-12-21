@@ -775,7 +775,7 @@ async function main() {
         // `pane.cwd` は繋ぐ前に立っていたローカルのパスのままなので、上部に
         // それを出すと、行と状態行がサーバを指しているのに**いちばん読まれる
  // 行だけがローカル**を指す（
-        // ── 「リモートのパスが下側に表示されていてわかりにくい」）。
+        // 「リモートのパスが下側に表示されていてわかりにくい」）。
         // 繋がなくても測れる: 状態を偽のサーバにして描き直し、上部の字を読む。
         // **壊して確かめるには** renderer.js の `where` を `pane.cwd` に戻す。
         ['want:(()=>{const p=state[state.focus];const keep=[p.remote,p.remote_path];p.remote="tak@sakura";p.remote_path="/var/opt/todoke";draw(state.focus);const t=document.querySelector(".pane.active .crumb .path").textContent;p.remote=keep[0];p.remote_path=keep[1];draw(state.focus);return t.includes("tak@sakura:/var/opt/todoke")&&!t.includes(p.cwd);})()', 'サーバのペインの上部はサーバのパス'],
@@ -825,7 +825,7 @@ async function main() {
  // あとも直前の一覧が元の大きさで残っていた。
         ['want:(()=>{const off=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--off-tone"));return [el.left,el.right].every((p)=>parseFloat(getComputedStyle(p.querySelector(".rows")).opacity)===off);})()', 'シェルにキーがあるときは一覧が両方とも退く'],
 
-        // ── シェルから拾った長い1行が、元の形で戻るか ────────────────────
+        // シェルから拾った長い1行が、元の形で戻るか
         //
         // 端末の画面は桁で区切った升目なので、見たまま拾うと**画面の桁で
         // 切られて改行が挿し込まれる**。測ると 600 字の1行が
@@ -915,7 +915,7 @@ async function main() {
         ['Mod+s', '保存'], ['wait:900', ''],
         ['Esc', ''], ['Esc', ''], ['Esc', '3回で閉じる'],
 
-        // ── 嵌まったパネル ── 開いた場所に収まり、キーは行き来する ────────
+        // 嵌まったパネル：開いた場所に収まり、キーは行き来する
         //
         // **端末版はずっとこうだった**（`viewer_dock`）。ウィンドウ版だけが txt を開くと
         // ウィンドウ全部を本文にしていて、一覧にもシェルにも戻れなかった。
@@ -1151,7 +1151,7 @@ async function main() {
         ['u', 'エディタの外へ出す前に'], ['wait:200', ''],
         ['Esc', ''], ['Esc', ''], ['Esc', '閉じる'], ['wait:600', ''],
 
-        // ── `:%!cmd` ── vi の filter ─────────────────────────────────────
+        // `:%!cmd`：vi の filter
         //
         // **この経路は一度も機械で通っていなかった。** 端末版には split_filter
         // のテストがあるが、ウィンドウ版はそこを通らない。monaco-vim の ex が範囲を
@@ -1199,7 +1199,7 @@ async function main() {
         ['want:(document.getElementById("status")||{textContent:""}).textContent.includes("%!")', '綴りを教えている'],
         ['Esc', ''], ['Esc', ''], ['Esc', '閉じる'], ['wait:600', ''],
 
-        // ── `cit` / `cat` ── タグの中身 ──────────────────────────────────
+        // `cit` / `cat`：タグの中身
         //
         // **monaco-vim は `t` を持っているのに動かなかった**（renderer.js
         // `tagObject` の註）。探すのを CodeMirror の xml-fold に任せていて、
@@ -1221,7 +1221,7 @@ async function main() {
         ['type:u', ''], ['type:u', ''], ['type:u', ''], ['wait:600', ''],
         ['want:viewer.ed.getValue() === window.__t', 'u で元の中身に戻った'],
 
-        // ── 行をまたぐ括弧の内側 ── 括弧を元の行に残す ────────────────────
+        // 行をまたぐ括弧の内側：括弧を元の行に残す
         //
         // monaco-vim は `ci{` で `{` と `}` を1行につないでいた（renderer.js
         // `innerBlock` の註）。答えは**本物の vim 9.1（autoindent あり）で取った
@@ -1241,7 +1241,7 @@ async function main() {
         ["want:viewer.ed.getValue() === 'foo(\\n    X\\n);'", '複数行の ci( も同じ規則'],
         ['type:u', ''], ['type:u', ''], ['type:u', ''], ['wait:500', ''],
 
-        // ── 矩形のあとのマクロ ────────────────────────────────────────
+        // 矩形のあとのマクロ
         //
         // monaco-vim は「複数カーソルの編集は、カーソルの数だけ変更が届く」と
         // 思っていて、最初の1つを記録したら残りを読み飛ばす。**Monaco は1つ
@@ -1261,7 +1261,7 @@ async function main() {
         ['type:u', ''], ['type:u', ''], ['type:u', ''], ['type:u', ''], ['type:u', ''],
         ['type:u', ''], ['type:u', ''], ['wait:800', ''],
 
-        // ── 取り消しの単位 ── 挿入1回ぶんが1手 ─────────────────────────
+        // 取り消しの単位：挿入1回ぶんが1手
         //
         // vim では `ciwX<Esc>` の後の `u` は1回で元に戻る。monaco-vim は「消す」
         // と「打つ」を2手に割っていた（renderer.js `vimUndo` の註）。
@@ -1299,7 +1299,7 @@ async function main() {
         ['want:viewer.ed.getValue() === window.__t', 'u で元の中身に戻った（2回目）'],
         ['Esc', ''], ['Esc', ''], ['Esc', '閉じる'], ['wait:600', ''],
 
-        // ── 残りの四つ。**どれも「状態を作らないと届かない」キー** ────────
+        // 残りの四つ。**どれも「状態を作らないと届かない」キー**
         //
         // 押していないキーが4つ残っていた理由は同じで、grep の結果／差分／
         // アーカイブという、開いていないと存在しない場所のキーだから。
@@ -1344,7 +1344,7 @@ async function main() {
         ['read:\'Shift+F7 → \' + (pair.ed.getModifiedEditor().getPosition()||{}).lineNumber + \' 行目\'', ''],
         ['Esc', '比較を閉じる'], ['wait:800', ''],
 
-        // ── 並べた画面で、書いて保存する ──────────────────────────────
+        // 並べた画面で、書いて保存する
         //
         // **並べた画面は `viewer.ed` を捨てて作る**（同じ要素に Monaco は2つ
         // 立たない）。`saveFile` がそれを先に見て戻っていたので、Ctrl+S も

@@ -917,7 +917,7 @@ const prog = { hidden: false, stalledAt: 0 };
 ///
 /// **桁で測る、UTF-16 の単位ではなく。** 端末版の `truncate_middle` は
 /// 「全角は2つぶん」で予算を切っていて、こちらは `text.length` で切っていた
-/// ── **同じパスを二つの前端が違う長さに詰めていた**（日本語のフォルダ名が
+/// **同じパスを二つの前端が違う長さに詰めていた**（日本語のフォルダ名が
 /// あるとウィンドウ版は倍近く残し、枠からはみ出す）。`scripts/widths.py`。
 function truncateMiddle(text, max = 68) {
     if (cellWidth(text) <= max) return text;
@@ -2363,7 +2363,7 @@ const TOGGLES = {
         const pane = state[state.focus];
         const onoff = (b) => (b ? 'ON' : 'OFF');
         return [
-            // ── the window's own three ──
+            // the window's own three
             //
             // Put where it can be found. A view you can only leave by knowing
             // the words `:view classic` is a view you are stuck in — and
@@ -2650,7 +2650,7 @@ function contextRows() {
     const inShell = term.on && term.focused;
     const v = [];
 
-    // ── first, because it is the switch reached for most ──
+    // first, because it is the switch reached for most
     //
  // 「クラシックやアイコン・cian モードへの遷移はトグル・
     // メニューの最上位に移動してほしい」. It changes what the window *is* —
@@ -2664,7 +2664,7 @@ function contextRows() {
         }))));
     }
 
-    // ── launchers ──
+    // launchers
     //
     // Each only when it has something to offer, which is the rule cian-tui
     // follows (menu.rs open_context_menu: `if ai`, `if !snippets.is_empty()`,
@@ -2740,7 +2740,7 @@ function contextRows() {
         // menus through the same tail for exactly that reason.
     }
 
-    // ── the frequent file operations ──
+    // the frequent file operations
     if (has && !inShell) {
         // cian-tui's order, item for item (menu.rs `open_context_menu`):
         // copy, the two ways of copying *what it is*, cut, paste, rename,
@@ -2824,7 +2824,7 @@ function contextRows() {
             ]));
         }
     }
-    // ── shared: connect, then appearance, then the way out ──
+    // shared: connect, then appearance, then the way out
     v.push({ label: tr("SSH connect", 'SSH接続'), value: ':ssh', run: cmdSshPicker });
     // cian-tui offers the remote pane right under SSH (menu.rs RemotePane).
     // The window had `:sftp` as a command only, so the one way to reach a
@@ -4163,7 +4163,6 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
 });
 
-// ─────────────────────────────────────────────────────────────────────────
 // The AI chat.
 //
 // cian-tui's `Popup::AiChat` in a window: the same transcript, the same six
@@ -4175,7 +4174,6 @@ document.addEventListener('keydown', (e) => {
 // **The window had no chat at all.** It asked one question, printed the
 // answer into a read-only list, and that was the end of it; "and the bigger
 // one?" meant starting again with the whole context retyped.
-// ─────────────────────────────────────────────────────────────────────────
 
 /// The open conversation. `log` is `[{ user, text, sent? }]`, oldest first.
 ///
@@ -4432,7 +4430,7 @@ function drawSettings() {
         + aiRow('python', tr('Python', 'Python'), tr('the interpreter that runs the client', 'クライアントを動かすインタプリタです'))
         + '</details>';
 
-    // ── SSH ホスト ────────────────────────────────────────────────
+    // SSH ホスト
     //
     // **1行に1つで編集させない。** object の配列を1行に1つで編集させると
     // 保存で設定が壊れるため、ホスト1台に1つのフォームを
@@ -4485,7 +4483,7 @@ function drawSettings() {
         + `<div class="srow"><button id="se-addhost">${esc(tr('add a host', 'ホストを追加'))}</button></div>`
         + '</details>';
 
-    // ── キー割当 ──────────────────────────────────────────────────
+    // キー割当
     //
     // **綴りを打たせない。押させる。** 利用者が求めているのは「よくあるアプリケーションのように、
     // アプリの中でキーマップの設定を見直せること」である。できる。
@@ -4530,7 +4528,7 @@ function drawSettings() {
           + keysWhere + settings.keys.binds.map(keyRow).join('') + '</details>'
         : '';
 
-    // ── スニペット ────────────────────────────────────────────────
+    // スニペット
     //
     // シェルへ送る一行に名前を付けたものである。**同梱の見本に一行も無い**ので、
     // 書き方を知る手段がここになる。だから欄の脇に例を置く。
@@ -4589,7 +4587,7 @@ function drawSettings() {
         + `<div class="srow"><button id="se-addsnip">${esc(tr('add a snippet', 'スニペットを追加'))}</button></div>`
         + '</details>';
 
-    // ── ここでは直せないもの ──────────────────────────────────────
+    // ここでは直せないもの
     //
     // **画面に出ないものは、無いことにされる。** cian が読む設定はこの画面の
     // 20 個と AI と SSH だけではない。触らないものは、せめて**どこで直すか**を
@@ -5239,7 +5237,6 @@ function resolvedFace() {
     return tr('(none of them. the browser chose)', '(どれも入っていないので、ブラウザが選びました)');
 }
 
-// ─────────────────────────────────────────────────────────────────────────
 // Anything that answers with a list.
 //
 // A search, disk usage, checksums, the history: one screen, not one per
@@ -5247,7 +5244,6 @@ function resolvedFace() {
 // takes a `pick` and the rest is the same rows, the same j/k, the same Esc.
 // Written the other way, cian's twenty-odd reports would be twenty-odd
 // almost-identical lists, and they would stop agreeing within a month.
-// ─────────────────────────────────────────────────────────────────────────
 const report = { on: false, rows: [], at: 0, pick: null, act: null, move: null, leave: null };
 
 /// Show a list. `rows` are `{ n, label, sub, path }` — `n` is the right-aligned
@@ -6410,7 +6406,7 @@ function armVimGrammar() {
     ex.defineEx('theme', 'theme', (_cm, p) => cmdTheme((p.args || [])[0]));
     // `argString` だけである。`args` は同じものを分割したもので、足すと
     // `:combine 3` が "33" になり、数として読めずに既定の2行に落ちる
- // ── `:%!` を入れたとき、同じ書き方で `sort` が
+ // `:%!` を入れたとき、同じ書き方で `sort` が
     // `sortsort` になって見つかった。**この行はずっとそうだった。**
     ex.defineEx('combine', 'combine', (_cm, p) => cmdCombine(((p.argString || (p.args || []).join(' ')) || '').trim()));
     // The line operations, which until now could not be reached at all:
@@ -7099,7 +7095,6 @@ async function openOut() {
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────
 // The commands, and the two ways to reach them.
 //
 // `:` for the name you already know, `C` for fuzzy-finding the one you don't.
@@ -7107,7 +7102,6 @@ async function openOut() {
 // prompt, a palette entry and a help line without any of them being written.
 // The terminal build reached the same arrangement, and for the same reason —
 // it has far more commands than it has keys.
-// ─────────────────────────────────────────────────────────────────────────
 /// The dictionary, built for the language that is on.
 ///
 /// Same reason as `helpRows`: a list of descriptions frozen at startup is a
@@ -10034,7 +10028,6 @@ async function cmdJump() {
     });
 }
 
-// ─────────────────────────────────────────────────────────────────────────
 // The shell.
 //
 // **The terminal is in the engine.** Electron's usual answer is node-pty — a
@@ -10045,7 +10038,6 @@ async function cmdJump() {
 // about escape sequences: it is handed a grid and it draws it. Interpreting
 // them is a job with twenty years of edge cases in it, and a second answer to
 // any of them is how two front ends stop looking like one program.
-// ─────────────────────────────────────────────────────────────────────────
 const term = { on: false, focused: false, rows: 24, cols: 80, tabs: 1, tab: 0, showing: null, names: [], at: { row: 0, col: 0 } };
 
 /// How many cells fit. Measured from a real character rather than assumed:
@@ -12620,14 +12612,12 @@ async function scrollShell(lines) {
     say(at ? tr(`${at} lines back. typing returns to the end`, `${at} 行さかのぼり中。何か入力すると戻ります`) : tr('at the newest output', '最新の出力'));
 }
 
-// ─────────────────────────────────────────────────────────────────────────
 // Dropping files in from the desktop.
 //
 // The one thing a window can do that a terminal can only imitate. It **moves**
 // them, which is what the terminal build's drop does and what dragging between
 // two folders means everywhere else — and it asks first, by name, because a
 // drop is the easiest gesture in the whole program to make by accident.
-// ─────────────────────────────────────────────────────────────────────────
 for (const which of ['left', 'right']) {
     const pane = el[which];
     // Clicking a pane puts the keys in it — anywhere in it, and whether or

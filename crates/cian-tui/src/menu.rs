@@ -193,13 +193,13 @@ impl App {
                 None => {}
             }
         }
-        // ── Shared: connect / transfer ──────────────────────────────────────
+        // Shared: connect / transfer
         items.push(MenuItem::Ssh);
         items.push(MenuItem::RemotePane); // browse a server in this pane (:sftp)
         if has_hosts {
             items.push(MenuItem::SendMenu); // Transfer ▸
         }
-        // ── Shared: appearance ──────────────────────────────────────────────
+        // Shared: appearance
         items.push(MenuItem::Background);
         items.push(MenuItem::ThemePick);
         items.push(MenuItem::Lang);

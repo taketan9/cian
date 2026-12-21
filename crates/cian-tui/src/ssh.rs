@@ -351,7 +351,7 @@ impl App {
         }
     }
 
-    // ── remote pane (a persistent SFTP-backed file pane) ──────────────────────
+    // remote pane (a persistent SFTP-backed file pane)
 
     /// The file-pane side to open a remote pane on (the focused one, or the last
     /// file pane when the shell is focused).

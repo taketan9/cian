@@ -31,8 +31,8 @@ ITEMS = [
 # 日本語を含まず、英単語が3つ以上並ぶ塊を英語のコメントとして数える。コメントは日本語で書く決まりのためである。
 ENGLISH = re.compile(r"[A-Za-z]{2,}[ ,.'()-]+[A-Za-z]{2,}[ ,.'()-]+[A-Za-z]{2,}")
 JA = re.compile(r"[ぁ-んァ-ヶ一-龠]")
-# 同梱した外部の部品と、生成した文書の見本は数えない。
-SKIP = re.compile(r"^(?:gui/vendor/|gui/node_modules/)|\.min\.js$")
+# 同梱した外部の部品は数えない。comment_review.py は skill のコピーで、中身は skill の側で直すため数えない。
+SKIP = re.compile(r"^(?:gui/vendor/|gui/node_modules/)|\.min\.js$|^scripts/comment_review\.py$")
 # 件数の下限である。数える対象を取りこぼした場合に、0件のまま合格するのを防ぐ。
 LEAST_FILES = 150
 
@@ -61,8 +61,8 @@ def drift() -> str:
 
 
 def files(cd) -> list[str]:
-    """数える対象のソースを、git が管理するファイルから返す。"""
-    out = subprocess.run(["git", "-c", "core.quotepath=false", "ls-files"], cwd=ROOT,
+    """数える対象のソースを返す。git add の前の新しいファイルも数えるため、無視の設定に無い未追跡のファイルを含める。"""
+    out = subprocess.run(["git", "-c", "core.quotepath=false", "ls-files", "--cached", "--others", "--exclude-standard"], cwd=ROOT,
                          capture_output=True, text=True, check=True).stdout.splitlines()
     return sorted(f for f in out if Path(f).suffix in cd.CODE_EXT and not SKIP.search(f))
 

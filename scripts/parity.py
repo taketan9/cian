@@ -178,7 +178,7 @@ def gui_verbs():
     return names
 
 
-# ── AI に言う言葉 ────────────────────────────────────────────────────────
+# AI に言う言葉
 
 AI_CRATES = {
     "cian-tui": ROOT / "crates/cian-tui/src",
