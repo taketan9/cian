@@ -128,6 +128,17 @@ def matches(pattern: str, text: str) -> int | None:
     return hit.start() if hit else None
 
 
+def read_target(f: Path) -> str:
+    """検査の対象の文字列を返す。フォルダの場合は、下のフォルダも含めた中のファイルを名前の順につなげて返す。
+
+    分けたファイルに条件の部品が散っても、1つの行で検査できるようにするためである。
+    """
+    if f.is_dir():
+        return "\n".join(p.read_text(encoding="utf-8")
+                         for p in sorted(f.rglob("*")) if p.is_file())
+    return f.read_text(encoding="utf-8")
+
+
 def main() -> int:
     listing = "--list" in sys.argv
     entries = rows()
@@ -144,7 +155,10 @@ def main() -> int:
         if not f.exists():
             bad.append((e, f"{e['path']} がありません"))
             continue
-        text = f.read_text(encoding="utf-8")
+        text = read_target(f)
+        if not text:
+            bad.append((e, f"{e['path']} に読めるファイルがありません"))
+            continue
         try:
             hit = matches(e["pattern"], text)
         except re.error as err:
