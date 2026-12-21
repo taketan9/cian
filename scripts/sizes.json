@@ -4,10 +4,10 @@
   "crates/cian-server/src/main.rs": 6937,
   "crates/cian-tui/src/actions.rs": 4564,
   "crates/cian-tui/src/lib.rs": 5415,
-  "crates/cian-tui/src/render.rs": 8598,
-  "crates/cian-tui/src/tests.rs": 17280,
+  "crates/cian-tui/src/render.rs": 8571,
+  "crates/cian-tui/src/tests.rs": 17253,
   "crates/cian-tui/src/viewer.rs": 5233,
-  "gui/renderer.js": 13134
+  "gui/renderer.js": 13060
  },
  "functions": {
   "crates/cian-core/src/archive.rs::create_zip": 110,

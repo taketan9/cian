@@ -1978,48 +1978,6 @@ function gitBadge(which, row) {
     return b;
 }
 
-/// The desktop's own icon for a row, when it has one.
-///
-/// A terminal can only draw a glyph from a font, which is why cian-tui picks
-/// from a Nerd Font table and why the window inherited that table. The OS
-/// already has a picture for every registered type — the real Excel icon for
-/// an .xlsx, whatever app claims a .psd — and it is one call away here.
-///
-/// Cached by **extension**, not by path: a folder of two thousand files is a
-/// handful of calls, and the icon of a `.rs` is the icon of every `.rs`. The
-/// glyph is drawn first and replaced when the picture arrives, so a slow
-/// answer costs nothing and a missing one costs nothing either.
-const nativeIcons = new Map();
-
-function nativeIconFor(row, into) {
-    if (!window.cian.fileIcon || row.parent) return;
-    // Folders too. They were excluded here, so the listing drew the desktop's
-    // real icon for every file and a Nerd Font glyph for every directory —
-    // which is what "these are not Windows' icons" was about: the one row
-    // shape a person looks at first was the one row shape still coming from
-    // the font. Every plain folder shares Explorer's folder icon, so they
-    // share one cache key and cost one call for the whole tree.
-    const key = row.is_dir ? '\u0000<dir>' : (extOf(row) || `\u0000${row.name.toLowerCase()}`);
-    const known = nativeIcons.get(key);
-    if (known === null) return;
-    if (typeof known === 'string') { paintIcon(into, known); return; }
-    if (known instanceof Promise) { known.then((url) => url && paintIcon(into, url)); return; }
-    const p = window.cian.fileIcon(row.path).then((url) => {
-        nativeIcons.set(key, url || null);
-        return url;
-    }).catch(() => { nativeIcons.set(key, null); return null; });
-    nativeIcons.set(key, p);
-    p.then((url) => url && paintIcon(into, url));
-}
-
-function paintIcon(into, url) {
-    if (!into.isConnected) return;
-    const img = document.createElement('img');
-    img.className = 'nativeicon';
-    img.src = url;
-    into.replaceChildren(img);
-}
-
 function iconFor(row) {
     if (row.parent) return '\u{f062}';
     if (row.is_dir) {
@@ -11442,38 +11400,6 @@ function showCommitDraft(msg) {
             pick: () => commit(msg),
         });
 }
-
-/// The AI extension family. Everything here is metadata in, a *plan* out,
-/// and nothing happens until the person says so on a list they can read —
-/// which is the terminal build's arrangement and the only sane one for a
-/// model with opinions about other people's files.
-
-/// What to say when the walk behind an AI answer did not reach everything.
-///
-/// **A cap nobody is told about is a lie.** "明らかな不要ファイルは見つかり
-/// ませんでした" about a tree two thirds of which was never opened reads as a
-/// fact about the tree. The engine sends the two counts rather than a
-/// sentence, so this side can say it in the reader's language — and the model
-/// is told the same thing in English, in the prompt.
-function scanShortfall(partial) {
-    if (!partial) return '';
-    const bits = [];
-    if (partial.stopped) {
-        // What *is* complete, not how much is missing. "42160 件が入らない
-        // でした" was true over a Rust checkout, useless, and alarming; the
-        // walk had in fact listed the top two levels in full.
-        bits.push(partial.whole_to
-            ? tr(`it stops ${partial.whole_to} level(s) down`, `${partial.whole_to} 階層下までで打ち切りました`)
-            : tr('it stops partway through this directory', 'このディレクトリの途中で打ち切りました'));
-    }
-    if (partial.unopened > 0) {
-        bits.push(tr(`${partial.unopened} directories were too deep`, `${partial.unopened} 個のディレクトリは深すぎて開いていません`));
-    }
-    if (!bits.length) return '';
-    return tr(`. but ${bits.join('; ')}`, `。ただし${bits.join('・')}`);
-}
-
-
 
 /// The bulk-rename confirmation, callable with rows from anywhere — the
 

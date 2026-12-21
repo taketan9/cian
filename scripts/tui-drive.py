@@ -481,11 +481,6 @@ def check_pending_line(d, bad):
     t.close()
 
 
-def cells_wide(line: str) -> int:
-    """その行が占める**桁**。全角は2つぶん。"""
-    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in line)
-
-
 def half_cells(t) -> list:
     """**全角の片割れが残っているところ。** `(y, x, なに)` の並び。
 

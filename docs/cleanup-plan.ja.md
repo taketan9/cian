@@ -21,7 +21,7 @@
 | 0 | 件数を測り、この計画書を書く | この文書に始めた時点の件数と段階の表がある（済み） |
 | 1 | コメントの件数の上限の検査を作る。skill の comment-review と同じ判定でソースの全文のコメントを数え、ファイルごと・項目ごとの上限を記録ファイルに置く | 検査が `scripts/verify.py` の `GATES` と CI に入り、わざと増やして失敗した（済み。`scripts/comments.py`） |
 | 2 | 行数・関数の長さ・重複の検査を作る。3,000行を超えるファイル・100行を超える関数・10行以上同じ処理が続く組を、記録ファイルより増えた場合に失敗させる | 各検査がわざと増やして失敗した（済み。`scripts/sizes.py`） |
-| 3 | 使っていないものを削除する（呼ばれない関数・試験からしか呼ばれない関数） | 削除の一覧を利用者に見せ、削除した |
+| 3 | 使っていないものを削除する（呼ばれない関数・試験からしか呼ばれない関数） | 削除の一覧を利用者に見せ、削除した（済み） |
 | 4 | 大きいファイルを業務の領域と層で分ける。巨大な試験のファイル（`crates/cian-tui/src/tests.rs`）も機能ごとに分ける。移したコードのコメントは同じコミットで直す | 3,000行を超えるファイルが無いか、分けない理由がこの文書にある |
 | 5 | 同じ処理をまとめる。エンジンの要求の振り分けのように1か所に分岐が集まる箇所は、パターン（レジストリなど）にする | 重複の組の件数が始めた時点より減った |
 | 6 | 残りのコメントを全件直す（`scripts/` の検証用のスクリプトを含む） | コメントの指摘が全項目0件、または残す理由が記録にある |
@@ -182,19 +182,7 @@ skill の comment-review の判定（~/.claude/skills/comment-review/comment_dif
 
 ### 使っていないものの候補
 
-名前の出現を数えた候補で、削除の前に1件ずつ確かめます。トレイトの実装（`set_window_title`・`check_server_key`）は呼び出しが名前で現れないため、候補から外しました。
-
-| 種類 | 名前 | 場所 |
-| --- | --- | --- |
-| どこからも呼ばれない | `nativeIconFor`・`scanShortfall` | `gui/renderer.js` |
-| 試験からしか呼ばれない | `simplify` | `crates/cian-core/src/lib.rs` |
-| 試験からしか呼ばれない | `from_token` | `crates/cian-core/src/stamp.rs` |
-| 試験からしか呼ばれない | `start_ai_chat` | `crates/cian-tui/src/ai.rs` |
-| 試験の入口として作った関数 | `open_palette_for_test`・`start_file_scan_for_test` | `crates/cian-tui/src/palette.rs` |
-| 文書を作る関数（試験から呼んで文書を作り直す） | `config_reference_markdown` | `crates/cian-lua/src/settings_schema.rs` |
-| 常に飛ばす計測の試験（`#[ignore]`） | `bench_formatters` | `crates/cian-core/src/lib.rs` |
-
-`scripts/` の Python の関数は、段階3で同じ方法で数えます。
+名前の出現を数えた候補です。段階3で1件ずつ確かめた結果は、下の「段階3の結果」にあります。
 
 ## 既にある検査と段階の対応
 
@@ -212,6 +200,28 @@ cian には既に多くの検査があります。作り直さず、足りない
 | 8 試験の見直し | `scripts/mutate.sh`（記録ファイル `gui/REQUESTS.ja.md` の検査を壊して確かめる）。`scripts/sweep.py`・`scripts/states.py`・`scripts/inject.py` | 試験そのものが本番の関数を通っているかの見直し |
 | 9 全体の確認 | `scripts/verify.py`（`GATES`・本物で動かすもの・届かないものの一覧）・`scripts/tui-drive.py`・`gui/drive.js`・`scripts/remote.py`。CI の `scripts/buildstamp.py`・`scripts/winstart.py` | 無し（既にある手順で行います） |
 | 10 文書 | `scripts/designdoc.py`・`scripts/protocol.py`・`scripts/claudemd.py`・`scripts/configcover.py`・`scripts/settingscover.py`・設定の一覧の生成の試験 | 無し |
+
+## 段階3の結果（使っていないものの削除）
+
+Rust と JavaScript の関数は、本体のコードで名前が現れる回数を数え、定義の行しか無いものを候補にしました。Python の関数は ast モジュールで同じように数えました。候補は1件ずつ、呼び出しを消したコミットを `git log -S` で辿って確かめました。
+
+| 削除したもの | 場所 | 理由 |
+| --- | --- | --- |
+| OS のアイコンを表示する関数と、ホストの受信処理 | `gui/renderer.js`・`gui/preload.js`・`gui/main.js` | アイコン表示を外した際に、呼び出しだけが消えて関数が残っていた |
+| AI の調べ物の結果に「途中で打ち切った」と添える関数 | `gui/renderer.js` | 呼び出す2つのコマンド（`aijunk`・`aisearch`）を外した際に残っていた |
+| 状態の印を文字列にする関数と、文字列から戻す関数 | `crates/cian-core/src/stamp.rs` | ノートを撤去した後は、往復を確かめる試験からしか呼ばれていなかった。試験も削除した |
+| パスを正規化する関数 | `crates/cian-core/src/lib.rs` | 試験からしか呼ばれていなかった。試験は `dunce` を直接呼ぶ形にした |
+| 常に飛ばす計測の試験4つ | `crates/cian-core/src/lib.rs`・`crates/cian-tui/src/render.rs`・`crates/cian-tui/src/tests.rs` | `#[ignore]` で実行されず、外部のデータ（環境変数 `CIANPERF_DATA`）を要るものもあった |
+| 文字の桁を数える関数 | `scripts/tui-drive.py` | どこからも呼ばれていなかった |
+
+残したものと理由です。
+
+| 残したもの | 場所 | 理由 |
+| --- | --- | --- |
+| 試験の入口の関数（`open_palette_for_test`・`start_file_scan_for_test`・`start_ai_chat`） | `crates/cian-tui/src/palette.rs`・`crates/cian-tui/src/ai.rs` | `#[cfg(test)]` が付いており、配布物には入らない。試験が状態を直接作るための入口である（決めたことの③） |
+| 設定の一覧を作る関数（`config_reference_markdown`） | `crates/cian-lua/src/settings_schema.rs` | 試験から呼んで `docs/config-reference.ja.md` を作り直す（決めたことの③） |
+| 1フレームの描画にかかる時間を測る試験（`frame_cost`） | `crates/cian-tui/src/tests.rs` | 実行のコマンドが文書にあり、描画を変える前後で測るために使う |
+| トレイトの実装（`set_window_title`・`check_server_key`） | `crates/cian-pty/src/lib.rs`・`crates/cian-scp/src/lib.rs` | 呼び出しはライブラリの側にあり、名前で現れない |
 
 ## 分け方の案（段階4）
 

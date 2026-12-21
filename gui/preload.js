@@ -46,9 +46,6 @@ contextBridge.exposeInMainWorld('cian', {
     /// the drag has to start while the gesture is still happening.
     startDrag: (paths) => ipcRenderer.send('cian-drag', paths),
 
-    /// The desktop's own icon for a path, as a data URL (or null).
-    fileIcon: (path) => ipcRenderer.invoke('cian-fileicon', path),
-
     /// Listen for what the engine says unasked. The callback is handed the
     /// message itself and nothing else — no event object, which would carry a
     /// sender the renderer has no business holding.

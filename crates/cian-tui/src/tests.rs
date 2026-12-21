@@ -8523,33 +8523,6 @@ use crate::ai::StoredChatExt;
         assert!(!joined.contains("file_0499.rs"), "rows far below are windowed out");
     }
 
-    /// Micro-bench (run with `--ignored --nocapture`): time N renders of a pane
-    /// holding a large directory, cursor parked deep in the list. Prints the
-    /// per-frame cost so the windowing optimization can be measured.
-    #[test]
-    #[ignore]
-    fn bench_render_big_directory() {
-        let d = tempfile::tempdir().unwrap();
-        for i in 0..5000 {
-            std::fs::write(d.path().join(format!("file_{i:05}.rs")), b"x").unwrap();
-        }
-        let mut config = en_config();
-        config.options.home = Some(d.path().display().to_string());
-        let mut app = App::new(d.path().to_path_buf(), d.path().to_path_buf(), config).unwrap();
-        // Park the cursor deep so the visible window is far from the top.
-        app.active_pane_mut().unwrap().cursor = 4000;
-        let mut terminal = Terminal::new(TestBackend::new(120, 50)).unwrap();
-        // Warm up.
-        terminal.draw(|f| draw(f, &mut app)).unwrap();
-        let n = 400;
-        let start = std::time::Instant::now();
-        for _ in 0..n {
-            terminal.draw(|f| draw(f, &mut app)).unwrap();
-        }
-        let per = start.elapsed() / n;
-        println!("bench_render_big_directory: {per:?}/frame over {n} frames (5000 entries)");
-    }
-
     /// Click the centre of the first popup zone matching `want`, after a render
     /// has registered the zones. Returns false if no such zone exists.
     fn click_zone(app: &mut App, want: ZoneKind) -> bool {
@@ -13729,7 +13702,7 @@ use crate::ai::StoredChatExt;
         // `\\?\` verbatim prefix, while every path cian holds has been
         // through `dunce` (Pane::go_to), so the two spellings of the same
         // directory compared unequal — green here, red on the CI runner.
-        let root = cian_core::simplify(d.path());
+        let root = dunce::canonicalize(d.path()).unwrap();
         // Two trees that agree on one name and disagree on another.
         for side in ["left", "right"] {
             std::fs::create_dir_all(root.join(side).join("2026")).unwrap();

@@ -8569,30 +8569,3 @@ mod md_tests {
         assert!(!in_code, "closing fence leaves code mode");
     }
 }
-
-#[cfg(test)]
-mod proto_identity {
-    use super::*;
-    #[test]
-    #[ignore]
-    fn hl_table_equals_hl_style_on_every_preset_and_big_file() {
-        use cian_core::highlight::Category as C;
-        let path = std::path::PathBuf::from(std::env::var("CIANPERF_DATA").unwrap()).join("Big.java");
-        let lines = cian_core::viewer::view_file(&path).unwrap().lines;
-        let lang = cian_core::highlight::detect(&path).unwrap();
-        let cats = cian_core::highlight::highlight(&lines, lang);
-        let mut checked = 0;
-        for name in crate::theme::THEME_NAMES.iter() {
-            crate::theme::set_theme(crate::theme::theme_preset(name).unwrap());
-            let t = HlTable::now();
-            for c in [C::Plain, C::Keyword, C::Type, C::Str, C::Comment, C::Number, C::Tag, C::Attr] {
-                assert_eq!(t.get(c), hl_style(c), "{name} {c:?}");
-            }
-            let old: Vec<Vec<Style>> = cats.iter().map(|l| l.iter().map(|c| hl_style(*c)).collect()).collect();
-            let new: Vec<Vec<Style>> = cats.iter().map(|l| l.iter().map(|c| t.get(*c)).collect()).collect();
-            assert!(old == new, "{name}");
-            checked += 1;
-        }
-        eprintln!("IDENTITY hl: {checked} presets x {} lines identical", lines.len());
-    }
-}
