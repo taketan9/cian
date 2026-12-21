@@ -15,6 +15,7 @@
 | [verify-plan.ja.md](verify-plan.ja.md) | 動作検証をするとき。何を・どのツールで・どの順で確かめるかを書いています | 手書き。ツールの一覧は `scripts/verify.py` が持ちます |
 | [engine-protocol.ja.md](engine-protocol.ja.md) | Electron 版とエンジンの受け渡しを変えるとき | 手書き。**名前がソースと一致しているかを `scripts/protocol.py` が見ます**（過不足のどちらも失敗とします） |
 | [folder-map.ja.md](folder-map.ja.md) | 何かを消してよいか迷ったとき | 手書き。大きさは `du -sh` で取る形にしてあります |
+| [cleanup-plan.ja.md](cleanup-plan.ja.md) | ソースの分割・削除・コメントの書き直しを進めるとき。段階と始めた時点の件数を書いています | 手書き。各段階の結果を追記します |
 | [config-reference.ja.md](config-reference.ja.md) | 設定を足すとき。正本は `init.lua` ひとつです | 自動生成。`CIAN_UPDATE_DOCS=1 cargo test -p cian-lua config_reference` で作り直します |
 
 ## 設計書の外にあるもの

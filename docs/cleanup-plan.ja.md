@@ -1,0 +1,221 @@
+# ソースの整理と品質の底上げの計画
+
+開発者向けの文書です。cian のソースを、作者以外の開発者が保守できる状態にするための段階と基準を書きます。
+手本は crmaine で一巡した同じ作業です（crmaine の docs/cleanup-plan.md と docs/code-standards.md）。手順の正本は skill の quality-uplift にあります。
+
+ここには、段階の表・始めた時点の件数・既にある検査との対応・利用者に決めてもらうことを書きます。
+各段階の結果は、段階を終えた時点でこの文書に追記します。
+
+## 目的
+
+- 1つのファイルを、AI が全体を読める大きさに近づけます。AI は1回に2,000行までしか読めず、離れた場所にある同じ処理を見落とすためです。
+- 同じファイルを複数の担当で並行して直せるようにします。1つのファイルを2つの担当が直すと、後から適用した方が先の直しを上書きするためです。
+- コメントを、作者以外の開発者が1回読んで意味を取れる形にします。書き方の正本は `CLAUDE.md` の「言葉の決まり」と、利用者の共通の指示（~/.claude/CLAUDE.md）です。
+
+## 段階
+
+上から順に行います。各段階の終わりに `cargo test --workspace`・`cargo clippy --workspace --all-targets -- -D warnings`・`python3 scripts/verify.py` を通します。
+
+| 段階 | 作業 | 終わりの基準 |
+| --- | --- | --- |
+| 0 | 件数を測り、この計画書を書く | この文書に始めた時点の件数と段階の表がある（済み） |
+| 1 | コメントの件数の上限の検査を作る。skill の comment-review と同じ判定でソースの全文のコメントを数え、ファイルごと・項目ごとの上限を記録ファイルに置く | 検査が `scripts/verify.py` の `GATES` と CI に入り、わざと増やして失敗した |
+| 2 | 行数・関数の長さ・重複の検査を作る。3,000行を超えるファイル・100行を超える関数・10行以上同じ処理が続く組を、記録ファイルより増えた場合に失敗させる | 各検査がわざと増やして失敗した |
+| 3 | 使っていないものを削除する（呼ばれない関数・試験からしか呼ばれない関数） | 削除の一覧を利用者に見せ、削除した |
+| 4 | 大きいファイルを業務の領域と層で分ける。巨大な試験のファイル（`crates/cian-tui/src/tests.rs`）も機能ごとに分ける。移したコードのコメントは同じコミットで直す | 3,000行を超えるファイルが無いか、分けない理由がこの文書にある |
+| 5 | 同じ処理をまとめる。エンジンの要求の振り分けのように1か所に分岐が集まる箇所は、パターン（レジストリなど）にする | 重複の組の件数が始めた時点より減った |
+| 6 | 残りのコメントを全件直す（`scripts/` の検証用のスクリプトを含む） | コメントの指摘が全項目0件、または残す理由が記録にある |
+| 7 | 文の通読。下の5段で、文として自然かを人と同じ方法で読む | 各段の報告と直しがコミットにある |
+| 8 | 試験の見直し。確かめるべきことを確かめていない試験を探して直す | 直した試験ごとに本番のコードを壊し、試験が失敗した |
+| 9 | 全体を通した確認。`scripts/verify.py` の全段・配布物からの起動・実際のキーでの操作 | 通しの結果を `CHANGELOG.md` と `UNREACHED.ja.md` に書いた |
+| 10 | 文書を今の構成に合わせる（`docs/feature-map.ja.md`・`docs/folder-map.ja.md`・`CLAUDE.md`） | `scripts/designdoc.py` と `scripts/claudemd.py` が通る |
+
+段階4〜6で移すコードのコメントは、移すコミットと同じコミットで直します。コードを移す際に全行を読むため、別に読み直すより手間が少ないためです。
+ただし、コードを1文字も変えずに移すコミットと、コメントを直すコミットは分けます。移した後の差分が場所の移動だけであることを確かめられるためです。
+
+### 文の通読の5段
+
+| 段 | 対象 |
+| --- | --- |
+| 1 | マニュアル（`README.ja.md`・`crates/cian-tui/src/lib.rs` の画面内マニュアル） |
+| 2 | 画面の文言と設定の説明（`tr()` の引数・`gui/renderer.js` の文字列・`crates/cian-lua/src/settings_schema.rs`） |
+| 3 | ログ・エラー・エンジンの断り文・AI への指示文（`crates/cian-core/src/aiprompt.rs` など） |
+| 4 | コメント（試験のファイルのコメント・失敗時のメッセージを含む） |
+| 5 | 設計書と開発者向けの文書（`docs/`・`CLAUDE.md`。`CHANGELOG.md` と `gui/REQUESTS.ja.md` は経緯の記録のため対象外） |
+
+直す観点は、書き方の決まり、主語と目的語の欠け、直訳調、AI 的な表現、冗長（1文80字超・1文に2つの事実）、語のゆれ（画面の名前にそろえる）です。
+
+## 1回の作業の手順
+
+1. 範囲（ファイル・関数）を決め、この文書の該当する段階の行に書きます。
+2. コードを移します。`cargo build --workspace` と、Electron 版を変えた場合は `node gui/drive.js` で起動を確かめます。
+3. 移したコードのコメントを直し、skill の comment-review の指摘を0件にします。
+4. 関係する試験と `python3 scripts/kotoba.py` を実行します。
+5. 全件の試験と `python3 scripts/verify.py` を実行し、結果を確かめます。終了コードは出力と別に確かめます。
+6. コメントの件数の上限を、減った件数で下げます。
+7. ファイルを名前で指定して、1つの機能を1つのコミットにします。`git add -A` は使いません。
+
+## 始めた時点の件数（2026-12-22 に測定）
+
+件数は古くなるため、今の値は段階1・2で作る検査の出力で確かめます。下の表は、減ったかを比べるための始めた時点の値です。
+対象は git が管理するソース（`.rs`・`.js`・`.py`・`.html`・`.css`・`.sh`・`.lua`）で、`gui/vendor/` と `gui/node_modules/` は除きました。
+
+### 規模
+
+| 項目 | 値 |
+| --- | --- |
+| ソースの行数の合計 | 123,739行 |
+| Rust のファイル | 100 |
+| Rust の試験（`#[test]` の数） | 1,103 |
+
+### 3,000行を超えるファイル
+
+| ファイル | 行数 | 中身 |
+| --- | --- | --- |
+| `crates/cian-tui/src/tests.rs` | 17,280 | 端末版の試験のすべて |
+| `gui/renderer.js` | 13,144 | Electron 版の画面のすべて |
+| `crates/cian-tui/src/render.rs` | 8,598 | 端末版の描画（ファイルの一覧・ビューア・ダイアログ・状態行・AI の会話） |
+| `crates/cian-server/src/main.rs` | 6,937 | エンジンの起動と要求の振り分け |
+| `crates/cian-tui/src/lib.rs` | 5,415 | 端末版の状態（`App`）・画面内マニュアル |
+| `crates/cian-tui/src/viewer.rs` | 5,233 | ビューアとエディタのキー操作・置換 |
+| `crates/cian-tui/src/actions.rs` | 4,564 | ファイル操作と入力の確定 |
+
+### 100行を超える関数
+
+本体で76個、試験と検証で10個です。大きいものを挙げます（Rust と JS は中括弧の対応で、Python は ast モジュールで行数を数えました）。
+
+| 関数 | 場所 | 行数 |
+| --- | --- | --- |
+| `handle_inner` | `crates/cian-server/src/main.rs` | 5,381 |
+| `handle_viewer_key_inner` | `crates/cian-tui/src/viewer.rs` | 1,000 |
+| `draw_viewer` | `crates/cian-tui/src/render.rs` | 876 |
+| `handle_mouse_inner` | `crates/cian-tui/src/mouse.rs` | 766 |
+| `draw_simple_dialog` | `crates/cian-tui/src/render.rs` | 710 |
+| `run_command` | `crates/cian-tui/src/commands.rs` | 524 |
+| `install_api` | `crates/cian-lua/src/lib.rs` | 523 |
+| `viewer_edit_operator` | `crates/cian-tui/src/viewer.rs` | 435 |
+| `draw_frame` | `crates/cian-tui/src/render.rs` | 405 |
+| `drawSettings` | `gui/renderer.js` | 400 |
+
+300行を超える本体の関数は17個、200行を超えて300行までは12個です。ファイルごとでは `render.rs` が15個、`renderer.js` が9個、`viewer.rs` が8個、`lib.rs` が7個です。
+
+### 10行以上同じ処理が続く組
+
+crmaine の check-duplicates.py と同じ数え方です（空行・コメント・括弧だけの行を除き、10行の並びが2か所以上で一致する組）。
+
+| 対象 | 組 | 主な場所 |
+| --- | --- | --- |
+| 本体 | 17 | `crates/cian-core/src/archive.rs`（4組）・`crates/cian-scp/src/lib.rs` の送信と受信（2組）・`actions.rs` と `gitui.rs` と `viewer.rs`（3組）・`main.rs` と `ai.rs` |
+| 試験と `gui/drive.js` | 10 | `crates/cian-tui/src/tests.rs`（7組）・`gui/drive.js`（3組） |
+| `scripts/` | 0 | |
+
+### コメントの指摘
+
+skill の comment-review の判定（~/.claude/skills/comment-review/comment_diff.py）で、ソースの全文のコメントを数えました。1つのコメントの塊に同じ項目が複数あっても1件と数えます。
+
+| 項目 | 件数 | 主な中身 |
+| --- | --- | --- |
+| 長さ | 8,022 | 3行以上の塊・1行90字超・1文80字超 |
+| ダッシュ | 2,293 | 大半は、見出しの前後を罫線の記号で囲んだコメント。`scripts/kotoba.py` の項目⑥は罫線を数えないため0件です |
+| 太字 | 1,110 | `**…**` |
+| 指示語 | 575 | この・その・ここ・それ |
+| AI 的な言い回し | 80 | 必ず・確実に・することで など |
+| 経緯 | 40 | 以前は・〜に直した など |
+| macOS | 35 | Mac だけの事情の説明 |
+| 日付 | 16 | 値の説明として残している日付を含みます |
+| 作った言い回し | 12 | 大半は `scripts/kotoba.py` の言い換えの表そのもの |
+| 合計 | 12,183 | |
+
+領域ごとの件数です。
+
+| 領域 | 件数 |
+| --- | --- |
+| `crates/cian-tui`（本体） | 3,878 |
+| `gui/` | 2,912 |
+| `crates/cian-core` | 1,495 |
+| `crates/cian-tui/src/tests.rs` | 1,131 |
+| `crates/cian-server` | 1,060 |
+| `scripts/` | 887 |
+| `crates/cian-lua` | 484 |
+| そのほか（`cian-scp`・`cian-pty`・`cian-ai`・`cian-bin`・`examples`・`packaging`） | 336 |
+
+### コメントの言語
+
+コメントの塊の約8割が英語です。英語のコメントは、上の項目のうち長さ・ダッシュ・太字だけが数えられ、指示語・AI 的な言い回し・文体の検査（`scripts/kotoba.py` の項目⑧・⑩）の対象になりません。
+
+| 領域 | 英語の塊 | 日本語の塊 |
+| --- | --- | --- |
+| `crates/cian-tui` | 4,294 | 198 |
+| `crates/cian-core` | 1,252 | 109 |
+| `gui/` | 880 | 472 |
+| `crates/cian-server` | 463 | 87 |
+| `crates/cian-lua` | 218 | 209 |
+| `scripts/` | 26 | 538 |
+| そのほか | 244 | 41 |
+| 合計 | 7,378（18,928行） | 1,654（6,474行） |
+
+### 使っていないものの候補
+
+名前の出現を数えた候補で、削除の前に1件ずつ確かめます。トレイトの実装（`set_window_title`・`check_server_key`）は呼び出しが名前で現れないため、候補から外しました。
+
+| 種類 | 名前 | 場所 |
+| --- | --- | --- |
+| どこからも呼ばれない | `nativeIconFor`・`scanShortfall` | `gui/renderer.js` |
+| 試験からしか呼ばれない | `simplify` | `crates/cian-core/src/lib.rs` |
+| 試験からしか呼ばれない | `from_token` | `crates/cian-core/src/stamp.rs` |
+| 試験からしか呼ばれない | `start_ai_chat` | `crates/cian-tui/src/ai.rs` |
+| 試験の入口として作った関数 | `open_palette_for_test`・`start_file_scan_for_test` | `crates/cian-tui/src/palette.rs` |
+| 文書を作る関数（試験から呼んで文書を作り直す） | `config_reference_markdown` | `crates/cian-lua/src/settings_schema.rs` |
+| 常に飛ばす計測の試験（`#[ignore]`） | `bench_formatters` | `crates/cian-core/src/lib.rs` |
+
+`scripts/` の Python の関数は、段階3で同じ方法で数えます。
+
+## 既にある検査と段階の対応
+
+cian には既に多くの検査があります。作り直さず、足りない部分だけを足します。
+
+| 段階 | 既にある検査 | 足りないこと |
+| --- | --- | --- |
+| 1 コメントの上限 | `scripts/kotoba.py` の項目⑤（作った言い回し）・⑥（文中のダッシュ）・⑦（日付）・⑧（敬体）・⑩（体言止め）。手元の Mac だけで動く hook と pre-commit（差分のコメントだけを見る） | 長さ・太字・指示語・AI 的な言い回し・経緯・見出しの罫線を、全文で数えて上限と比べる検査。CI では動いていない |
+| 2 行数・関数・重複 | `scripts/audit.py` の重複（似ている関数の組を表示する。終了コードは常に0で、失敗しない）。Rust の依存の向き（`cian-tui → cian-core`）は Cargo が守る | 3,000行の上限・100行の関数の上限・10行の重複の組を、記録ファイルより増えたら失敗させる検査 |
+| 3 使っていないもの | Rust の `dead_code` の警告（`cargo clippy -D warnings`）。`scripts/audit.py` の死にコード（使われない `pub`・`#[allow(dead_code)]`・辿り着けないメニュー項目とコマンド）と、JS の二重の定義と未定義の呼び出し | 試験からしか呼ばれない関数。`gui/renderer.js` のどこからも呼ばれない関数 |
+| 4 分割 | 無し | 段階2の行数の検査が、分けた後の増加を止めます |
+| 5 重複のまとめ | `scripts/audit.py` の重複（表示だけ） | 段階2の重複の検査が、まとめた後の増加を止めます |
+| 6 コメントの全件 | 段階1と同じ | 段階1の検査の上限を0に近づけます |
+| 7 文の通読 | `scripts/kotoba.py` の項目①〜④（画面の文言を語の一覧で数える）・`scripts/i18n.py`・`scripts/parity.py`・`scripts/names.py`。`skills/massara-check` | 文として自然かを読む手順（機械では数えられないため、担当が通読します） |
+| 8 試験の見直し | `scripts/mutate.sh`（記録ファイル `gui/REQUESTS.ja.md` の検査を壊して確かめる）。`scripts/sweep.py`・`scripts/states.py`・`scripts/inject.py` | 試験そのものが本番の関数を通っているかの見直し |
+| 9 全体の確認 | `scripts/verify.py`（`GATES`・本物で動かすもの・届かないものの一覧）・`scripts/tui-drive.py`・`gui/drive.js`・`scripts/remote.py`。CI の `scripts/buildstamp.py`・`scripts/winstart.py` | 無し（既にある手順で行います） |
+| 10 文書 | `scripts/designdoc.py`・`scripts/protocol.py`・`scripts/claudemd.py`・`scripts/configcover.py`・`scripts/settingscover.py`・設定の一覧の生成の試験 | 無し |
+
+## 分け方の案（段階4）
+
+crmaine と同じく、行数ではなく業務の領域と層で分けます。cian の層は、クレートの分け方が既に持っています。
+
+| 層 | cian のクレート |
+| --- | --- |
+| 入口（画面・要求の受け取り） | `crates/cian-tui`（端末版）・`crates/cian-server`（エンジン）・`gui/`（Electron 版） |
+| ドメイン（入出力を持たない判断） | `crates/cian-core` |
+| インフラ（外部との入出力） | `crates/cian-pty`・`crates/cian-scp`・`crates/cian-ai`・`crates/cian-lua` |
+
+業務の領域は、ファイル操作・閲覧と編集・書庫・差分とバージョン管理（git・svn）・リモート（SSH・SFTP・クラウド）・AI・シェルと端末・設定とマクロ・画面の共通部品です。
+
+| ファイル | 分け方の案 |
+| --- | --- |
+| `crates/cian-server/src/main.rs` | `handle_inner` の要求の分岐を、領域ごとのモジュールに分ける。要求の名前から処理を引く表（レジストリ）にし、`scripts/protocol.py` が名前の一致を確かめる |
+| `gui/renderer.js` | 領域ごとのスクリプトに分け、`gui/index.html` から順に読み込む。読み込む順番で画面が開かなくなる危険があるため、`node gui/drive.js` で確かめながら少しずつ移す |
+| `crates/cian-tui/src/render.rs` | 描画する対象（ファイルの一覧・ビューア・ダイアログ・状態行・プレビュー・AI の会話）ごとに、render という名前のフォルダの下のモジュールへ分ける |
+| `crates/cian-tui/src/viewer.rs` | キー操作・編集の操作・置換を分ける |
+| `crates/cian-tui/src/lib.rs` | 画面内マニュアルの文を別のモジュールへ分ける。`App` はクレートの最上位に置いたままにする |
+| `crates/cian-tui/src/actions.rs` | ファイル操作と入力の確定を分ける |
+| `crates/cian-tui/src/tests.rs` | 機能ごとの試験のファイルに分ける（目安は1ファイル3,000行以下） |
+
+## 利用者に決めてもらうこと
+
+段階1を始める前に、次の4つを決めてもらいます。
+
+| 番号 | 論点 | 案 |
+| --- | --- | --- |
+| ① | 英語のコメント（塊の約8割）を、日本語の である調 に書き直すか | 書き直す。作者以外の開発者が読む前提のため。段階4〜6で、移すコードから順に直す |
+| ② | 見出しの前後を囲む罫線の記号と太字を、コメントから外すか | 外す。crmaine と同じ判定にそろえ、`scripts/kotoba.py` の項目⑥の罫線の除外も外す |
+| ③ | 削除の範囲。試験からしか呼ばれない関数のうち、試験の入口として作った関数（`*_for_test`）と文書を作る関数を残すか | 2つは残し、理由をこの文書に書く。そのほかの候補は1件ずつ確かめて削除する |
+| ④ | 分割の範囲。`gui/renderer.js` と `crates/cian-tui/src/tests.rs` も3,000行以下に分けるか | 両方分ける。`gui/renderer.js` は最後に回す |
