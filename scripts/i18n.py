@@ -199,9 +199,10 @@ def tui_japanese_only():
             continue
         text = path.read_text(encoding="utf-8")
         # `#[cfg(test)] mod tests { … }` から先も落とす（同じ理由）。
-        cut = text.find("#[cfg(test)]")
-        if cut > 0:
-            text = text[:cut]
+        # 中身を持つ試験のモジュール（`mod x {`）だけで切る。`mod x;` で切ると、それより後ろを読まない。
+        m = re.search(r"#\[cfg\(test\)\]\s*mod \w+ \{", text)
+        if m:
+            text = text[:m.start()]
         text = source_without_comments(text)
         lines = text.split("\n")
         for m in RS_LIT.finditer(text):

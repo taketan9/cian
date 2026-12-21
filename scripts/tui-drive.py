@@ -451,7 +451,7 @@ def check_pending_line(d, bad):
     同じ形が端末版の `run_in_shell` にもあり、ここで本物の pty で再現した。
     `clearecho HELLO "…"` が走って `zsh: command not found: clearecho`。
 
-    **壊して確かめるには** `actions.rs` の `run_in_shell` から
+    **壊して確かめるには** `shellrun.rs` の `run_in_shell` から
     `s.write_input(clear)` の行を消す。ここが落ちる。
     """
     t = start(d)

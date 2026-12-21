@@ -232,7 +232,7 @@ mod tests {
         assert_eq!(ENTER, b"\r".as_slice(), "走らせる改行は CR である");
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let senders = [
-            "crates/cian-tui/src/actions.rs",
+            "crates/cian-tui/src/actions/shellrun.rs",
             "crates/cian-tui/src/macro_run.rs",
             "crates/cian-server/src/main.rs",
         ];
@@ -243,8 +243,22 @@ mod tests {
                 src.contains("shellwhere::ENTER"),
                 "{rel} がコマンドを送る改行を自分で持っています（`shellwhere::ENTER` を使ってください）"
             );
+        }
+        // 送る処理は分けたフォルダのどのファイルにも移りうるため、誤った改行はフォルダごと探す。
+        let mut files: Vec<std::path::PathBuf> = senders.iter().map(|r| root.join(r)).collect();
+        for dir in ["crates/cian-tui/src/actions", "crates/cian-server/src/methods"] {
+            let found: Vec<_> = std::fs::read_dir(root.join(dir))
+                .unwrap_or_else(|e| panic!("{dir} を読めません: {e}"))
+                .map(|e| e.unwrap().path())
+                .filter(|p| p.extension().is_some_and(|x| x == "rs"))
+                .collect();
+            assert!(found.len() >= 5, "{dir} の中のファイルを読めていません");
+            files.extend(found);
+        }
+        for path in files {
+            let src = std::fs::read_to_string(&path).unwrap();
             for bad in ["format!(\"{line}\\n\")", "format!(\"{cmd}\\n\")", "cmd.push('\\n')"] {
-                assert!(!src.contains(bad), "{rel} に {bad} が戻っています");
+                assert!(!src.contains(bad), "{} に {bad} が戻っています", path.display());
             }
         }
     }

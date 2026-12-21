@@ -14,7 +14,7 @@ audit.py は片側ずつしか見ない。requests.py は頼まれたことし�
 
 見ている次元:
 
-  ① メニューの項目名   `MenuItem::label` の日本語（lib.rs）
+  ① メニューの項目名   `MenuItem::label` の日本語（menu_item.rs）
   ② スイッチの行名     `toggle_rows` の日本語（toggles.rs）
   ③ 並び替えの語       `sort_label`（render/mod.rs）
   ④ コマンド名         commands.rs の verb がウィンドウ版の辞書にもあるか
@@ -98,7 +98,7 @@ RETIRED = {
 }
 
 # 語を数える対象である。コメントは読まない。経緯としてわざと書いてあるので。
-TEXTS = ["gui/renderer.js", "crates/cian-tui/src/lib.rs",
+TEXTS = ["gui/renderer.js", "crates/cian-tui/src/lib.rs", "crates/cian-tui/src/menu_item.rs",
          "crates/cian-tui/src/palette.rs", "crates/cian-tui/src/toggles.rs",
          "crates/cian-tui/src/commands.rs"] + sorted(
              f"crates/cian-tui/src/render/{p.name}" for p in (ROOT / "crates/cian-tui/src/render").glob("*.rs"))
@@ -130,7 +130,7 @@ BUILT = {
 
 # ①②③ の語を集める。
 def menu_labels():
-    lib = (ROOT / "crates/cian-tui/src/lib.rs").read_text(encoding="utf-8")
+    lib = (ROOT / "crates/cian-tui/src/menu_item.rs").read_text(encoding="utf-8")
     # `impl MenuItem` appears twice (is_group, then label); the labels are in
     # the second. Taking the first one found nothing at all and the check sat
     # there saying "揃っています" about twelve words instead of a hundred and

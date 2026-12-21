@@ -20,7 +20,7 @@
 
 | 前端 | 並び |
 | --- | --- |
-| 端末版（正） | 画面 `crates/cian-tui/src/render/` → 操作 `keys.rs` / `actions.rs` → 純ロジック `cian-core` |
+| 端末版（正） | 画面 `crates/cian-tui/src/render/` → 操作 `keys.rs` / `crates/cian-tui/src/actions/` → 純ロジック `cian-core` |
 | Electron 版 | 画面 `gui/index.html` と `gui/renderer.js` → エンジン `crates/cian-server/src/methods/` → 純ロジック `cian-core` |
 
 **`cian-core` は入出力と画面に依存しません。** 両方の前端が同じ判断を使うためです。

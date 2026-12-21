@@ -496,13 +496,73 @@
   "英語": 5,
   "長さ": 7
  },
- "crates/cian-tui/src/actions.rs": {
+ "crates/cian-tui/src/actions/attrs.rs": {
+  "ダッシュ": 6,
+  "太字": 4,
+  "英語": 21,
+  "長さ": 27
+ },
+ "crates/cian-tui/src/actions/config.rs": {
+  "ダッシュ": 4,
+  "英語": 24,
+  "長さ": 19
+ },
+ "crates/cian-tui/src/actions/diffs.rs": {
+  "ダッシュ": 4,
+  "太字": 2,
+  "英語": 32,
+  "長さ": 28
+ },
+ "crates/cian-tui/src/actions/files.rs": {
+  "英語": 8,
+  "長さ": 8
+ },
+ "crates/cian-tui/src/actions/jobs.rs": {
+  "ダッシュ": 21,
+  "太字": 5,
+  "英語": 51,
+  "長さ": 63
+ },
+ "crates/cian-tui/src/actions/mod.rs": {
   "AI的な言い回し": 1,
+  "ダッシュ": 2,
+  "太字": 3,
+  "英語": 4,
+  "長さ": 9
+ },
+ "crates/cian-tui/src/actions/opening.rs": {
+  "ダッシュ": 7,
+  "太字": 1,
+  "英語": 24,
+  "長さ": 21
+ },
+ "crates/cian-tui/src/actions/reports.rs": {
+  "ダッシュ": 9,
+  "太字": 2,
+  "英語": 16,
+  "長さ": 27
+ },
+ "crates/cian-tui/src/actions/search.rs": {
+  "ダッシュ": 12,
+  "英語": 33,
+  "長さ": 33
+ },
+ "crates/cian-tui/src/actions/shellrun.rs": {
+  "ダッシュ": 5,
+  "太字": 1,
+  "英語": 15,
+  "長さ": 10
+ },
+ "crates/cian-tui/src/actions/shortcuts.rs": {
   "macOS": 1,
-  "ダッシュ": 74,
-  "太字": 18,
-  "英語": 252,
-  "長さ": 262
+  "ダッシュ": 3,
+  "英語": 12,
+  "長さ": 9
+ },
+ "crates/cian-tui/src/actions/textinput.rs": {
+  "ダッシュ": 1,
+  "英語": 12,
+  "長さ": 8
  },
  "crates/cian-tui/src/ai.rs": {
   "AI的な言い回し": 1,
@@ -517,10 +577,22 @@
   "英語": 7,
   "長さ": 7
  },
+ "crates/cian-tui/src/app_new.rs": {
+  "ダッシュ": 2,
+  "太字": 1,
+  "英語": 6,
+  "長さ": 8
+ },
  "crates/cian-tui/src/arcview.rs": {
   "ダッシュ": 5,
   "英語": 29,
   "長さ": 24
+ },
+ "crates/cian-tui/src/background.rs": {
+  "AI的な言い回し": 1,
+  "ダッシュ": 5,
+  "英語": 28,
+  "長さ": 19
  },
  "crates/cian-tui/src/commands.rs": {
   "AI的な言い回し": 1,
@@ -553,6 +625,18 @@
   "英語": 22,
   "長さ": 25
  },
+ "crates/cian-tui/src/event_loop.rs": {
+  "ダッシュ": 4,
+  "太字": 3,
+  "指示語": 1,
+  "英語": 17,
+  "長さ": 27
+ },
+ "crates/cian-tui/src/focus.rs": {
+  "ダッシュ": 4,
+  "英語": 18,
+  "長さ": 13
+ },
  "crates/cian-tui/src/font.rs": {
   "ダッシュ": 2,
   "英語": 7,
@@ -571,6 +655,10 @@
   "英語": 45,
   "長さ": 45
  },
+ "crates/cian-tui/src/keyinput.rs": {
+  "英語": 2,
+  "長さ": 6
+ },
  "crates/cian-tui/src/keys.rs": {
   "macOS": 1,
   "ダッシュ": 60,
@@ -579,17 +667,24 @@
   "長さ": 226
  },
  "crates/cian-tui/src/lib.rs": {
-  "AI的な言い回し": 2,
-  "ダッシュ": 127,
-  "太字": 18,
-  "指示語": 7,
-  "英語": 698,
-  "長さ": 565
+  "AI的な言い回し": 1,
+  "ダッシュ": 90,
+  "太字": 11,
+  "指示語": 1,
+  "英語": 484,
+  "長さ": 414
  },
  "crates/cian-tui/src/macro_run.rs": {
   "ダッシュ": 9,
   "英語": 38,
   "長さ": 27
+ },
+ "crates/cian-tui/src/manual.rs": {
+  "ダッシュ": 4,
+  "太字": 1,
+  "指示語": 3,
+  "英語": 9,
+  "長さ": 13
  },
  "crates/cian-tui/src/markdown.rs": {
   "ダッシュ": 11,
@@ -602,6 +697,13 @@
   "太字": 1,
   "英語": 58,
   "長さ": 53
+ },
+ "crates/cian-tui/src/menu_item.rs": {
+  "ダッシュ": 5,
+  "太字": 1,
+  "指示語": 1,
+  "英語": 85,
+  "長さ": 18
  },
  "crates/cian-tui/src/mouse.rs": {
   "ダッシュ": 30,
@@ -619,6 +721,9 @@
   "ダッシュ": 8,
   "英語": 45,
   "長さ": 35
+ },
+ "crates/cian-tui/src/paths.rs": {
+  "英語": 1
  },
  "crates/cian-tui/src/preview.rs": {
   "ダッシュ": 8,
@@ -710,11 +815,23 @@
   "英語": 9,
   "長さ": 4
  },
+ "crates/cian-tui/src/session_log.rs": {
+  "ダッシュ": 2,
+  "英語": 9,
+  "長さ": 7
+ },
  "crates/cian-tui/src/ssh.rs": {
   "ダッシュ": 13,
   "太字": 4,
   "英語": 103,
   "長さ": 78
+ },
+ "crates/cian-tui/src/startup.rs": {
+  "ダッシュ": 10,
+  "太字": 1,
+  "指示語": 1,
+  "英語": 34,
+  "長さ": 36
  },
  "crates/cian-tui/src/tests.rs": {
   "AI的な言い回し": 4,
@@ -725,6 +842,11 @@
   "経緯": 1,
   "英語": 1192,
   "長さ": 799
+ },
+ "crates/cian-tui/src/textedit.rs": {
+  "ダッシュ": 1,
+  "英語": 5,
+  "長さ": 4
  },
  "crates/cian-tui/src/theme.rs": {
   "ダッシュ": 17,

@@ -16,7 +16,7 @@ SSH ホストは触れるが、cian が読む設定はそれだけではない�
 
 * **観点 A：`cian.*` の API**（`cian-lua/src/lib.rs` の `cian.set(…)`）。
   init.lua に書けることの全部
-* **観点 B：`:where` が挙げるファイル**（`cian-tui/src/actions.rs`）。cian が
+* **観点 B：`:where` が挙げるファイル**（`cian-tui/src/actions/reports.rs`）。cian が
   読む設定ファイルの全部
 
 どちらも「画面が触る」か「画面が**どこで直すか**を出している」
