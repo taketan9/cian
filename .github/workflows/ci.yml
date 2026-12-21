@@ -107,6 +107,9 @@ jobs:
       - name: The comments in the source
         run: python3 scripts/comments.py
 
+      # 3,000行を超えるファイル・100行を超える関数・10行以上同じ処理が続く組が、記録ファイルより増えた場合に失敗する。
+      - name: The size of files and functions
+        run: python3 scripts/sizes.py
 
       # How much of the window can speak English yet. Not a gate — it is a
       # number that should go up — so it never fails the build; it prints so
