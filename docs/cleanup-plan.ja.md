@@ -22,7 +22,7 @@
 | 1 | コメントの件数の上限の検査を作る。skill の comment-review と同じ判定でソースの全文のコメントを数え、ファイルごと・項目ごとの上限を記録ファイルに置く | 検査が `scripts/verify.py` の `GATES` と CI に入り、わざと増やして失敗した（済み。`scripts/comments.py`） |
 | 2 | 行数・関数の長さ・重複の検査を作る。3,000行を超えるファイル・100行を超える関数・10行以上同じ処理が続く組を、記録ファイルより増えた場合に失敗させる | 各検査がわざと増やして失敗した（済み。`scripts/sizes.py`） |
 | 3 | 使っていないものを削除する（呼ばれない関数・試験からしか呼ばれない関数） | 削除の一覧を利用者に見せ、削除した（済み） |
-| 4 | 大きいファイルを業務の領域と層で分ける。巨大な試験のファイル（`crates/cian-tui/src/tests.rs`）も機能ごとに分ける。移したコードのコメントは同じコミットで直す | 3,000行を超えるファイルが無いか、分けない理由がこの文書にある |
+| 4 | 大きいファイルを業務の領域と層で分ける。巨大な試験のファイル（tests.rs（分割前））も機能ごとに分ける。移したコードのコメントは同じコミットで直す | 3,000行を超えるファイルが無いか、分けない理由がこの文書にある |
 | 5 | 同じ処理をまとめる。エンジンの要求の振り分けのように1か所に分岐が集まる箇所は、パターン（レジストリなど）にする | 重複の組の件数が始めた時点より減った |
 | 6 | 残りのコメントを全件直す（`scripts/` の検証用のスクリプトを含む） | コメントの指摘が全項目0件、または残す理由が記録にある |
 | 7 | 文の通読。下の5段で、文として自然かを人と同じ方法で読む | 各段の報告と直しがコミットにある |
@@ -98,7 +98,7 @@ skill の判定に無い項目として「英語」を数えます。日本語�
 
 | ファイル | 行数 | 中身 |
 | --- | --- | --- |
-| `crates/cian-tui/src/tests.rs` | 17,280 | 端末版の試験のすべて |
+| tests.rs（分割前） | 17,280 | 端末版の試験のすべて |
 | `gui/renderer.js` | 13,144 | Electron 版の画面のすべて |
 | render.rs（分割前） | 8,598 | 端末版の描画（ファイルの一覧・ビューア・ダイアログ・状態行・AI の会話） |
 | `crates/cian-server/src/main.rs` | 6,937 | エンジンの起動と要求の振り分け |
@@ -132,7 +132,7 @@ crmaine の check-duplicates.py と同じ数え方です（空行・コメント
 | 対象 | 組 | 主な場所 |
 | --- | --- | --- |
 | 本体 | 17 | `crates/cian-core/src/archive.rs`（4組）・`crates/cian-scp/src/lib.rs` の送信と受信（2組）・`actions.rs` と `gitui.rs` と `viewer.rs`（3組）・`main.rs` と `ai.rs` |
-| 試験と `gui/drive.js` | 10 | `crates/cian-tui/src/tests.rs`（7組）・`gui/drive.js`（3組） |
+| 試験と `gui/drive.js` | 10 | tests.rs（分割前）（7組）・`gui/drive.js`（3組） |
 | `scripts/` | 0 | |
 
 ### コメントの指摘
@@ -159,7 +159,7 @@ skill の comment-review の判定（~/.claude/skills/comment-review/comment_dif
 | `crates/cian-tui`（本体） | 3,878 |
 | `gui/` | 2,912 |
 | `crates/cian-core` | 1,495 |
-| `crates/cian-tui/src/tests.rs` | 1,131 |
+| tests.rs（分割前） | 1,131 |
 | `crates/cian-server` | 1,060 |
 | `scripts/` | 887 |
 | `crates/cian-lua` | 484 |
@@ -211,7 +211,7 @@ Rust と JavaScript の関数は、本体のコードで名前が現れる回数
 | AI の調べ物の結果に「途中で打ち切った」と添える関数 | `gui/renderer.js` | 呼び出す2つのコマンド（`aijunk`・`aisearch`）を外した際に残っていた |
 | 状態の印を文字列にする関数と、文字列から戻す関数 | `crates/cian-core/src/stamp.rs` | ノートを撤去した後は、往復を確かめる試験からしか呼ばれていなかった。試験も削除した |
 | パスを正規化する関数 | `crates/cian-core/src/lib.rs` | 試験からしか呼ばれていなかった。試験は `dunce` を直接呼ぶ形にした |
-| 常に飛ばす計測の試験4つ | `crates/cian-core/src/lib.rs`・render.rs（分割前）・`crates/cian-tui/src/tests.rs` | `#[ignore]` で実行されず、外部のデータ（環境変数 `CIANPERF_DATA`）を要るものもあった |
+| 常に飛ばす計測の試験4つ | `crates/cian-core/src/lib.rs`・render.rs（分割前）・tests.rs（分割前） | `#[ignore]` で実行されず、外部のデータ（環境変数 `CIANPERF_DATA`）を要るものもあった |
 | 文字の桁を数える関数 | `scripts/tui-drive.py` | どこからも呼ばれていなかった |
 
 残したものと理由です。
@@ -220,7 +220,7 @@ Rust と JavaScript の関数は、本体のコードで名前が現れる回数
 | --- | --- | --- |
 | 試験の入口の関数（`open_palette_for_test`・`start_file_scan_for_test`・`start_ai_chat`） | `crates/cian-tui/src/palette.rs`・`crates/cian-tui/src/ai.rs` | `#[cfg(test)]` が付いており、配布物には入らない。試験が状態を直接作るための入口である（決めたことの③） |
 | 設定の一覧を作る関数（`config_reference_markdown`） | `crates/cian-lua/src/settings_schema.rs` | 試験から呼んで `docs/config-reference.ja.md` を作り直す（決めたことの③） |
-| 1フレームの描画にかかる時間を測る試験（`frame_cost`） | `crates/cian-tui/src/tests.rs` | 実行のコマンドが文書にあり、描画を変える前後で測るために使う |
+| 1フレームの描画にかかる時間を測る試験（`frame_cost`） | tests.rs（分割前） | 実行のコマンドが文書にあり、描画を変える前後で測るために使う |
 | トレイトの実装（`set_window_title`・`check_server_key`） | `crates/cian-pty/src/lib.rs`・`crates/cian-scp/src/lib.rs` | 呼び出しはライブラリの側にあり、名前で現れない |
 
 ## 段階4の結果（分割）
@@ -304,6 +304,30 @@ actions.rs（分割前）の `impl App` は、操作の種類ごとに `crates/c
 分けたことで、`scripts/i18n.py` の取りこぼしが見つかりました。`scripts/i18n.py` はファイルの最初の `#[cfg(test)]` から後ろを読まないため、先頭近くに `#[cfg(test)] mod ai_parse;` がある lib.rs は、ほぼ全体が検査されていませんでした。
 中身を持つ試験のモジュールでだけ切る形に直し、日本語しか無い1件に英語を付けました。lib.rs の末尾に日本語だけの文字列を足すと失敗することを確かめました。
 
+### 端末版の試験（tests）
+
+tests.rs（分割前）の試験を、試験の本文が呼ぶ関数（`viewer_on` など）と試験の名前の語で領域に振り分け、`crates/cian-tui/src/tests/` の14のファイルへ移しました。補助の関数は `crates/cian-tui/src/tests/mod.rs` に残し、各ファイルは `use super::*;` で使います。
+分ける前と後で、試験の本数（cian-tui で 628本）は同じです。
+
+| ファイル | 試験の対象 |
+| --- | --- |
+| `editor.rs` | エディタの編集（vim の演算子・挿入・取り消し・保存） |
+| `viewer.rs` | ビューアの表示・検索・移動・文字コード |
+| `viewpanel.rs` | ビューアのパネル（ドッキング・分割・タブ・フォーカス・マウス） |
+| `ai.rs` | AI の会話・履歴・AI への指示 |
+| `remote.rs` | SSH・SFTP・リモートのペイン |
+| `shell.rs` | シェルの端末のペイン |
+| `compare.rs` | 差分・フォルダの比較・書庫 |
+| `theme.rs` | テーマ・色・コントラスト |
+| `render.rs` | 画面の描画（幅・枠・状態行・キーの案内） |
+| `mouse.rs` | マウスの操作 |
+| `popups.rs` | ダイアログ・メニュー・パレット・設定 |
+| `files.rs` | ファイル操作 |
+| `search.rs` | 検索・grep・絞り込み・パスへの移動 |
+| `panes.rs` | ファイルの一覧のペイン |
+
+`scripts/audit.py`・`scripts/deadline.py`・`scripts/i18n.py`・`scripts/kotoba.py`・`scripts/widths.py` は、`tests.rs` という名前で試験を除外していました。`tests` というフォルダの中も試験として扱う形に直しました。
+
 ### 分けたフォルダを読まない検査
 
 ファイルを分けると、`crates/*/src/*.rs` の形でファイルを集める検査は、フォルダの中を読まなくなります。検査は失敗せず、対象が減ったまま通ります。
@@ -330,7 +354,7 @@ crmaine と同じく、行数ではなく業務の領域と層で分けます。
 | viewer.rs（分割前） | キー操作・編集の操作・置換を分ける |
 | `crates/cian-tui/src/lib.rs` | 画面内マニュアルの文を別のモジュールへ分ける。`App` はクレートの最上位に置いたままにする |
 | actions.rs（分割前） | ファイル操作と入力の確定を分ける |
-| `crates/cian-tui/src/tests.rs` | 機能ごとの試験のファイルに分ける（目安は1ファイル3,000行以下） |
+| tests.rs（分割前） | 機能ごとの試験のファイルに分ける（目安は1ファイル3,000行以下） |
 
 ## 決めたこと
 
@@ -341,4 +365,4 @@ crmaine と同じく、行数ではなく業務の領域と層で分けます。
 | ① | 英語のコメント（塊の約8割）を、日本語の である調 に書き直すか | 書き直す。順番は作業する側が決める。分割で移すコードは、移すコミットの後に直す |
 | ② | 見出しの前後を囲む罫線の記号と太字を、コメントから外すか | 外す。判定は crmaine と同じにそろえ、`scripts/kotoba.py` の項目⑥の罫線の除外も外す |
 | ③ | 削除の範囲。試験からしか呼ばれない関数のうち、試験の入口として作った関数（`*_for_test`）と文書を作る関数を残すか | 2つは残し、理由をこの文書に書く。そのほかの候補は1件ずつ確かめて削除する |
-| ④ | 分割の範囲。`gui/renderer.js` と `crates/cian-tui/src/tests.rs` も3,000行以下に分けるか | 両方分ける。`gui/renderer.js` は最後に回す |
+| ④ | 分割の範囲。`gui/renderer.js` と tests.rs（分割前） も3,000行以下に分けるか | 両方分ける。`gui/renderer.js` は最後に回す |

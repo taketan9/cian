@@ -139,7 +139,7 @@ def enclosing(lines: list[tuple[int, str]], at: int) -> str:
 
 
 def files() -> list[Path]:
-    got = [p for p in CRATES.rglob("*.rs") if p.name != "tests.rs"]
+    got = [p for p in CRATES.rglob("*.rs") if p.name != "tests.rs" and p.parent.name != "tests"]
     return sorted(got)
 
 

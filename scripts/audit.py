@@ -48,8 +48,10 @@ CRATES = _members()
 SRC = sorted(p for c in CRATES
              for p in glob.glob(os.path.join(ROOT, 'crates', c, 'src', '**', '*.rs'),
                                 recursive=True)
-             if os.path.basename(p) != 'tests.rs')
+             if os.path.basename(p) != 'tests.rs'
+             and os.path.basename(os.path.dirname(p)) != 'tests')
 TESTS = sorted(glob.glob(os.path.join(ROOT, 'crates', '*', 'src', 'tests.rs'))
+               + glob.glob(os.path.join(ROOT, 'crates', '*', 'src', 'tests', '*.rs'))
                + glob.glob(os.path.join(ROOT, 'crates', '*', 'tests', '*.rs')))
 
 

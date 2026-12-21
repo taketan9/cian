@@ -195,7 +195,7 @@ def tui_japanese_only():
     """
     out = []
     for path in sorted(TUI_DIR.rglob("*.rs")):
-        if path.name == "tests.rs":
+        if path.name == "tests.rs" or path.parent.name == "tests":
             continue
         text = path.read_text(encoding="utf-8")
         # `#[cfg(test)] mod tests { … }` から先も落とす（同じ理由）。

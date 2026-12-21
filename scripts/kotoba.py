@@ -183,7 +183,7 @@ def unescape_dashes(text: str) -> str:
 def screen_strings():
     out = []
     for path in sorted(TUI.rglob("*.rs")):
-        if path.name == "tests.rs":
+        if path.name == "tests.rs" or path.parent.name == "tests":
             continue
         rel = path.relative_to(ROOT).as_posix()
         text = strip_line_comments(unescape_dashes(path.read_text(encoding="utf-8")))
@@ -268,7 +268,7 @@ def english_only_rs():
     """
     out = []
     for path in sorted(TUI.rglob("*.rs")):
-        if path.name == "tests.rs":
+        if path.name == "tests.rs" or path.parent.name == "tests":
             continue
         text = strip_line_comments(unescape_dashes(path.read_text(encoding="utf-8")))
         for start, end in _msg_spans(text):

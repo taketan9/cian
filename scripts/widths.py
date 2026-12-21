@@ -140,7 +140,7 @@ JS_SUSPECT = re.compile(
 def hits():
     out = []
     for path in RUST:
-        if path.name == "tests.rs":
+        if path.name == "tests.rs" or path.parent.name == "tests":
             continue
         for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
             t = line.strip()

@@ -1,7 +1,6 @@
 {
  "duplicates": 28,
  "files": {
-  "crates/cian-tui/src/tests.rs": 17253,
   "gui/renderer.js": 13060
  },
  "functions": {
@@ -69,10 +68,10 @@
   "crates/cian-tui/src/render/viewer.rs::draw_viewer": 876,
   "crates/cian-tui/src/ssh.rs::try_remote_pane_transfer": 109,
   "crates/cian-tui/src/startup.rs::prepare_app": 114,
-  "crates/cian-tui/src/tests.rs::all": 337,
-  "crates/cian-tui/src/tests.rs::the_chrome_reads_on_every_theme": 106,
-  "crates/cian-tui/src/tests.rs::the_vi_keys_that_were_missing_or_unreachable": 135,
-  "crates/cian-tui/src/tests.rs::the_viewer_command_line_and_outline_answer_where_you_are_looking": 103,
+  "crates/cian-tui/src/tests/theme.rs::the_chrome_reads_on_every_theme": 106,
+  "crates/cian-tui/src/tests/viewer.rs::the_vi_keys_that_were_missing_or_unreachable": 135,
+  "crates/cian-tui/src/tests/viewer.rs::the_viewer_command_line_and_outline_answer_where_you_are_looking": 103,
+  "crates/cian-tui/src/tests/viewpanel.rs::all": 337,
   "crates/cian-tui/src/viewer/editing.rs::handle_editor_key": 200,
   "crates/cian-tui/src/viewer/editing.rs::handle_hex_editor_key": 111,
   "crates/cian-tui/src/viewer/editing.rs::viewer_edit_operator": 435,
