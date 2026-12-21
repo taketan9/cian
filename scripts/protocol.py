@@ -3,7 +3,7 @@
 
 **ウィンドウ版（`gui/renderer.js`）はエンジンの中身を知らない。** 知っているのは
 名前だけである。ウィンドウ版は `ask('list', …)` のように方法の名前で頼み、エンジン
-（`crates/cian-server/src/main.rs` の `handle_inner`）がその名前で分岐する。
+（`crates/cian-server/src/methods/` の各ファイルの `METHODS`）が、その名前から処理を引く。
 名前は両方のソースに別々に書いてあるので、**片方だけ変えても両方ビルドは
 通り、症状は「ボタンを押しても何も起きない」になる**。
 
@@ -39,6 +39,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "crates/cian-server/src/main.rs"
+METHODS = ROOT / "crates/cian-server/src/methods"
 RENDERER = ROOT / "gui/renderer.js"
 DOC = ROOT / "docs/engine-protocol.ja.md"
 
@@ -70,29 +71,17 @@ ASK_BY_VARIABLE = {
 
 
 def engine_methods() -> set[str]:
-    """`handle_inner` が分岐する方法の名前である。
-
-    **12字下げの arm だけを読む。** 入れ子の `match`（並べ替えのキー・画像の
-    拡張子）も同じ形の文字列を持つため、深さで区別しないと 40 件ほど多く
-    数える。
-    """
-    src = ENGINE.read_text(encoding="utf-8")
-    i = src.index("fn handle_inner")
-    j = src.index("\n    fn ", i + 10)
-    arms = re.findall(
-        r'^ {12}((?:"[a-z][a-z0-9_]*"\s*\|\s*)*"[a-z][a-z0-9_]*")\s*=>',
-        src[i:j],
-        re.M,
-    )
+    """エンジンが受け付ける要求の名前を、methods/ の各ファイルの METHODS の表から読む。"""
     out: set[str] = set()
-    for a in arms:
-        out |= set(re.findall(r'"([a-z][a-z0-9_]*)"', a))
+    for path in sorted(METHODS.glob("*.rs")):
+        src = path.read_text(encoding="utf-8")
+        out |= set(re.findall(r'^\s*\("([a-z][a-z0-9_]*)",\s*Session::on_\w+\),', src, re.M))
     return out
 
 
 def engine_events() -> set[str]:
-    """エンジンが頼まれずに送る通知の名前である。"""
-    src = ENGINE.read_text(encoding="utf-8")
+    """エンジンが頼まれずに送る通知の名前である。main.rs と methods/ の各ファイルから読む。"""
+    src = "\n".join(p.read_text(encoding="utf-8") for p in [ENGINE, *sorted(METHODS.glob("*.rs"))])
     return set(re.findall(r'\.event\(\s*"([a-z][a-zA-Z0-9_]*)"', src))
 
 

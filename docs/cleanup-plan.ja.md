@@ -223,6 +223,31 @@ Rust と JavaScript の関数は、本体のコードで名前が現れる回数
 | 1フレームの描画にかかる時間を測る試験（`frame_cost`） | `crates/cian-tui/src/tests.rs` | 実行のコマンドが文書にあり、描画を変える前後で測るために使う |
 | トレイトの実装（`set_window_title`・`check_server_key`） | `crates/cian-pty/src/lib.rs`・`crates/cian-scp/src/lib.rs` | 呼び出しはライブラリの側にあり、名前で現れない |
 
+## 段階4の結果（分割）
+
+### エンジンの要求の振り分け
+
+`crates/cian-server/src/main.rs` の1つの関数（5,381行）が持っていた165個の分岐を、要求ごとの関数に分け、業務の領域ごとのファイル（`crates/cian-server/src/methods/`）に置きました。
+各ファイルの `METHODS` が要求の名前と関数を対にして持ち、`crates/cian-server/src/methods/mod.rs` が名前から関数を引きます（レジストリ）。
+分岐の中身は1文字も変えずに移し、字下げだけを関数の深さに合わせました。
+
+| ファイル | 領域 |
+| --- | --- |
+| `panes.rs` | ペインの一覧・カーソル・マーク・タブ・履歴・絞り込み・並べ替え |
+| `files.rs` | ファイル操作（コピー・移動・削除・名前の変更・属性・取り消し） |
+| `view.rs` | 閲覧と編集（ビューア・エディタ・置換・Office・Markdown） |
+| `search.rs` | 検索と比較 |
+| `archive.rs` | 書庫 |
+| `vcs.rs` | バージョン管理（git と svn） |
+| `shell.rs` | シェルの端末 |
+| `remote.rs` | リモート（SSH と SFTP） |
+| `settings.rs` | 設定・ショートカット・ブックマーク・マクロ・テーマ |
+| `ai.rs` | AI |
+| `desktop.rs` | OS との連携 |
+
+同じ名前が2つの表にあると、後の処理が使われなくなります。`every_method_name_is_in_one_table_only` が名前の重複で失敗し、`scripts/protocol.py` は表から名前を読みます。
+分けた結果、100行を超える関数が11個残りました（最大は `on_transfer` の193行）。関数を段に分ける作業で減らします。
+
 ## 分け方の案（段階4）
 
 crmaine と同じく、行数ではなく業務の領域と層で分けます。cian の層は、クレートの分け方が既に持っています。

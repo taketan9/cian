@@ -392,14 +392,85 @@
   "長さ": 76
  },
  "crates/cian-server/src/main.rs": {
-  "AI的な言い回し": 7,
+  "AI的な言い回し": 3,
+  "ダッシュ": 46,
+  "太字": 20,
+  "指示語": 9,
+  "英語": 99,
+  "長さ": 162
+ },
+ "crates/cian-server/src/methods/ai.rs": {
+  "ダッシュ": 5,
+  "太字": 2,
+  "英語": 11,
+  "長さ": 18
+ },
+ "crates/cian-server/src/methods/archive.rs": {
+  "ダッシュ": 6,
+  "太字": 3,
+  "英語": 11,
+  "長さ": 21
+ },
+ "crates/cian-server/src/methods/desktop.rs": {
+  "ダッシュ": 1,
+  "英語": 3,
+  "長さ": 3
+ },
+ "crates/cian-server/src/methods/files.rs": {
   "macOS": 1,
-  "ダッシュ": 147,
-  "太字": 78,
-  "指示語": 27,
-  "経緯": 2,
-  "英語": 333,
-  "長さ": 548
+  "ダッシュ": 22,
+  "太字": 12,
+  "指示語": 4,
+  "英語": 48,
+  "長さ": 80
+ },
+ "crates/cian-server/src/methods/panes.rs": {
+  "ダッシュ": 10,
+  "太字": 1,
+  "英語": 29,
+  "長さ": 41
+ },
+ "crates/cian-server/src/methods/remote.rs": {
+  "ダッシュ": 9,
+  "太字": 3,
+  "英語": 20,
+  "長さ": 29
+ },
+ "crates/cian-server/src/methods/search.rs": {
+  "AI的な言い回し": 2,
+  "ダッシュ": 4,
+  "太字": 3,
+  "指示語": 2,
+  "英語": 8,
+  "長さ": 17
+ },
+ "crates/cian-server/src/methods/settings.rs": {
+  "AI的な言い回し": 2,
+  "ダッシュ": 19,
+  "太字": 24,
+  "指示語": 10,
+  "経緯": 1,
+  "英語": 34,
+  "長さ": 83
+ },
+ "crates/cian-server/src/methods/shell.rs": {
+  "ダッシュ": 10,
+  "太字": 1,
+  "英語": 25,
+  "長さ": 27
+ },
+ "crates/cian-server/src/methods/vcs.rs": {
+  "ダッシュ": 1,
+  "英語": 10,
+  "長さ": 9
+ },
+ "crates/cian-server/src/methods/view.rs": {
+  "ダッシュ": 14,
+  "太字": 9,
+  "指示語": 2,
+  "経緯": 1,
+  "英語": 35,
+  "長さ": 58
  },
  "crates/cian-server/src/shell.rs": {
   "ダッシュ": 14,
@@ -822,9 +893,9 @@
   "長さ": 14
  },
  "scripts/protocol.py": {
-  "太字": 3,
+  "太字": 2,
   "指示語": 2,
-  "長さ": 5
+  "長さ": 4
  },
  "scripts/release-asset.py": {
   "AI的な言い回し": 2,
