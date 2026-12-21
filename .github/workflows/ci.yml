@@ -103,6 +103,10 @@ jobs:
       - name: The words on screen
         run: python3 scripts/kotoba.py
 
+      # コメントの指摘（長さ・太字・指示語・英語など）が、ファイルごとの上限より増えた場合に失敗する。
+      - name: The comments in the source
+        run: python3 scripts/comments.py
+
       # How much of the window can speak English yet. Not a gate — it is a
       # number that should go up — so it never fails the build; it prints so
       # that a pull request which adds twenty Japanese-only strings says so.

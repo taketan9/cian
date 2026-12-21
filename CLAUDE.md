@@ -28,6 +28,7 @@ cian-core` の片方向依存を保つ**。対応は macOS と Windows の2つ�
 | --- | --- |
 | **依頼を実装したら `gui/REQUESTS.ja.md` に1行**（何を頼まれ、どこで満たしたか） | `scripts/requests.py`（**lint ではなく契約。失敗したら直す前に訊く**） |
 | **言葉の決まりを守る**（下の「言葉の決まり」を参照。画面の文言・文書・コメント・ログを区別しない） | `scripts/kotoba.py` の項目⑤から⑧（**どれも上限 0**。辞書が縮んだら下限で失敗する） |
+| **コメントの指摘を増やさない**（長さ・太字・指示語・AI 的な言い回し・経緯・英語など。判定は skill の comment-review と同じ。直して減らしたら `--update` で上限を下げる） | `scripts/comments.py`（ファイルごと・項目ごとの上限は `scripts/comments.json`。手元の skill と判定のコピーが違う場合も失敗する） |
 | **画面に出る文言はハウススタイルに従う**（英語は小文字始まり／日本語は敬体／末尾に句点を打たない／ダッシュでつながず2文に／「今のところ」と言わない）。全文は `crates/cian-tui/src/theme.rs` の `tr()` の doc コメント | `nothing_cian_says_ends_in_a_full_stop` ＋ `scripts/kotoba.py` |
 | **マニュアル・パレット・README は、実在するコマンドだけを名乗る** | `the_manual_never_names_a_command_that_does_not_exist` |
 | **画面の幅を字数で測らない。** 日本語で桁がずれる | `scripts/widths.py` |

@@ -51,6 +51,7 @@ LOGS = Path.home() / ".cache" / "cian-verify"
 GATES = {
     "audit.py": "死にコード・重複・名前の割れ（辿り着けない項目を含みます）",
     "claudemd.py": "CLAUDE.md が名乗る検査が実在するか",
+    "comments.py": "ソースのコメントの指摘が、ファイルごとの上限より増えていないか",
     "configcover.py": "init.lua の設定を、ウィンドウ版がいくつ読んでいるか",
     "deadline.py": "上限の無い待ちが増えていないか",
     "designdoc.py": "設計書が名乗る関数・パス・リンクが実在するか",
@@ -69,6 +70,7 @@ GATES = {
 # ── 検査でないもの（理由つきで外す）────────────────────────────────
 NOT_A_CHECK = {
     "append_before_tests.py": "テストの手前に書き足すツールです",
+    "comment_review.py": "comments.py が読み込む、コメントの判定の部品です",
     "fetch-vim.py": "同梱する vim を落としてくるツールです",
     "release-asset.py": "公開済みの Release に資材を足すツールです",
     "verify.py": "このツールそのものです",
