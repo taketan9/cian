@@ -45,6 +45,8 @@ SCHEMA = ROOT / "crates" / "cian-lua" / "src" / "settings_schema.rs"
 CONFIG_FILES_AT = ROOT / "crates" / "cian-lua" / "src" / "lib.rs"
 RENDERER = ROOT / "gui" / "renderer.js"
 SERVER = ROOT / "crates" / "cian-server" / "src" / "main.rs"
+# エンジンの要求の処理は、領域ごとのファイル（methods）に分けてある。
+METHODS = ROOT / "crates" / "cian-server" / "src" / "methods"
 
 # 画面に出さない API と、その理由である。**理由が要る。**
 API_OK = {
@@ -101,7 +103,8 @@ def named_in_screen() -> set[str]:
 
 def screen_touches() -> set[str]:
     """画面が実際に読み書きする API。エンジンの入口から数える。"""
-    text = SERVER.read_text(encoding="utf-8")
+    text = "\n".join(p.read_text(encoding="utf-8")
+                     for p in [SERVER, *sorted(METHODS.glob("*.rs"))])
     out = set()
     if "settings_read" in text and "settings_schema::fields" in text:
         out.add("set_option")

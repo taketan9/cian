@@ -190,8 +190,12 @@ def _arms() -> list[set[str]]:
     """
     out: list[set[str]] = []
     arm = re.compile(r'^([ \t]*)((?:"[a-z][a-z0-9.]*"(?: \| )?)+) =>', re.M)
-    for f in ('commands.rs', 'viewer.rs'):
-        src = _read(os.path.join(ROOT, 'crates', 'cian-tui', 'src', f))
+    tui = os.path.join(ROOT, 'crates', 'cian-tui', 'src')
+    viewer = os.path.join(tui, 'viewer')
+    # ビューアはファイルを分けてあるので、フォルダの中を1つの文書として読む。
+    sources = [_read(os.path.join(tui, 'commands.rs')),
+               ''.join(_read(os.path.join(viewer, f)) for f in sorted(os.listdir(viewer)))]
+    for src in sources:
         hits = [(len(m.group(1)), m.group(2)) for m in arm.finditer(src)]
         if not hits:
             continue

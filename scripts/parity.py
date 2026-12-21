@@ -16,7 +16,7 @@ audit.py は片側ずつしか見ない。requests.py は頼まれたことし�
 
   ① メニューの項目名   `MenuItem::label` の日本語（lib.rs）
   ② スイッチの行名     `toggle_rows` の日本語（toggles.rs）
-  ③ 並び替えの語       `sort_label`（render.rs）
+  ③ 並び替えの語       `sort_label`（render/mod.rs）
   ④ コマンド名         commands.rs の verb がウィンドウ版の辞書にもあるか
 
 見ているのは「その語がウィンドウ版のメニューを組んでいる場所に出てくるか」までで、
@@ -100,7 +100,8 @@ RETIRED = {
 # 語を数える対象である。コメントは読まない。経緯としてわざと書いてあるので。
 TEXTS = ["gui/renderer.js", "crates/cian-tui/src/lib.rs",
          "crates/cian-tui/src/palette.rs", "crates/cian-tui/src/toggles.rs",
-         "crates/cian-tui/src/render.rs", "crates/cian-tui/src/commands.rs"]
+         "crates/cian-tui/src/commands.rs"] + sorted(
+             f"crates/cian-tui/src/render/{p.name}" for p in (ROOT / "crates/cian-tui/src/render").glob("*.rs"))
 
 
 def speech(path):
@@ -153,7 +154,7 @@ def toggle_labels():
 
 
 def sort_words():
-    rd = (ROOT / "crates/cian-tui/src/render.rs").read_text(encoding="utf-8")
+    rd = (ROOT / "crates/cian-tui/src/render/mod.rs").read_text(encoding="utf-8")
     blk = rd[rd.index("pub(crate) fn sort_label"):]
     blk = blk[: blk.index("\n}\n")]
     return [("sort_label", ja) for ja in re.findall(r'tr\(lang,\s*"[^"]*",\s*"([^"]*)"', blk)]

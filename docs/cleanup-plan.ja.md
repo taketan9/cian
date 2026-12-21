@@ -100,10 +100,10 @@ skill の判定に無い項目として「英語」を数えます。日本語�
 | --- | --- | --- |
 | `crates/cian-tui/src/tests.rs` | 17,280 | 端末版の試験のすべて |
 | `gui/renderer.js` | 13,144 | Electron 版の画面のすべて |
-| `crates/cian-tui/src/render.rs` | 8,598 | 端末版の描画（ファイルの一覧・ビューア・ダイアログ・状態行・AI の会話） |
+| render.rs（分割前） | 8,598 | 端末版の描画（ファイルの一覧・ビューア・ダイアログ・状態行・AI の会話） |
 | `crates/cian-server/src/main.rs` | 6,937 | エンジンの起動と要求の振り分け |
 | `crates/cian-tui/src/lib.rs` | 5,415 | 端末版の状態（`App`）・画面内マニュアル |
-| `crates/cian-tui/src/viewer.rs` | 5,233 | ビューアとエディタのキー操作・置換 |
+| viewer.rs（分割前） | 5,233 | ビューアとエディタのキー操作・置換 |
 | `crates/cian-tui/src/actions.rs` | 4,564 | ファイル操作と入力の確定 |
 
 ### 100行を超える関数
@@ -113,14 +113,14 @@ skill の判定に無い項目として「英語」を数えます。日本語�
 | 関数 | 場所 | 行数 |
 | --- | --- | --- |
 | `handle_inner` | `crates/cian-server/src/main.rs` | 5,381 |
-| `handle_viewer_key_inner` | `crates/cian-tui/src/viewer.rs` | 1,000 |
-| `draw_viewer` | `crates/cian-tui/src/render.rs` | 876 |
+| `handle_viewer_key_inner` | viewer.rs（分割前） | 1,000 |
+| `draw_viewer` | render.rs（分割前） | 876 |
 | `handle_mouse_inner` | `crates/cian-tui/src/mouse.rs` | 766 |
-| `draw_simple_dialog` | `crates/cian-tui/src/render.rs` | 710 |
+| `draw_simple_dialog` | render.rs（分割前） | 710 |
 | `run_command` | `crates/cian-tui/src/commands.rs` | 524 |
 | `install_api` | `crates/cian-lua/src/lib.rs` | 523 |
-| `viewer_edit_operator` | `crates/cian-tui/src/viewer.rs` | 435 |
-| `draw_frame` | `crates/cian-tui/src/render.rs` | 405 |
+| `viewer_edit_operator` | viewer.rs（分割前） | 435 |
+| `draw_frame` | render.rs（分割前） | 405 |
 | `drawSettings` | `gui/renderer.js` | 400 |
 
 300行を超える本体の関数は17個、200行を超えて300行までは12個です。ファイルごとでは `render.rs` が15個、`renderer.js` が9個、`viewer.rs` が8個、`lib.rs` が7個です。
@@ -211,7 +211,7 @@ Rust と JavaScript の関数は、本体のコードで名前が現れる回数
 | AI の調べ物の結果に「途中で打ち切った」と添える関数 | `gui/renderer.js` | 呼び出す2つのコマンド（`aijunk`・`aisearch`）を外した際に残っていた |
 | 状態の印を文字列にする関数と、文字列から戻す関数 | `crates/cian-core/src/stamp.rs` | ノートを撤去した後は、往復を確かめる試験からしか呼ばれていなかった。試験も削除した |
 | パスを正規化する関数 | `crates/cian-core/src/lib.rs` | 試験からしか呼ばれていなかった。試験は `dunce` を直接呼ぶ形にした |
-| 常に飛ばす計測の試験4つ | `crates/cian-core/src/lib.rs`・`crates/cian-tui/src/render.rs`・`crates/cian-tui/src/tests.rs` | `#[ignore]` で実行されず、外部のデータ（環境変数 `CIANPERF_DATA`）を要るものもあった |
+| 常に飛ばす計測の試験4つ | `crates/cian-core/src/lib.rs`・render.rs（分割前）・`crates/cian-tui/src/tests.rs` | `#[ignore]` で実行されず、外部のデータ（環境変数 `CIANPERF_DATA`）を要るものもあった |
 | 文字の桁を数える関数 | `scripts/tui-drive.py` | どこからも呼ばれていなかった |
 
 残したものと理由です。
@@ -248,6 +248,45 @@ Rust と JavaScript の関数は、本体のコードで名前が現れる回数
 同じ名前が2つの表にあると、後の処理が使われなくなります。`every_method_name_is_in_one_table_only` が名前の重複で失敗し、`scripts/protocol.py` は表から名前を読みます。
 分けた結果、100行を超える関数が11個残りました（最大は `on_transfer` の193行）。関数を段に分ける作業で減らします。
 
+### 端末版の描画（render）
+
+描画の関数を、描く対象ごとに `crates/cian-tui/src/render/` の12のファイルへ移しました。`crates/cian-tui/src/render/mod.rs` には、画面全体を組み立てる関数と、どのファイルからも使う部品が残ります。
+
+| ファイル | 描く対象 |
+| --- | --- |
+| `pane.rs` | ファイルの一覧のペイン（タブ・見出し・行・アイコン） |
+| `shell.rs` | シェルの端末のペイン |
+| `status.rs` | 状態行・コマンドの入力行・キーの案内・進捗バー |
+| `preview.rs` | プレビューのパネルと画像 |
+| `style.rs` | 色と文字の形（構文の色・コントラスト・選択の背景） |
+| `chat.rs` | AI の会話・会話の履歴・コミットのメッセージ |
+| `dialogs.rs` | 確認のダイアログと、一覧の見直しのダイアログ |
+| `editor.rs` | テーマの選択と、エディタのモードと入力欄 |
+| `lists.rs` | マニュアル・コンテキストメニュー・SSH・スニペット・検索の結果などの一覧 |
+| `viewer.rs` | ビューアとエディタの本体 |
+| `compare.rs` | フォルダの比較・差分・書庫の中 |
+| `pickers.rs` | パレット・ディスクの使用量・git のログ・マクロと、並べ替え・文字コード・色の選択 |
+
+### 端末版のビューア（viewer）
+
+ビューアの `impl App` の関数を、操作の種類ごとに `crates/cian-tui/src/viewer/` の7つのファイルへ移しました。
+
+| ファイル | 操作 |
+| --- | --- |
+| `keys.rs` | キーをモードごとの処理へ振り分ける |
+| `tabs.rs` | タブ・分割・差分の表示・検索の移動 |
+| `textops.rs` | 文字コードの選び直し・折りたたみ・シェルのフィルタ・置換（:s） |
+| `editing.rs` | 編集の演算子・矩形の編集・挿入のキー・16進のエディタ |
+| `saving.rs` | 保存・取り消し・クリップボード・貼り付け・Markdown のプレビュー |
+| `vimkeys.rs` | vim のキー（回数・移動・演算子・マーク・ジャンプ） |
+| `replacebar.rs` | 置換のバー・新しいファイル・名前を付けて保存・外部のエディタ・Mermaid |
+
+### 分けたフォルダを読まない検査
+
+ファイルを分けると、`crates/*/src/*.rs` の形でファイルを集める検査は、フォルダの中を読まなくなります。検査は失敗せず、対象が減ったまま通ります。
+そのため、`scripts/widths.py`・`scripts/kotoba.py`・`scripts/i18n.py` はフォルダの中まで読む形に、`scripts/audit.py`・`scripts/names.py`・`scripts/parity.py` と試験の `include_str!` は分けた後のファイルを読む形に直しました。
+`scripts/widths.py` と `scripts/kotoba.py` は、分けたファイルに誤りを足すと失敗することを確かめました。
+
 ## 分け方の案（段階4）
 
 crmaine と同じく、行数ではなく業務の領域と層で分けます。cian の層は、クレートの分け方が既に持っています。
@@ -264,8 +303,8 @@ crmaine と同じく、行数ではなく業務の領域と層で分けます。
 | --- | --- |
 | `crates/cian-server/src/main.rs` | `handle_inner` の要求の分岐を、領域ごとのモジュールに分ける。要求の名前から処理を引く表（レジストリ）にし、`scripts/protocol.py` が名前の一致を確かめる |
 | `gui/renderer.js` | 領域ごとのスクリプトに分け、`gui/index.html` から順に読み込む。読み込む順番で画面が開かなくなる危険があるため、`node gui/drive.js` で確かめながら少しずつ移す |
-| `crates/cian-tui/src/render.rs` | 描画する対象（ファイルの一覧・ビューア・ダイアログ・状態行・プレビュー・AI の会話）ごとに、render という名前のフォルダの下のモジュールへ分ける |
-| `crates/cian-tui/src/viewer.rs` | キー操作・編集の操作・置換を分ける |
+| render.rs（分割前） | 描画する対象（ファイルの一覧・ビューア・ダイアログ・状態行・プレビュー・AI の会話）ごとに、render という名前のフォルダの下のモジュールへ分ける |
+| viewer.rs（分割前） | キー操作・編集の操作・置換を分ける |
 | `crates/cian-tui/src/lib.rs` | 画面内マニュアルの文を別のモジュールへ分ける。`App` はクレートの最上位に置いたままにする |
 | `crates/cian-tui/src/actions.rs` | ファイル操作と入力の確定を分ける |
 | `crates/cian-tui/src/tests.rs` | 機能ごとの試験のファイルに分ける（目安は1ファイル3,000行以下） |

@@ -182,10 +182,10 @@ def unescape_dashes(text: str) -> str:
 
 def screen_strings():
     out = []
-    for path in sorted(TUI.glob("*.rs")):
+    for path in sorted(TUI.rglob("*.rs")):
         if path.name == "tests.rs":
             continue
-        rel = f"crates/cian-tui/src/{path.name}"
+        rel = path.relative_to(ROOT).as_posix()
         text = strip_line_comments(unescape_dashes(path.read_text(encoding="utf-8")))
         for start, end in _outermost(
                 _call_spans(text, r"\btr\(")
@@ -198,8 +198,8 @@ def screen_strings():
         for m in JS_LIT.finditer(text[start : end + 1]):
             lit = next((g for g in m.groups() if g is not None), "")
             out.append(("gui/renderer.js", text[:start].count("\n") + 1, lit))
-    for path in sorted(SRV.glob("*.rs")):
-        rel = f"crates/cian-server/src/{path.name}"
+    for path in sorted(SRV.rglob("*.rs")):
+        rel = path.relative_to(ROOT).as_posix()
         text = strip_line_comments(unescape_dashes(path.read_text(encoding="utf-8")))
         spans = _outermost(
             _call_spans(text, r"\bbail!\(")
@@ -267,7 +267,7 @@ def english_only_rs():
     もう片方が離れた `[` を拾い、無関係な3件を数えた。
     """
     out = []
-    for path in sorted(TUI.glob("*.rs")):
+    for path in sorted(TUI.rglob("*.rs")):
         if path.name == "tests.rs":
             continue
         text = strip_line_comments(unescape_dashes(path.read_text(encoding="utf-8")))
@@ -282,7 +282,7 @@ def english_only_rs():
                     continue
                 # 1語だけのものは値（`left` `custom` `view`）で、文ではない。
                 if len(WORD.findall(lit)) >= 2:
-                    out.append((f"crates/cian-tui/src/{path.name}", line, lit))
+                    out.append((path.relative_to(ROOT).as_posix(), line, lit))
     return out
 
 

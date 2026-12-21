@@ -41,7 +41,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RUST = sorted((ROOT / "crates").glob("*/src/*.rs"))
+RUST = sorted((ROOT / "crates").glob("*/src/**/*.rs"))
 JS = ROOT / "gui" / "renderer.js"
 
 # 桁の話ではないものである。**行そのもの**を書く。「この関数は除く」にすると、
@@ -116,11 +116,11 @@ RUST_SUSPECT = re.compile(
 #   * マクロの一覧：`widest = names.map(chars().count()).max()` を**次の行で**
 #     `as u16` していたので、上の regex に掛からなかった
 #
-# だから `render.rs` の中だけは、`chars().count()` をひとしく疑う。ここは
+# だから描画のフォルダ（render）の中だけは、`chars().count()` をひとしく疑う。ここは
 # 画面を描くファイルで、ここで数える「長さ」はたいてい桁のことだから。
 # **文字の位置**（カーソルの桁、選択の範囲、伏字の数）は桁の話ではないので、
 # 下の WAIVED に**行そのものと理由**を書いて外す。
-DRAW = ROOT / "crates" / "cian-tui" / "src" / "render.rs"
+DRAW = sorted((ROOT / "crates" / "cian-tui" / "src" / "render").glob("*.rs"))
 # `chars().take(n)` も同じ：**桁の予算を字で切っている**。`render.rs:7351` の
 # blame 欄はこれで「11桁のつもりの欄が22桁」になり、註だけ残して直してあった
 # のに、`draw_git_log` の author と subject は同じ形のまま残っていた。
@@ -148,12 +148,13 @@ def hits():
                 continue
             if RUST_SUSPECT.search(line):
                 out.append((str(path.relative_to(ROOT)), n, t))
-    for n, line in enumerate(DRAW.read_text(encoding="utf-8").splitlines(), 1):
-        t = line.strip()
-        if t.startswith("//") or t in WAIVED:
-            continue
-        if DRAW_SUSPECT.search(line) and not RUST_SUSPECT.search(line):
-            out.append(("crates/cian-tui/src/render.rs", n, t))
+    for path in DRAW:
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            t = line.strip()
+            if t.startswith("//") or t in WAIVED:
+                continue
+            if DRAW_SUSPECT.search(line) and not RUST_SUSPECT.search(line):
+                out.append((str(path.relative_to(ROOT)), n, t))
     for n, line in enumerate(JS.read_text(encoding="utf-8").splitlines(), 1):
         t = line.strip()
         if t.startswith("//") or t.startswith("///") or t in WAIVED:

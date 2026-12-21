@@ -194,7 +194,7 @@ def tui_japanese_only():
     テストは見ない。そこの日本語は画面に出ない。
     """
     out = []
-    for path in sorted(TUI_DIR.glob("*.rs")):
+    for path in sorted(TUI_DIR.rglob("*.rs")):
         if path.name == "tests.rs":
             continue
         text = path.read_text(encoding="utf-8")

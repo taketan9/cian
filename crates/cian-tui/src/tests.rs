@@ -7291,7 +7291,7 @@ use crate::ai::StoredChatExt;
     fn the_manual_never_names_a_command_that_does_not_exist() {
         // The dispatcher is in two halves: cian's own commands, and the ex
         // commands the viewer answers while a file is open.
-        let src = concat!(include_str!("commands.rs"), include_str!("viewer.rs"));
+        let src = concat!(include_str!("commands.rs"), include_str!("viewer/mod.rs"), include_str!("viewer/keys.rs"), include_str!("viewer/tabs.rs"), include_str!("viewer/textops.rs"), include_str!("viewer/editing.rs"), include_str!("viewer/saving.rs"), include_str!("viewer/vimkeys.rs"), include_str!("viewer/replacebar.rs"));
         // Every quoted lowercase word in the dispatcher: a superset of the
         // verbs, which is all a membership test needs.
         let mut known: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -13632,7 +13632,7 @@ use crate::ai::StoredChatExt;
         // 探すと、表に誤った語を足してもその表自身に当たって緑のままになる
  // （変異テストで見た。`cellWidth` が自分を測って
         // いた件と同じ形）。
-        let whole = include_str!("viewer.rs");
+        let whole = concat!(include_str!("viewer/mod.rs"), include_str!("viewer/keys.rs"), include_str!("viewer/tabs.rs"), include_str!("viewer/textops.rs"), include_str!("viewer/editing.rs"), include_str!("viewer/saving.rs"), include_str!("viewer/vimkeys.rs"), include_str!("viewer/replacebar.rs"));
         let table_at = whole.find("pub(crate) const VIEWER_VERBS").expect("表がある");
         let table_end = whole[table_at..].find("\n];").expect("表の終わり") + table_at;
         let src = format!("{}{}", &whole[..table_at], &whole[table_end..]);

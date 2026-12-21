@@ -625,13 +625,85 @@
   "英語": 36,
   "長さ": 27
  },
- "crates/cian-tui/src/render.rs": {
-  "AI的な言い回し": 4,
-  "ダッシュ": 154,
-  "太字": 25,
-  "指示語": 12,
-  "英語": 485,
-  "長さ": 612
+ "crates/cian-tui/src/render/chat.rs": {
+  "ダッシュ": 6,
+  "太字": 4,
+  "英語": 30,
+  "長さ": 27
+ },
+ "crates/cian-tui/src/render/compare.rs": {
+  "太字": 1,
+  "英語": 10,
+  "長さ": 9
+ },
+ "crates/cian-tui/src/render/dialogs.rs": {
+  "ダッシュ": 9,
+  "太字": 3,
+  "指示語": 2,
+  "英語": 28,
+  "長さ": 43
+ },
+ "crates/cian-tui/src/render/editor.rs": {
+  "ダッシュ": 7,
+  "英語": 16,
+  "長さ": 22
+ },
+ "crates/cian-tui/src/render/lists.rs": {
+  "ダッシュ": 11,
+  "英語": 43,
+  "長さ": 50
+ },
+ "crates/cian-tui/src/render/mod.rs": {
+  "AI的な言い回し": 3,
+  "ダッシュ": 30,
+  "太字": 6,
+  "指示語": 5,
+  "英語": 73,
+  "長さ": 110
+ },
+ "crates/cian-tui/src/render/pane.rs": {
+  "ダッシュ": 17,
+  "太字": 2,
+  "指示語": 2,
+  "英語": 79,
+  "長さ": 76
+ },
+ "crates/cian-tui/src/render/pickers.rs": {
+  "AI的な言い回し": 1,
+  "太字": 2,
+  "指示語": 1,
+  "英語": 4,
+  "長さ": 1
+ },
+ "crates/cian-tui/src/render/preview.rs": {
+  "ダッシュ": 5,
+  "英語": 22,
+  "長さ": 24
+ },
+ "crates/cian-tui/src/render/shell.rs": {
+  "ダッシュ": 6,
+  "太字": 2,
+  "指示語": 1,
+  "英語": 25,
+  "長さ": 33
+ },
+ "crates/cian-tui/src/render/status.rs": {
+  "ダッシュ": 20,
+  "太字": 4,
+  "英語": 51,
+  "長さ": 72
+ },
+ "crates/cian-tui/src/render/style.rs": {
+  "ダッシュ": 12,
+  "英語": 25,
+  "長さ": 26
+ },
+ "crates/cian-tui/src/render/viewer.rs": {
+  "ダッシュ": 31,
+  "太字": 1,
+  "指示語": 1,
+  "英語": 79,
+  "長さ": 119
  },
  "crates/cian-tui/src/session.rs": {
   "ダッシュ": 1,
@@ -673,14 +745,55 @@
   "英語": 42,
   "長さ": 45
  },
- "crates/cian-tui/src/viewer.rs": {
+ "crates/cian-tui/src/viewer/editing.rs": {
+  "ダッシュ": 21,
+  "英語": 48,
+  "長さ": 41
+ },
+ "crates/cian-tui/src/viewer/keys.rs": {
+  "macOS": 1,
+  "ダッシュ": 44,
+  "英語": 111,
+  "長さ": 125
+ },
+ "crates/cian-tui/src/viewer/mod.rs": {
+  "ダッシュ": 6,
+  "太字": 3,
+  "指示語": 3,
+  "英語": 7,
+  "長さ": 14
+ },
+ "crates/cian-tui/src/viewer/replacebar.rs": {
+  "ダッシュ": 10,
+  "太字": 1,
+  "指示語": 1,
+  "英語": 27,
+  "長さ": 35
+ },
+ "crates/cian-tui/src/viewer/saving.rs": {
   "AI的な言い回し": 1,
-  "macOS": 2,
-  "ダッシュ": 127,
-  "太字": 7,
-  "指示語": 5,
-  "英語": 335,
-  "長さ": 366
+  "ダッシュ": 12,
+  "太字": 2,
+  "指示語": 1,
+  "英語": 38,
+  "長さ": 47
+ },
+ "crates/cian-tui/src/viewer/tabs.rs": {
+  "ダッシュ": 8,
+  "英語": 24,
+  "長さ": 23
+ },
+ "crates/cian-tui/src/viewer/textops.rs": {
+  "macOS": 1,
+  "ダッシュ": 15,
+  "太字": 1,
+  "英語": 42,
+  "長さ": 47
+ },
+ "crates/cian-tui/src/viewer/vimkeys.rs": {
+  "ダッシュ": 11,
+  "英語": 38,
+  "長さ": 34
  },
  "crates/cian-tui/src/vim.rs": {
   "ダッシュ": 9,

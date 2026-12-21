@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TUI = ROOT / "crates" / "cian-tui" / "src" / "commands.rs"
 GUI = ROOT / "gui" / "renderer.js"
 PALETTE = ROOT / "crates" / "cian-tui" / "src" / "palette.rs"
-VIEWER = ROOT / "crates" / "cian-tui" / "src" / "viewer.rs"
+VIEWER = ROOT / "crates" / "cian-tui" / "src" / "viewer" / "mod.rs"
 
 # ②③の上限である。** 0 になった**（依頼221）：ウィンドウ版で打てる43語が
 # 端末版で打てなかったのを、一覧の `:` からビューアへ回す・機能はあるのに名前が

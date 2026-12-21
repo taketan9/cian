@@ -36,6 +36,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "crates" / "cian-server" / "src" / "main.rs"
+# エンジンの要求の処理は、領域ごとのファイル（methods）に分けてある。
+METHODS = ROOT / "crates" / "cian-server" / "src" / "methods"
+
+
+def engine_text() -> str:
+    """エンジンの main.rs と methods/*.rs を、1つの文字列としてつなげて返す。"""
+    paths = [ENGINE, *sorted(METHODS.glob("*.rs"))]
+    return "\n".join(p.read_text(encoding="utf-8") for p in paths)
 RENDERER = ROOT / "gui" / "renderer.js"
 
 # **ウィンドウ版が読まなくて正しいものである。**
@@ -61,7 +69,7 @@ def cfg_block() -> tuple[int, int]:
 
     行数で切ると、間に1行入っただけで静かに減る。
     """
-    src = ENGINE.read_text(encoding="utf-8")
+    src = engine_text()
     at = src.index('"cfg": {')
     depth = 0
     for i in range(at + len('"cfg": '), len(src)):
@@ -76,7 +84,7 @@ def cfg_block() -> tuple[int, int]:
 
 def sends() -> list[str]:
     """`"cfg": { … }` がウィンドウ版へ渡している設定の名前。"""
-    src = ENGINE.read_text(encoding="utf-8")
+    src = engine_text()
     at, end = cfg_block()
     body = src[at:end]
     # ネストした中身（`note_roots` の内側など）まで拾わないよう、深さ1だけ見る。
@@ -97,7 +105,7 @@ def engine_uses() -> set[str]:
     免除の裏を取るためだけにある。**書いたつもりで使っていない**免除は、
     読み忘れと同じ静けさで通ってしまう。
     """
-    src = ENGINE.read_text(encoding="utf-8")
+    src = engine_text()
     # **`"cfg"` の中は数えない。** そこは `"lang": cfg.options.lang` のように
     # ウィンドウ版へ**渡している**だけで、エンジンが使っている証拠にはならない。
     # 数えていた最初の版は、送っている名前なら何でも免除を通した（`lang` を
