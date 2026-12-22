@@ -243,7 +243,7 @@ impl Jobs {
         kind: cian_core::attrs::HashKind,
         out: Out,
     ) -> (u64, usize) {
-        use cian_core::attrs::{hash_file_watching, special, Special};
+        use cian_core::attrs::{hash_file_watching, special};
 
         let op = self.inner.next.fetch_add(1, Ordering::Relaxed) + 1;
         let total = paths.len();
@@ -277,17 +277,7 @@ impl Jobs {
                 // 書く側が現れるまで返らず、`/dev/zero` は終わらない。裏に
                 // 回したあとも、返らないものは返らないままである（所見 S1・S2）。
                 if let Some(what) = special(path) {
-                    rows.push(serde_json::json!({
-                        "name": name,
-                        "sum": match what {
-                            Special::Directory => "（ディレクトリ）",
-                            Special::Missing => "（ありません）",
-                            Special::Fifo => "（名前付きパイプ）",
-                            Special::Device => "（デバイス）",
-                            Special::Socket => "（ソケット）",
-                            Special::Other => "（通常ファイルではありません）",
-                        },
-                    }));
+                    rows.push(serde_json::json!({ "name": name, "sum": special_label(what) }));
                     continue;
                 }
                 let out_for_progress = out.clone();
@@ -753,6 +743,19 @@ impl Jobs {
             );
         });
         (op, 0)
+    }
+}
+
+/// チェックサムの一覧で、通常ファイルではない行の「値」の欄に出す言葉を返す。
+fn special_label(what: cian_core::attrs::Special) -> &'static str {
+    use cian_core::attrs::Special;
+    match what {
+        Special::Directory => "（ディレクトリ）",
+        Special::Missing => "（ありません）",
+        Special::Fifo => "（名前付きパイプ）",
+        Special::Device => "（デバイス）",
+        Special::Socket => "（ソケット）",
+        Special::Other => "（通常ファイルではありません）",
     }
 }
 

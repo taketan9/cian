@@ -30,11 +30,11 @@
  },
  "crates/cian-core/src/archive.rs": {
   "ダッシュ": 12,
-  "太字": 11,
-  "指示語": 7,
+  "太字": 9,
+  "指示語": 6,
   "経緯": 1,
-  "英語": 68,
-  "長さ": 66
+  "英語": 66,
+  "長さ": 65
  },
  "crates/cian-core/src/attrs.rs": {
   "ダッシュ": 5,
@@ -85,8 +85,8 @@
  "crates/cian-core/src/diff.rs": {
   "ダッシュ": 7,
   "太字": 1,
-  "英語": 59,
-  "長さ": 44
+  "英語": 58,
+  "長さ": 42
  },
  "crates/cian-core/src/dirdiff.rs": {
   "ダッシュ": 6,
@@ -140,7 +140,7 @@
  },
  "crates/cian-core/src/highlight.rs": {
   "ダッシュ": 3,
-  "英語": 22,
+  "英語": 21,
   "長さ": 5
  },
  "crates/cian-core/src/image.rs": {
@@ -169,13 +169,12 @@
   "長さ": 17
  },
  "crates/cian-core/src/markdown.rs": {
-  "AI的な言い回し": 1,
-  "ダッシュ": 19,
-  "太字": 10,
-  "指示語": 5,
+  "ダッシュ": 17,
+  "太字": 9,
+  "指示語": 4,
   "経緯": 2,
-  "英語": 50,
-  "長さ": 58
+  "英語": 48,
+  "長さ": 53
  },
  "crates/cian-core/src/mermaid.rs": {
   "ダッシュ": 1,
@@ -418,11 +417,11 @@
  },
  "crates/cian-server/src/methods/files.rs": {
   "macOS": 1,
-  "ダッシュ": 22,
-  "太字": 12,
+  "ダッシュ": 16,
+  "太字": 8,
   "指示語": 4,
-  "英語": 48,
-  "長さ": 80
+  "英語": 38,
+  "長さ": 60
  },
  "crates/cian-server/src/methods/panes.rs": {
   "ダッシュ": 10,
@@ -450,8 +449,8 @@
   "太字": 24,
   "指示語": 10,
   "経緯": 1,
-  "英語": 34,
-  "長さ": 83
+  "英語": 33,
+  "長さ": 81
  },
  "crates/cian-server/src/methods/shell.rs": {
   "ダッシュ": 10,

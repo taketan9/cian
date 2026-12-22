@@ -190,9 +190,7 @@ pub fn diff_lines(a: &[String], b: &[String]) -> Diff {
     let mid_b = &b[head..b.len() - tail];
 
     let mut rows = Vec::with_capacity(a.len().max(b.len()));
-    let mut added = 0;
-    let mut removed = 0;
-    let mut changed = 0;
+    let mut tally = Tally::default();
     let mut too_large = false;
 
     for i in 0..head {
@@ -217,41 +215,10 @@ pub fn diff_lines(a: &[String], b: &[String]) -> Diff {
     // Walk both middles, emitting the hunks between successive matches.
     let mut ia = 0;
     let mut ib = 0;
-    let emit = |rows: &mut Vec<Row>,
-                added: &mut usize,
-                removed: &mut usize,
-                changed: &mut usize,
-                dels: &[usize],
-                adds: &[usize]| {
-        // Pair a deletion with an addition where both are present: a modified
-        // line then shows as one row with its before and after alongside,
-        // which is the shape people read a side-by-side diff for.
-        let paired = dels.len().min(adds.len());
-        for k in 0..paired {
-            rows.push(Row::Changed {
-                left: Line { no: head + dels[k] + 1, text: mid_a[dels[k]].clone() },
-                right: Line { no: head + adds[k] + 1, text: mid_b[adds[k]].clone() },
-            });
-            *changed += 1;
-        }
-        for &k in &dels[paired..] {
-            rows.push(Row::Removed {
-                left: Line { no: head + k + 1, text: mid_a[k].clone() },
-            });
-            *removed += 1;
-        }
-        for &k in &adds[paired..] {
-            rows.push(Row::Added {
-                right: Line { no: head + k + 1, text: mid_b[k].clone() },
-            });
-            *added += 1;
-        }
-    };
-
     for &(ma, mb) in &pairs {
         let dels: Vec<usize> = (ia..ma).collect();
         let adds: Vec<usize> = (ib..mb).collect();
-        emit(&mut rows, &mut added, &mut removed, &mut changed, &dels, &adds);
+        emit_hunk(&mut rows, &mut tally, (mid_a, mid_b), head, &dels, &adds);
         rows.push(Row::Same {
             left: Line { no: head + ma + 1, text: mid_a[ma].clone() },
             right: Line { no: head + mb + 1, text: mid_b[mb].clone() },
@@ -261,7 +228,7 @@ pub fn diff_lines(a: &[String], b: &[String]) -> Diff {
     }
     let dels: Vec<usize> = (ia..mid_a.len()).collect();
     let adds: Vec<usize> = (ib..mid_b.len()).collect();
-    emit(&mut rows, &mut added, &mut removed, &mut changed, &dels, &adds);
+    emit_hunk(&mut rows, &mut tally, (mid_a, mid_b), head, &dels, &adds);
 
     for t in 0..tail {
         let i = a.len() - tail + t;
@@ -272,6 +239,7 @@ pub fn diff_lines(a: &[String], b: &[String]) -> Diff {
         });
     }
 
+    let Tally { added, removed, changed } = tally;
     Diff {
         identical: added == 0 && removed == 0 && changed == 0,
         rows,
@@ -281,6 +249,42 @@ pub fn diff_lines(a: &[String], b: &[String]) -> Diff {
         truncated: false,
         binary: false,
         too_large,
+    }
+}
+
+/// 比較で数えた、追加・削除・変更の行数である。
+#[derive(Default)]
+struct Tally {
+    added: usize,
+    removed: usize,
+    changed: usize,
+}
+
+/// 一致する行の間の差（`mid_a` の `dels` 行と `mid_b` の `adds` 行）を行に並べ、`tally` に数える。
+/// 削除と追加が両方ある場合は1行ずつ組にし、変更として前後を並べる。左右に並べる比較は、変更の前後を1行で読むためである。
+fn emit_hunk(
+    rows: &mut Vec<Row>,
+    tally: &mut Tally,
+    (mid_a, mid_b): (&[String], &[String]),
+    head: usize,
+    dels: &[usize],
+    adds: &[usize],
+) {
+    let paired = dels.len().min(adds.len());
+    for k in 0..paired {
+        rows.push(Row::Changed {
+            left: Line { no: head + dels[k] + 1, text: mid_a[dels[k]].clone() },
+            right: Line { no: head + adds[k] + 1, text: mid_b[adds[k]].clone() },
+        });
+        tally.changed += 1;
+    }
+    for &k in &dels[paired..] {
+        rows.push(Row::Removed { left: Line { no: head + k + 1, text: mid_a[k].clone() } });
+        tally.removed += 1;
+    }
+    for &k in &adds[paired..] {
+        rows.push(Row::Added { right: Line { no: head + k + 1, text: mid_b[k].clone() } });
+        tally.added += 1;
     }
 }
 

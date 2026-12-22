@@ -61,124 +61,11 @@ impl Session {
         // copied" while the server was never touched. Same shape as
         // the zip below, and the same silence.
         if matches!(req.method.as_str(), "copy" | "move") {
-            let other = if which == "left" { "right" } else { "left" };
-            let here_remote = self.pane_mut(&which)?.remote_view().is_some();
-            let there = {
-                let p = self.pane_mut(other)?;
-                (p.remote_view().map(|(_, path)| path.to_string()), p.cwd.clone())
-            };
-            let (there_remote, there_local) = there;
-            if here_remote || there_remote.is_some() {
-                let cut = req.method == "move";
-                let src_t = self.remotes.get(&which).cloned();
-                let dst_t = self.remotes.get(other).cloned();
-                let plan = match (here_remote, &there_remote) {
-                    // Local → server.
-                    (false, Some(dest)) => {
-                        let Some(target) = dst_t else {
-                            anyhow::bail!("そのペインはサーバに繋がっていません")
-                        };
-                        // Directories go too now — `plan_upload`
-                        // walks the tree and the job makes each
-                        // folder before the files in it. They used to
-                        // be filtered out here, because SFTP has no
-                        // recursive put and half a folder is worse
-                        // than none.
-                        jobs::Remote::Up {
-                            target,
-                            files: paths.clone(),
-                            dest: dest.clone(),
-                        }
-                    }
-                    // Server → local.
-                    (true, None) => {
-                        let Some(target) = src_t else {
-                            anyhow::bail!("このペインはサーバに繋がっていません")
-                        };
-                        jobs::Remote::Down {
-                            target,
-                            files: paths.iter().map(|p| p.display().to_string()).collect(),
-                            dest: there_local,
-                        }
-                    }
-                    // Server → server, relayed through here.
-                    (true, Some(dest)) => {
-                        let (Some(src), Some(dst)) = (src_t, dst_t) else {
-                            anyhow::bail!("どちらかのペインがサーバに繋がっていません")
-                        };
-                        // **The same server twice is a rename, not a
-                        // round trip.** Relaying a move between two
-                        // directories on one machine would pull every
-                        // byte down and push it back up to end where
-                        // the server could have put it instantly —
-                        // and would break the atomicity a rename has.
-                        let same = src.host == dst.host
-                            && src.port == dst.port
-                            && src.user == dst.user;
-                        if same && cut {
-                            let mut moved = 0usize;
-                            for p in &paths {
-                                let from = p.display().to_string();
-                                let name =
-                                    from.rsplit('/').next().unwrap_or(&from).to_string();
-                                cian_scp::rename(
-                                    &src,
-                                    &from,
-                                    &cian_scp::remote_join(dest, &name),
-                                )?;
-                                moved += 1;
-                            }
-                            return Ok(serde_json::json!({
-                                "renamed": moved, "remote": true,
-                            }));
-                        }
-                        jobs::Remote::Across {
-                            src,
-                            dst,
-                            files: paths.iter().map(|p| p.display().to_string()).collect(),
-                            dest: dest.clone(),
-                        }
-                    }
-                    (false, None) => unreachable!("neither side is remote"),
-                };
-                let count = paths.len();
-                let (op, queued) = self.jobs.start_remote(plan, cut, self.limit_bps, self.out.clone());
-                return Ok(serde_json::json!({
-                    "op": op, "count": count, "queued": queued, "remote": true,
-                }));
+            if let Some(reply) = self.copy_across_remote(&which, req.method == "move", &paths)? {
+                return Ok(reply);
             }
-        }
-        // **Is the other pane inside a zip?** `enter_archive` leaves
-        // `cwd` alone — an archive view is synthetic, and the pane
-        // still remembers the directory it walked in from. So the
-        // copy went to *that* directory, dropped the file beside the
-        // archive, and said "copied": right message, wrong place, no
-        // way to tell from the screen. The terminal build has asked
-        // "add to the zip?" since it could read one (actions.rs:92).
-        if matches!(req.method.as_str(), "copy" | "move") {
-            let into = {
-                let other = self.pane_mut(if which == "left" { "right" } else { "left" })?;
-                other.archive_view().map(|(a, sub)| (a.to_path_buf(), sub.to_string()))
-            };
-            if let Some((archive, sub)) = into {
-                if req.method == "move" {
-                    anyhow::bail!("zip へはコピー（追加）だけです。移動はできません");
-                }
-                if !zip_writable(&archive) {
-                    anyhow::bail!("これは書き換えられない形式です");
-                }
-                // The window asks before this call, the way it asks
-                // before every other write; the engine answers with
-                // what it would do so the sheet can name it.
-                // What it *would* do, so the window can name it in
-                // the confirmation. Nothing is written until `zipadd`.
-                return Ok(serde_json::json!({
-                    "zipadd": {
-                        "archive": archive.display().to_string(),
-                        "sub": sub,
-                        "count": paths.len(),
-                    }
-                }));
+            if let Some(reply) = self.copy_into_archive(&which, req.method == "move", paths.len())? {
+                return Ok(reply);
             }
         }
         let (kind, dest) = match req.method.as_str() {
@@ -205,6 +92,118 @@ impl Session {
             self.undo.clone(), self.redo.clone(),
         );
         Ok(serde_json::json!({ "op": op, "count": count, "queued": queued }))
+    }
+
+    /// コピーと移動で、片方のペインがサーバの場合に、転送の仕事を始めて返事を返す。
+    /// 両方がローカルの場合は None を返す。サーバのペインの `cwd` はローカルのフォルダのままで、普通のコピーではサーバに届かないためである。
+    fn copy_across_remote(
+        &mut self,
+        which: &str,
+        cut: bool,
+        paths: &[std::path::PathBuf],
+    ) -> anyhow::Result<Option<serde_json::Value>> {
+        let other = if which == "left" { "right" } else { "left" };
+        let here_remote = self.pane_mut(which)?.remote_view().is_some();
+        let there = {
+            let p = self.pane_mut(other)?;
+            (p.remote_view().map(|(_, path)| path.to_string()), p.cwd.clone())
+        };
+        let (there_remote, there_local) = there;
+        if here_remote || there_remote.is_some() {
+            let src_t = self.remotes.get(which).cloned();
+            let dst_t = self.remotes.get(other).cloned();
+            let plan = match (here_remote, &there_remote) {
+                // Local → server.
+                (false, Some(dest)) => {
+                    let Some(target) = dst_t else {
+                        anyhow::bail!("そのペインはサーバに繋がっていません")
+                    };
+                    // フォルダも送る。`plan_upload` が階層を辿り、転送の仕事がファイルより先にフォルダを作る。
+                    jobs::Remote::Up {
+                        target,
+                        files: paths.to_vec(),
+                        dest: dest.clone(),
+                    }
+                }
+                // Server → local.
+                (true, None) => {
+                    let Some(target) = src_t else {
+                        anyhow::bail!("このペインはサーバに繋がっていません")
+                    };
+                    jobs::Remote::Down {
+                        target,
+                        files: paths.iter().map(|p| p.display().to_string()).collect(),
+                        dest: there_local,
+                    }
+                }
+                // Server → server, relayed through here.
+                (true, Some(dest)) => {
+                    let (Some(src), Some(dst)) = (src_t, dst_t) else {
+                        anyhow::bail!("どちらかのペインがサーバに繋がっていません")
+                    };
+                    // 同じサーバの中の移動は、名前の変更で行う。手元を経由すると全部のバイトを往復させ、名前の変更の一度に終わる性質も失うためである。
+                    let same = src.host == dst.host
+                        && src.port == dst.port
+                        && src.user == dst.user;
+                    if same && cut {
+                        let mut moved = 0usize;
+                        for p in paths {
+                            let from = p.display().to_string();
+                            let name =
+                                from.rsplit('/').next().unwrap_or(&from).to_string();
+                            cian_scp::rename(
+                                &src,
+                                &from,
+                                &cian_scp::remote_join(dest, &name),
+                            )?;
+                            moved += 1;
+                        }
+                        return Ok(Some(serde_json::json!({
+                            "renamed": moved, "remote": true,
+                        })));
+                    }
+                    jobs::Remote::Across {
+                        src,
+                        dst,
+                        files: paths.iter().map(|p| p.display().to_string()).collect(),
+                        dest: dest.clone(),
+                    }
+                }
+                (false, None) => unreachable!("neither side is remote"),
+            };
+            let count = paths.len();
+            let (op, queued) = self.jobs.start_remote(plan, cut, self.limit_bps, self.out.clone());
+            return Ok(Some(serde_json::json!({
+                "op": op, "count": count, "queued": queued, "remote": true,
+            })));
+        }
+        Ok(None)
+    }
+
+    /// コピーで、もう一方のペインが zip の中を表示している場合に、zip へ追加する件数を返す。
+    /// 書き込むのは画面が確かめた後の `zipadd` である。zip の中でない場合は None を返す。
+    fn copy_into_archive(&mut self, which: &str, cut: bool, count: usize) -> anyhow::Result<Option<serde_json::Value>> {
+        let into = {
+            let other = self.pane_mut(if which == "left" { "right" } else { "left" })?;
+            other.archive_view().map(|(a, sub)| (a.to_path_buf(), sub.to_string()))
+        };
+        if let Some((archive, sub)) = into {
+            if cut {
+                anyhow::bail!("zip へはコピー（追加）だけです。移動はできません");
+            }
+            if !zip_writable(&archive) {
+                anyhow::bail!("これは書き換えられない形式です");
+            }
+            // `copy` は書き込まず、確認のダイアログに出す内容だけを返す。書き込むのは `zipadd` である。
+            return Ok(Some(serde_json::json!({
+                "zipadd": {
+                    "archive": archive.display().to_string(),
+                    "sub": sub,
+                    "count": count,
+                }
+            })));
+        }
+        Ok(None)
     }
 
     // Hold the selection for a later paste, and drop it somewhere
@@ -967,68 +966,8 @@ impl Session {
             // undoing a copy deletes what it made, redoing it copies
             // again. The others are their own inverse and do not care
             // which stack they came off.
-            Undo::Copied { srcs, dest, .. } if !undoing => {
-                // Worked out **before** the copy: afterwards every
-                // destination exists and `copy_creates` — which
-                // answers "what is not there yet" — comes back empty,
-                // leaving the `u` that follows with nothing to take.
-                let made = cian_core::ops::copy_creates(srcs, dest);
-                for src in srcs {
-                    // Skip, not overwrite: undo took only what this
-                    // copy created, so anything wearing one of those
-                    // names now belongs to somebody else.
-                    cian_core::ops::copy_one(
-                        src,
-                        dest,
-                        cian_core::ops::Conflict::Skip,
-                    )?;
-                }
-                self.undo.amend_top(|top| {
-                    if let Undo::Copied { paths, .. } = top {
-                        *paths = made;
-                    }
-                });
-            }
-            Undo::Copied { srcs, dest, paths } => {
-                // Only what is still there. The list was drawn up
-                // before the copy ran, so a file it never managed to
-                // write is on it — and `delete_many` would report a
-                // missing one as an error the person cannot act on.
-                let here: Vec<_> =
-                    paths.iter().filter(|p| p.exists()).cloned().collect();
-                // To the trash, which is the point: this is the one
-                // step that undoes by deleting, and it stays a step
-                // that can itself be walked back.
-                let r = cian_core::ops::delete_many(
-                    &here,
-                    cian_core::ops::DeleteMode::Trash,
-                );
-                if let Some(first) = r.errors.first().cloned() {
-                    // **Put back what could not be taken.** The step
-                    // came off the stack before it ran, so bailing
-                    // here would spend the only chance to undo this
-                    // copy on an attempt that did nothing — and the
-                    // commonest cause is a permission macOS is
-                    // withholding, which is exactly the case where
-                    // the person fixes it and presses the key again.
-                    // Only the survivors: re-listing a file already
-                    // in the trash would fail the retry every time.
-                    let left: Vec<_> =
-                        here.into_iter().filter(|p| p.exists()).collect();
-                    if !left.is_empty() {
-                        // And off the redo stack: half of it is still
-                        // on disk, so "do it again" no longer has one
-                        // meaning.
-                        self.redo.pop();
-                        self.undo.push(Undo::Copied {
-                            srcs: srcs.clone(),
-                            dest: dest.clone(),
-                            paths: left,
-                        });
-                    }
-                    anyhow::bail!("{first}");
-                }
-            }
+            Undo::Copied { srcs, dest, .. } if !undoing => self.redo_copy(srcs, dest)?,
+            Undo::Copied { srcs, dest, paths } => self.undo_copy(srcs, dest, paths)?,
         }
         self.left.now().reload()?;
         self.right.now().reload()?;
@@ -1037,5 +976,59 @@ impl Session {
             "left": PaneView::of(self.left.get()),
             "right": PaneView::of(self.right.get()),
         }))
+    }
+
+    /// コピーをやり直す。作ったものは、コピーの前に数えて取り消しの記録に入れる。
+    /// コピーの後では行き先がすべて在り、`copy_creates` が空を返すためである。
+    fn redo_copy(&mut self, srcs: &[std::path::PathBuf], dest: &std::path::Path) -> anyhow::Result<()> {
+        let made = cian_core::ops::copy_creates(srcs, dest);
+        for src in srcs {
+            // 上書きせずに飛ばす。取り消しが消したのはコピーが作ったものだけで、同じ名前の今のファイルは別のものであるためである。
+            cian_core::ops::copy_one(
+                src,
+                dest,
+                cian_core::ops::Conflict::Skip,
+            )?;
+        }
+        self.undo.amend_top(|top| {
+            if let Undo::Copied { paths, .. } = top {
+                *paths = made;
+            }
+        });
+        Ok(())
+    }
+
+    /// コピーを取り消す。コピーが作ったもののうち、まだ在るものをゴミ箱へ移す。
+    /// 移せなかったものが残る場合は、取り消しの記録に戻し、もう一度押せるようにする。
+    fn undo_copy(
+        &mut self,
+        srcs: &[std::path::PathBuf],
+        dest: &std::path::Path,
+        paths: &[std::path::PathBuf],
+    ) -> anyhow::Result<()> {
+        // 一覧はコピーの前に作ったため、書けなかったファイルも載っている。在るものだけを消し、利用者が対処できない失敗を出さない。
+        let here: Vec<_> =
+            paths.iter().filter(|p| p.exists()).cloned().collect();
+        // ゴミ箱へ移す。削除で取り消す唯一の操作であり、取り消し自体も戻せるようにするためである。
+        let r = cian_core::ops::delete_many(
+            &here,
+            cian_core::ops::DeleteMode::Trash,
+        );
+        if let Some(first) = r.errors.first().cloned() {
+            // 移せなかったファイルだけを取り消しの記録に戻す。権限で断られた場合に、利用者が権限を直してもう一度押下できるためである。
+            let left: Vec<_> =
+                here.into_iter().filter(|p| p.exists()).collect();
+            if !left.is_empty() {
+                // やり直しの記録からは外す。半分が残っており、やり直す内容が1つに決まらない。
+                self.redo.pop();
+                self.undo.push(Undo::Copied {
+                    srcs: srcs.to_vec(),
+                    dest: dest.to_path_buf(),
+                    paths: left,
+                });
+            }
+            anyhow::bail!("{first}");
+        }
+        Ok(())
     }
 }

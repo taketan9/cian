@@ -416,36 +416,6 @@ pub fn to_html(lines: &[String]) -> String {
     // it, and closing a nested list re-opens the question for its parent,
     // whose own item was never closed either.
     let mut li_open = false;
-    /// Close every open list. Anything that is not a list item ends all of
-    /// them — a paragraph after a list is not inside it.
-    fn close_all_lists(out: &mut String, open: &mut Vec<usize>, li: &mut bool) {
-        while !open.is_empty() {
-            if *li {
-                out.push_str("</li>\n");
-            }
-            out.push_str("</ul>\n");
-            open.pop();
-            *li = !open.is_empty();
-        }
-        *li = false;
-    }
-
-    fn close_lists_to(out: &mut String, open: &mut Vec<usize>, li: &mut bool, indent: usize) {
-        while open.last().is_some_and(|d| *d > indent) {
-            if *li {
-                out.push_str("</li>\n");
-            }
-            out.push_str("</ul>\n");
-            open.pop();
-            // The item this list was nested inside is still open.
-            *li = !open.is_empty();
-        }
-        if *li && !open.is_empty() {
-            out.push_str("</li>\n");
-            *li = false;
-        }
-    }
-
     while i < lines.len() {
         let raw = &lines[i];
         let t = raw.trim();
@@ -453,20 +423,7 @@ pub fn to_html(lines: &[String]) -> String {
         // A fence takes everything to its close, verbatim.
         if let Some(lang) = fence_lang(raw) {
             close_all_lists(&mut out, &mut open_lists, &mut li_open);
-            let mut body = String::new();
-            i += 1;
-            while i < lines.len() && fence_lang(&lines[i]).is_none() {
-                body.push_str(&esc(&lines[i]));
-                body.push('\n');
-                i += 1;
-            }
-            i += 1; // the closing fence
-            let class = if lang.is_empty() {
-                String::new()
-            } else {
-                format!(" class=\"language-{}\"", esc(&lang))
-            };
-            out.push_str(&format!("<pre><code{class}>{body}</code></pre>\n"));
+            i = fence_html(lines, i, &lang, &mut out);
             continue;
         }
 
@@ -501,28 +458,7 @@ pub fn to_html(lines: &[String]) -> String {
         // A table: a header row, a separator, then rows until they stop.
         if t.starts_with('|') && i + 1 < lines.len() && is_table_separator(&lines[i + 1]) {
             close_all_lists(&mut out, &mut open_lists, &mut li_open);
-            let head = split_cells(raw);
-            let aligns: Vec<Align> = split_cells(&lines[i + 1]).iter().map(|c| cell_align(c)).collect();
-            let at = |n: usize| match aligns.get(n).copied().unwrap_or_default() {
-                Align::Left => "",
-                Align::Center => " style=\"text-align:center\"",
-                Align::Right => " style=\"text-align:right\"",
-            };
-            out.push_str("<table>\n<thead><tr>");
-            for (n, c) in head.iter().enumerate() {
-                out.push_str(&format!("<th{}>{}</th>", at(n), inline_html(c)));
-            }
-            out.push_str("</tr></thead>\n<tbody>\n");
-            i += 2;
-            while i < lines.len() && lines[i].trim().starts_with('|') {
-                out.push_str("<tr>");
-                for (n, c) in split_cells(&lines[i]).iter().enumerate() {
-                    out.push_str(&format!("<td{}>{}</td>", at(n), inline_html(c)));
-                }
-                out.push_str("</tr>\n");
-                i += 1;
-            }
-            out.push_str("</tbody>\n</table>\n");
+            i = table_html(lines, i, &mut out);
             continue;
         }
 
@@ -544,32 +480,7 @@ pub fn to_html(lines: &[String]) -> String {
         }
 
         if let Some((_, text, indent)) = list_item(raw) {
-            if open_lists.last().is_some_and(|d| indent > *d) {
-                // Deeper: the parent's item stays open and this list goes in it.
-                open_lists.push(indent);
-                out.push_str("<ul>\n");
-            } else {
-                close_lists_to(&mut out, &mut open_lists, &mut li_open, indent);
-                if open_lists.is_empty() {
-                    open_lists.push(indent);
-                    out.push_str("<ul>\n");
-                }
-            }
-            match task_item(&text) {
-                // The line it came from travels with it. A checkbox you can
-                // see and not press is a checkbox that makes you go and find
-                // the line yourself — and `note::set_check` takes a line
-                // number, so this is the whole of what a window needs to
-                // make it work.
-                Some((done, rest)) => out.push_str(&format!(
-                    "<li class=\"task\"><span class=\"box\" data-line=\"{}\">{}</span>{}",
-                    i,
-                    if done { "☑" } else { "☐" },
-                    inline_html(&rest),
-                )),
-                None => out.push_str(&format!("<li>{}", inline_html(&text))),
-            }
-            li_open = true;
+            list_item_html(&mut out, &mut open_lists, &mut li_open, (&text, indent, i));
             i += 1;
             continue;
         }
@@ -578,30 +489,138 @@ pub fn to_html(lines: &[String]) -> String {
         // else. Joined with a space, because a hard-wrapped paragraph is one
         // paragraph and a window can wrap it itself.
         close_all_lists(&mut out, &mut open_lists, &mut li_open);
-        let mut para = Vec::new();
-        while i < lines.len() {
-            let p = &lines[i];
-            let pt = p.trim();
-            // **一行目は必ず取る。** 表にならない `| a | b |` や `\t|---|` は上の
-            // どの形にも当たらず、ここでも `|` で止まると i が進まず、
-            // エンジンごと止まってメモリを食い続けた
-            if !para.is_empty() && (pt.is_empty()
-                || heading(p).is_some()
-                || is_rule(p)
-                || fence_lang(p).is_some()
-                || list_item(p).is_some()
-                || pt.starts_with('|')
-                || pt.starts_with('>'))
-            {
-                break;
-            }
-            para.push(pt.to_string());
-            i += 1;
-        }
+        let (para, next) = paragraph(lines, i);
+        i = next;
         out.push_str(&format!("<p>{}</p>\n", inline_html(&para.join(" "))));
     }
     close_all_lists(&mut out, &mut open_lists, &mut li_open);
     out
+}
+
+/// 開いている箇条書きをすべて閉じる。箇条書きの後の段落は、箇条書きの中に入らないためである。
+fn close_all_lists(out: &mut String, open: &mut Vec<usize>, li: &mut bool) {
+    while !open.is_empty() {
+        if *li {
+            out.push_str("</li>\n");
+        }
+        out.push_str("</ul>\n");
+        open.pop();
+        *li = !open.is_empty();
+    }
+    *li = false;
+}
+
+fn close_lists_to(out: &mut String, open: &mut Vec<usize>, li: &mut bool, indent: usize) {
+    while open.last().is_some_and(|d| *d > indent) {
+        if *li {
+            out.push_str("</li>\n");
+        }
+        out.push_str("</ul>\n");
+        open.pop();
+        // The item this list was nested inside is still open.
+        *li = !open.is_empty();
+    }
+    if *li && !open.is_empty() {
+        out.push_str("</li>\n");
+        *li = false;
+    }
+}
+
+/// 箇条書きの1項目（本文 `text`・字下げ `indent`・元の行 `line`）を HTML にする。
+/// 項目は閉じずに残す。より深い箇条書きは、上の項目の中に入るためである。
+fn list_item_html(out: &mut String, open: &mut Vec<usize>, li_open: &mut bool, (text, indent, line): (&str, usize, usize)) {
+    if open.last().is_some_and(|d| indent > *d) {
+        // Deeper: the parent's item stays open and this list goes in it.
+        open.push(indent);
+        out.push_str("<ul>\n");
+    } else {
+        close_lists_to(out, open, li_open, indent);
+        if open.is_empty() {
+            open.push(indent);
+            out.push_str("<ul>\n");
+        }
+    }
+    match task_item(text) {
+        // チェックボックスに元の行の番号を持たせる。画面がチェックボックスを押下された行を書き換えるためである。
+        Some((done, rest)) => out.push_str(&format!(
+            "<li class=\"task\"><span class=\"box\" data-line=\"{}\">{}</span>{}",
+            line,
+            if done { "☑" } else { "☐" },
+            inline_html(&rest),
+        )),
+        None => out.push_str(&format!("<li>{}", inline_html(text))),
+    }
+    *li_open = true;
+}
+
+/// `lines[i]` のフェンスから閉じるフェンスまでを、そのままの文字のコードの枠にし、次の行の番号を返す。
+fn fence_html(lines: &[String], mut i: usize, lang: &str, out: &mut String) -> usize {
+    let mut body = String::new();
+    i += 1;
+    while i < lines.len() && fence_lang(&lines[i]).is_none() {
+        body.push_str(&esc(&lines[i]));
+        body.push('\n');
+        i += 1;
+    }
+    i += 1; // the closing fence
+    let class = if lang.is_empty() {
+        String::new()
+    } else {
+        format!(" class=\"language-{}\"", esc(lang))
+    };
+    out.push_str(&format!("<pre><code{class}>{body}</code></pre>\n"));
+    i
+}
+
+/// `lines[i]` から始まる表（見出しの行・区切りの行・続く行）を HTML にし、表の次の行の番号を返す。
+fn table_html(lines: &[String], mut i: usize, out: &mut String) -> usize {
+    let raw = &lines[i];
+    let head = split_cells(raw);
+    let aligns: Vec<Align> = split_cells(&lines[i + 1]).iter().map(|c| cell_align(c)).collect();
+    let at = |n: usize| match aligns.get(n).copied().unwrap_or_default() {
+        Align::Left => "",
+        Align::Center => " style=\"text-align:center\"",
+        Align::Right => " style=\"text-align:right\"",
+    };
+    out.push_str("<table>\n<thead><tr>");
+    for (n, c) in head.iter().enumerate() {
+        out.push_str(&format!("<th{}>{}</th>", at(n), inline_html(c)));
+    }
+    out.push_str("</tr></thead>\n<tbody>\n");
+    i += 2;
+    while i < lines.len() && lines[i].trim().starts_with('|') {
+        out.push_str("<tr>");
+        for (n, c) in split_cells(&lines[i]).iter().enumerate() {
+            out.push_str(&format!("<td{}>{}</td>", at(n), inline_html(c)));
+        }
+        out.push_str("</tr>\n");
+        i += 1;
+    }
+    out.push_str("</tbody>\n</table>\n");
+    i
+}
+
+/// `lines[i]` から始まる段落の行と、段落の次の行の番号を返す。
+/// 1行目は無条件に取る。表にならない `| a |` のように、どの形にも当たらない行で i が進まないと、変換が止まらないためである。
+fn paragraph(lines: &[String], mut i: usize) -> (Vec<String>, usize) {
+    let mut para = Vec::new();
+    while i < lines.len() {
+        let p = &lines[i];
+        let pt = p.trim();
+        if !para.is_empty() && (pt.is_empty()
+            || heading(p).is_some()
+            || is_rule(p)
+            || fence_lang(p).is_some()
+            || list_item(p).is_some()
+            || pt.starts_with('|')
+            || pt.starts_with('>'))
+        {
+            break;
+        }
+        para.push(pt.to_string());
+        i += 1;
+    }
+    (para, i)
 }
 
 /// Whether `[ ] x` / `[x] x` starts this bullet's text, and which.

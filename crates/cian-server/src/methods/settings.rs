@@ -404,29 +404,7 @@ impl Session {
         // half said "not yet" with no way to tell which was which
         // before pressing.
         if mac.is_script() {
-            let Some(src) = mac.script.clone() else {
-                anyhow::bail!("{want} に script がありません")
-            };
-            let dir = self.pane_mut(&which)?.cwd.clone();
-            let other = self.other_cwd(&which);
-            let marked = self.targets(&which).unwrap_or_default();
-            let cursor = self.selected(&which).ok().map(|(p, ..)| p);
-            let ctx = cian_lua::macro_script::Ctx { dir, other, marked, cursor };
-            let outcome = cian_lua::macro_script::run(&src, &want, ctx);
-            // Reloaded whatever happened: a macro that errored halfway
-            // has still moved whatever it moved before that, and file
-            // operations are not transactional.
-            if outcome.touched {
-                self.left.now().reload()?;
-                self.right.now().reload()?;
-            }
-            return Ok(serde_json::json!({
-                "script": true,
-                "messages": outcome.messages,
-                "error": outcome.error,
-                "left": PaneView::of(self.left.get()),
-                "right": PaneView::of(self.right.get()),
-            }));
+            return self.run_script_macro(&mac, &which);
         }
         let cwd = self.pane_mut(&which)?.cwd.clone();
         // The layout the macro actually asked for. `from` names an
@@ -457,26 +435,7 @@ impl Session {
             let cmd = step.cmd.clone();
             let steps = step.steps.clone();
             let handle = sh.handle();
-            std::thread::spawn(move || {
-                if let Some(cmd) = cmd {
-                    handle.write(cmd.as_bytes());
-                    handle.write(cian_core::shellwhere::ENTER);
-                }
-                for s in &steps {
-                    match s {
-                        cian_lua::macros::Step::Send(line) => {
-                            handle.write(line.as_bytes());
-                            handle.write(cian_core::shellwhere::ENTER);
-                        }
-                        cian_lua::macros::Step::Wait(secs) => {
-                            std::thread::sleep(std::time::Duration::from_secs_f64(*secs));
-                        }
-                        cian_lua::macros::Step::Expect { text, timeout } => {
-                            handle.wait_for(text, *timeout);
-                        }
-                    }
-                }
-            });
+            std::thread::spawn(move || play_steps(&handle, cmd, &steps));
             opened += 1;
         }
         let Some(root) = root else {
@@ -494,6 +453,32 @@ impl Session {
         reply["name"] = serde_json::json!(mac.name);
         reply["opened"] = serde_json::json!(opened);
         Ok(reply)
+    }
+
+    /// スクリプトのマクロ（Lua でファイルを動かすもの）をエンジンで実行し、表示した言葉と失敗を返す。
+    /// マクロがファイルを動かした場合は、途中で失敗してもペインを読み直す。失敗の前に動かしたファイルは戻らないためである。
+    fn run_script_macro(&mut self, mac: &cian_lua::macros::Macro, which: &str) -> anyhow::Result<serde_json::Value> {
+        let want = &mac.name;
+        let Some(src) = mac.script.clone() else {
+            anyhow::bail!("{want} に script がありません")
+        };
+        let dir = self.pane_mut(which)?.cwd.clone();
+        let other = self.other_cwd(which);
+        let marked = self.targets(which).unwrap_or_default();
+        let cursor = self.selected(which).ok().map(|(p, ..)| p);
+        let ctx = cian_lua::macro_script::Ctx { dir, other, marked, cursor };
+        let outcome = cian_lua::macro_script::run(&src, want, ctx);
+        if outcome.touched {
+            self.left.now().reload()?;
+            self.right.now().reload()?;
+        }
+        Ok(serde_json::json!({
+            "script": true,
+            "messages": outcome.messages,
+            "error": outcome.error,
+            "left": PaneView::of(self.left.get()),
+            "right": PaneView::of(self.right.get()),
+        }))
     }
 
     // ---- 設定画面 ----
@@ -1149,6 +1134,29 @@ impl Session {
                 "configured": true,
                 "current": ime.query_cmd().and_then(|q| run(&q).ok()),
             })),
+        }
+    }
+}
+
+/// レイアウトのマクロで開いた1つのシェルに、コマンドと続く手順（送る・待つ・文字を待つ）を順に送る。
+/// 別のスレッドで呼ぶ。プロンプトを待つ手順があり、エンジンを止めないためである。
+fn play_steps(handle: &shell::Handle, cmd: Option<String>, steps: &[cian_lua::macros::Step]) {
+    if let Some(cmd) = cmd {
+        handle.write(cmd.as_bytes());
+        handle.write(cian_core::shellwhere::ENTER);
+    }
+    for s in steps {
+        match s {
+            cian_lua::macros::Step::Send(line) => {
+                handle.write(line.as_bytes());
+                handle.write(cian_core::shellwhere::ENTER);
+            }
+            cian_lua::macros::Step::Wait(secs) => {
+                std::thread::sleep(std::time::Duration::from_secs_f64(*secs));
+            }
+            cian_lua::macros::Step::Expect { text, timeout } => {
+                handle.wait_for(text, *timeout);
+            }
         }
     }
 }

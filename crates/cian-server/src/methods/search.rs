@@ -118,15 +118,7 @@ impl Session {
         let stop = std::sync::atomic::AtomicBool::new(false);
         if ld {
             let d = cian_core::dirdiff::compare(&lp, &rp, &stop, &mut |_| {});
-            let rows: Vec<_> = d.entries.iter().take(5000).map(|e| serde_json::json!({
-                "rel": e.rel.display().to_string(),
-                "is_dir": e.is_dir,
-                "status": match e.status {
-                    cian_core::dirdiff::Status::OnlyLeft => "left",
-                    cian_core::dirdiff::Status::OnlyRight => "right",
-                    cian_core::dirdiff::Status::Differ => "differ",
-                },
-            })).collect();
+            let rows: Vec<_> = d.entries.iter().take(5000).map(dir_row_json).collect();
             return Ok(serde_json::json!({
                 "kind": "dirs",
                 "left": lp.display().to_string(),
@@ -140,16 +132,17 @@ impl Session {
         // Shift_JIS files read as UTF-8 differ on every line that
         // holds a Japanese character, which is a comparison that says
         // nothing about the files.
-        let d = match req.params["enc"].as_str() {
-            Some("utf8") => cian_core::diff::diff_files_with_encoding(
-                &lp, &rp, cian_core::viewer::TextEncoding::Utf8)?,
-            Some("sjis") => cian_core::diff::diff_files_with_encoding(
-                &lp, &rp, cian_core::viewer::TextEncoding::ShiftJis)?,
-            Some("utf16le") => cian_core::diff::diff_files_with_encoding(
-                &lp, &rp, cian_core::viewer::TextEncoding::Utf16Le)?,
-            Some("utf16be") => cian_core::diff::diff_files_with_encoding(
-                &lp, &rp, cian_core::viewer::TextEncoding::Utf16Be)?,
-            _ => cian_core::diff::diff_files(&lp, &rp)?,
+        use cian_core::viewer::TextEncoding as E;
+        let enc = match req.params["enc"].as_str() {
+            Some("utf8") => Some(E::Utf8),
+            Some("sjis") => Some(E::ShiftJis),
+            Some("utf16le") => Some(E::Utf16Le),
+            Some("utf16be") => Some(E::Utf16Be),
+            _ => None,
+        };
+        let d = match enc {
+            Some(enc) => cian_core::diff::diff_files_with_encoding(&lp, &rp, enc)?,
+            None => cian_core::diff::diff_files(&lp, &rp)?,
         };
         // Folded to three lines of context. The whole file is right
         // for a file being read and wrong for a difference being
@@ -164,25 +157,7 @@ impl Session {
         } else {
             d.rows.clone()
         };
-        let rows: Vec<_> = folded.iter().take(20_000).map(|r| match r {
-            cian_core::diff::Row::Same { left, right } => serde_json::json!({
-                "kind": "same", "ln": left.no, "rn": right.no,
-                "left": left.text, "right": right.text,
-            }),
-            cian_core::diff::Row::Changed { left, right } => serde_json::json!({
-                "kind": "changed", "ln": left.no, "rn": right.no,
-                "left": left.text, "right": right.text,
-            }),
-            cian_core::diff::Row::Removed { left } => serde_json::json!({
-                "kind": "removed", "ln": left.no, "left": left.text,
-            }),
-            cian_core::diff::Row::Added { right } => serde_json::json!({
-                "kind": "added", "rn": right.no, "right": right.text,
-            }),
-            cian_core::diff::Row::Skipped { lines } => serde_json::json!({
-                "kind": "skipped", "lines": lines,
-            }),
-        }).collect();
+        let rows: Vec<_> = folded.iter().take(20_000).map(diff_row_json).collect();
         Ok(serde_json::json!({
             "kind": "files",
             "left": ln, "right": rn,
@@ -242,4 +217,40 @@ impl Session {
                 .collect::<Vec<_>>(),
         }))
     }
+}
+
+/// ファイルの比較の1行を、画面に送る形にする。
+fn diff_row_json(r: &cian_core::diff::Row) -> serde_json::Value {
+    match r {
+        cian_core::diff::Row::Same { left, right } => serde_json::json!({
+            "kind": "same", "ln": left.no, "rn": right.no,
+            "left": left.text, "right": right.text,
+        }),
+        cian_core::diff::Row::Changed { left, right } => serde_json::json!({
+            "kind": "changed", "ln": left.no, "rn": right.no,
+            "left": left.text, "right": right.text,
+        }),
+        cian_core::diff::Row::Removed { left } => serde_json::json!({
+            "kind": "removed", "ln": left.no, "left": left.text,
+        }),
+        cian_core::diff::Row::Added { right } => serde_json::json!({
+            "kind": "added", "rn": right.no, "right": right.text,
+        }),
+        cian_core::diff::Row::Skipped { lines } => serde_json::json!({
+            "kind": "skipped", "lines": lines,
+        }),
+    }
+}
+
+/// フォルダの比較の1行（片方にだけ在る・中身が違う）を、画面に送る形にする。
+fn dir_row_json(e: &cian_core::dirdiff::Entry) -> serde_json::Value {
+    serde_json::json!({
+        "rel": e.rel.display().to_string(),
+        "is_dir": e.is_dir,
+        "status": match e.status {
+            cian_core::dirdiff::Status::OnlyLeft => "left",
+            cian_core::dirdiff::Status::OnlyRight => "right",
+            cian_core::dirdiff::Status::Differ => "differ",
+        },
+    })
 }

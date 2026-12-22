@@ -307,141 +307,163 @@ fn fill(cats: &mut [Category], from: usize, to: usize, cat: Category) {
     }
 }
 
+/// 言語ごとの、色を付ける語の種類（コメント・文字列・キーワード・型）である。
+const RUST: Spec = Spec {
+    line_comments: &["//"],
+    block: Some(("/*", "*/")),
+    strings: &['"'],
+    keywords: &[
+        "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else",
+        "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match",
+        "mod", "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct",
+        "super", "trait", "true", "type", "unsafe", "use", "where", "while",
+    ],
+    types: &[
+        "bool", "char", "str", "String", "u8", "u16", "u32", "u64", "u128", "usize", "i8",
+        "i16", "i32", "i64", "i128", "isize", "f32", "f64", "Vec", "Option", "Result", "Box",
+    ],
+    markup: false,
+};
+
+const PYTHON: Spec = Spec {
+    line_comments: &["#"],
+    block: None,
+    strings: &['"', '\''],
+    keywords: &[
+        "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del",
+        "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in",
+        "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while",
+        "with", "yield", "None", "True", "False", "self",
+    ],
+    types: &["int", "str", "float", "bool", "list", "dict", "set", "tuple", "bytes"],
+    markup: false,
+};
+
+const JAVASCRIPT: Spec = Spec {
+    line_comments: &["//"],
+    block: Some(("/*", "*/")),
+    strings: &['"', '\'', '`'],
+    keywords: &[
+        "async", "await", "break", "case", "catch", "class", "const", "continue", "debugger",
+        "default", "delete", "do", "else", "export", "extends", "false", "finally", "for",
+        "function", "if", "import", "in", "instanceof", "let", "new", "null", "of", "return",
+        "super", "switch", "this", "throw", "true", "try", "typeof", "undefined", "var",
+        "void", "while", "yield", "interface", "type", "enum", "implements", "readonly",
+        "public", "private", "protected",
+    ],
+    types: &["number", "string", "boolean", "any", "unknown", "never", "object", "Array"],
+    markup: false,
+};
+
+const JAVA: Spec = Spec {
+    line_comments: &["//"],
+    block: Some(("/*", "*/")),
+    strings: &['"'],
+    keywords: &[
+        "abstract", "assert", "break", "case", "catch", "class", "const", "continue",
+        "default", "do", "else", "enum", "extends", "final", "finally", "for", "goto", "if",
+        "implements", "import", "instanceof", "interface", "native", "new", "package",
+        "private", "protected", "public", "return", "static", "super", "switch",
+        "synchronized", "this", "throw", "throws", "transient", "try", "volatile", "while",
+        "true", "false", "null",
+    ],
+    types: &[
+        "boolean", "byte", "char", "double", "float", "int", "long", "short", "void",
+        "String", "Integer", "Object", "List", "Map",
+    ],
+    markup: false,
+};
+
+const SQL: Spec = Spec {
+    line_comments: &["--"],
+    block: Some(("/*", "*/")),
+    strings: &['\'', '"'],
+    keywords: &[
+        "select", "from", "where", "insert", "into", "values", "update", "set", "delete",
+        "create", "table", "drop", "alter", "add", "index", "view", "join", "inner", "left",
+        "right", "outer", "on", "group", "by", "order", "having", "limit", "and", "or",
+        "not", "null", "as", "distinct", "union", "all", "in", "like", "between", "is",
+        "primary", "key", "foreign", "references", "default", "constraint",
+    ],
+    types: &["int", "integer", "varchar", "char", "text", "date", "timestamp", "number", "boolean"],
+    markup: false,
+};
+
+const SHELL: Spec = Spec {
+    line_comments: &["#"],
+    block: None,
+    strings: &['"', '\''],
+    keywords: &[
+        "if", "then", "else", "elif", "fi", "for", "in", "do", "done", "while", "until",
+        "case", "esac", "function", "return", "break", "continue", "local", "export", "echo",
+        "read", "exit", "cd", "source",
+    ],
+    types: &[],
+    markup: false,
+};
+
+const LUA: Spec = Spec {
+    line_comments: &["--"],
+    block: Some(("--[[", "]]")),
+    strings: &['"', '\''],
+    keywords: &[
+        "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto",
+        "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until",
+        "while",
+    ],
+    types: &[],
+    markup: false,
+};
+
+const YAML: Spec = Spec {
+    line_comments: &["#"],
+    block: None,
+    strings: &['"', '\''],
+    keywords: &["true", "false", "null", "yes", "no", "on", "off"],
+    types: &[],
+    markup: false,
+};
+
+const JSON: Spec = Spec {
+    line_comments: &[],
+    block: None,
+    strings: &['"'],
+    keywords: &["true", "false", "null"],
+    types: &[],
+    markup: false,
+};
+
+const CSS: Spec = Spec {
+    line_comments: &[],
+    block: Some(("/*", "*/")),
+    strings: &['"', '\''],
+    keywords: &[],
+    types: &[],
+    markup: false,
+};
+
+const HTML: Spec = Spec {
+    line_comments: &[],
+    block: None, // handled by the markup lexer (`<!-- -->`)
+    strings: &['"', '\''],
+    keywords: &[],
+    types: &[],
+    markup: true,
+};
+
 fn spec(lang: Lang) -> Spec {
-    // Shared token classes; keyword/type sets are curated per language.
     match lang {
-        Lang::Rust => Spec {
-            line_comments: &["//"],
-            block: Some(("/*", "*/")),
-            strings: &['"'],
-            keywords: &[
-                "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else",
-                "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match",
-                "mod", "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct",
-                "super", "trait", "true", "type", "unsafe", "use", "where", "while",
-            ],
-            types: &[
-                "bool", "char", "str", "String", "u8", "u16", "u32", "u64", "u128", "usize", "i8",
-                "i16", "i32", "i64", "i128", "isize", "f32", "f64", "Vec", "Option", "Result", "Box",
-            ],
-            markup: false,
-        },
-        Lang::Python => Spec {
-            line_comments: &["#"],
-            block: None,
-            strings: &['"', '\''],
-            keywords: &[
-                "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del",
-                "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in",
-                "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while",
-                "with", "yield", "None", "True", "False", "self",
-            ],
-            types: &["int", "str", "float", "bool", "list", "dict", "set", "tuple", "bytes"],
-            markup: false,
-        },
-        Lang::JavaScript | Lang::TypeScript => Spec {
-            line_comments: &["//"],
-            block: Some(("/*", "*/")),
-            strings: &['"', '\'', '`'],
-            keywords: &[
-                "async", "await", "break", "case", "catch", "class", "const", "continue", "debugger",
-                "default", "delete", "do", "else", "export", "extends", "false", "finally", "for",
-                "function", "if", "import", "in", "instanceof", "let", "new", "null", "of", "return",
-                "super", "switch", "this", "throw", "true", "try", "typeof", "undefined", "var",
-                "void", "while", "yield", "interface", "type", "enum", "implements", "readonly",
-                "public", "private", "protected",
-            ],
-            types: &["number", "string", "boolean", "any", "unknown", "never", "object", "Array"],
-            markup: false,
-        },
-        Lang::Java => Spec {
-            line_comments: &["//"],
-            block: Some(("/*", "*/")),
-            strings: &['"'],
-            keywords: &[
-                "abstract", "assert", "break", "case", "catch", "class", "const", "continue",
-                "default", "do", "else", "enum", "extends", "final", "finally", "for", "goto", "if",
-                "implements", "import", "instanceof", "interface", "native", "new", "package",
-                "private", "protected", "public", "return", "static", "super", "switch",
-                "synchronized", "this", "throw", "throws", "transient", "try", "volatile", "while",
-                "true", "false", "null",
-            ],
-            types: &[
-                "boolean", "byte", "char", "double", "float", "int", "long", "short", "void",
-                "String", "Integer", "Object", "List", "Map",
-            ],
-            markup: false,
-        },
-        Lang::Sql => Spec {
-            line_comments: &["--"],
-            block: Some(("/*", "*/")),
-            strings: &['\'', '"'],
-            keywords: &[
-                "select", "from", "where", "insert", "into", "values", "update", "set", "delete",
-                "create", "table", "drop", "alter", "add", "index", "view", "join", "inner", "left",
-                "right", "outer", "on", "group", "by", "order", "having", "limit", "and", "or",
-                "not", "null", "as", "distinct", "union", "all", "in", "like", "between", "is",
-                "primary", "key", "foreign", "references", "default", "constraint",
-            ],
-            types: &["int", "integer", "varchar", "char", "text", "date", "timestamp", "number", "boolean"],
-            markup: false,
-        },
-        Lang::Shell => Spec {
-            line_comments: &["#"],
-            block: None,
-            strings: &['"', '\''],
-            keywords: &[
-                "if", "then", "else", "elif", "fi", "for", "in", "do", "done", "while", "until",
-                "case", "esac", "function", "return", "break", "continue", "local", "export", "echo",
-                "read", "exit", "cd", "source",
-            ],
-            types: &[],
-            markup: false,
-        },
-        Lang::Lua => Spec {
-            line_comments: &["--"],
-            block: Some(("--[[", "]]")),
-            strings: &['"', '\''],
-            keywords: &[
-                "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto",
-                "if", "in", "local", "nil", "not", "or", "repeat", "return", "then", "true", "until",
-                "while",
-            ],
-            types: &[],
-            markup: false,
-        },
-        Lang::Yaml => Spec {
-            line_comments: &["#"],
-            block: None,
-            strings: &['"', '\''],
-            keywords: &["true", "false", "null", "yes", "no", "on", "off"],
-            types: &[],
-            markup: false,
-        },
-        Lang::Json => Spec {
-            line_comments: &[],
-            block: None,
-            strings: &['"'],
-            keywords: &["true", "false", "null"],
-            types: &[],
-            markup: false,
-        },
-        Lang::Css => Spec {
-            line_comments: &[],
-            block: Some(("/*", "*/")),
-            strings: &['"', '\''],
-            keywords: &[],
-            types: &[],
-            markup: false,
-        },
-        Lang::Html => Spec {
-            line_comments: &[],
-            block: None, // handled by the markup lexer (`<!-- -->`)
-            strings: &['"', '\''],
-            keywords: &[],
-            types: &[],
-            markup: true,
-        },
+        Lang::Rust => RUST,
+        Lang::Python => PYTHON,
+        Lang::JavaScript | Lang::TypeScript => JAVASCRIPT,
+        Lang::Java => JAVA,
+        Lang::Sql => SQL,
+        Lang::Shell => SHELL,
+        Lang::Lua => LUA,
+        Lang::Yaml => YAML,
+        Lang::Json => JSON,
+        Lang::Css => CSS,
+        Lang::Html => HTML,
     }
 }
 

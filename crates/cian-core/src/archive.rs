@@ -224,6 +224,51 @@ fn link_to(to: &Path, at: &Path) -> Result<(), String> {
     }
 }
 
+/// tar の中のシンボリックリンク（`symlink` が false なら固いリンク）を、展開先の `target` に作る。
+/// 行き先が展開先の外を指すリンクは作らない。後ろのメンバーがリンクを通って外へ書けるためである。
+fn make_link<R: Read>(
+    e: &tar::Entry<R>,
+    symlink: bool,
+    name: &str,
+    target: &Path,
+    dest: &Path,
+    report: &mut OpReport,
+) {
+    let to = e.link_name().ok().flatten().map(|l| l.to_path_buf());
+    let Some(to) = to else {
+        report.note_error(format!("{}: リンクの行き先が読めません", name));
+        return;
+    };
+    if to.is_absolute() || to.components().any(|c| c == std::path::Component::ParentDir) {
+        report.note_error(format!(
+            "{}: 展開しません（リンクの行き先 {} が展開先の外を指しています）",
+            name,
+            to.display()
+        ));
+        return;
+    }
+    if let Some(parent) = target.parent() {
+        if let Err(err) = fs::create_dir_all(parent) {
+            report.note_error(format!("{}: {}", name, err));
+            return;
+        }
+    }
+    // 同じ名前のものが先に在ると `symlink` は失敗する（tar は同じパスを
+    // 二度持てる）。作り直すほうが、通知なしに元のままより分かりやすい。
+    let _ = fs::remove_file(target);
+    let made = if symlink {
+        link_to(&to, target)
+    } else {
+        // 固いリンクの行き先は、同じ書庫の中で先に展開したファイルである。
+        fs::hard_link(dest.join(&to), target).map_err(|e| e.to_string())
+    };
+    match made {
+        Ok(()) => report.ok += 1,
+        // Windows では開発者モードか管理者でないと symlink を作れないため、作れなかったことを報告する。
+        Err(why) => report.note_error(format!("{}: リンクを作れません（{}）", name, why)),
+    }
+}
+
 fn extract_tar(
     archive: &Path,
     gz: bool,
@@ -302,41 +347,7 @@ fn extract_tar(
         // いるのと同じ線を、行き先にも引く。
         let kind = e.header().entry_type();
         if kind.is_symlink() || kind.is_hard_link() {
-            let to = e.link_name().ok().flatten().map(|l| l.to_path_buf());
-            let Some(to) = to else {
-                report.note_error(format!("{}: リンクの行き先が読めません", name));
-                continue;
-            };
-            if to.is_absolute() || to.components().any(|c| c == std::path::Component::ParentDir) {
-                report.note_error(format!(
-                    "{}: 展開しません（リンクの行き先 {} が展開先の外を指しています）",
-                    name,
-                    to.display()
-                ));
-                continue;
-            }
-            if let Some(parent) = target.parent() {
-                if let Err(err) = fs::create_dir_all(parent) {
-                    report.note_error(format!("{}: {}", name, err));
-                    continue;
-                }
-            }
-            // 同じ名前のものが先に在ると `symlink` は失敗する（tar は同じパスを
-            // 二度持てる）。作り直すほうが、通知なしに元のままより分かりやすい。
-            let _ = fs::remove_file(&target);
-            let made = if kind.is_symlink() {
-                link_to(&to, &target)
-            } else {
-                // 固いリンクの行き先は、同じ書庫の中の**すでに展開した**ものである。
-                fs::hard_link(dest.join(&to), &target).map_err(|e| e.to_string())
-            };
-            match made {
-                Ok(()) => report.ok += 1,
-                // **できなかったことを言う。** Windows の symlink は既定では
-                // 作れない（開発者モードか管理者が要る）ので、ここは実際に
-                // 通る経路である。空のファイルを置いて何も報告しないのがいちばん悪い。
-                Err(why) => report.note_error(format!("{}: リンクを作れません（{}）", name, why)),
-            }
+            make_link(&e, kind.is_symlink(), &name, &target, dest, &mut report);
             continue;
         }
         p.current = name.clone();
@@ -538,22 +549,7 @@ pub fn tar_modify(
     let mut report = OpReport::default();
     let gz = matches!(kind(archive), Some(Kind::TarGz));
 
-    // The additions, flattened the way `zip_modify` flattens them.
-    let mut jobs: Vec<(PathBuf, String)> = Vec::new();
-    for src in add_sources {
-        let base = match src.file_name().and_then(|n| n.to_str()) {
-            Some(n) => format!("{add_prefix}{n}"),
-            None => {
-                report.note_error(format!("{}: unusable name", src.display()));
-                continue;
-            }
-        };
-        if src.is_dir() {
-            collect_tree(src, &base, &mut jobs, &mut report);
-        } else {
-            jobs.push((src.clone(), base));
-        }
-    }
+    let (jobs, _) = gather_sources(add_sources, add_prefix, &mut report);
 
     let renamed: std::collections::HashMap<&str, &str> =
         rename_members.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
@@ -667,22 +663,7 @@ pub fn zip_modify(
         return report;
     }
 
-    // The additions, flattened (dirs recurse), members named under the prefix.
-    let mut jobs: Vec<(PathBuf, String)> = Vec::new();
-    for src in add_sources {
-        let base = match src.file_name().and_then(|n| n.to_str()) {
-            Some(n) => format!("{}{}", add_prefix, n),
-            None => {
-                report.note_error(format!("{}: unusable name", src.display()));
-                continue;
-            }
-        };
-        if src.is_dir() {
-            collect_tree(src, &base, &mut jobs, &mut report);
-        } else {
-            jobs.push((src.clone(), base));
-        }
-    }
+    let (jobs, mut p) = gather_sources(add_sources, add_prefix, &mut report);
 
     let existing: std::collections::HashSet<String> = match list(archive) {
         Ok(m) => m.into_iter().map(|m| m.name).collect(),
@@ -700,85 +681,20 @@ pub fn zip_modify(
         let _ = fs::remove_file(tmp);
     };
 
-    let mut p = Progress {
-        files_total: jobs.len(),
-        bytes_total: jobs.iter().filter_map(|(pth, _)| fs::metadata(pth).ok().map(|m| m.len())).sum(),
-        ..Default::default()
-    };
-
     let mut zip = if append_only {
         // Fast path: copy, then append to the copy. The original is untouched
         // until the final rename, so cancelling can simply delete the temp.
-        if let Err(e) = fs::copy(archive, &tmp) {
-            report.note_error(format!("{}: {}", archive.display(), e));
-            return report;
-        }
-        let f = match fs::OpenOptions::new().read(true).write(true).open(&tmp) {
-            Ok(f) => f,
-            Err(e) => return { fail(&mut report, &tmp, e.to_string()); report },
-        };
-        match zip::ZipWriter::new_append(f) {
+        match zip_append_copy(archive, &tmp) {
             Ok(z) => z,
-            Err(e) => return { fail(&mut report, &tmp, e.to_string()); report },
+            Err(e) => return { fail(&mut report, &tmp, e); report },
         }
     } else {
         // General path: raw-copy the kept members into a fresh zip — the
         // stored bytes move as-is, so nothing is recompressed.
-        let src_f = match fs::File::open(archive) {
-            Ok(f) => f,
-            Err(e) => {
-                report.note_error(format!("{}: {}", archive.display(), e));
-                return report;
-            }
-        };
-        let mut src = match zip::ZipArchive::new(src_f) {
-            Ok(z) => z,
-            Err(e) => {
-                report.note_error(format!("{}: {}", archive.display(), e));
-                return report;
-            }
-        };
-        let out = match fs::File::create(&tmp) {
-            Ok(f) => f,
-            Err(e) => {
-                report.note_error(e.to_string());
-                return report;
-            }
-        };
-        let mut zip = zip::ZipWriter::new(out);
-        let dropped: std::collections::HashSet<&str> =
-            drop_members.iter().map(|s| s.as_str()).collect();
-        let added: std::collections::HashSet<&str> =
-            jobs.iter().map(|(_, n)| n.as_str()).collect();
-        for i in 0..src.len() {
-            if ctl.cancel.load(Ordering::Relaxed) {
-                drop(zip);
-                let _ = fs::remove_file(&tmp);
-                return report;
-            }
-            let entry = match src.by_index_raw(i) {
-                Ok(e) => e,
-                Err(e) => {
-                    report.note_error(format!("entry {}: {}", i, e));
-                    continue;
-                }
-            };
-            let name = member_name(entry.name(), entry.name_raw());
-            // Dropped, or about to be replaced by an addition of the same name.
-            if dropped.contains(name.as_str()) || added.contains(name.as_str()) {
-                continue;
-            }
-            let renamed = rename_members.iter().find(|(from, _)| *from == name);
-            let res = match renamed {
-                Some((_, to)) => zip.raw_copy_file_rename(entry, to.as_str()),
-                None => zip.raw_copy_file(entry),
-            };
-            if let Err(e) = res {
-                fail(&mut report, &tmp, format!("{}: {}", name, e));
-                return report;
-            }
+        match zip_copy_kept(archive, &tmp, drop_members, rename_members, &jobs, ctl, &mut report) {
+            Some(z) => z,
+            None => return report,
         }
-        zip
     };
 
     // Append the additions (both paths end here).
@@ -826,13 +742,92 @@ pub fn zip_modify(
     report
 }
 
-/// 書庫を作る元のファイルとフォルダを、メンバーの一覧に平らにし、進捗の合計を数える。
+/// `zip_modify` の速い経路で、元の zip を `tmp` にコピーし、コピーの末尾へ追加できる形で開く。
+fn zip_append_copy(archive: &Path, tmp: &Path) -> Result<zip::ZipWriter<fs::File>, String> {
+    fs::copy(archive, tmp).map_err(|e| format!("{}: {}", archive.display(), e))?;
+    let f = fs::OpenOptions::new().read(true).write(true).open(tmp).map_err(|e| e.to_string())?;
+    zip::ZipWriter::new_append(f).map_err(|e| e.to_string())
+}
+
+/// `zip_modify` の一般の経路で、残すメンバーを圧縮し直さずに新しい zip（`tmp`）へ書き込む。
+/// 消すメンバーと、追加で置き換えるメンバーは飛ばし、名前を変えるメンバーは新しい名前で書く。失敗か取り消しの場合は `tmp` を消して None を返す。
+fn zip_copy_kept(
+    archive: &Path,
+    tmp: &Path,
+    drop_members: &[String],
+    rename_members: &[(String, String)],
+    jobs: &[(PathBuf, String)],
+    ctl: &mut Ctl,
+    report: &mut OpReport,
+) -> Option<zip::ZipWriter<fs::File>> {
+    let fail = |report: &mut OpReport, tmp: &Path, msg: String| {
+        report.note_error(msg);
+        let _ = fs::remove_file(tmp);
+    };
+    let src_f = match fs::File::open(archive) {
+        Ok(f) => f,
+        Err(e) => {
+            report.note_error(format!("{}: {}", archive.display(), e));
+            return None;
+        }
+    };
+    let mut src = match zip::ZipArchive::new(src_f) {
+        Ok(z) => z,
+        Err(e) => {
+            report.note_error(format!("{}: {}", archive.display(), e));
+            return None;
+        }
+    };
+    let out = match fs::File::create(tmp) {
+        Ok(f) => f,
+        Err(e) => {
+            report.note_error(e.to_string());
+            return None;
+        }
+    };
+    let mut zip = zip::ZipWriter::new(out);
+    let dropped: std::collections::HashSet<&str> =
+        drop_members.iter().map(|s| s.as_str()).collect();
+    let added: std::collections::HashSet<&str> =
+        jobs.iter().map(|(_, n)| n.as_str()).collect();
+    for i in 0..src.len() {
+        if ctl.cancel.load(Ordering::Relaxed) {
+            drop(zip);
+            let _ = fs::remove_file(tmp);
+            return None;
+        }
+        let entry = match src.by_index_raw(i) {
+            Ok(e) => e,
+            Err(e) => {
+                report.note_error(format!("entry {}: {}", i, e));
+                continue;
+            }
+        };
+        let name = member_name(entry.name(), entry.name_raw());
+        // Dropped, or about to be replaced by an addition of the same name.
+        if dropped.contains(name.as_str()) || added.contains(name.as_str()) {
+            continue;
+        }
+        let renamed = rename_members.iter().find(|(from, _)| *from == name);
+        let res = match renamed {
+            Some((_, to)) => zip.raw_copy_file_rename(entry, to.as_str()),
+            None => zip.raw_copy_file(entry),
+        };
+        if let Err(e) = res {
+            fail(report, tmp, format!("{}: {}", name, e));
+            return None;
+        }
+    }
+    Some(zip)
+}
+
+/// 書庫に入れる元のファイルとフォルダを、`prefix` を頭に付けたメンバーの一覧に平らにし、進捗の合計を数える。
 /// ファイルを作る前に集めるのは、進捗に合計を出し、空の選択を先に見つけるためである。
-fn gather_sources(sources: &[PathBuf], report: &mut OpReport) -> (Vec<(PathBuf, String)>, Progress) {
+fn gather_sources(sources: &[PathBuf], prefix: &str, report: &mut OpReport) -> (Vec<(PathBuf, String)>, Progress) {
     let mut jobs: Vec<(PathBuf, String)> = Vec::new();
     for src in sources {
         let base = match src.file_name().and_then(|n| n.to_str()) {
-            Some(n) => n.to_string(),
+            Some(n) => format!("{prefix}{n}"),
             None => {
                 report.note_error(format!("{}: unusable name", src.display()));
                 continue;
@@ -906,7 +901,7 @@ pub fn create_zip(
     };
     let mut zip = zip::ZipWriter::new(f);
 
-    let (jobs, mut p) = gather_sources(sources, &mut report);
+    let (jobs, mut p) = gather_sources(sources, "", &mut report);
 
     let base_opts: zip::write::FileOptions<()> =
         zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
@@ -957,7 +952,7 @@ pub fn create_tar(sources: &[PathBuf], dest: &Path, gz: bool, ctl: &mut Ctl) -> 
 
     let mut report = OpReport::default();
 
-    let (jobs, mut p) = gather_sources(sources, &mut report);
+    let (jobs, mut p) = gather_sources(sources, "", &mut report);
 
     let f = match fs::File::create(dest) {
         Ok(f) => f,
