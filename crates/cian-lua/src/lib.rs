@@ -793,496 +793,448 @@ fn parse_users(t: Option<Table>) -> mlua::Result<Vec<SshUser>> {
 
 fn install_api(lua: &Lua, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
     let cian = lua.create_table()?;
+    api_set_theme(lua, &cian, builder)?;
+    api_set_keymap(lua, &cian, builder)?;
+    api_sharepoint(lua, &cian, builder)?;
+    api_set_option(lua, &cian, builder)?;
+    api_ssh(lua, &cian, builder)?;
+    api_ai(lua, &cian, builder)?;
+    api_ime(lua, &cian, builder)?;
+    api_font(lua, &cian, builder)?;
+    api_ai_context(lua, &cian, builder)?;
+    api_snippets(lua, &cian, builder)?;
+    api_on_open(lua, &cian, builder)?;
+    api_spawn(lua, &cian)?;
+    api_open(lua, &cian)?;
+    lua.globals().set("cian", cian)?;
+    Ok(())
+}
 
-    // cian.set_theme "solarized-light"   -- pick a preset, or
-    // cian.set_theme { preset = "solarized-light", accent = "#...", ... }
-    {
-        let b = builder.clone();
-        cian.set(
-            "set_theme",
-            lua.create_function(move |_, v: mlua::Value| {
-                let mut bm = b.borrow_mut();
-                // A bare string is shorthand for choosing a preset.
-                let t = match v {
-                    mlua::Value::String(s) => {
-                        bm.theme.preset = Some(s.to_str()?.to_string());
-                        return Ok(());
-                    }
-                    mlua::Value::Table(t) => t,
-                    other => {
-                        return Err(mlua::Error::runtime(format!(
-                            "set_theme expects a table or a preset name, got {}",
-                            other.type_name()
-                        )))
-                    }
+/// `cian.set_theme "名前"` で配色を選ぶ。
+/// 表（`{ preset =, accent =, … }`）を渡すと、色を1つずつ上書きする。
+fn api_set_theme(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
+    let b = builder.clone();
+    cian.set(
+        "set_theme",
+        lua.create_function(move |_, v: mlua::Value| {
+            let mut bm = b.borrow_mut();
+            // A bare string is shorthand for choosing a preset.
+            let t = match v {
+                mlua::Value::String(s) => {
+                    bm.theme.preset = Some(s.to_str()?.to_string());
+                    return Ok(());
+                }
+                mlua::Value::Table(t) => t,
+                other => {
+                    return Err(mlua::Error::runtime(format!(
+                        "set_theme expects a table or a preset name, got {}",
+                        other.type_name()
+                    )))
+                }
+            };
+            if let Some(v) = t.get::<Option<String>>("preset")? {
+                bm.theme.preset = Some(v);
+            }
+            if let Some(v) = t.get::<Option<String>>("accent")? {
+                bm.theme.accent = Some(v);
+            }
+            if let Some(v) = t.get::<Option<String>>("status_bg")? {
+                bm.theme.status_bg = Some(v);
+            }
+            if let Some(v) = t.get::<Option<String>>("selected_bg")? {
+                bm.theme.selected_bg = Some(v);
+            }
+            if let Some(v) = t.get::<Option<String>>("visual_bg")? {
+                bm.theme.visual_bg = Some(v);
+            }
+            if let Some(v) = t.get::<Option<String>>("mark_fg")? {
+                bm.theme.mark_fg = Some(v);
+            }
+            Ok(())
+        })?,
+    )?;
+    Ok(())
+}
+
+/// cian.set_keymap("x", "delete")
+fn api_set_keymap(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
+    let b = builder.clone();
+    cian.set(
+        "set_keymap",
+        lua.create_function(move |_, (key, action): (String, String)| {
+            let mut bm = b.borrow_mut();
+            // キーは1文字か、修飾キーを前に付けた形（"alt+g"）で受ける。cian-lua は書き間違いだけを検査し、キーへの変換は cian-tui が行う。
+            let spec = key.trim().to_string();
+            let last = spec.rsplit('+').next().unwrap_or("");
+            if last.chars().count() == 1 && !spec.ends_with('+') {
+                bm.keymaps.push((spec, action));
+            } else {
+                bm.errors.push(format!(
+                    "set_keymap: expected a key like \"x\" or \"alt+g\", got {:?}",
+                    key
+                ));
+            }
+            Ok(())
+        })?,
+    )?;
+    Ok(())
+}
+
+/// cian.sharepoint { { local = "/path", url = "https://…" }, … }
+fn api_sharepoint(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
+    let b = builder.clone();
+    cian.set(
+        "sharepoint",
+        lua.create_function(move |_, list: Table| {
+            let mut bm = b.borrow_mut();
+            for pair in list.sequence_values::<Table>() {
+                let Ok(t) = pair else {
+                    bm.errors.push("sharepoint: each entry must be a table".into());
+                    continue;
                 };
-                if let Some(v) = t.get::<Option<String>>("preset")? {
-                    bm.theme.preset = Some(v);
-                }
-                if let Some(v) = t.get::<Option<String>>("accent")? {
-                    bm.theme.accent = Some(v);
-                }
-                if let Some(v) = t.get::<Option<String>>("status_bg")? {
-                    bm.theme.status_bg = Some(v);
-                }
-                if let Some(v) = t.get::<Option<String>>("selected_bg")? {
-                    bm.theme.selected_bg = Some(v);
-                }
-                if let Some(v) = t.get::<Option<String>>("visual_bg")? {
-                    bm.theme.visual_bg = Some(v);
-                }
-                if let Some(v) = t.get::<Option<String>>("mark_fg")? {
-                    bm.theme.mark_fg = Some(v);
-                }
-                Ok(())
-            })?,
-        )?;
-    }
-
-    // cian.set_keymap("x", "delete")
-    {
-        let b = builder.clone();
-        cian.set(
-            "set_keymap",
-            lua.create_function(move |_, (key, action): (String, String)| {
-                let mut bm = b.borrow_mut();
-                // A bare character, or one with modifiers in front of it:
-                // "x", "alt+g", "ctrl+f", "shift+s". Validated here only far
-                // enough to catch a typo; cian-tui turns it into a real key.
-                let spec = key.trim().to_string();
-                let last = spec.rsplit('+').next().unwrap_or("");
-                if last.chars().count() == 1 && !spec.ends_with('+') {
-                    bm.keymaps.push((spec, action));
-                } else {
-                    bm.errors.push(format!(
-                        "set_keymap: expected a key like \"x\" or \"alt+g\", got {:?}",
-                        key
-                    ));
-                }
-                Ok(())
-            })?,
-        )?;
-    }
-
-    // cian.sharepoint { { local = "/path", url = "https://…" }, … }
-    {
-        let b = builder.clone();
-        cian.set(
-            "sharepoint",
-            lua.create_function(move |_, list: Table| {
-                let mut bm = b.borrow_mut();
-                for pair in list.sequence_values::<Table>() {
-                    let Ok(t) = pair else {
-                        bm.errors.push("sharepoint: each entry must be a table".into());
-                        continue;
-                    };
-                    let local: Option<String> = t.get("local").ok();
-                    let url: Option<String> = t.get("url").ok();
-                    match (local, url) {
-                        (Some(l), Some(u)) if !l.is_empty() && !u.is_empty() => {
-                            bm.sharepoint.push((l, u))
-                        }
-                        _ => bm.errors.push(
-                            "sharepoint: each entry needs local = \"…\" and url = \"…\"".into(),
-                        ),
+                let local: Option<String> = t.get("local").ok();
+                let url: Option<String> = t.get("url").ok();
+                match (local, url) {
+                    (Some(l), Some(u)) if !l.is_empty() && !u.is_empty() => {
+                        bm.sharepoint.push((l, u))
                     }
+                    _ => bm.errors.push(
+                        "sharepoint: each entry needs local = \"…\" and url = \"…\"".into(),
+                    ),
                 }
-                Ok(())
-            })?,
-        )?;
-    }
+            }
+            Ok(())
+        })?,
+    )?;
+    Ok(())
+}
 
-    {
-        let b = builder.clone();
-        cian.set(
-            "set_option",
-            lua.create_function(move |lua, (name, val): (String, Value)| {
-                let mut bm = b.borrow_mut();
-                match name.as_str() {
-                    "verify_transfers" => match bool::from_lua(val, lua) {
-                        Ok(v) => bm.options.verify_transfers = Some(v),
-                        Err(_) => bm
-                            .errors
-                            .push("set_option: verify_transfers expects a boolean".into()),
-                    },
-                    // Removed: `mask` was only ever displayed, never applied.
-                    // Name it explicitly so an old config gets told what to do
-                    // instead of a bare "unknown option".
-                    "mask" => bm.errors.push(
-                        "set_option: `mask` was removed — it never filtered anything. \
-                         Press `/` in the app to narrow the listing instead."
+/// `cian.set_option` の値 `val` を型 T として読み、読めた場合は `set` で設定に入れる。
+/// 読めない場合は「set_option: `name` expects `want`」を設定の失敗として記録する。
+fn opt<T: FromLua>(lua: &Lua, val: Value, bm: &mut Builder, name: &str, want: &str, set: impl FnOnce(&mut Options, T)) {
+    match T::from_lua(val, lua) {
+        Ok(v) => set(&mut bm.options, v),
+        Err(_) => bm.errors.push(format!("set_option: {name} expects {want}")),
+    }
+}
+
+/// `cian.set_option("preview_skip", …)` の値（拡張子1つか、拡張子の一覧）を、プレビューしない拡張子に足す。
+fn opt_preview_skip(val: &Value, bm: &mut Builder) {
+    match &val {
+        Value::String(one) => match one.to_str() {
+            Ok(v) => bm.options.preview_skip.push(v.trim().to_string()),
+            Err(_) => bm
+                .errors
+                .push("set_option: preview_skip expects text".into()),
+        },
+        Value::Table(t) => {
+            for item in t.clone().sequence_values::<String>() {
+                match item {
+                    Ok(v) => bm.options.preview_skip.push(v.trim().to_string()),
+                    Err(_) => bm.errors.push(
+                        "set_option: preview_skip expects a list of extensions"
                             .into(),
                     ),
-                    "shell" => match String::from_lua(val, lua) {
-                        Ok(v) => bm.options.shell = Some(v),
-                        Err(_) => {
-                            bm.errors.push("set_option: shell expects a string".into())
-                        }
-                    },
-                    "borders" => match String::from_lua(val, lua) {
-                        Ok(v) => bm.options.borders = Some(v),
-                        Err(_) => bm
-                            .errors
-                            .push("set_option: borders expects \"rounded\" or \"plain\"".into()),
-                    },
-                    "show_hidden" => match bool::from_lua(val, lua) {
-                        Ok(v) => bm.options.show_hidden = Some(v),
-                        Err(_) => bm
-                            .errors
-                            .push("set_option: show_hidden expects a boolean".into()),
-                    },
-                    "tab_width" => match usize::from_lua(val, lua) {
-                        Ok(v) => bm.options.tab_width = Some(v),
-                        Err(_) => bm
-                            .errors
-                            .push("set_option: tab_width expects a number".into()),
-                    },
-                    "nerd_fonts" => match bool::from_lua(val, lua) {
-                        Ok(v) => bm.options.nerd_fonts = Some(v),
-                        Err(_) => bm
-                            .errors
-                            .push("set_option: nerd_fonts expects a boolean".into()),
-                    },
-                    "home" => match String::from_lua(val, lua) {
-                        Ok(v) => bm.options.home = Some(v),
-                        Err(_) => {
-                            bm.errors.push("set_option: home expects a directory path".into())
-                        }
-                    },
-                    "editor" => match String::from_lua(val, lua) {
-                        Ok(v) => bm.options.editor = Some(v),
-                        Err(_) => {
-                            bm.errors.push("set_option: editor expects a command string".into())
-                        }
-                    },
-                    "key_hints" => match bool::from_lua(val, lua) {
-                        Ok(v) => bm.options.key_hints = Some(v),
-                        Err(_) => bm
-                            .errors
-                            .push("set_option: key_hints expects a boolean".into()),
-                    },
-                    // Not `editor`, which is above and means something else
-                    // entirely — the *external* one `E` shells out to.
-                    "edit_style" => match String::from_lua(val, lua) {
-                        Ok(v) if matches!(v.as_str(), "vim" | "notepad") => {
-                            bm.options.edit_style = Some(v)
-                        }
-                        Ok(v) => bm.errors.push(format!(
-                            "set_option: edit_style expects \"vim\" or \"notepad\" (got {v:?})"
-                        )),
-                        Err(_) => bm
-                            .errors
-                            .push("set_option: edit_style expects a string".into()),
-                    },
-                    "view" => match String::from_lua(val, lua) {
-                        Ok(v) if matches!(v.as_str(), "classic" | "details" | "icons") => {
-                            bm.options.view = Some(v)
-                        }
-                        Ok(v) => bm.errors.push(format!(
-                            "set_option: view expects \"classic\", \"details\" or \"icons\" (got {v:?})"
-                        )),
-                        Err(_) => bm
-                            .errors
-                            .push("set_option: view expects a string".into()),
-                    },
-                    "animation_ms" => match u64::from_lua(val, lua) {
-                        Ok(v) => bm.options.animation_ms = Some(v),
-                        Err(_) => bm
-                            .errors
-                            .push("set_option: animation_ms expects a number".into()),
-                    },
-                    "preview" => match bool::from_lua(val, lua) {
-                        Ok(v) => bm.options.preview = Some(v),
-                        Err(_) => bm
-                            .errors
-                            .push("set_option: preview expects a boolean".into()),
-                    },
-                    "preview_skip" => match &val {
-                        Value::String(one) => match one.to_str() {
-                            Ok(v) => bm.options.preview_skip.push(v.trim().to_string()),
-                            Err(_) => bm
-                                .errors
-                                .push("set_option: preview_skip expects text".into()),
-                        },
-                        Value::Table(t) => {
-                            for item in t.clone().sequence_values::<String>() {
-                                match item {
-                                    Ok(v) => bm.options.preview_skip.push(v.trim().to_string()),
-                                    Err(_) => bm.errors.push(
-                                        "set_option: preview_skip expects a list of extensions"
-                                            .into(),
-                                    ),
-                                }
-                            }
-                        }
-                        _ => bm.errors.push(
-                            "set_option: preview_skip expects an extension or a list of them"
-                                .into(),
-                        ),
-                    },
-                    "read_cloud_files" => match bool::from_lua(val, lua) {
-                        Ok(v) => bm.options.read_cloud_files = Some(v),
-                        Err(_) => bm
-                            .errors
-                            .push("set_option: read_cloud_files expects a boolean".into()),
-                    },
-                    "notify" => match bool::from_lua(val, lua) {
-                        Ok(v) => bm.options.notify = Some(v),
-                        Err(_) => bm
-                            .errors
-                            .push("set_option: notify expects a boolean".into()),
-                    },
-                    "notify_min_secs" => match u64::from_lua(val, lua) {
-                        Ok(v) => bm.options.notify_min_secs = Some(v),
-                        Err(_) => bm
-                            .errors
-                            .push("set_option: notify_min_secs expects a number".into()),
-                    },
-                    // A speed, written the way a speed is written: "2M",
-                    // "500k", "1.5MB/s". cian parses it; anything unreadable is
-                    // reported rather than silently ignored.
-                    "transfer_limit" | "speed_limit" => match String::from_lua(val, lua) {
-                        Ok(v) => bm.options.transfer_limit = Some(v),
-                        Err(_) => bm
-                            .errors
-                            .push("set_option: transfer_limit expects a string like \"2M\"".into()),
-                    },
-                    "lang" => match String::from_lua(val, lua) {
-                        Ok(v) if v == "ja" || v == "en" => bm.options.lang = Some(v),
-                        Ok(_) => bm
-                            .errors
-                            .push("set_option: lang expects \"ja\" or \"en\"".into()),
-                        Err(_) => {
-                            bm.errors.push("set_option: lang expects \"ja\" or \"en\"".into())
-                        }
-                    },
-                    "menu_lang" => match String::from_lua(val, lua) {
-                        Ok(v) if v == "ja" || v == "en" => bm.options.menu_lang = Some(v),
-                        Ok(_) => bm
-                            .errors
-                            .push("set_option: menu_lang expects \"ja\" or \"en\"".into()),
-                        Err(_) => {
-                            bm.errors.push("set_option: menu_lang expects \"ja\" or \"en\"".into())
-                        }
-                    },
-                    other => bm
-                        .errors
-                        .push(format!("set_option: unknown option {:?}", other)),
                 }
-                Ok(())
-            })?,
-        )?;
+            }
+        }
+        _ => bm.errors.push(
+            "set_option: preview_skip expects an extension or a list of them"
+                .into(),
+        ),
     }
+}
 
-    // cian.ssh { users = {...}, hosts = { { name=, host=, users= }, ... } }
-    {
-        let b = builder.clone();
-        cian.set(
-            "ssh",
-            lua.create_function(move |_, t: Table| {
-                let mut bm = b.borrow_mut();
-                // Fleet-wide default, overridable per host.
-                let default_users = parse_users(t.get::<Option<Table>>("users")?)?;
-                let hosts: Vec<Table> = match t.get::<Option<Vec<Table>>>("hosts")? {
+fn api_set_option(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
+    let b = builder.clone();
+    cian.set(
+        "set_option",
+        lua.create_function(move |lua, (name, val): (String, Value)| {
+            let mut bm = b.borrow_mut();
+            match name.as_str() {
+                "verify_transfers" => opt::<bool>(lua, val, &mut bm, "verify_transfers", "a boolean", |o, v| o.verify_transfers = Some(v)),
+                // `mask` は削除した設定である。古い設定ファイルに書き換え方を伝えるため、「不明な設定」とせずに名前を挙げたメッセージを出す。
+                "mask" => bm.errors.push(
+                    "set_option: `mask` was removed — it never filtered anything. \
+                     Press `/` in the app to narrow the listing instead."
+                        .into(),
+                ),
+                "shell" => opt::<String>(lua, val, &mut bm, "shell", "a string", |o, v| o.shell = Some(v)),
+                "borders" => opt::<String>(lua, val, &mut bm, "borders", "\"rounded\" or \"plain\"", |o, v| o.borders = Some(v)),
+                "show_hidden" => opt::<bool>(lua, val, &mut bm, "show_hidden", "a boolean", |o, v| o.show_hidden = Some(v)),
+                "tab_width" => opt::<usize>(lua, val, &mut bm, "tab_width", "a number", |o, v| o.tab_width = Some(v)),
+                "nerd_fonts" => opt::<bool>(lua, val, &mut bm, "nerd_fonts", "a boolean", |o, v| o.nerd_fonts = Some(v)),
+                "home" => opt::<String>(lua, val, &mut bm, "home", "a directory path", |o, v| o.home = Some(v)),
+                "editor" => opt::<String>(lua, val, &mut bm, "editor", "a command string", |o, v| o.editor = Some(v)),
+                "key_hints" => opt::<bool>(lua, val, &mut bm, "key_hints", "a boolean", |o, v| o.key_hints = Some(v)),
+                // `edit_style` は内蔵エディタの操作の型である。外部エディタのコマンド（`editor`）とは別の設定である。
+                "edit_style" => match String::from_lua(val, lua) {
+                    Ok(v) if matches!(v.as_str(), "vim" | "notepad") => {
+                        bm.options.edit_style = Some(v)
+                    }
+                    Ok(v) => bm.errors.push(format!(
+                        "set_option: edit_style expects \"vim\" or \"notepad\" (got {v:?})"
+                    )),
+                    Err(_) => bm
+                        .errors
+                        .push("set_option: edit_style expects a string".into()),
+                },
+                "view" => match String::from_lua(val, lua) {
+                    Ok(v) if matches!(v.as_str(), "classic" | "details" | "icons") => {
+                        bm.options.view = Some(v)
+                    }
+                    Ok(v) => bm.errors.push(format!(
+                        "set_option: view expects \"classic\", \"details\" or \"icons\" (got {v:?})"
+                    )),
+                    Err(_) => bm
+                        .errors
+                        .push("set_option: view expects a string".into()),
+                },
+                "animation_ms" => opt::<u64>(lua, val, &mut bm, "animation_ms", "a number", |o, v| o.animation_ms = Some(v)),
+                "preview" => opt::<bool>(lua, val, &mut bm, "preview", "a boolean", |o, v| o.preview = Some(v)),
+                "preview_skip" => opt_preview_skip(&val, &mut bm),
+                "read_cloud_files" => opt::<bool>(lua, val, &mut bm, "read_cloud_files", "a boolean", |o, v| o.read_cloud_files = Some(v)),
+                "notify" => opt::<bool>(lua, val, &mut bm, "notify", "a boolean", |o, v| o.notify = Some(v)),
+                "notify_min_secs" => opt::<u64>(lua, val, &mut bm, "notify_min_secs", "a number", |o, v| o.notify_min_secs = Some(v)),
+                // 転送の速度の上限を "2M" "500k" "1.5MB/s" の形で受ける。読めない値は無視せず、cian が失敗として報告する。
+                "transfer_limit" | "speed_limit" => opt::<String>(lua, val, &mut bm, "transfer_limit", "a string like \"2M\"", |o, v| o.transfer_limit = Some(v)),
+                "lang" => match String::from_lua(val, lua) {
+                    Ok(v) if v == "ja" || v == "en" => bm.options.lang = Some(v),
+                    Ok(_) => bm
+                        .errors
+                        .push("set_option: lang expects \"ja\" or \"en\"".into()),
+                    Err(_) => {
+                        bm.errors.push("set_option: lang expects \"ja\" or \"en\"".into())
+                    }
+                },
+                "menu_lang" => match String::from_lua(val, lua) {
+                    Ok(v) if v == "ja" || v == "en" => bm.options.menu_lang = Some(v),
+                    Ok(_) => bm
+                        .errors
+                        .push("set_option: menu_lang expects \"ja\" or \"en\"".into()),
+                    Err(_) => {
+                        bm.errors.push("set_option: menu_lang expects \"ja\" or \"en\"".into())
+                    }
+                },
+                other => bm
+                    .errors
+                    .push(format!("set_option: unknown option {:?}", other)),
+            }
+            Ok(())
+        })?,
+    )?;
+    Ok(())
+}
+
+/// cian.ssh { users = {...}, hosts = { { name=, host=, users= }, ... } }
+fn api_ssh(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
+    let b = builder.clone();
+    cian.set(
+        "ssh",
+        lua.create_function(move |_, t: Table| {
+            let mut bm = b.borrow_mut();
+            // Fleet-wide default, overridable per host.
+            let default_users = parse_users(t.get::<Option<Table>>("users")?)?;
+            let hosts: Vec<Table> = match t.get::<Option<Vec<Table>>>("hosts")? {
+                Some(v) => v,
+                None => {
+                    bm.errors.push("cian.ssh: expected a `hosts` list".into());
+                    return Ok(());
+                }
+            };
+            for h in hosts {
+                let host: String = match h.get::<Option<String>>("host")? {
                     Some(v) => v,
                     None => {
-                        bm.errors.push("cian.ssh: expected a `hosts` list".into());
-                        return Ok(());
-                    }
-                };
-                for h in hosts {
-                    let host: String = match h.get::<Option<String>>("host")? {
-                        Some(v) => v,
-                        None => {
-                            bm.errors.push("cian.ssh: a host entry is missing `host`".into());
-                            continue;
-                        }
-                    };
-                    // `name` is what the picker shows; default to the address.
-                    let name = h.get::<Option<String>>("name")?.unwrap_or_else(|| host.clone());
-                    let users = match h.get::<Option<Table>>("users")? {
-                        Some(t) => parse_users(Some(t))?,
-                        None => default_users.clone(),
-                    };
-                    if users.is_empty() {
-                        bm.errors.push(format!(
-                            "cian.ssh: host {:?} has no users (set `users` here or at the top level)",
-                            name
-                        ));
+                        bm.errors.push("cian.ssh: a host entry is missing `host`".into());
                         continue;
                     }
-                    let port = h.get::<Option<u16>>("port")?;
-                    let notes = h.get::<Option<String>>("notes")?.filter(|s| !s.trim().is_empty());
-                    bm.ssh_hosts.push(SshHost { name, host, users, port, notes });
+                };
+                // `name` is what the picker shows; default to the address.
+                let name = h.get::<Option<String>>("name")?.unwrap_or_else(|| host.clone());
+                let users = match h.get::<Option<Table>>("users")? {
+                    Some(t) => parse_users(Some(t))?,
+                    None => default_users.clone(),
+                };
+                if users.is_empty() {
+                    bm.errors.push(format!(
+                        "cian.ssh: host {:?} has no users (set `users` here or at the top level)",
+                        name
+                    ));
+                    continue;
                 }
-                Ok(())
-            })?,
-        )?;
-    }
+                let port = h.get::<Option<u16>>("port")?;
+                let notes = h.get::<Option<String>>("notes")?.filter(|s| !s.trim().is_empty());
+                bm.ssh_hosts.push(SshHost { name, host, users, port, notes });
+            }
+            Ok(())
+        })?,
+    )?;
+    Ok(())
+}
 
-    // cian.ai { endpoint=, model=, auth_mode=, python=, api_version=, api_key=, api_base_url= }
-    {
-        let b = builder.clone();
-        cian.set(
-            "ai",
-            lua.create_function(move |_, t: Table| {
-                let mut ai = AiOptions::default();
-                let get = |k: &str| -> Option<String> { t.get::<Option<String>>(k).ok().flatten() };
-                if let Some(v) = get("python") { ai.python = v; }
-                if let Some(v) = get("endpoint") { ai.endpoint = v; }
-                if let Some(v) = get("model") { ai.model = v; }
-                if let Some(v) = get("api_version") { ai.api_version = v; }
-                if let Some(v) = get("auth_mode") { ai.auth_mode = v; }
-                if let Some(v) = get("api_key") { ai.api_key = v; }
-                if let Some(v) = get("api_base_url") { ai.api_base_url = v; }
-                b.borrow_mut().ai = Some(ai);
-                Ok(())
-            })?,
-        )?;
-    }
+/// `cian.ai { … }` で AI の接続先を設定する。
+/// 項目は endpoint・model・auth_mode・python・api_version・api_key・api_base_url である。
+fn api_ai(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
+    let b = builder.clone();
+    cian.set(
+        "ai",
+        lua.create_function(move |_, t: Table| {
+            let mut ai = AiOptions::default();
+            let get = |k: &str| -> Option<String> { t.get::<Option<String>>(k).ok().flatten() };
+            if let Some(v) = get("python") { ai.python = v; }
+            if let Some(v) = get("endpoint") { ai.endpoint = v; }
+            if let Some(v) = get("model") { ai.model = v; }
+            if let Some(v) = get("api_version") { ai.api_version = v; }
+            if let Some(v) = get("auth_mode") { ai.auth_mode = v; }
+            if let Some(v) = get("api_key") { ai.api_key = v; }
+            if let Some(v) = get("api_base_url") { ai.api_base_url = v; }
+            b.borrow_mut().ai = Some(ai);
+            Ok(())
+        })?,
+    )?;
+    Ok(())
+}
 
-
-    // cian.ime{ off = "...", on = "..." }  — switch the system input method
-    // with cian's mode, so single-key commands work with Japanese input on.
-    {
-        let b = builder.clone();
-        cian.set(
-            "ime",
-            lua.create_function(move |_, t: Option<Table>| {
-                let mut c = ImeOptions { restore: true, ..Default::default() };
-                if let Some(t) = t {
-                    let s = |k: &str| -> Option<String> { t.get::<Option<String>>(k).ok().flatten() };
-                    c.helper = s("helper");
-                    c.query = s("query");
-                    c.set = s("set");
-                    c.off = s("off");
-                    if let Ok(Some(v)) = t.get::<Option<bool>>("restore") {
-                        c.restore = v;
-                    }
+/// `cian.ime { off =, on = }` で、cian のモードに合わせて入力方式を切り替える。日本語入力のままでも1文字のコマンドを打てるようにするためである。
+fn api_ime(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
+    let b = builder.clone();
+    cian.set(
+        "ime",
+        lua.create_function(move |_, t: Option<Table>| {
+            let mut c = ImeOptions { restore: true, ..Default::default() };
+            if let Some(t) = t {
+                let s = |k: &str| -> Option<String> { t.get::<Option<String>>(k).ok().flatten() };
+                c.helper = s("helper");
+                c.query = s("query");
+                c.set = s("set");
+                c.off = s("off");
+                if let Ok(Some(v)) = t.get::<Option<bool>>("restore") {
+                    c.restore = v;
                 }
-                b.borrow_mut().ime = Some(c);
-                Ok(())
-            })?,
-        )?;
-    }
+            }
+            b.borrow_mut().ime = Some(c);
+            Ok(())
+        })?,
+    )?;
+    Ok(())
+}
 
-    // cian.font{ face = "…" } / { set = "…{}…" } / { bigger = "…", smaller = "…" }
-    {
-        let b = builder.clone();
-        cian.set(
-            "font",
-            lua.create_function(move |_, t: Option<Table>| {
-                let mut c = FontOptions { start: 13, min: 6, max: 40, ..Default::default() };
-                if let Some(t) = t {
-                    let s = |k: &str| -> Option<String> { t.get::<Option<String>>(k).ok().flatten() };
-                    c.face = s("face").map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
-                    c.set = s("set");
-                    c.bigger = s("bigger");
-                    c.smaller = s("smaller");
-                    for (k, slot) in [("start", 0), ("min", 1), ("max", 2)] {
-                        if let Ok(Some(v)) = t.get::<Option<i64>>(k) {
-                            match slot {
-                                0 => c.start = v,
-                                1 => c.min = v,
-                                _ => c.max = v,
-                            }
+/// cian.font{ face = "…" } / { set = "…{}…" } / { bigger = "…", smaller = "…" }
+fn api_font(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
+    let b = builder.clone();
+    cian.set(
+        "font",
+        lua.create_function(move |_, t: Option<Table>| {
+            let mut c = FontOptions { start: 13, min: 6, max: 40, ..Default::default() };
+            if let Some(t) = t {
+                let s = |k: &str| -> Option<String> { t.get::<Option<String>>(k).ok().flatten() };
+                c.face = s("face").map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+                c.set = s("set");
+                c.bigger = s("bigger");
+                c.smaller = s("smaller");
+                for (k, slot) in [("start", 0), ("min", 1), ("max", 2)] {
+                    if let Ok(Some(v)) = t.get::<Option<i64>>(k) {
+                        match slot {
+                            0 => c.start = v,
+                            1 => c.min = v,
+                            _ => c.max = v,
                         }
                     }
                 }
-                b.borrow_mut().font = Some(c);
-                Ok(())
-            })?,
-        )?;
-    }
+            }
+            b.borrow_mut().font = Some(c);
+            Ok(())
+        })?,
+    )?;
+    Ok(())
+}
 
-    // cian.ai_context("fact")  or  cian.ai_context{ "fact one", "fact two" }
-    //
-    // Precondition facts the AI should assume — e.g. the OS the file panes
-    // browse, the deployment target, house conventions. Prepended to every AI
-    // prompt. Additive across calls.
-    {
-        let b = builder.clone();
-        cian.set(
-            "ai_context",
-            lua.create_function(move |_, v: Value| {
-                let mut bm = b.borrow_mut();
-                match v {
-                    Value::String(s) => {
-                        let f = s.to_str()?.trim().to_string();
+/// `cian.ai_context("事実")` で、AI が前提にする事実（ペインの OS・配置先・社内の決まり）を足す。AI へのプロンプトの先頭に付き、呼ぶたびに増える。
+fn api_ai_context(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
+    let b = builder.clone();
+    cian.set(
+        "ai_context",
+        lua.create_function(move |_, v: Value| {
+            let mut bm = b.borrow_mut();
+            match v {
+                Value::String(s) => {
+                    let f = s.to_str()?.trim().to_string();
+                    if !f.is_empty() {
+                        bm.ai_context.push(f);
+                    }
+                }
+                Value::Table(t) => {
+                    for item in t.sequence_values::<String>() {
+                        let f = item?.trim().to_string();
                         if !f.is_empty() {
                             bm.ai_context.push(f);
                         }
                     }
-                    Value::Table(t) => {
-                        for item in t.sequence_values::<String>() {
-                            let f = item?.trim().to_string();
-                            if !f.is_empty() {
-                                bm.ai_context.push(f);
-                            }
-                        }
-                    }
-                    other => {
-                        bm.errors.push(format!(
-                            "cian.ai_context: expected a string or a list of strings, got {}",
-                            other.type_name()
-                        ));
-                    }
                 }
-                Ok(())
-            })?,
-        )?;
-    }
+                other => {
+                    bm.errors.push(format!(
+                        "cian.ai_context: expected a string or a list of strings, got {}",
+                        other.type_name()
+                    ));
+                }
+            }
+            Ok(())
+        })?,
+    )?;
+    Ok(())
+}
 
-    // cian.snippets{ { name=, cmd=, enter=, confirm= }, ... }
-    //
-    // Command snippets sent to the active shell pane from the `:snip` picker.
-    // `enter` (default true) runs it immediately; `confirm` (default false)
-    // asks first. Additive across calls.
-    {
-        let b = builder.clone();
-        cian.set(
-            "snippets",
-            lua.create_function(move |_, t: Table| {
-                let mut bm = b.borrow_mut();
-                let entries: Vec<Table> = match t.sequence_values::<Table>().collect::<mlua::Result<_>>() {
-                    Ok(v) => v,
-                    Err(e) => {
-                        bm.errors.push(format!("cian.snippets: expected a list of tables ({})", e));
-                        return Ok(());
+/// `cian.snippets { { name=, cmd=, enter=, confirm= }, … }` で、`:snip` から送るコマンドを足す。
+/// `enter`（初期値 true）は即座に実行し、`confirm`（初期値 false）は実行の前に確認する。
+fn api_snippets(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
+    let b = builder.clone();
+    cian.set(
+        "snippets",
+        lua.create_function(move |_, t: Table| {
+            let mut bm = b.borrow_mut();
+            let entries: Vec<Table> = match t.sequence_values::<Table>().collect::<mlua::Result<_>>() {
+                Ok(v) => v,
+                Err(e) => {
+                    bm.errors.push(format!("cian.snippets: expected a list of tables ({})", e));
+                    return Ok(());
+                }
+            };
+            for s in entries {
+                let cmd = match s.get::<Option<String>>("cmd")? {
+                    Some(c) if !c.is_empty() => c,
+                    _ => {
+                        bm.errors.push("cian.snippets: an entry is missing `cmd`".into());
+                        continue;
                     }
                 };
-                for s in entries {
-                    let cmd = match s.get::<Option<String>>("cmd")? {
-                        Some(c) if !c.is_empty() => c,
-                        _ => {
-                            bm.errors.push("cian.snippets: an entry is missing `cmd`".into());
-                            continue;
-                        }
-                    };
-                    let name = s.get::<Option<String>>("name")?.unwrap_or_else(|| cmd.clone());
-                    let enter = s.get::<Option<bool>>("enter")?.unwrap_or(true);
-                    let confirm = s.get::<Option<bool>>("confirm")?.unwrap_or(false);
-                    bm.snippets.push(Snippet { name, cmd, enter, confirm });
-                }
-                Ok(())
-            })?,
-        )?;
-    }
+                let name = s.get::<Option<String>>("name")?.unwrap_or_else(|| cmd.clone());
+                let enter = s.get::<Option<bool>>("enter")?.unwrap_or(true);
+                let confirm = s.get::<Option<bool>>("confirm")?.unwrap_or(false);
+                bm.snippets.push(Snippet { name, cmd, enter, confirm });
+            }
+            Ok(())
+        })?,
+    )?;
+    Ok(())
+}
 
-    // cian.on_open("md", function(path) ... end)
-    {
-        let b = builder.clone();
-        cian.set(
-            "on_open",
-            lua.create_function(move |_, (ext, f): (String, Function)| {
-                let key = ext.trim_start_matches('.').to_lowercase();
-                b.borrow_mut().ext_open.insert(key, f);
-                Ok(())
-            })?,
-        )?;
-    }
+/// cian.on_open("md", function(path) ... end)
+fn api_on_open(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
+    let b = builder.clone();
+    cian.set(
+        "on_open",
+        lua.create_function(move |_, (ext, f): (String, Function)| {
+            let key = ext.trim_start_matches('.').to_lowercase();
+            b.borrow_mut().ext_open.insert(key, f);
+            Ok(())
+        })?,
+    )?;
+    Ok(())
+}
 
-    // cian.spawn({ "nvim", path }) — launch a detached process.
+/// `cian.spawn({ "nvim", path })` で、cian から切り離したプロセスを起動する。
+fn api_spawn(lua: &Lua, cian: &mlua::Table) -> mlua::Result<()> {
     cian.set(
         "spawn",
         lua.create_function(|_, args: Vec<String>| {
@@ -1299,8 +1251,11 @@ fn install_api(lua: &Lua, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
             Ok(())
         })?,
     )?;
+    Ok(())
+}
 
-    // cian.open(path) — hand a path/URL to the OS default opener.
+/// `cian.open(path)` で、パスか URL を OS の既定のアプリで開く。
+fn api_open(lua: &Lua, cian: &mlua::Table) -> mlua::Result<()> {
     cian.set(
         "open",
         lua.create_function(|_, target: String| {
@@ -1309,8 +1264,6 @@ fn install_api(lua: &Lua, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
             Ok(())
         })?,
     )?;
-
-    lua.globals().set("cian", cian)?;
     Ok(())
 }
 

@@ -17,7 +17,7 @@
 
 ## 何と何を比べているか
 
-* **送る側である。** `crates/cian-server/src/main.rs` の `"cfg": { … }`。ウィンドウ版が
+* **送る側である。** エンジンの `config_json`（`methods/settings.rs`）。ウィンドウ版が
   設定について知れることの全部で、ここに無いものはウィンドウ版には届かない
 * **読む側である。** 画面のソース（`gui/renderer.js` と `gui/renderer/`）の中の `c.<名前>`（`const c = s.cfg` の
   `c`）と、`cfg.<名前>`（menu の出し分けに使う保存先）
@@ -59,31 +59,31 @@ ENGINE_SIDE = {
     "editor": "外部エディタを起こすのはエンジン（`editexternal` → `cian_core::editor::resolve`）",
 }
 
-# 送る側の下限である。`"cfg": { … }` から名前が拾えなくなったら、検査ではなく
+# 送る側の下限である。`config_json` から名前が拾えなくなったら、検査ではなく
 # 読み取りが壊れている。
 FLOOR = 14
 
 
 def cfg_block() -> tuple[int, int]:
-    """`"cfg": { … }` の範囲。括弧の対応で切り出す。
+    """エンジンの `config_json` が作る `json!({ … })` の範囲を、括弧の対応で切り出す。
 
-    行数で切ると、間に1行入っただけで静かに減る。
+    行数で切ると、間に1行入っただけで件数が減っても検査が気づかない。
     """
     src = engine_text()
-    at = src.index('"cfg": {')
+    at = src.index("json!({", src.index("fn config_json(")) + len("json!(")
     depth = 0
-    for i in range(at + len('"cfg": '), len(src)):
+    for i in range(at, len(src)):
         if src[i] == "{":
             depth += 1
         elif src[i] == "}":
             depth -= 1
             if depth == 0:
                 return at, i
-    raise SystemExit(f"！ {ENGINE} の \"cfg\" の括弧が閉じていません")
+    raise SystemExit(f"！ {ENGINE} の config_json の括弧が閉じていません")
 
 
 def sends() -> list[str]:
-    """`"cfg": { … }` がウィンドウ版へ渡している設定の名前。"""
+    """`config_json` がウィンドウ版へ渡している設定の名前。"""
     src = engine_text()
     at, end = cfg_block()
     body = src[at:end]
@@ -106,10 +106,7 @@ def engine_uses() -> set[str]:
     読み忘れと同じ静けさで通ってしまう。
     """
     src = engine_text()
-    # **`"cfg"` の中は数えない。** そこは `"lang": cfg.options.lang` のように
-    # ウィンドウ版へ**渡している**だけで、エンジンが使っている証拠にはならない。
-    # 数えていた最初の版は、送っている名前なら何でも免除を通した（`lang` を
-    # でっちあげて確かめた）。
+    # `config_json` の中の名前は数えない。`config_json` はウィンドウ版へ値を渡すだけで、エンジンが使っている証拠にはならないためである。
     at, end = cfg_block()
     outside = src[:at] + src[end:]
     # 改行をまたぐ書き方も拾う（`cian_lua::load()\n    .options\n    .home`）。
@@ -135,7 +132,7 @@ def main() -> int:
     sent = sends()
     if len(sent) < FLOOR:
         print(f"！ 送る側から {len(sent)} 個しか拾えませんでした（下限 {FLOOR}）")
-        print(f"   {ENGINE} の \"cfg\" の書き方が変わっていませんか")
+        print("   エンジンの config_json の書き方が変わっていませんか")
         return 1
     seen = reads()
 

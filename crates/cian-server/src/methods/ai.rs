@@ -23,87 +23,7 @@ impl Session {
         }
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let (system, user) = match req.params["what"].as_str().unwrap_or("") {
-            "cmd" => {
-                let want = req.params["text"].as_str().unwrap_or("");
-                if want.trim().is_empty() {
-                    anyhow::bail!("やりたいことを書いてください");
-                }
-                // **Where is that shell, actually?** It starts as
-                // whatever cian launched and then somebody runs `ssh`,
-                // or `su`, or bash inside PowerShell — and the answer
-                // is *pasted at that prompt*, so writing PowerShell
-                // for a Linux server produces a line that cannot run
-                // in the one place it is going to end up.
-                //
-                // The terminal build has read the title, the `ssh`
-                // line in the scrollback and the prompt's shape since
-                // it had a shell panel; this build read none of them
-                // and sent `Platform: windows`. Both call
-                // `cian_core::shellwhere` now.
-                let (title, screen) = match self.shell_now() {
-                    Some(sh) => (sh.title(), sh.contents()),
-                    None => (None, None),
-                };
-                let started = self
-                    .shell_now()
-                    .map(|sh| sh.program.clone())
-                    .unwrap_or_else(cian_pty::default_shell);
-                let started = std::path::Path::new(&started)
-                    .file_name()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or(started.clone());
-                let hosts = cian_lua::load().ssh_hosts;
-                let target = cian_lua::describe_shell(&hosts, title.as_deref(), screen.as_deref(), &started);
-                // And what is in front of the person. "delete the old
-                // logs" is unanswerable without the names, and "zip
-                // these" means the marks.
-                let (cwd, remote, listing, marked) = {
-                    let pane = self.pane_mut(&which)?;
-                    let cwd = pane.cwd.display().to_string();
-                    // A remote pane is somebody else's disk, and a
-                    // command typed at the local prompt cannot touch
-                    // it. The prompt has a rule for this; it needs the
-                    // fact to apply it to.
-                    let remote = pane
-                        .remote_view()
-                        .map(|(host, path)| format!("{host}:{path}"));
-                    let listing: String = pane
-                        .entries
-                        .iter()
-                        .filter(|e| !e.is_parent)
-                        .take(80)
-                        .map(|e| {
-                            format!("{}{}\n", e.name, if e.is_dir { "/" } else { "" })
-                        })
-                        .collect();
-                    let marked: Vec<String> = pane
-                        .entries
-                        .iter()
-                        .filter(|e| !e.is_parent && pane.marks.contains(&e.path))
-                        .map(|e| e.name.clone())
-                        .collect();
-                    (cwd, remote, listing, marked)
-                };
-                let marks = if marked.is_empty() {
-                    String::new()
-                } else {
-                    format!(
-                        "\nMarked right now ({} of them) — \"these\", \"the selected ones\" means exactly this set:\n{}",
-                        marked.len(),
-                        marked.join("\n")
-                    )
-                };
-                let where_ = match &remote {
-                    Some(at) => format!(
-                        "Pane: a REMOTE listing over SFTP at {at}. The shell is NOT on that machine."
-                    ),
-                    None => format!("Pane: local, {cwd}"),
-                };
-                (
-                    cian_core::aiprompt::cmd(&target),
-                    format!("{where_}\n\nIn the pane:\n{listing}{marks}\nTask: {want}"),
-                )
-            }
+            "cmd" => self.ai_cmd_prompt(&which, req.params["text"].as_str().unwrap_or(""))?,
             "log" => {
                 let (path, name, is_dir) = self.selected(&which)?;
                 if is_dir {
@@ -126,66 +46,79 @@ impl Session {
             ),
             other => anyhow::bail!("知らない AI 依頼: {other}"),
         };
-        // The conversation so far, oldest first, as
-        // `[{ "user": true, "text": "…" }, …]`. Absent for every
-        // caller but a chat, which is every caller today — the window
-        // has no chat surface yet, and this is the half of it that
-        // does not depend on one. The terminal build hands the same
-        // list to `cian_ai::chat_with`; a conversation that only one
-        // front end remembers would be two programs again.
-        // Images pasted into the chat, as base64 PNG. Written to
-        // temp files because the helper wants paths — it reads them
-        // and base64s them back into the request itself, which is
-        // silly on this side of the pipe and exactly right on that
-        // one: the terminal build hands it paths too, and one helper
-        // taking two kinds of input would be the fork this project
-        // keeps having to undo.
-        let images: Vec<String> = req.params["images"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str())
-                    .filter_map(cian_core::chatlog::from_base64)
-                    .filter_map(|bytes| {
-                        let dir = std::env::temp_dir().join("cian-paste");
-                        std::fs::create_dir_all(&dir).ok()?;
-                        // Named off the clock, not an index: the list
-                        // is emptied on send, and an index would reuse
-                        // the name of a file the helper may still be
-                        // reading.
-                        let at = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .ok()?
-                            .as_nanos();
-                        let path = dir.join(format!("{at}.png"));
-                        std::fs::write(&path, bytes).ok()?;
-                        Some(path.to_string_lossy().into_owned())
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let prior: Vec<cian_ai::Turn> = req.params["prior"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|t| {
-                        Some(cian_ai::Turn {
-                            user: t["user"].as_bool()?,
-                            text: t["text"].as_str()?.to_string(),
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        // On a worker, and answered by an event.
-        //
-        // `chat` waits on a python subprocess talking to a server on
-        // somebody else's network. Run here it would hold the whole
-        // engine — every keystroke in the listing queued behind a
-        // question about a log file. The first attempt did exactly
-        // that and looked like a freeze.
+        // それまでの会話（古い順）と、貼り付けた画像である。端末版も同じ形で `cian_ai` に渡す。
+        let images = pasted_images(&req.params["images"]);
+        let prior = prior_turns(&req.params["prior"]);
+        // 別のスレッドで問い合わせ、答えは通知で返す。AI の応答を待つ間に、エンジンが他の要求を止めないためである。
         ai_in_background_with(self.out.clone(), cfg, system.to_string(), prior, user.to_string(), images, |answer| Ok(serde_json::json!({ "answer": answer })));
         Ok(serde_json::json!({ "asked": true }))
+    }
+
+    /// AI にコマンドを作らせる際の、指示（system）と依頼（user）を作る。
+    /// 依頼には、ペインの場所・一覧・印と、利用者が書いたやりたいこと `want` を入れる。
+    fn ai_cmd_prompt(&mut self, which: &str, want: &str) -> anyhow::Result<(String, String)> {
+        if want.trim().is_empty() {
+            anyhow::bail!("やりたいことを書いてください");
+        }
+        // シェルが今どこにあるか（ssh の先・su の後）を、題名と画面から読む。読んだ場所は、AI へのプロンプトに貼るためである。
+        let (title, screen) = match self.shell_now() {
+            Some(sh) => (sh.title(), sh.contents()),
+            None => (None, None),
+        };
+        let started = self
+            .shell_now()
+            .map(|sh| sh.program.clone())
+            .unwrap_or_else(cian_pty::default_shell);
+        let started = std::path::Path::new(&started)
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or(started.clone());
+        let hosts = cian_lua::load().ssh_hosts;
+        let target = cian_lua::describe_shell(&hosts, title.as_deref(), screen.as_deref(), &started);
+        // ペインの一覧と印も渡す。「古いログを消す」「選んだものを zip に」は、名前と印が無いと答えられないためである。
+        let (cwd, remote, listing, marked) = {
+            let pane = self.pane_mut(which)?;
+            let cwd = pane.cwd.display().to_string();
+            // サーバのペインは手元のシェルから触れないため、プロンプトの規則が使えるように、サーバのペインであることを渡す。
+            let remote = pane
+                .remote_view()
+                .map(|(host, path)| format!("{host}:{path}"));
+            let listing: String = pane
+                .entries
+                .iter()
+                .filter(|e| !e.is_parent)
+                .take(80)
+                .map(|e| {
+                    format!("{}{}\n", e.name, if e.is_dir { "/" } else { "" })
+                })
+                .collect();
+            let marked: Vec<String> = pane
+                .entries
+                .iter()
+                .filter(|e| !e.is_parent && pane.marks.contains(&e.path))
+                .map(|e| e.name.clone())
+                .collect();
+            (cwd, remote, listing, marked)
+        };
+        let marks = if marked.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "\nMarked right now ({} of them) — \"these\", \"the selected ones\" means exactly this set:\n{}",
+                marked.len(),
+                marked.join("\n")
+            )
+        };
+        let where_ = match &remote {
+            Some(at) => format!(
+                "Pane: a REMOTE listing over SFTP at {at}. The shell is NOT on that machine."
+            ),
+            None => format!("Pane: local, {cwd}"),
+        };
+        Ok((
+            cian_core::aiprompt::cmd(&target),
+            format!("{where_}\n\nIn the pane:\n{listing}{marks}\nTask: {want}"),
+        ))
     }
 
     // ---- Bookmarks ----
@@ -270,4 +203,41 @@ impl Session {
         ai_in_background(self.out.clone(), cfg, system.to_string(), body.to_string(), |answer| Ok(serde_json::json!({ "answer": answer })));
         Ok(serde_json::json!({ "asked": true }))
     }
+}
+
+/// 会話に貼り付けた画像（base64 の PNG）を一時ファイルに書き、パスの一覧を返す。
+/// AI の補助プログラムはパスを受け取る。ファイル名は時刻から作り、送信の後に補助プログラムが読んでいるファイルと重ならないようにする。
+fn pasted_images(v: &serde_json::Value) -> Vec<String> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str())
+                .filter_map(cian_core::chatlog::from_base64)
+                .filter_map(|bytes| {
+                    let dir = std::env::temp_dir().join("cian-paste");
+                    std::fs::create_dir_all(&dir).ok()?;
+                    let at = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .ok()?
+                        .as_nanos();
+                    let path = dir.join(format!("{at}.png"));
+                    std::fs::write(&path, bytes).ok()?;
+                    Some(path.to_string_lossy().into_owned())
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// それまでの会話（`[{ "user": true, "text": "…" }, …]`）を、AI に渡す形にする。
+fn prior_turns(v: &serde_json::Value) -> Vec<cian_ai::Turn> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|t| {
+                    Some(cian_ai::Turn { user: t["user"].as_bool()?, text: t["text"].as_str()?.to_string() })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }

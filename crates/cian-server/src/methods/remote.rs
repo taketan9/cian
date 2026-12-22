@@ -207,73 +207,9 @@ impl Session {
         let Some(target) = target else {
             anyhow::bail!("どちらのペインもサーバではありません");
         };
-        // Server to server, by way of this machine.
-        //
-        // cian-tui does exactly this (`start_remote_to_remote`,
-        // ssh.rs:695): download to a temporary, upload to the far
-        // side, delete the temporary. There is no server-to-server
-        // SFTP, and on a segmented corporate network the two hosts
-        // usually cannot reach each other anyway — the machine in the
-        // middle is the only route there is.
+        // サーバからサーバへは、手元の機械を経由して送る。2つのサーバが互いに届かないネットワークでは、経由する以外の経路が無いためである。
         if up && down {
-            let from_target = self.remotes.get(&from).cloned()
-                .ok_or_else(|| anyhow::anyhow!("送り元がサーバではありません"))?;
-            let to_target = self.remotes.get(to).cloned()
-                .ok_or_else(|| anyhow::anyhow!("送り先がサーバではありません"))?;
-            let dest = self.pane_mut(to)?.remote_view().map(|(_, p)| p.to_string())
-                .ok_or_else(|| anyhow::anyhow!("転送先が分かりません"))?;
-            let relay = std::env::temp_dir().join("cian-relay");
-            std::fs::create_dir_all(&relay)?;
-            let stop = std::sync::atomic::AtomicBool::new(false);
-            let out = self.out.clone();
-            let op = self.transfer_op;
-            let (mut ok, mut errors) = (0usize, Vec::new());
-            for (i, p) in paths.iter().enumerate() {
-                let name = p.file_name().map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| p.display().to_string());
-                let hop = relay.join(&name);
-                let started = std::time::Instant::now();
-                let shown = p.display().to_string();
-                let out2 = out.clone();
-                let mut report = |done: u64, total: u64| {
-                    out2.event("progress", serde_json::json!({
-                        "op": op, "done": i, "total": paths.len(),
-                        "bytes": done, "bytes_total": total,
-                        "ms": started.elapsed().as_millis() as u64,
-                        "path": shown,
-                    }));
-                };
-                let mut ctl = cian_scp::Ctl {
-                    cancel: &stop, on_progress: &mut report, limit_bps: self.limit_bps,
-                };
-                let step = cian_scp::download(
-                    &from_target, &p.display().to_string(), &hop, &mut ctl,
-                ).map(|_| ()).and_then(|()| {
-                    cian_scp::upload(
-                        &to_target, &hop, &cian_scp::remote_join(&dest, &name), None, &mut ctl,
-                    ).map(|_| ())
-                });
-                // The temporary goes whether or not it arrived: it is
-                // somebody's file sitting in /tmp otherwise.
-                let _ = std::fs::remove_file(&hop);
-                match step {
-                    Ok(()) => ok += 1,
-                    Err(e) => errors.push(format!("{name}: {e}")),
-                }
-            }
-            out.event("done", serde_json::json!({
-                "op": op, "ok": ok, "skipped": 0, "ms": 0,
-                "errors": errors.clone(), "cancelled": false,
-            }));
-            self.transfer_op += 1;
-            return Ok(serde_json::json!({
-                "direction": "relay",
-                "op": op,
-                "ok": ok,
-                "errors": errors,
-                "left": PaneView::of(self.left.get()),
-                "right": PaneView::of(self.right.get()),
-            }));
+            return self.relay_transfer(&from, to, &paths);
         }
         let dest = if up {
             self.pane_mut(to)?.remote_view().map(|(_, p)| p.to_string())
@@ -332,31 +268,19 @@ impl Session {
                 ).map(|_| ())
             };
             match r {
-                Ok(()) => {
-                    // Read it back and compare checksums, when asked.
-                    // cian-tui's `verify_transfer`: the local file
-                    // hashed here, the remote one streamed through the
-                    // same hasher, so a truncated upload is caught
-                    // rather than reported as a success.
-                    if self.verify_transfers {
-                        let remote = if up {
-                            cian_scp::remote_join(&dest, &name)
-                        } else {
-                            p.display().to_string()
-                        };
-                        let local = if up {
-                            p.clone()
-                        } else {
-                            std::path::Path::new(&dest).join(&name)
-                        };
-                        match verify_transfer(&target, &remote, &local, &stop) {
-                            Ok(()) => ok += 1,
-                            Err(e) => errors.push(format!("{name}: {e}")),
-                        }
+                // 設定で求められた場合は、読み戻してチェックサムを比べる。途中で切れた転送を成功と報告しないためである。
+                Ok(()) if self.verify_transfers => {
+                    let (remote, local) = if up {
+                        (cian_scp::remote_join(&dest, &name), p.clone())
                     } else {
-                        ok += 1;
+                        (p.display().to_string(), std::path::Path::new(&dest).join(&name))
+                    };
+                    match verify_transfer(&target, &remote, &local, &stop) {
+                        Ok(()) => ok += 1,
+                        Err(e) => errors.push(format!("{name}: {e}")),
                     }
                 }
+                Ok(()) => ok += 1,
                 Err(e) => errors.push(format!("{name}: {e}")),
             }
         }
@@ -366,19 +290,74 @@ impl Session {
                 let _ = self.pane_mut(which).map(|p| p.reload());
             }
         }
-        out.event("done", serde_json::json!({
+        Ok(self.transfer_done(if up { "up" } else { "down" }, ok, errors))
+    }
+
+    /// 転送が終わったことを画面に通知し、次の転送の番号へ進め、返事（向き・成功の数・失敗・両ペイン）を作る。
+    fn transfer_done(&mut self, direction: &str, ok: usize, errors: Vec<String>) -> serde_json::Value {
+        let op = self.transfer_op;
+        self.out.event("done", serde_json::json!({
             "op": op, "ok": ok, "skipped": 0, "ms": 0,
             "errors": errors.clone(), "cancelled": false,
         }));
         self.transfer_op += 1;
-        Ok(serde_json::json!({
-            "direction": if up { "up" } else { "down" },
+        serde_json::json!({
+            "direction": direction,
             "op": op,
             "ok": ok,
             "errors": errors,
             "left": PaneView::of(self.left.get()),
             "right": PaneView::of(self.right.get()),
-        }))
+        })
+    }
+
+    /// サーバからサーバへ、手元の一時フォルダを経由して送る（取得してから送信し、一時ファイルを消す）。
+    fn relay_transfer(&mut self, from: &str, to: &str, paths: &[std::path::PathBuf]) -> anyhow::Result<serde_json::Value> {
+        let from_target = self.remotes.get(from).cloned()
+            .ok_or_else(|| anyhow::anyhow!("送り元がサーバではありません"))?;
+        let to_target = self.remotes.get(to).cloned()
+            .ok_or_else(|| anyhow::anyhow!("送り先がサーバではありません"))?;
+        let dest = self.pane_mut(to)?.remote_view().map(|(_, p)| p.to_string())
+            .ok_or_else(|| anyhow::anyhow!("転送先が分かりません"))?;
+        let relay = std::env::temp_dir().join("cian-relay");
+        std::fs::create_dir_all(&relay)?;
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let out = self.out.clone();
+        let op = self.transfer_op;
+        let (mut ok, mut errors) = (0usize, Vec::new());
+        for (i, p) in paths.iter().enumerate() {
+            let name = p.file_name().map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_else(|| p.display().to_string());
+            let hop = relay.join(&name);
+            let started = std::time::Instant::now();
+            let shown = p.display().to_string();
+            let out2 = out.clone();
+            let mut report = |done: u64, total: u64| {
+                out2.event("progress", serde_json::json!({
+                    "op": op, "done": i, "total": paths.len(),
+                    "bytes": done, "bytes_total": total,
+                    "ms": started.elapsed().as_millis() as u64,
+                    "path": shown,
+                }));
+            };
+            let mut ctl = cian_scp::Ctl {
+                cancel: &stop, on_progress: &mut report, limit_bps: self.limit_bps,
+            };
+            let step = cian_scp::download(
+                &from_target, &p.display().to_string(), &hop, &mut ctl,
+            ).map(|_| ()).and_then(|()| {
+                cian_scp::upload(
+                    &to_target, &hop, &cian_scp::remote_join(&dest, &name), None, &mut ctl,
+                ).map(|_| ())
+            });
+            // 届いたかどうかに関わらず、一時ファイルを消す。利用者のファイルを一時領域に残さないためである。
+            let _ = std::fs::remove_file(&hop);
+            match step {
+                Ok(()) => ok += 1,
+                Err(e) => errors.push(format!("{name}: {e}")),
+            }
+        }
+        Ok(self.transfer_done("relay", ok, errors))
     }
 
     // Making, renaming and removing on the server.

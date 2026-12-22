@@ -178,6 +178,16 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
     let cx = lua.create_table()?;
     let dir = shared.borrow().ctx.dir.clone();
 
+    cx_query(lua, &cx, &dir, shared)?;
+    cx_operations(lua, &cx, &dir, shared)?;
+    cx_files(lua, &cx, &dir, shared)?;
+    cx_process(lua, &cx, &dir, shared)?;
+    cx_paths(lua, &cx, &dir)?;
+    Ok(cx)
+}
+
+/// マクロの `cx` に、場所と選択を尋ねる関数（dir・other・marked・cursor・list・glob）を入れる。
+fn cx_query(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> mlua::Result<()> {
     // query
     {
         let sh = Rc::clone(shared);
@@ -205,7 +215,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
     }
     // list(dir?) — entries in a directory (default: the working dir), as paths.
     {
-        let base = dir.clone();
+        let base = dir.to_path_buf();
         cx.set(
             "list",
             lua.create_function(move |_, arg: Option<String>| {
@@ -223,7 +233,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
     }
     // glob(pattern) — names in the working dir matching a `*`/`?` pattern.
     {
-        let base = dir.clone();
+        let base = dir.to_path_buf();
         cx.set(
             "glob",
             lua.create_function(move |_, pat: String| {
@@ -241,11 +251,15 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
             })?,
         )?;
     }
+    Ok(())
+}
 
+/// マクロの `cx` に、ファイルを操作する関数（copy・move・delete・rename・mkdir・zip）を入れる。どれもペインに読み直しを求める。
+fn cx_operations(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> mlua::Result<()> {
     // operations (each marks the panes dirty)
     // copy(paths, dest_dir)
     {
-        let base = dir.clone();
+        let base = dir.to_path_buf();
         let sh = Rc::clone(shared);
         cx.set(
             "copy",
@@ -258,7 +272,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
     }
     // move(paths, dest_dir)
     {
-        let base = dir.clone();
+        let base = dir.to_path_buf();
         let sh = Rc::clone(shared);
         cx.set(
             "move",
@@ -271,7 +285,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
     }
     // delete(paths) — to the trash, like `d`.
     {
-        let base = dir.clone();
+        let base = dir.to_path_buf();
         let sh = Rc::clone(shared);
         cx.set(
             "delete",
@@ -285,7 +299,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
     }
     // rename(path, new_name) — within the same directory.
     {
-        let base = dir.clone();
+        let base = dir.to_path_buf();
         let sh = Rc::clone(shared);
         cx.set(
             "rename",
@@ -301,7 +315,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
     }
     // mkdir(name) — create a directory (and parents) under the working dir.
     {
-        let base = dir.clone();
+        let base = dir.to_path_buf();
         let sh = Rc::clone(shared);
         cx.set(
             "mkdir",
@@ -315,7 +329,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
     }
     // zip(paths, out) — bundle paths into a .zip.
     {
-        let base = dir.clone();
+        let base = dir.to_path_buf();
         let sh = Rc::clone(shared);
         cx.set(
             "zip",
@@ -334,9 +348,14 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
             })?,
         )?;
     }
+    Ok(())
+}
+
+/// マクロの `cx` に、ファイルを読み書きする関数（read・write）を入れる。
+fn cx_files(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> mlua::Result<()> {
     // read(path) / write(path, text)
     {
-        let base = dir.clone();
+        let base = dir.to_path_buf();
         cx.set(
             "read",
             lua.create_function(move |_, path: String| {
@@ -345,7 +364,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
         )?;
     }
     {
-        let base = dir.clone();
+        let base = dir.to_path_buf();
         let sh = Rc::clone(shared);
         cx.set(
             "write",
@@ -360,11 +379,15 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
             })?,
         )?;
     }
+    Ok(())
+}
 
+/// マクロの `cx` に、シェルのコマンドを実行する関数（sh）と、利用者に伝える関数を入れる。
+fn cx_process(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> mlua::Result<()> {
     // subprocess
     // sh(cmd) — run a shell command in the working dir; returns {code,out,err}.
     {
-        let base = dir.clone();
+        let base = dir.to_path_buf();
         let sh = Rc::clone(shared);
         cx.set(
             "sh",
@@ -395,7 +418,11 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
             })?,
         )?;
     }
+    Ok(())
+}
 
+/// マクロの `cx` に、パスを扱う関数（名前・拡張子・結合・在るか・大きさ）を入れる。
+fn cx_paths(lua: &Lua, cx: &Table, dir: &Path) -> mlua::Result<()> {
     // path helpers (pure)
     cx.set(
         "basename",
@@ -419,7 +446,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
         })?,
     )?;
     {
-        let base = dir.clone();
+        let base = dir.to_path_buf();
         cx.set(
             "join",
             lua.create_function(move |_, (a, b): (String, String)| {
@@ -429,14 +456,14 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
         )?;
     }
     {
-        let base = dir.clone();
+        let base = dir.to_path_buf();
         cx.set(
             "exists",
             lua.create_function(move |_, p: String| Ok(resolve(&base, &p).exists()))?,
         )?;
     }
     {
-        let base = dir.clone();
+        let base = dir.to_path_buf();
         cx.set(
             "isdir",
             lua.create_function(move |_, p: String| Ok(resolve(&base, &p).is_dir()))?,
@@ -444,7 +471,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
     }
     // size(path) — file size in bytes (0 if it cannot be read / is a directory).
     {
-        let base = dir.clone();
+        let base = dir.to_path_buf();
         cx.set(
             "size",
             lua.create_function(move |_, p: String| {
@@ -452,8 +479,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
             })?,
         )?;
     }
-
-    Ok(cx)
+    Ok(())
 }
 
 #[cfg(test)]

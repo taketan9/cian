@@ -180,6 +180,110 @@ pub struct PtySession {
     _reader: JoinHandle<()>,
 }
 
+/// シェルを起動するコマンド（作業フォルダ・端末の種類・文字コードの環境変数つき）を作り、プログラムの名前と一緒に返す。
+fn shell_command(cwd: &Path, shell: &str) -> Result<(CommandBuilder, String)> {
+    // Split rather than handed over whole: see [`split_command`].
+    let argv = split_command(shell);
+    let (program, args) = argv
+        .split_first()
+        .ok_or_else(|| anyhow::anyhow!("シェルが設定されていません"))?;
+    let mut cmd = CommandBuilder::new(program);
+    for arg in args {
+        cmd.arg(arg);
+    }
+    cmd.cwd(cwd);
+    // プログラムが色とカーソルの制御文字を出すように、端末の種類を xterm-256color と名乗る。
+    cmd.env("TERM", "xterm-256color");
+    // プロセスに文字コードの環境変数が無い場合は、UTF-8 を渡す。Finder から起動したウィンドウ版には無く、zsh が日本語の入力を表示できないためである。
+    // Windows では渡さない。コンソールはコードページで動き、LANG と LC_CTYPE を読まないためである。
+    #[cfg(not(windows))]
+    if std::env::var_os("LC_ALL").is_none() && std::env::var_os("LANG").is_none() {
+        cmd.env("LANG", "en_US.UTF-8");
+        cmd.env("LC_CTYPE", "en_US.UTF-8");
+    }
+    Ok((cmd, program.to_string()))
+}
+
+/// シェルの出力を読み続け、選んだ文字コードから UTF-8 に直して、記録ファイルと画面の解釈器へ渡す。
+/// シェルが出力を閉じるか、読み取りに失敗するまで返らない。別のスレッドで呼ぶ。
+fn read_loop(
+    reader: &mut Box<dyn Read + Send>,
+    reader_parser: &Arc<Mutex<ShellParser>>,
+    reader_dirty: &AtomicBool,
+    reader_log: &LogSlot,
+    reader_enc: &EncSlot,
+) {
+    let mut buf = [0u8; 8192];
+    // シェルから出力が届いたかを記録ファイルに書く。「起動しない」「何も出さない」「出力を表示できない」を区別し、最初の出力までの時間を残すためである。
+    let mut heard = false;
+    let started = std::time::Instant::now();
+    let mut last_told = started;
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => {
+                cian_core::log::log(&format!(
+                    "pty reader: end of output after {:?}{}",
+                    started.elapsed(),
+                    if heard { "" } else { ", having heard nothing at all" },
+                ));
+                break; // EOF: child closed the pty
+            }
+            Ok(n) => {
+                // 届いた出力は、1秒に1行まで記録ファイルに書く。調べるのに要るのは、いつ何を出したかであり、全文ではないためである。
+                let now = std::time::Instant::now();
+                let due = !heard
+                    || now.duration_since(last_told) >= std::time::Duration::from_secs(1);
+                if due && cian_core::log::enabled() {
+                    last_told = now;
+                    let taste: String = String::from_utf8_lossy(&buf[..n.min(48)])
+                        .chars()
+                        .map(|c| if c.is_control() { '.' } else { c })
+                        .collect();
+                    cian_core::log::log(&format!(
+                        "pty reader: {n} bytes at {:?}: {taste}",
+                        started.elapsed(),
+                    ));
+                }
+                heard = true;
+                // 選んだ文字コードが UTF-8 でない場合は、UTF-8 に直してから渡す。読み取りの境目で1文字が割れる場合があり、割れた1文字だけが崩れる。
+                let enc = reader_enc.lock().map(|e| *e).unwrap_or(TextEncoding::Utf8);
+                let owned;
+                let bytes: &[u8] = if enc == TextEncoding::Utf8 {
+                    &buf[..n]
+                } else {
+                    owned = enc.decode(&buf[..n]).into_bytes();
+                    &owned
+                };
+                // 画面に出したものを記録するため、解釈器より先にセッションの記録ファイルへ書く。
+                if let Ok(mut slot) = reader_log.lock() {
+                    if let Some(sink) = slot.as_mut() {
+                        sink.write_bytes(bytes);
+                    }
+                }
+                match reader_parser.lock() {
+                    Ok(mut p) => p.process(bytes),
+                    // 解釈器のロックが壊れた場合は回復できない。ペインが止まって見えるため、記録ファイルに書いて読み取りを終える。
+                    Err(_) => {
+                        cian_core::log::log(
+                            "pty reader: parser mutex poisoned; pane output stops here",
+                        );
+                        break;
+                    }
+                }
+                reader_dirty.store(true, Ordering::Relaxed);
+            }
+            Err(e) => {
+                if cian_core::log::enabled() {
+                    cian_core::log::log(&format!("pty reader: read error: {}", e));
+                }
+                break;
+            }
+        }
+    }
+    // Final repaint so the UI reflects the closed/exited state.
+    reader_dirty.store(true, Ordering::Relaxed);
+}
+
 impl PtySession {
     /// Spawn `shell` in a PTY, falling back to something that will start.
     ///
@@ -224,35 +328,7 @@ impl PtySession {
             pixel_height: 0,
         })?;
 
-        // Split rather than handed over whole: see [`split_command`].
-        let argv = split_command(shell);
-        let (program, args) = argv
-            .split_first()
-            .ok_or_else(|| anyhow::anyhow!("シェルが設定されていません"))?;
-        let mut cmd = CommandBuilder::new(program);
-        for arg in args {
-            cmd.arg(arg);
-        }
-        cmd.cwd(cwd);
-        // Advertise a capable terminal so programs emit color/cursor sequences
-        // that vt100 understands.
-        cmd.env("TERM", "xterm-256color");
-        // And a UTF-8 locale, when the process has none to pass on.
-        //
-        // A terminal always has one, so the terminal build inherited it and
-        // never had to think about this. **A window started from Finder or
-        // Explorer has none**, and without it zsh's line editor treats every
-        // byte over 0x7f as unprintable: typing 日本語 at the prompt showed
-        // `<0083><0086>…` while the command's own output came out perfectly,
-        // which reads as a font problem and is not one.
-        //
-        // Not on Windows, where the console works from a code page and these
-        // variables mean nothing.
-        #[cfg(not(windows))]
-        if std::env::var_os("LC_ALL").is_none() && std::env::var_os("LANG").is_none() {
-            cmd.env("LANG", "en_US.UTF-8");
-            cmd.env("LC_CTYPE", "en_US.UTF-8");
-        }
+        let (cmd, program) = shell_command(cwd, shell)?;
 
         let child = pair.slave.spawn_command(cmd)?;
         cian_core::log::log(&format!(
@@ -281,93 +357,7 @@ impl PtySession {
         let reader_log = Arc::clone(&log);
         let reader_enc = Arc::clone(&encoding);
         let reader = std::thread::spawn(move || {
-            let mut buf = [0u8; 8192];
-            // Whether anything has been heard from the shell yet.
-            //
-            // "It spawned and the panel stayed empty" is a report that cannot
-            // be acted on: a shell that never starts, one that starts and says
-            // nothing, and one whose output cian fails to display all look the
-            // same from the outside. The first thing it says is logged, with
-            // how long it took to say it — a corporate PowerShell profile can
-            // take half a minute, and that is a different problem from silence.
-            let mut heard = false;
-            let started = std::time::Instant::now();
-            let mut last_told = started;
-            loop {
-                match reader.read(&mut buf) {
-                    Ok(0) => {
-                        cian_core::log::log(&format!(
-                            "pty reader: end of output after {:?}{}",
-                            started.elapsed(),
-                            if heard { "" } else { ", having heard nothing at all" },
-                        ));
-                        break; // EOF: child closed the pty
-                    }
-                    Ok(n) => {
-                        // Every arrival is worth a line, but not more than one
-                        // a second: what a diagnosis needs is *when* the shell
-                        // spoke and roughly what it said, not a transcript. A
-                        // prompt that turns up forty seconds in is the whole
-                        // answer to "why is the panel empty", and the first
-                        // sixteen bytes alone could never show it.
-                        let now = std::time::Instant::now();
-                        let due = !heard
-                            || now.duration_since(last_told) >= std::time::Duration::from_secs(1);
-                        if due && cian_core::log::enabled() {
-                            last_told = now;
-                            let taste: String = String::from_utf8_lossy(&buf[..n.min(48)])
-                                .chars()
-                                .map(|c| if c.is_control() { '.' } else { c })
-                                .collect();
-                            cian_core::log::log(&format!(
-                                "pty reader: {n} bytes at {:?}: {taste}",
-                                started.elapsed(),
-                            ));
-                        }
-                        heard = true;
-                        // Decode to UTF-8 when a non-UTF-8 encoding is chosen
-                        // (e.g. a Shift_JIS shell); UTF-8 passes through as-is.
-                        // Per-chunk decoding can split a multi-byte character at
-                        // a read boundary, a rare and harmless single glyph.
-                        let enc = reader_enc.lock().map(|e| *e).unwrap_or(TextEncoding::Utf8);
-                        let owned;
-                        let bytes: &[u8] = if enc == TextEncoding::Utf8 {
-                            &buf[..n]
-                        } else {
-                            owned = enc.decode(&buf[..n]).into_bytes();
-                            &owned
-                        };
-                        // Tee to the session log first, so a scrubbed
-                        // transcript captures what was shown (already UTF-8).
-                        if let Ok(mut slot) = reader_log.lock() {
-                            if let Some(sink) = slot.as_mut() {
-                                sink.write_bytes(bytes);
-                            }
-                        }
-                        match reader_parser.lock() {
-                            Ok(mut p) => p.process(bytes),
-                            // A poisoned parser never recovers: this pane will
-                            // stop updating for the rest of the session, which
-                            // looks exactly like a hang. Record it and stop.
-                            Err(_) => {
-                                cian_core::log::log(
-                                    "pty reader: parser mutex poisoned; pane output stops here",
-                                );
-                                break;
-                            }
-                        }
-                        reader_dirty.store(true, Ordering::Relaxed);
-                    }
-                    Err(e) => {
-                        if cian_core::log::enabled() {
-                            cian_core::log::log(&format!("pty reader: read error: {}", e));
-                        }
-                        break;
-                    }
-                }
-            }
-            // Final repaint so the UI reflects the closed/exited state.
-            reader_dirty.store(true, Ordering::Relaxed);
+            read_loop(&mut reader, &reader_parser, &reader_dirty, &reader_log, &reader_enc)
         });
 
         Ok(Self {

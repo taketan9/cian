@@ -34,130 +34,45 @@ impl Session {
     // written by hand and read as code, and a program that rewrote it
     // would be reformatting somebody's comments.
     pub(super) fn on_settings(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
-        // Read once: `load()` opens and parses the files, and asking
-        // it twice in one reply would be two answers to one question.
+        // `load()` はファイルを開いて解釈するため、1つの返事の中では1回だけ読む。
         let cfg = cian_lua::load();
         Ok(serde_json::json!({
-        "look": cian_lua::state_get("gui_look"),
-        // The palette's actual ground, and which way round it is.
-        //
-        // **`main.js` kept a table of three grounds and there are
-        // eighteen palettes.** Fifteen of them opened the window on
-        // hakuji's near-white and then repainted — a flash of the
-        // wrong colour on every start, for anybody not using one of
-        // the three that were written down. And the frame around it
-        // is drawn by the OS: on Windows the title bar follows what
-        // the app says its theme is, so a dark palette in a light
-        // caption bar is the window disagreeing with itself.
-        //
-        // Answered from `cian_core::theme`, which is where the
-        // palettes live, rather than from a copy kept somewhere else.
-        // `is_light` reads the background's luminance rather than the
-        // name — 宵闇 and 墨 are not dark because of how they are
-        // spelled.
-        "ground": ground_of(),
-        "style": cian_lua::state_get("gui_editor"),
-        // Whether `cian.ime{}` is configured at all.
-        //
-        // The terminal build herds the input method the moment it is
-        // configured (`sync_ime` returns early only when `config.ime`
-        // is None) — there is no switch to find. The window made you
-        // type `:ime` first, so the same init.lua produced different
-        // behaviour in the two builds, and the one place it matters
-        // most is vim's normal mode.
-        "ime": cfg.ime.is_some(),
-        // Its own key, not `font_level`. That one is the terminal
-        // emulator's point size, which cian-tui asks the emulator to
-        // set because it cannot set it itself; this is a number of
-        // pixels in a window this build owns. Same idea, different
-        // number — and one key holding two meanings is a key that is
-        // wrong for somebody.
-        "font": cian_lua::state_get("gui_font"),
-        "view": cian_lua::state_get("gui_view"),
-        "hints": cian_lua::state_get("gui_hints"),
-        // Where the two dividers were left. GUI-only keys: the
-        // terminal build has `main_pct` and `panes_pct` too but does
-        // not persist them, so there is nothing to share — only a
-        // name to avoid colliding with.
-        "main_pct": cian_lua::state_get("gui_main_pct"),
-        "panes_pct": cian_lua::state_get("gui_panes_pct"),
-        "theme": cian_lua::state_get("theme"),
-        // What init.lua asked for. state.toml is where the app's own
-        // choices live; these are the person's, and the window was
-        // ignoring seventeen of the twenty settings cian-tui reads —
-        // silently, which is the worst way to ignore a config.
-        "cfg": {
-            "home": cfg.options.home,
-            "editor": cfg.options.editor,
-            "shell": cfg.options.shell,
-            "view": cfg.options.view,
-            "key_hints": cfg.options.key_hints,
-            "edit_style": cfg.options.edit_style,
-            "show_hidden": cfg.options.show_hidden,
-            "tab_width": cfg.options.tab_width,
-            // `cian.font{ face = "…" }`. The window is the only front
-            // end that can act on it: a terminal's face belongs to the
-            // emulator. Passed through as written — which name is
-            // actually found is the browser's answer, and `:version`
-            // reports it.
-            "font_face": cfg.font.as_ref().and_then(|f| f.face.clone()),
-            "lang": cfg.options.lang,
-            "notify": cfg.options.notify,
-            "notify_min_secs": cfg.options.notify_min_secs,
-            "preview": cfg.options.preview,
-            "transfer_limit": cfg.options.transfer_limit,
-            // What the context menu's launcher rows need to know
-            // before it draws them. cian-tui asks the same three
-            // questions in menu.rs (`if ai`, `if !snippets
-            // .is_empty()`, `if !macros.is_empty()`) and leaves the
-            // row out when the answer is no; the window offered all
-            // three unconditionally, so on a machine with no init.lua
-            // the menu opened with three rows that led nowhere.
-            "ai": cfg.ai.is_some(),
-            "snippets": !cfg.snippets.is_empty(),
-            "ssh_hosts": !cfg.ssh_hosts.is_empty(),
-            "macros": cian_lua::config_read_path("macro.lua")
-                .as_ref()
-                .filter(|p| p.exists())
-                .and_then(|p| cian_lua::macros::load(p).ok())
-                .map(|m| !m.is_empty())
-                .unwrap_or(false),
-        },
-        // The keys the person bound in init.lua. The terminal build
-        // reads the same list; a binding that works in one and not the
-        // other would be two programs wearing one name.
-        "keymaps": cfg.keymaps
-            .iter()
-            .map(|(spec, action)| serde_json::json!({ "key": spec, "action": action }))
-            .collect::<Vec<_>>(),
-        // What Lua itself refused — a syntax error, a key spec it
-        // could not read. The terminal build shows these; without
-        // them a typo in init.lua is a setting that silently is not
-        // there, and the person goes looking in the wrong place.
-        "config_errors": cfg.errors,
-        "where": cian_lua::config_read_path("state.toml")
-            .map(|p| p.display().to_string()),
-        // What this platform will actually do, so the menu can leave
-        // out a row that could only answer "not on this platform".
-        // cian-tui asks the same question at the same place
-        // (menu.rs `OsMenu`); the window was guessing from the user
-        // agent, which knows the browser's platform, not the file
-        // manager's.
-        "os": {
-            "open_with": cian_core::os::open_with_supported(),
-            "properties": cian_core::os::properties_supported(),
-            "file_manager": cian_core::os::file_manager_name(),
-        },
-        // Where the synced libraries live on this disk. The menu tests
-        // a path against these before it offers the two Office rows —
-        // the same prefix test `cloud_url` does, run where the menu is
-        // built rather than over the pipe, because a menu is drawn on
-        // a keystroke and cannot wait for an answer.
-        "sharepoint": cian_core::office::SyncMap::from_pairs(&cfg.sharepoint)
-            .iter()
-            .map(|m| m.local.display().to_string())
-            .collect::<Vec<_>>(),
-    }))
+            "look": cian_lua::state_get("gui_look"),
+            // 配色の実際の背景色と明暗である。ウィンドウが起動の時点で正しい背景で開き、OS のタイトルバーを配色に合わせるために使う。
+            "ground": ground_of(),
+            "style": cian_lua::state_get("gui_editor"),
+            // `cian.ime{}` を設定してあるかどうかである。端末版と同じく、設定してあれば IME を追従させる。
+            "ime": cfg.ime.is_some(),
+            // ウィンドウ版の文字の大きさ（ピクセル）である。端末版の `font_level`（端末の文字の大きさ）とは別の値である。
+            "font": cian_lua::state_get("gui_font"),
+            "view": cian_lua::state_get("gui_view"),
+            "hints": cian_lua::state_get("gui_hints"),
+            // 2本の仕切りの位置である。端末版は保存しないため、ウィンドウ版だけの値である。
+            "main_pct": cian_lua::state_get("gui_main_pct"),
+            "panes_pct": cian_lua::state_get("gui_panes_pct"),
+            "theme": cian_lua::state_get("theme"),
+            "cfg": config_json(&cfg),
+            // init.lua で利用者が割り当てたキーである。端末版も同じ一覧を読む。
+            "keymaps": cfg.keymaps
+                .iter()
+                .map(|(spec, action)| serde_json::json!({ "key": spec, "action": action }))
+                .collect::<Vec<_>>(),
+            // Lua が読めなかった箇所（文法の誤り・読めないキーの指定）である。画面が利用者に見せる。
+            "config_errors": cfg.errors,
+            "where": cian_lua::config_read_path("state.toml")
+                .map(|p| p.display().to_string()),
+            // 動いている OS で実際にできることである。メニューが、できない行を出さないために使う。
+            "os": {
+                "open_with": cian_core::os::open_with_supported(),
+                "properties": cian_core::os::properties_supported(),
+                "file_manager": cian_core::os::file_manager_name(),
+            },
+            // 同期した SharePoint のライブラリの場所である。メニューが Office の2行を出すかどうかを、キーを押下した時点で決めるために使う。
+            "sharepoint": cian_core::office::SyncMap::from_pairs(&cfg.sharepoint)
+                .iter()
+                .map(|m| m.local.display().to_string())
+                .collect::<Vec<_>>(),
+        }))
     }
 
     pub(super) fn on_remember(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
@@ -1159,4 +1074,35 @@ fn play_steps(handle: &shell::Handle, cmd: Option<String>, steps: &[cian_lua::ma
             }
         }
     }
+}
+
+/// init.lua に利用者が書いた設定のうち、ウィンドウ版が読むものを画面に送る形にする。
+/// `ai`・`snippets`・`ssh_hosts`・`macros` は、メニューが行を出すかどうかを決めるための有無である。
+fn config_json(cfg: &cian_lua::Config) -> serde_json::Value {
+    serde_json::json!({
+        "home": cfg.options.home,
+        "editor": cfg.options.editor,
+        "shell": cfg.options.shell,
+        "view": cfg.options.view,
+        "key_hints": cfg.options.key_hints,
+        "edit_style": cfg.options.edit_style,
+        "show_hidden": cfg.options.show_hidden,
+        "tab_width": cfg.options.tab_width,
+        // `cian.font{ face = "…" }` である。書いたとおりに渡し、見つかった書体は `:version` が報告する。
+        "font_face": cfg.font.as_ref().and_then(|f| f.face.clone()),
+        "lang": cfg.options.lang,
+        "notify": cfg.options.notify,
+        "notify_min_secs": cfg.options.notify_min_secs,
+        "preview": cfg.options.preview,
+        "transfer_limit": cfg.options.transfer_limit,
+        "ai": cfg.ai.is_some(),
+        "snippets": !cfg.snippets.is_empty(),
+        "ssh_hosts": !cfg.ssh_hosts.is_empty(),
+        "macros": cian_lua::config_read_path("macro.lua")
+            .as_ref()
+            .filter(|p| p.exists())
+            .and_then(|p| cian_lua::macros::load(p).ok())
+            .map(|m| !m.is_empty())
+            .unwrap_or(false),
+    })
 }

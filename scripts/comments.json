@@ -294,11 +294,11 @@
   "長さ": 3
  },
  "crates/cian-lua/src/lib.rs": {
-  "ダッシュ": 32,
+  "ダッシュ": 27,
   "太字": 10,
   "指示語": 2,
-  "英語": 133,
-  "長さ": 132
+  "英語": 124,
+  "長さ": 118
  },
  "crates/cian-lua/src/macro_script.rs": {
   "ダッシュ": 11,
@@ -332,10 +332,10 @@
  },
  "crates/cian-lua/src/settings_schema.rs": {
   "AI的な言い回し": 1,
-  "太字": 19,
-  "指示語": 14,
+  "太字": 18,
+  "指示語": 13,
   "経緯": 3,
-  "長さ": 19
+  "長さ": 18
  },
  "crates/cian-lua/src/settings_snips.rs": {
   "太字": 9,
@@ -354,10 +354,10 @@
   "長さ": 5
  },
  "crates/cian-pty/src/lib.rs": {
-  "ダッシュ": 14,
-  "太字": 3,
-  "英語": 56,
-  "長さ": 58
+  "ダッシュ": 13,
+  "太字": 2,
+  "英語": 50,
+  "長さ": 46
  },
  "crates/cian-pty/src/log_sink.rs": {
   "ダッシュ": 2,
@@ -384,11 +384,11 @@
  },
  "crates/cian-server/src/jobs.rs": {
   "macOS": 1,
-  "ダッシュ": 18,
-  "太字": 8,
+  "ダッシュ": 15,
+  "太字": 6,
   "指示語": 1,
-  "英語": 51,
-  "長さ": 76
+  "英語": 39,
+  "長さ": 54
  },
  "crates/cian-server/src/main.rs": {
   "AI的な言い回し": 3,
@@ -399,10 +399,10 @@
   "長さ": 162
  },
  "crates/cian-server/src/methods/ai.rs": {
-  "ダッシュ": 5,
-  "太字": 2,
-  "英語": 11,
-  "長さ": 18
+  "ダッシュ": 2,
+  "太字": 1,
+  "英語": 5,
+  "長さ": 6
  },
  "crates/cian-server/src/methods/archive.rs": {
   "ダッシュ": 6,
@@ -416,7 +416,6 @@
   "長さ": 3
  },
  "crates/cian-server/src/methods/files.rs": {
-  "macOS": 1,
   "ダッシュ": 16,
   "太字": 8,
   "指示語": 4,
@@ -430,10 +429,10 @@
   "長さ": 41
  },
  "crates/cian-server/src/methods/remote.rs": {
-  "ダッシュ": 9,
+  "ダッシュ": 8,
   "太字": 3,
-  "英語": 20,
-  "長さ": 29
+  "英語": 17,
+  "長さ": 24
  },
  "crates/cian-server/src/methods/search.rs": {
   "AI的な言い回し": 2,
@@ -445,12 +444,12 @@
  },
  "crates/cian-server/src/methods/settings.rs": {
   "AI的な言い回し": 2,
-  "ダッシュ": 19,
-  "太字": 24,
+  "ダッシュ": 11,
+  "太字": 23,
   "指示語": 10,
   "経緯": 1,
-  "英語": 33,
-  "長さ": 81
+  "英語": 22,
+  "長さ": 58
  },
  "crates/cian-server/src/methods/shell.rs": {
   "ダッシュ": 10,
@@ -1330,9 +1329,9 @@
   "長さ": 8
  },
  "scripts/configcover.py": {
-  "太字": 5,
-  "指示語": 5,
-  "長さ": 6
+  "太字": 4,
+  "指示語": 4,
+  "長さ": 5
  },
  "scripts/deadline.py": {
   "太字": 6,

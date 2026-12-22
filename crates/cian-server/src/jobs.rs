@@ -333,6 +333,59 @@ impl Jobs {
     }
 }
 
+/// コピーと移動の取り消しの記録を、作業の前に作る。作業の後では、行き先の様子からどちらの記録か決められないためである。
+/// 移動は元へ戻す組を持ち、コピーは作るものを `copy_creates` で数える。作るものが無いコピーと削除は記録を作らない。
+fn undo_step_for(kind: Kind, paths: &[PathBuf], dest: Option<&std::path::Path>) -> Option<Undo> {
+    match (kind, dest) {
+        (Kind::Move, Some(d)) => Some(Undo::Moved {
+            pairs: paths
+                .iter()
+                .filter_map(|p| p.file_name().map(|n| (d.join(n), p.clone())))
+                .collect(),
+        }),
+        (Kind::Copy, Some(d)) => match ops::copy_creates(paths, d) {
+            made if made.is_empty() => None,
+            // 元と行き先も持つ。`Ctrl+R` で同じコピーをやり直すためである。
+            made => Some(Undo::Copied { srcs: paths.to_vec(), dest: d.to_path_buf(), paths: made }),
+        },
+        _ => None,
+    }
+}
+
+/// 権限が足りずに失敗したコピーか移動を、画面が管理者で再実行できるように、元・先・競合の答えを返す。
+/// 競合の答えも渡すのは、「飛ばす」と答えたファイルを再実行で上書きしないためである。
+fn elevate_json(plan: &Plan, paths: &[PathBuf], dest: Option<&std::path::Path>) -> serde_json::Value {
+    serde_json::json!({
+        "kind": if matches!(plan.kind, Kind::Move) { "move" } else { "copy" },
+        "paths": paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+        "dest": dest.map(|d| d.display().to_string()),
+        "conflict": if matches!(plan.conflict, Conflict::Skip) { "skip" } else { "overwrite" },
+    })
+}
+
+/// 仕事が終わった通知の中身（成功・飛ばした数・失敗・取り消したか・管理者で再実行するための値・かかった時間）を作る。
+/// かかった時間を返すのは、進捗が来なかった理由が「進まない」か「すぐ終わった」かを、画面が区別するためである。
+fn done_json(
+    op: u64,
+    report: &OpReport,
+    stopped: bool,
+    plan: &Plan,
+    paths: &[PathBuf],
+    dest: Option<&std::path::Path>,
+    began: std::time::Instant,
+) -> serde_json::Value {
+    serde_json::json!({
+        "op": op,
+        "ok": report.ok,
+        "skipped": report.skipped,
+        "errors": report.errors,
+        "cancelled": stopped,
+        // Windows で権限が足りない場合は、管理者で再実行するための元・先・競合の答えを返す。
+        "elevate": (report.permission_denied && cfg!(windows)).then(|| elevate_json(plan, paths, dest)),
+        "ms": began.elapsed().as_millis() as u64,
+    })
+}
+
 /// Put one job on a thread, and start the next when it is done.
 fn run(inner: Arc<Inner>, job: Pending) {
     let cancel = Arc::new(AtomicBool::new(false));
@@ -353,34 +406,7 @@ fn run(inner: Arc<Inner>, job: Pending) {
         );
         let began = std::time::Instant::now();
 
-        // Both transfers can be undone, and both are derived before the work,
-        // as the terminal build does (actions.rs finish_transfer) — afterwards
-        // the destination looks the same either way. A move ends each target
-        // at dest/<name> and undo moves it back; a copy is additive, so undo
-        // removes what it added and `copy_creates` decides what that is. A
-        // delete went to the trash, which has its own way back.
-        let undo_step = match (plan.kind, dest.as_ref()) {
-            (Kind::Move, Some(d)) => Some(Undo::Moved {
-                pairs: paths
-                    .iter()
-                    .filter_map(|p| p.file_name().map(|n| (d.join(n), p.clone())))
-                    .collect(),
-            }),
-            (Kind::Copy, Some(d)) => match ops::copy_creates(&paths, d) {
-                // Everything it was asked to copy is already there. Whatever
-                // the conflict rule does next, none of it is this copy's to
-                // take back, so there is no step rather than an empty one.
-                made if made.is_empty() => None,
-                // The sources and where they went ride along, so `Ctrl+R`
-                // can run the same copy again.
-                made => Some(Undo::Copied {
-                    srcs: paths.clone(),
-                    dest: d.clone(),
-                    paths: made,
-                }),
-            },
-            _ => None,
-        };
+        let undo_step = undo_step_for(plan.kind, &paths, dest.as_deref());
 
         // Rate-limited, and always truthful about which file it is on. The
         // chunked copy calls back on every megabyte; forwarding all of that
@@ -441,43 +467,162 @@ fn run(inner: Arc<Inner>, job: Pending) {
         // `Drop` ではなくここに書くのは、次の仕事がこの thread の持つ lock の
         // 上で始まってはいけないからである。その理由は前と同じである。
         *inner.running.lock().unwrap() = None;
-        out.event(
-            "done",
-            serde_json::json!({
-                "op": op,
-                "ok": report.ok,
-                "skipped": report.skipped,
-                "errors": report.errors,
-                "cancelled": stopped,
-                // **Windows: offer the administrator retry.** cian-tui raises
-                // `ConfirmElevate` here (actions.rs:3206); this build reported
-                // "permission denied" and stopped, which on a managed machine
-                // is most of what a copy into Program Files ever says. The
-                // sources and the destination ride along so the window can ask
-                // without having to remember what it just tried.
-                "elevate": (report.permission_denied && cfg!(windows)).then(|| {
-                    serde_json::json!({
-                        "kind": if matches!(plan.kind, Kind::Move) { "move" } else { "copy" },
-                        "paths": paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
-                        "dest": dest.as_ref().map(|d| d.display().to_string()),
-                        // The answer already given rides along: a retry that
-                        // silently overwrote what "skip" had just spared would
-                        // be the one outcome the confirmation exists to stop.
-                        "conflict": if matches!(plan.conflict, Conflict::Skip) { "skip" } else { "overwrite" },
-                    })
-                }),
-                // How long it took, so the front end can say so and so that
-                // "no progress was reported" can be told apart from "it was
-                // over before there was anything to report".
-                "ms": began.elapsed().as_millis() as u64,
-            }),
-        );
+        out.event("done", done_json(op, &report, stopped, &plan, &paths, dest.as_deref(), began));
 
         let next = inner.waiting.lock().unwrap().pop_front();
         if let Some(next) = next {
             run(inner, next);
         }
     });
+}
+
+/// サーバとの転送で数える、成功・失敗・ファイルの数である。フォルダは転送の前に辿るため、ファイルの数は辿った時点で変わる。
+struct RemoteTally {
+    ok: usize,
+    errors: Vec<String>,
+    total: usize,
+}
+
+/// 進捗を送る関数である。引数は（済んだ数・全体の数・名前・済んだバイト・全体のバイト・間引かずに送るか）。
+type RemoteReport<'a> = dyn FnMut(usize, usize, &str, u64, u64, bool) + 'a;
+
+/// サーバとの1回の転送の、向きによらない条件（移動か・取り消し・速度の上限・仕事の番号）である。
+struct RemoteRun<'a> {
+    cut: bool,
+    cancel: &'a AtomicBool,
+    limit: Option<u64>,
+    op: u64,
+}
+
+impl RemoteRun<'_> {
+    /// 手元のファイルとフォルダを、サーバの `dest` へ送る。フォルダは先に計画を立て、フォルダを作ってからファイルを送る。
+    fn up(&self, target: &cian_scp::Target, files: &[PathBuf], dest: &str, t: &mut RemoteTally, report: &mut RemoteReport) {
+        // SFTP にはフォルダごと送る命令が無いため、先にフォルダを辿ってフォルダとファイルの一覧を作る。進捗バーの全体の数も、最初から正しくなる。
+        let mut steps: Vec<(std::path::PathBuf, String)> = Vec::new();
+        for f in files {
+            match cian_scp::plan_upload(f, dest) {
+                Ok(p) => {
+                    for d in &p.dirs {
+                        // 既にあるフォルダは失敗にしない。`mkdir -p` を1段ずつ行うためであり、同じ転送の2回目はすべてのフォルダが既にある。
+                        let _ = cian_scp::make_dir(target, d);
+                    }
+                    steps.extend(p.files);
+                }
+                Err(e) => t.errors.push(format!("{}: {e}", f.display())),
+            }
+        }
+        t.total = steps.len();
+        for (i, (from, at)) in steps.iter().enumerate() {
+            if self.cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let shown = at.rsplit('/').next().unwrap_or(at).to_string();
+            let mut on = |b: u64, of: u64| report(i, t.total, &shown, b, of, false);
+            let mut ctl = cian_scp::Ctl { cancel: self.cancel, on_progress: &mut on, limit_bps: self.limit };
+            match cian_scp::upload(target, from, at, None, &mut ctl) {
+                Ok(_) => t.ok += 1,
+                Err(e) => t.errors.push(format!("{shown}: {e}")),
+            }
+        }
+        // 移動の場合は、すべて届いた後でだけ送り元を消す。途中で消すと、どれが移ったかを判別できない半端な状態が両側に残るためである。
+        if self.cut && t.errors.is_empty() && !self.cancel.load(Ordering::Relaxed) {
+            for f in files {
+                let r = if f.is_dir() {
+                    std::fs::remove_dir_all(f)
+                } else {
+                    std::fs::remove_file(f)
+                };
+                if let Err(e) = r {
+                    t.errors.push(format!("{}: {e}", f.display()));
+                }
+            }
+        }
+    }
+
+    /// サーバのファイルとフォルダを、手元の `dest` へ取得する。
+    fn down(&self, target: &cian_scp::Target, files: &[String], dest: &std::path::Path, t: &mut RemoteTally, report: &mut RemoteReport) {
+        let mut steps: Vec<(std::path::PathBuf, String)> = Vec::new();
+        // 送り元のそれぞれがフォルダだったかを記録する。移動の場合に、消すときの呼び方を選ぶためである。
+        let mut dirs: Vec<bool> = Vec::new();
+        for f in files {
+            match cian_scp::plan_download(target, f, dest) {
+                Ok(p) => {
+                    dirs.push(!p.dirs.is_empty());
+                    for d in &p.dirs {
+                        let _ = std::fs::create_dir_all(d);
+                    }
+                    steps.extend(p.files);
+                }
+                Err(e) => {
+                    dirs.push(false);
+                    t.errors.push(format!("{f}: {e}"));
+                }
+            }
+        }
+        t.total = steps.len();
+        for (i, (at, from)) in steps.iter().enumerate() {
+            if self.cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let shown = from.rsplit('/').next().unwrap_or(from).to_string();
+            let mut on = |b: u64, of: u64| report(i, t.total, &shown, b, of, false);
+            let mut ctl = cian_scp::Ctl { cancel: self.cancel, on_progress: &mut on, limit_bps: self.limit };
+            match cian_scp::download(target, from, at, &mut ctl) {
+                Ok(_) => t.ok += 1,
+                Err(e) => t.errors.push(format!("{shown}: {e}")),
+            }
+        }
+        // 移動の場合は、すべて届いた後でだけ送り元を消す。`remove` はフォルダの中身ごと消すため、挙げた1件につき1回の呼び出しで済む。
+        if self.cut && t.errors.is_empty() && !self.cancel.load(Ordering::Relaxed) {
+            for (f, was_dir) in files.iter().zip(dirs.iter()) {
+                if let Err(e) = cian_scp::remove(target, f, *was_dir) {
+                    t.errors.push(format!("{f}: {e}"));
+                }
+            }
+        }
+    }
+
+    /// サーバ `src` のファイルを、手元の一時ファイルを経由して、サーバ `dst` の `dest` へ送る。
+    fn across(
+        &self,
+        (src, dst): (&cian_scp::Target, &cian_scp::Target),
+        files: &[String],
+        dest: &str,
+        t: &mut RemoteTally,
+        report: &mut RemoteReport,
+    ) {
+        for (i, f) in files.iter().enumerate() {
+            if self.cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            let name = f.rsplit('/').next().unwrap_or(f).to_string();
+            // 手元の一時ファイルを経由して送る。2つ目の送信が失敗した場合も一時ファイルを消す。残すと、誰も見ていないディスクが埋まるためである。
+            let tmp = std::env::temp_dir()
+                .join(format!("cian-relay-{}-{}-{}", std::process::id(), self.op, i));
+            let shown = name.clone();
+            let step = {
+                let mut on = |b: u64, of: u64| report(i, t.total, &shown, b, of, false);
+                let mut ctl =
+                    cian_scp::Ctl { cancel: self.cancel, on_progress: &mut on, limit_bps: None };
+                cian_scp::download(src, f, &tmp, &mut ctl).and_then(|_| {
+                    let at = cian_scp::remote_join(dest, &name);
+                    cian_scp::upload(dst, &tmp, &at, None, &mut ctl)
+                })
+            };
+            let _ = std::fs::remove_file(&tmp);
+            match step {
+                Ok(_) => {
+                    t.ok += 1;
+                    if self.cut {
+                        if let Err(e) = cian_scp::remove(src, f, false) {
+                            t.errors.push(format!("{name}: {e}"));
+                        }
+                    }
+                }
+                Err(e) => t.errors.push(format!("{name}: {e}")),
+            }
+        }
+    }
 }
 
 /// A transfer that crosses the local/remote boundary.
@@ -558,9 +703,6 @@ impl Jobs {
         std::thread::spawn(move || {
             out.event("started", serde_json::json!({ "op": op, "kind": kind, "total": total }));
             let began = std::time::Instant::now();
-            let mut total = total;
-            let mut ok = 0usize;
-            let mut errors: Vec<String> = Vec::new();
             // Rate limited the same way a local copy is: the callback fires on
             // every chunk and a screen cannot show that.
             let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
@@ -586,140 +728,14 @@ impl Jobs {
                     }),
                 );
             };
+            let mut t = RemoteTally { ok: 0, errors: Vec::new(), total };
+            let run = RemoteRun { cut, cancel: &cancel, limit, op };
             match &plan {
-                Remote::Up { target, files, dest } => {
-                    // **A folder is a plan, not a transfer.** SFTP has no
-                    // recursive put: every directory is its own `mkdir` and
-                    // every file its own call, so the whole tree is worked out
-                    // first — which is also what makes the count on the bar
-                    // true from the start rather than growing as it goes.
-                    let mut steps: Vec<(std::path::PathBuf, String)> = Vec::new();
-                    for f in files {
-                        match cian_scp::plan_upload(f, dest) {
-                            Ok(p) => {
-                                for d in &p.dirs {
-                                    // An existing directory is not a failure:
-                                    // this is `mkdir -p` said one level at a
-                                    // time, and the second run of a transfer
-                                    // finds every one of them already there.
-                                    let _ = cian_scp::make_dir(target, d);
-                                }
-                                steps.extend(p.files);
-                            }
-                            Err(e) => errors.push(format!("{}: {e}", f.display())),
-                        }
-                    }
-                    total = steps.len();
-                    for (i, (from, at)) in steps.iter().enumerate() {
-                        if cancel.load(Ordering::Relaxed) {
-                            break;
-                        }
-                        let shown = at.rsplit('/').next().unwrap_or(at).to_string();
-                        let mut on = |b: u64, of: u64| report(i, total, &shown, b, of, false);
-                        let mut ctl = cian_scp::Ctl { cancel: &cancel, on_progress: &mut on, limit_bps: limit };
-                        match cian_scp::upload(target, from, at, None, &mut ctl) {
-                            Ok(_) => ok += 1,
-                            Err(e) => errors.push(format!("{shown}: {e}")),
-                        }
-                    }
-                    // The sources go only once everything has landed, and only
-                    // if everything did. A move that deletes as it goes leaves
-                    // a half-moved tree on the far side and a half-deleted one
-                    // here, and no way to tell which halves.
-                    if cut && errors.is_empty() && !cancel.load(Ordering::Relaxed) {
-                        for f in files {
-                            let r = if f.is_dir() {
-                                std::fs::remove_dir_all(f)
-                            } else {
-                                std::fs::remove_file(f)
-                            };
-                            if let Err(e) = r {
-                                errors.push(format!("{}: {e}", f.display()));
-                            }
-                        }
-                    }
-                }
-                Remote::Down { target, files, dest } => {
-                    let mut steps: Vec<(std::path::PathBuf, String)> = Vec::new();
-                    // Which of the named things turned out to be directories,
-                    // so a move knows which call removes each of them.
-                    let mut dirs: Vec<bool> = Vec::new();
-                    for f in files {
-                        match cian_scp::plan_download(target, f, dest) {
-                            Ok(p) => {
-                                dirs.push(!p.dirs.is_empty());
-                                for d in &p.dirs {
-                                    let _ = std::fs::create_dir_all(d);
-                                }
-                                steps.extend(p.files);
-                            }
-                            Err(e) => {
-                                dirs.push(false);
-                                errors.push(format!("{f}: {e}"));
-                            }
-                        }
-                    }
-                    total = steps.len();
-                    for (i, (at, from)) in steps.iter().enumerate() {
-                        if cancel.load(Ordering::Relaxed) {
-                            break;
-                        }
-                        let shown = from.rsplit('/').next().unwrap_or(from).to_string();
-                        let mut on = |b: u64, of: u64| report(i, total, &shown, b, of, false);
-                        let mut ctl = cian_scp::Ctl { cancel: &cancel, on_progress: &mut on, limit_bps: limit };
-                        match cian_scp::download(target, from, at, &mut ctl) {
-                            Ok(_) => ok += 1,
-                            Err(e) => errors.push(format!("{shown}: {e}")),
-                        }
-                    }
-                    // Only once everything has landed, and only if it all
-                    // did. `remove` recurses for a directory, so one call per
-                    // named item is the whole cleanup.
-                    if cut && errors.is_empty() && !cancel.load(Ordering::Relaxed) {
-                        for (f, was_dir) in files.iter().zip(dirs.iter()) {
-                            if let Err(e) = cian_scp::remove(target, f, *was_dir) {
-                                errors.push(format!("{f}: {e}"));
-                            }
-                        }
-                    }
-                }
-                Remote::Across { src, dst, files, dest } => {
-                    for (i, f) in files.iter().enumerate() {
-                        if cancel.load(Ordering::Relaxed) {
-                            break;
-                        }
-                        let name = f.rsplit('/').next().unwrap_or(f).to_string();
-                        // Through a temporary on this machine, and the
-                        // temporary is removed whichever way the second leg
-                        // goes — a relay that leaves its halves behind fills
-                        // a disk nobody is watching.
-                        let tmp = std::env::temp_dir()
-                            .join(format!("cian-relay-{}-{}-{}", std::process::id(), op, i));
-                        let shown = name.clone();
-                        let step = {
-                            let mut on = |b: u64, of: u64| report(i, total, &shown, b, of, false);
-                            let mut ctl =
-                                cian_scp::Ctl { cancel: &cancel, on_progress: &mut on, limit_bps: None };
-                            cian_scp::download(src, f, &tmp, &mut ctl).and_then(|_| {
-                                let at = cian_scp::remote_join(dest, &name);
-                                cian_scp::upload(dst, &tmp, &at, None, &mut ctl)
-                            })
-                        };
-                        let _ = std::fs::remove_file(&tmp);
-                        match step {
-                            Ok(_) => {
-                                ok += 1;
-                                if cut {
-                                    if let Err(e) = cian_scp::remove(src, f, false) {
-                                        errors.push(format!("{name}: {e}"));
-                                    }
-                                }
-                            }
-                            Err(e) => errors.push(format!("{name}: {e}")),
-                        }
-                    }
-                }
+                Remote::Up { target, files, dest } => run.up(target, files, dest, &mut t, &mut report),
+                Remote::Down { target, files, dest } => run.down(target, files, dest, &mut t, &mut report),
+                Remote::Across { src, dst, files, dest } => run.across((src, dst), files, dest, &mut t, &mut report),
             }
+            let RemoteTally { ok, errors, total } = t;
             let stopped = cancel.load(Ordering::Relaxed);
             report(ok, total, "", 0, 0, true);
             // 実行枠を空けてから `done`。理由は上の経路と同じである。
