@@ -1111,6 +1111,16 @@ mod every_popup_behaves {
 
     /// The name to report a failure under, and the popup itself.
     fn all(dir: &std::path::Path) -> Vec<(&'static str, Popup)> {
+        let mut v = confirm_popups(dir);
+        v.extend(dialog_popups(dir));
+        v.extend(list_popups(dir));
+        v.extend(other_popups(dir));
+        v.extend(more_popups(dir));
+        v
+    }
+
+    /// 試す対象のポップアップのうち、1番目のまとまりを作る。
+    fn confirm_popups(dir: &std::path::Path) -> Vec<(&'static str, Popup)> {
         let file = dir.join("a.txt");
         let files = vec![file.clone()];
         vec![
@@ -1195,6 +1205,13 @@ mod every_popup_behaves {
                 text_input(" Rename ", "new name:", "a.txt".into(), InputKind::Rename { original: file.clone() }),
             ),
             ("Notice", Popup::Notice { lines: vec!["something happened".into()] }),
+        ]
+    }
+
+    /// 試す対象のポップアップのうち、2番目のまとまりを作る。
+    fn dialog_popups(dir: &std::path::Path) -> Vec<(&'static str, Popup)> {
+        let file = dir.join("a.txt");
+        vec![
             (
                 "Report",
                 Popup::Report {
@@ -1268,6 +1285,14 @@ mod every_popup_behaves {
                     truncated: false,
                 },
             ),
+        ]
+    }
+
+    /// 試す対象のポップアップのうち、3番目のまとまりを作る。
+    fn list_popups(dir: &std::path::Path) -> Vec<(&'static str, Popup)> {
+        let file = dir.join("a.txt");
+        let files = vec![file.clone()];
+        vec![
             (
                 "Diff",
                 Popup::Diff {
@@ -1353,6 +1378,14 @@ mod every_popup_behaves {
                 },
             ),
             ("Snippets", Popup::Snippets { cursor: 0, filter: String::new() }),
+        ]
+    }
+
+    /// 試す対象のポップアップのうち、4番目のまとまりを作る。
+    fn other_popups(dir: &std::path::Path) -> Vec<(&'static str, Popup)> {
+        let file = dir.join("a.txt");
+        let files = vec![file.clone()];
+        vec![
             (
                 "ConfirmSnippet",
                 Popup::ConfirmSnippet { name: "s".into(), cmd: "ls".into(), enter: false },
@@ -1430,6 +1463,13 @@ mod every_popup_behaves {
                 "ConfirmDiscard",
                 Popup::ConfirmDiscard { targets: files.clone(), dir: dir.to_path_buf() },
             ),
+        ]
+    }
+
+    /// 試す対象のポップアップのうち、5番目のまとまりを作る。
+    fn more_popups(dir: &std::path::Path) -> Vec<(&'static str, Popup)> {
+        let file = dir.join("a.txt");
+        vec![
             (
                 "DupeReview",
                 Popup::DupeReview {

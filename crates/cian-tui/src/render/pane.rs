@@ -2,6 +2,108 @@
 
 use super::*;
 
+/// 履歴の矢印が見出しの先頭で使う桁数である。
+const NAV_W: u16 = 4;
+
+/// タブの見出しを作る。リモート・書庫・検索の一覧は、場所の種類が分かる印を付ける。
+fn tab_label(i: usize, tab: &Pane, is_active: bool) -> String {
+    if let Some((host, path)) = tab.remote_view() {
+        return format!(" {} ⇅ {}:{} ", i + 1, host, path);
+    }
+    if let Some((arc, sub)) = tab.archive_view() {
+        let name = arc.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        return format!(" {} ⊞ {}/{} ", i + 1, name, sub);
+    }
+    // 検索の一覧は、Esc で元のディレクトリへ戻れることも見出しに書く。
+    if let Some(lbl) = tab.flat_label() {
+        return format!(" {} ⌥ {}  ⏎Esc/⇦ ", i + 1, lbl);
+    }
+    let main = if is_active {
+        tab.cwd.display().to_string()
+    } else {
+        tab.cwd
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| tab.cwd.display().to_string())
+    };
+    format!(" {} {} ", i + 1, main)
+}
+
+/// 見出しの幅は文字数ではなく表示の桁で測る。日本語は1字が2桁のためである。
+fn label_width(s: &str) -> u16 {
+    width(s) as u16
+}
+
+/// 有効なタブから外側へ、幅に収まるタブを選ぶ。選んだタブの番号と、左右に隠れた数を返す。
+fn visible_tabs(tabs: &PaneTabs, active: usize, used: u16, max_width: u16) -> (Vec<usize>, usize, usize) {
+    let total = tabs.tabs.len();
+    let mut shown: Vec<usize> = vec![active];
+    let mut used = used;
+    let sep_w: u16 = 1;
+    let reserve: u16 = 5; // " +N " の分
+    let (mut left, mut right) = (active, active);
+    loop {
+        let try_right = right + 1 < total;
+        let try_left = left > 0;
+        if !try_right && !try_left { break; }
+        // 右を先に広げる。タブを開いた順に並べるためである。
+        if try_right {
+            let i = right + 1;
+            let w = label_width(&tab_label(i, &tabs.tabs[i], false)) + sep_w;
+            let need_reserve = if i + 1 < total || left > 0 { reserve } else { 0 };
+            if used + w + need_reserve <= max_width {
+                shown.push(i);
+                used += w;
+                right = i;
+                continue;
+            }
+        }
+        if try_left {
+            let i = left - 1;
+            let w = label_width(&tab_label(i, &tabs.tabs[i], false)) + sep_w;
+            let need_reserve = if i > 0 || right + 1 < total { reserve } else { 0 };
+            if used + w + need_reserve <= max_width {
+                shown.insert(0, i);
+                used += w;
+                left = i;
+                continue;
+            }
+        }
+        break;
+    }
+    (shown, left, total.saturating_sub(right + 1))
+}
+
+/// 履歴の戻ると進むの矢印を作る。戻る先がある矢印だけを明るく描く。
+fn nav_arrows<'a>(tabs: &PaneTabs, spans: &mut Vec<Span<'a>>) {
+    let active = &tabs.tabs[tabs.active.min(tabs.tabs.len().saturating_sub(1))];
+    let lit = accent_on_popup();
+    let out = Style::default().fg(theme().dim);
+    spans.push(Span::styled(
+        "◀",
+        if active.history.is_empty() { out } else { lit },
+    ));
+    spans.push(Span::raw(" "));
+    spans.push(Span::styled(
+        "▶",
+        if active.forward.is_empty() { out } else { lit },
+    ));
+    spans.push(Span::raw(" "));
+}
+
+/// タブの見出しの文字の色を決める。有効なタブは、フォーカスの有無で背景を変える。
+fn tab_style(is_active: bool, focused: bool, focus_bg: Color) -> Style {
+    if !is_active {
+        return Style::default().fg(dim_text(surface())).add_modifier(Modifier::BOLD);
+    }
+    if focused {
+        Style::default().fg(readable_on(focus_bg)).bg(focus_bg).add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(readable_on(theme().border)).bg(theme().border).add_modifier(Modifier::BOLD)
+    }
+}
+
 /// Build a tab strip. Active tab uses full path; inactive tabs use just the
 /// directory name. If the labels overflow `max_width`, the rest collapse into
 /// a `+N` marker so the active tab stays visible.
@@ -14,144 +116,39 @@ pub(super) fn tabs_title<'a>(
     // each visible tab, so a click can be mapped back to a tab.
     offsets: &mut Vec<(usize, u16, u16)>,
 ) -> (Line<'a>, String) {
-    fn label_for(i: usize, tab: &Pane, is_active: bool) -> String {
-        // A remote pane shows "⇅ user@host:/path" so it reads as a server.
-        if let Some((host, path)) = tab.remote_view() {
-            return format!(" {} ⇅ {}:{} ", i + 1, host, path);
-        }
-        // Inside an archive: "⊞ report.zip/sub/" so the pane reads as a
-        // place inside a file, not a directory.
-        if let Some((arc, sub)) = tab.archive_view() {
-            let name = arc.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            return format!(" {} ⊞ {}/{} ", i + 1, name, sub);
-        }
-        // A flat / search listing names the view (e.g. "⌥ branch", "⌥ grep: x")
-        // rather than a directory, so it is obvious the pane is not a folder and
-        // that `b` / Esc leaves it.
-        if let Some(lbl) = tab.flat_label() {
-            // …and says how, because "the pane is not a folder any more" is
-            // easy to notice and "Esc puts it back" is not.
-            return format!(" {} ⌥ {}  ⏎Esc/⇦ ", i + 1, lbl);
-        }
-        let main = if is_active {
-            tab.cwd.display().to_string()
-        } else {
-            tab.cwd
-                .file_name()
-                .and_then(|s| s.to_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| tab.cwd.display().to_string())
-        };
-        format!(" {} {} ", i + 1, main)
-    }
-    // Display cells, not characters: a Japanese directory name is two cells a
-    // character, and the char count both overflowed the layout budget and
-    // misplaced the click map.
-    let width_of = |s: &str| width(s) as u16;
-
-    // The two history arrows eat four cells at the head of the title, so the
-    // tabs get that much less to lay out in. Forgetting this is how the long
-    // path started being clipped at the right edge again.
-    const NAV_W: u16 = 4;
+    // 履歴の矢印の分だけ、タブに使える幅を減らす。
     let max_width = max_width.saturating_sub(NAV_W);
-    // First, lay out tabs starting from the active one outward so it never gets cut.
     let active = tabs.active.min(tabs.tabs.len().saturating_sub(1));
-    let total = tabs.tabs.len();
-    let mut shown: Vec<usize> = vec![active];
-    // A long path is shortened from the middle — its tail is the part that
-    // identifies it, and clipping at the border loses exactly that end.
+    // 長いパスは中央を省く。パスを見分けるのは末尾のためである。
     let active_label = truncate_middle(
-        &label_for(active, &tabs.tabs[active], true),
+        &tab_label(active, &tabs.tabs[active], true),
         max_width.saturating_sub(2) as usize,
     );
-    let mut used: u16 = width_of(&active_label);
-    let sep_w: u16 = 1;
-    let reserve: u16 = 5; // for " +N "
-
-    let (mut left, mut right) = (active, active);
-    loop {
-        let try_right = right + 1 < total;
-        let try_left = left > 0;
-        if !try_right && !try_left { break; }
-        // prefer expanding right first (chronological order)
-        if try_right {
-            let i = right + 1;
-            let w = width_of(&label_for(i, &tabs.tabs[i], false)) + sep_w;
-            let need_reserve = if i + 1 < total || left > 0 { reserve } else { 0 };
-            if used + w + need_reserve <= max_width {
-                shown.push(i);
-                used += w;
-                right = i;
-                continue;
-            }
-        }
-        if try_left {
-            let i = left - 1;
-            let w = width_of(&label_for(i, &tabs.tabs[i], false)) + sep_w;
-            let need_reserve = if i > 0 || right + 1 < total { reserve } else { 0 };
-            if used + w + need_reserve <= max_width {
-                shown.insert(0, i);
-                used += w;
-                left = i;
-                continue;
-            }
-        }
-        break;
-    }
-    let hidden_left = left;
-    let hidden_right = total.saturating_sub(right + 1);
+    let (shown, hidden_left, hidden_right) =
+        visible_tabs(tabs, active, label_width(&active_label), max_width);
 
     let mut spans: Vec<Span<'a>> = Vec::new();
-    // Track the running column offset so each tab's on-screen span is known.
-    let mut col: u16 = 1; // the leading space below
+    // 各タブの画面上の位置を、先頭の空白の次から数える。
+    let mut col: u16 = 1;
     spans.push(Span::raw(" "));
-    // Browser arrows, before the tabs: lit when there is somewhere to go.
-    // Their rects are pushed by the caller, which knows the pane's origin.
-    {
-        let active = &tabs.tabs[tabs.active.min(tabs.tabs.len().saturating_sub(1))];
-        let lit = accent_on_popup();
-        let out = Style::default().fg(theme().dim);
-        spans.push(Span::styled(
-            "◀",
-            if active.history.is_empty() { out } else { lit },
-        ));
-        spans.push(Span::raw(" "));
-        spans.push(Span::styled(
-            "▶",
-            if active.forward.is_empty() { out } else { lit },
-        ));
-        spans.push(Span::raw(" "));
-        col += NAV_W;
-    }
+    nav_arrows(tabs, &mut spans);
+    col += NAV_W;
     if hidden_left > 0 {
         let s = format!("+{} ", hidden_left);
-        col += width_of(&s);
+        col += label_width(&s);
         spans.push(Span::styled(s, Style::default().fg(dim_text(surface()))));
     }
     for (pos, &i) in shown.iter().enumerate() {
         let is_active = i == active;
-        let style = if is_active {
-            if focused {
-                Style::default().fg(readable_on(focus_bg)).bg(focus_bg).add_modifier(Modifier::BOLD)
-            } else {
-                // Active but unfocused: an accent-tinted bar so it stays legible
-                // whatever the pane background is (DarkGray vanished on some).
-                Style::default().fg(readable_on(theme().border)).bg(theme().border).add_modifier(Modifier::BOLD)
-            }
-        } else {
-            // Inactive tabs: a readable mid grey from the theme, not DarkGray,
-            // which was the same tone as some backgrounds.
-            Style::default().fg(dim_text(surface())).add_modifier(Modifier::BOLD)
-        };
         let label = if is_active {
             active_label.clone()
         } else {
-            label_for(i, &tabs.tabs[i], is_active)
+            tab_label(i, &tabs.tabs[i], is_active)
         };
-        let w = width_of(&label);
+        let w = label_width(&label);
         offsets.push((i, col, w));
         col += w;
-        spans.push(Span::styled(label, style));
+        spans.push(Span::styled(label, tab_style(is_active, focused, focus_bg)));
         if pos + 1 < shown.len() {
             spans.push(Span::styled("│", Style::default().fg(theme().dim)));
             col += 1;
@@ -381,6 +378,176 @@ pub(super) fn shell_tabs_title<'a>(
     Line::from(spans)
 }
 
+/// ペインの枠の色を決める。操作の直後は光らせ、リモートのペインは常に赤い枠にする。
+fn pane_border_style(th: &ResolvedTheme, focused: bool, focus_bg: Color, flash: f32, remote: bool) -> Style {
+    let mut border_style = if focused {
+        Style::default().fg(focus_bg).add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(th.border)
+    };
+    if flash > 0.0 {
+        border_style = Style::default().fg(fade(th.accent, flash)).add_modifier(Modifier::BOLD);
+    }
+    if remote {
+        border_style = Style::default().fg(CRMAINE).add_modifier(Modifier::BOLD);
+    }
+    border_style
+}
+
+/// ファイルの一覧の列の幅である。狭いペインでは日時とサイズの列から順に省く。
+struct PaneCols {
+    git_w: u16,
+    cloud_w: u16,
+    show_size: bool,
+    show_time: bool,
+    name_w: usize,
+}
+
+impl PaneCols {
+    fn of(area: Rect, git: bool, cloud: bool) -> Self {
+        let inner_w = area.width.saturating_sub(2);
+        let show_time = inner_w >= 52;
+        let show_size = inner_w >= 34;
+        // git の印の列と ☁ の列は、必要なペインにだけ置く。
+        let git_w: u16 = if git { 2 } else { 0 };
+        let cloud_w: u16 = if cloud { 2 } else { 0 };
+        let meta_w = if show_time { SIZE_COL_W + TIME_COL_W + 2 } else if show_size { SIZE_COL_W + 1 } else { 0 };
+        // マークの2桁・アイコン・空白2桁を引いた残りが名前の幅である。
+        let name_w = inner_w.saturating_sub(meta_w + 5 + git_w + cloud_w) as usize;
+        PaneCols { git_w, cloud_w, show_size, show_time, name_w }
+    }
+}
+
+/// 一覧の行を塗るときに、行ごとに変わらない値をまとめる。
+struct RowPaint<'a> {
+    th: &'a ResolvedTheme,
+    page_bg: Color,
+    sel_bg: Color,
+    selected_style: Style,
+    mark_style: Style,
+    cols: &'a PaneCols,
+    git: Option<&'a cian_core::git::RepoStatus>,
+}
+
+impl RowPaint<'_> {
+    /// 一覧の1行を、バッファへ直接書き込む。Widget を作らないのは、1フレームの大半を割り当てが占めるためである。
+    fn paint(&self, buf: &mut ratatui::buffer::Buffer, row: Rect, e: &cian_core::Entry, selected_row: bool, marked: bool, in_visual: bool) {
+        let (th, cols, y) = (self.th, self.cols, row.y);
+        if selected_row {
+            buf.set_style(row, self.selected_style);
+        } else if in_visual {
+            buf.set_style(row, Style::default().bg(th.visual_bg));
+        }
+        let kind = kind_for(e);
+        // 種類の色は、行の背景に合わせて読める濃さに直す。
+        let on = if selected_row { self.sel_bg } else { self.page_bg };
+        let kind_color = text_tone(kind.color(), on);
+        let mut name_style = Style::default().fg(kind_color);
+        if kind.bold() {
+            name_style = name_style.add_modifier(Modifier::BOLD);
+        }
+        let icon_style = Style::default().fg(kind_color);
+        let end_x = row.right();
+        let mut x = row.x;
+        if self.git.is_some() {
+            let (badge, color) = self.git
+                .and_then(|g| g.mark_for(&e.path))
+                .map(|m| (m.badge(), git_mark_color(m)))
+                .unwrap_or(("", Color::Reset));
+            put(buf, x, y, end_x, git_badge_cell(badge), Style::default().fg(color).add_modifier(Modifier::BOLD));
+            x = (x + cols.git_w).min(end_x);
+        }
+        if cols.cloud_w > 0 {
+            // 取り込んでいないファイルに ☁ を付け、ほかは空白で桁を揃える。
+            put(buf, x, y, end_x, if e.cloud { cloud_mark() } else { "  " }, Style::default().fg(Color::Rgb(130, 175, 210)));
+            x = (x + cols.cloud_w).min(end_x);
+        }
+        put(buf, x, y, end_x, if marked { "● " } else { "  " }, self.mark_style);
+        x = (x + 2).min(end_x);
+        put(buf, x, y, end_x, icon_for(e), icon_style);
+        x = (x + 3).min(end_x);
+        // 名前の列は幅ごと進める。行の背景は塗ってあるため、短い名前の後ろを空白で埋めない。
+        let name_end = (x + cols.name_w as u16).min(end_x);
+        put(buf, x, y, name_end, truncate_to(&e.name, cols.name_w).as_ref(), name_style);
+        x = name_end;
+        let meta_style = Style::default().fg(dim_text(on));
+        paint_row_meta(buf, e, x, y, end_x, cols, meta_style);
+    }
+}
+
+impl RowPaint<'_> {
+    /// 一覧の `range` の行を、`list_area` の上から順に塗る。
+    fn paint_rows(&self, buf: &mut ratatui::buffer::Buffer, list_area: Rect, pane: &Pane, range: std::ops::Range<usize>, visual_range: Option<(usize, usize)>) {
+        let start = range.start;
+        for (vi, e) in pane.entries[range].iter().enumerate() {
+            let y = list_area.y + vi as u16;
+            if y >= list_area.bottom() {
+                break;
+            }
+            let i = start + vi;
+            let in_visual = visual_range.map(|(a, b)| i >= a && i <= b).unwrap_or(false);
+            let row = Rect::new(list_area.x, y, list_area.width, 1);
+            self.paint(buf, row, e, i == pane.cursor, pane.is_marked(i), in_visual);
+        }
+    }
+}
+
+/// 一覧の文字の色を決める。フォーカスの無いペインは薄く描く。
+fn pane_list_style(focused: bool, bg: Option<Color>) -> Style {
+    let mut list_style = if focused {
+        Style::default()
+    } else {
+        Style::default().add_modifier(Modifier::DIM)
+    };
+    if let Some(c) = bg {
+        list_style = list_style.bg(c);
+    }
+    list_style
+}
+
+/// git の印を、2桁に揃えた文字列にする。印は1字か空である。
+fn git_badge_cell(badge: &str) -> &'static str {
+    match badge {
+        "" => "  ",
+        "M" => "M ",
+        "A" => "A ",
+        "D" => "D ",
+        "R" => "R ",
+        "?" => "? ",
+        "!" => "! ",
+        _ => "* ",
+    }
+}
+
+/// サイズの列を右寄せで、日時の列をサイズの列の右に書く。日時の文字列は `format_time_cached` が使い回す。
+fn paint_row_meta(buf: &mut ratatui::buffer::Buffer, e: &cian_core::Entry, mut x: u16, y: u16, end_x: u16, cols: &PaneCols, meta_style: Style) {
+    if cols.show_size {
+        // ディレクトリはサイズを持たないため「—」を、`..` の行は何も書かない。
+        let s: std::borrow::Cow<str> = if e.is_parent {
+            std::borrow::Cow::Borrowed("")
+        } else if e.is_dir {
+            std::borrow::Cow::Borrowed("—")
+        } else {
+            std::borrow::Cow::Owned(cian_core::human_size(e.len))
+        };
+        let w = crate::util::width(&s) as u16;
+        let col = SIZE_COL_W;
+        let at = x + 1 + col.saturating_sub(w);
+        put(buf, at, y, (x + 1 + col).min(end_x), &s, meta_style);
+        x = (x + 1 + col).min(end_x);
+    }
+    if cols.show_time {
+        let t: std::borrow::Cow<str> = if e.is_parent {
+            std::borrow::Cow::Borrowed("")
+        } else {
+            e.modified
+                .map(|m| std::borrow::Cow::Owned(cian_core::format_time_cached(m)))
+                .unwrap_or(std::borrow::Cow::Borrowed("-"))
+        };
+        put(buf, x + 1, y, end_x, &t, meta_style);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_file_pane(
     f: &mut Frame,
@@ -400,48 +567,27 @@ pub(super) fn draw_file_pane(
     crumb_rects: &mut Vec<(FocusedPane, usize, Rect)>,
     nav_rects: &mut Vec<(FocusedPane, bool, Rect)>,
 ) {
-    // Read the active theme once — `theme()` now takes a lock, and the row loop
-    // below would otherwise hit it thousands of times per frame.
+    // 配色を1回だけ読む。`theme()` は鍵を取るため、行ごとに呼ぶと遅くなる。
     let th = theme();
     let focus_bg = focus_badge_color(mode);
     let bg = bg.or(th.base_bg);
-    let mut border_style = if focused {
-        Style::default().fg(focus_bg).add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(th.border)
-    };
-    // An operation that just landed here lights the border, fading out.
-    if flash > 0.0 {
-        border_style = Style::default().fg(fade(th.accent, flash)).add_modifier(Modifier::BOLD);
-    }
-    // A remote (SFTP) pane wears a carmine frame, so "this is a server, not the
-    // local disk" is unmistakable regardless of focus.
-    if tabs.active_ref().is_remote() {
-        border_style = Style::default().fg(CRMAINE).add_modifier(Modifier::BOLD);
-    }
-    // The window the listing will show, settled before anything reads it — see
-    // the note by `start` below.
+    let border_style = pane_border_style(&th, focused, focus_bg, flash, tabs.active_ref().is_remote());
+    // 表示する範囲を描く前に決めて書き戻す。マウスは `scroll` からクリックした行を求めるためである。
+    let list_h = area.height.saturating_sub(3) as usize;
     {
-        let list_h = area.height.saturating_sub(3) as usize;
         let p = tabs.active_mut();
         p.scroll = clamp_list_scroll(p.scroll, p.cursor, list_h, p.entries.len());
     }
     let max_title_w = area.width.saturating_sub(2);
     let mut offsets = Vec::new();
     let (title, active_title) = tabs_title(tabs, focused, focus_bg, max_title_w, &mut offsets);
-    // The two history arrows sit at columns 1 and 3 of the title.
+    // 履歴の矢印は、見出しの1桁目と3桁目にある。
     nav_rects.push((pane_id, false, Rect::new(area.x + 2, area.y, 1, 1)));
     nav_rects.push((pane_id, true, Rect::new(area.x + 4, area.y, 1, 1)));
-    // The title is drawn on the top border row, one cell in from the corner.
+    // 見出しは上の枠線の、角から1桁内側に描く。
     for (i, off, w) in &offsets {
         tab_rects.push((pane_id, *i, Rect::new(area.x + 1 + off, area.y, *w, 1)));
     }
-    // Finder draws no box. The pane still needs its title row and its one-cell
-    // side gutters — the layout below is written in terms of them — so it keeps
-    // the top and the sides and loses the strokes: a border whose colour is the
-    // background it sits on is a border nobody can see. What separates the two
-    // panes is then the gutter itself, which is how a desktop file manager does
-    // it too.
     let mut block = Block::default()
         .borders(Borders::ALL)
         .border_type(border_type())
@@ -455,228 +601,47 @@ pub(super) fn draw_file_pane(
     let visual_range = visual_anchor.map(|a| {
         if a <= pane.cursor { (a, pane.cursor) } else { (pane.cursor, a) }
     });
-
-    // Columns are dropped progressively on narrow panes so the name always
-    // keeps a usable amount of room.
-    let inner_w = area.width.saturating_sub(2);
-    let show_time = inner_w >= 52;
-    let show_size = inner_w >= 34;
-    // A git badge column (badge + space) only when the pane sits in a repo.
-    let git_w: u16 = if git.is_some() { 2 } else { 0 };
-    // Likewise a ☁ column, only where a sync client actually put placeholders:
-    // an ordinary folder never pays a cell for it.
-    let cloud_w: u16 = if pane.has_cloud() { 2 } else { 0 };
-    let meta_w = if show_time { SIZE_COL_W + TIME_COL_W + 2 } else if show_size { SIZE_COL_W + 1 } else { 0 };
-    // 2 mark + icon + 2 spaces
-    let name_w = inner_w.saturating_sub(meta_w + 5 + git_w + cloud_w) as usize;
-
-    // Only the rows the viewport can actually show are touched: per-frame work
-    // is O(visible), not O(entries), which is the difference between a snappy
-    // and a sluggish pane on a directory with thousands of files.
-    let total = pane.entries.len();
-    // Borders top+bottom, plus the column-header row under the top border.
-    let list_h = area.height.saturating_sub(3) as usize;
-    // The window follows the cursor only when the cursor would leave it. It
-    // used to be derived from the cursor with a formula that put the cursor
-    // on the *last* visible row, so clicking a file — or jumping to one —
-    // scrolled it to the bottom of the pane.
-    // Written back, not just computed.
-    //
-    // The window the listing shows is `scroll`, and the mouse turns a click
-    // into a row with `scroll + offset`. The classic view kept the two in step
-    // by assigning it before drawing; the detail view did not, so its `scroll`
-    // stayed at zero however far the listing had been walked — and a click
-    // twenty rows down the *screen* selected the twentieth file in the
-    // *listing*, which then dragged the view back to the top. One owner, at
-    // the one place that knows both the pane and the height it is drawn in.
+    let cols = PaneCols::of(area, git.is_some(), pane.has_cloud());
+    // 画面に見える行だけを描く。数千件のディレクトリでも、1フレームの手間を見える行の数に抑えるためである。
     let start = pane.scroll;
-    let end = start.saturating_add(list_h).min(total);
-    let mark_style = Style::default().fg(th.mark_fg).add_modifier(Modifier::BOLD);
-    // Per row, because the cursor's row has a tint of its own and a dim grey
-    // that reads on the page can vanish on it.
-    // The size and date columns, dimmed against whatever they land on — the
-    // page, or the selection, which in the desktop views is the accent.
-    let sel_bg_for_meta = {
-        selection_on(bg.unwrap_or(th.popup_bg), th.selected_bg)
-    };
-    let meta_on = |selected: bool| {
-        Style::default()
-            .fg(dim_text(if selected { sel_bg_for_meta } else { bg.unwrap_or(th.popup_bg) }))
-    };
-
-    // An unfocused pane recedes so the focused one reads as the active surface.
-    let mut list_style = if focused {
-        Style::default()
-    } else {
-        Style::default().add_modifier(Modifier::DIM)
-    };
-    if let Some(c) = bg {
-        list_style = list_style.bg(c);
-    }
-    // The frame and the rows render separately so the column-header row can
-    // sit between them: block on the full area, header on the first inner
-    // row, the list below it.
+    let end = start.saturating_add(list_h).min(pane.entries.len());
+    let list_style = pane_list_style(focused, bg);
+    // 枠・列の見出し・一覧を分けて描く。列の見出しは枠の内側の1行目に置く。
     f.render_widget(block, area);
     let inner = area.inner(Margin { vertical: 1, horizontal: 1 });
     if inner.height > 0 {
         let header = Rect::new(inner.x, inner.y, inner.width, 1);
         draw_pane_header(
-            f, header, pane, git_w, cloud_w, name_w, show_size, show_time, list_style, pane_id,
+            f, header, pane, cols.git_w, cols.cloud_w, cols.name_w, cols.show_size, cols.show_time, list_style, pane_id,
             lang, sort_rects,
         );
     }
     let list_area =
         Rect::new(inner.x, inner.y + 1, inner.width, inner.height.saturating_sub(1));
-
-    // The rows are painted straight into the buffer, rather than built as
-    // widgets and handed to `List`.
-    //
-    // This is the innermost loop cian has, and the widget road to it is paved
-    // with allocation: a `String` per column, a `Span` per string, a `Vec` of
-    // them per `Line`, a `ListItem` around that, and a `Vec` of those — then
-    // every one of those strings segmented into graphemes on the way to the
-    // cells. Measured at 200x60 with two full panes, that was about two thirds
-    // of a frame. Painting cells directly keeps every one of the decisions
-    // above — the same columns, colours, banding and selection — and does none
-    // of the packaging. See [`put`] for the one that matters: a file listing is
-    // overwhelmingly ASCII, and ASCII needs no segmenter.
-    // What "this one" looks like.
-    //
-    // The theme's `selected_bg` is a tint — right for the classic view, where
-    // the cursor row sits among borders and the pane's own focus colour says
-    // which side is live. In the desktop views there is one pane and no
-    // border, and on a dark theme that tint is a shade away from the page: the
-    // selection was reported as hard to find on dark, and merely findable on
-    // light. So there the selection is the accent itself, filled, the way
-    // every desktop file manager marks the row you are on.
-    let sel_bg = selection_on(bg.unwrap_or(th.popup_bg), th.selected_bg);
-    let selected_style = Style::default().bg(sel_bg).add_modifier(Modifier::BOLD);
+    let page_bg = bg.unwrap_or(th.popup_bg);
+    // 選択した行は、配色の `selected_bg` を背景に合わせて読める色に直して塗る。
+    let sel_bg = selection_on(page_bg, th.selected_bg);
+    let paint = RowPaint {
+        th: &th,
+        page_bg,
+        sel_bg,
+        selected_style: Style::default().bg(sel_bg).add_modifier(Modifier::BOLD),
+        mark_style: Style::default().fg(th.mark_fg).add_modifier(Modifier::BOLD),
+        cols: &cols,
+        git,
+    };
     let buf = f.buffer_mut();
-    // The whole area first, so the rows below the last file carry the pane's
-    // background rather than whatever was behind it.
+    // 最後のファイルより下の行も、ペインの背景で塗る。
     buf.set_style(list_area, list_style);
-    for (vi, e) in pane.entries[start..end].iter().enumerate() {
-        let y = list_area.y + vi as u16;
-        if y >= list_area.bottom() {
-            break;
-        }
-        let i = start + vi; // absolute index for marks / visual range / git
-        let selected_row = i == pane.cursor;
-        let marked = pane.is_marked(i);
-        let in_visual = visual_range.map(|(a, b)| i >= a && i <= b).unwrap_or(false);
+    paint.paint_rows(buf, list_area, pane, start..end, visual_range);
 
-        // The row's own background: banded, in visual range, or selected.
-        // Banding uses the absolute index so the stripes stay put while the
-        // list scrolls under them.
-        let row = Rect::new(list_area.x, y, list_area.width, 1);
-        if selected_row {
-            buf.set_style(row, selected_style);
-        } else if in_visual {
-            buf.set_style(row, Style::default().bg(th.visual_bg));
-        }
-
-        let kind = kind_for(e);
-        // Fitted to the row it lands on: the same colour reads differently on
-        // the page and on the selection, and a light theme's palette is close
-        // enough to its own selection tint to disappear into it.
-        let kind_color = text_tone(kind.color(), if selected_row { sel_bg } else { bg.unwrap_or(th.popup_bg) });
-        let mut name_style = Style::default().fg(kind_color);
-        if kind.bold() {
-            name_style = name_style.add_modifier(Modifier::BOLD);
-        }
-        // The icon carries the same color so the row reads as one unit.
-        let icon_style = Style::default().fg(kind_color);
-        let meta_style = meta_on(selected_row);
-
-        let end_x = row.right();
-        let mut x = row.x;
-        if git.is_some() {
-            let (badge, color) = git
-                .and_then(|g| g.mark_for(&e.path))
-                .map(|m| (m.badge(), git_mark_color(m)))
-                .unwrap_or(("", Color::Reset));
-            // Padded without formatting: the badge is one character or none.
-            let badge: &str = match badge {
-                "" => "  ",
-                "M" => "M ",
-                "A" => "A ",
-                "D" => "D ",
-                "R" => "R ",
-                "?" => "? ",
-                "!" => "! ",
-                _ => "* ",
-            };
-            put(buf, x, y, end_x, badge, Style::default().fg(color).add_modifier(Modifier::BOLD));
-            x = (x + git_w).min(end_x);
-        }
-        if cloud_w > 0 {
-            // Listed but not downloaded; a space keeps local files aligned.
-            put(
-                buf,
-                x,
-                y,
-                end_x,
-                if e.cloud { cloud_mark() } else { "  " },
-                Style::default().fg(Color::Rgb(130, 175, 210)),
-            );
-            x = (x + cloud_w).min(end_x);
-        }
-        put(buf, x, y, end_x, if marked { "● " } else { "  " }, mark_style);
-        x = (x + 2).min(end_x);
-
-        put(buf, x, y, end_x, icon_for(e), icon_style);
-        x = (x + 3).min(end_x);
-
-        // The name is written where it starts and the column is stepped over
-        // whole, so a short name needs no padding written after it — the row's
-        // background is already there.
-        let name_end = (x + name_w as u16).min(end_x);
-        put(buf, x, y, name_end, truncate_to(&e.name, name_w).as_ref(), name_style);
-        x = name_end;
-
-        if show_size {
-            // Directories have no meaningful byte count; the `..` row shows none.
-            let s: std::borrow::Cow<str> = if e.is_parent {
-                std::borrow::Cow::Borrowed("")
-            } else if e.is_dir {
-                std::borrow::Cow::Borrowed("—")
-            } else {
-                std::borrow::Cow::Owned(cian_core::human_size(e.len))
-            };
-            // Right-aligned by starting it where it should end, rather than by
-            // building a padded string to write.
-            let w = crate::util::width(&s) as u16;
-            let col = SIZE_COL_W;
-            let at = x + 1 + col.saturating_sub(w);
-            put(buf, at, y, (x + 1 + col).min(end_x), &s, meta_style);
-            x = (x + 1 + col).min(end_x);
-        }
-        if show_time {
-            // Formatting a date costs about a microsecond — chrono resolves the
-            // local zone for each one — and a listing shows the same handful of
-            // timestamps on every frame it is on screen. Memoised, it costs a
-            // hash lookup. See [`cian_core::format_time_cached`].
-            let t: std::borrow::Cow<str> = if e.is_parent {
-                std::borrow::Cow::Borrowed("")
-            } else {
-                e.modified
-                    .map(|m| std::borrow::Cow::Owned(cian_core::format_time_cached(m)))
-                    .unwrap_or(std::borrow::Cow::Borrowed("-"))
-            };
-            put(buf, x + 1, y, end_x, &t, meta_style);
-        }
-    }
-
-    // The scrollbar sits on the pane's right border and takes its style from
-    // it, which is right when there is a border.
+    // スクロールバーは、ペインの右の枠線に重ねて描く。
     draw_list_scrollbar(f, area, pane.entries.len(), pane.cursor, pane.scroll, focused, border_style, pane_id, tracks);
 
-    // The active tab's path segments are click targets (a breadcrumb): the
-    // rects live on the title row and are resolved before tab selection.
+    // 有効なタブのパスの区切りごとに、クリックで移れる範囲を記録する。
     if let Some((ix, tab_col, _)) =
         offsets.iter().copied().find(|(i, _, _)| *i == tabs.active)
     {
-        // Labels start one cell in from the corner, like the tab rects above.
         push_breadcrumb_rects(&active_title, ix, area, tab_col + 1, pane, pane_id, crumb_rects);
     }
 }

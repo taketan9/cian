@@ -43,113 +43,62 @@ impl App {
 
     pub(super) fn write_viewer_file(&mut self) {
         let (path, bytes) = if let Popup::Viewer { path, view, .. } = &self.popup {
-            if view.kind == cian_core::viewer::ViewKind::Binary {
-                // Hex edits write the raw bytes back — after keeping a `.bak`
-                // of the original, because a binary has no undo once written.
-                let bak = path.with_extension(format!(
-                    "{}bak",
-                    path.extension().map(|e| format!("{}.", e.to_string_lossy())).unwrap_or_default()
-                ));
-                if let Err(e) = std::fs::copy(path, &bak) {
-                    self.message = Some(if self.lang == Lang::Ja {
-                        format!("控えを作れないので保存しません: {e}")
-                    } else {
-                        format!("backup failed, not saving: {e}")
-                    });
-                    return;
-                }
-                (path.clone(), view.raw_bytes().to_vec())
+            let made = if view.kind == cian_core::viewer::ViewKind::Binary {
+                backup_binary(path, self.lang).map(|()| view.raw_bytes().to_vec())
             } else {
-                // Written back with the line ending the file arrived with:
-                // opening a CRLF file to read it must not quietly convert it.
-                //
-                // **末尾の改行も「元のまま」。** ここは `+ sep` で必ず足して
-                // いて、改行で終わっていないファイルを開いて保存しただけで
-                // 1バイト増えていた。ウィンドウ版（`grepedit::write_text`）は元の
-                // ままなので、同じファイルを2つの前端で保存すると結果が違った
-                // （「元のまま」に揃える）。vim の
-                // 既定は足すほうだが、**見ただけのファイルが git の差分に出る**
-                // ほうが会社では高くつく。
-                let sep = view.eol.as_str();
-                let mut text = view.lines.join(sep);
-                if view.trailing_eol {
-                    text.push_str(sep);
-                }
-                let mut bytes = Vec::new();
-                // …and with the byte-order mark it arrived with. Dropping one
-                // is a real edit to the file — it is exactly what `:nobom`
-                // exists to do on purpose — so a save must not do it by
-                // accident.
-                if view.bom {
-                    bytes.extend_from_slice(match view.encoding {
-                        cian_core::viewer::TextEncoding::Utf8 => &[0xEF, 0xBB, 0xBF][..],
-                        cian_core::viewer::TextEncoding::Utf16Le => &[0xFF, 0xFE][..],
-                        cian_core::viewer::TextEncoding::Utf16Be => &[0xFE, 0xFF][..],
-                        cian_core::viewer::TextEncoding::ShiftJis => &[][..],
-                    });
-                }
-                let lost = view.encoding.cannot_hold(&text);
-                if !lost.is_empty() {
-                    // Not `&#128512;` in the file and "saved" on the screen.
-                    self.message = Some(if self.lang == Lang::Ja {
-                        format!(
-                            "保存しません。Shift_JIS に {} がありません",
-                            lost.iter().collect::<String>()
-                        )
-                    } else {
-                        format!(
-                            "not saved: Shift_JIS has no {}",
-                            lost.iter().collect::<String>()
-                        )
-                    });
+                viewer_text_bytes(view, self.lang)
+            };
+            match made {
+                Ok(bytes) => (path.clone(), bytes),
+                Err(msg) => {
+                    self.message = Some(msg);
                     return;
                 }
-                bytes.extend_from_slice(&view.encoding.encode(&text));
-                (path.clone(), bytes)
             }
         } else {
             return;
         };
         match std::fs::write(&path, bytes) {
-            Ok(()) => {
-                // A member opened from inside an archive is a temp file; the
-                // save the user asked for is into the archive.
-                if let Some(err) = self.write_back_to_archive(&path) {
-                    self.message = Some(err);
-                    return;
-                }
-                let fresh = cian_core::stamp::of(&path);
-                if let Popup::Viewer { dirty, source, view, stamp, .. } = &mut self.popup {
-                    *dirty = false;
-                    // Keep the preview's source copy in step with what's on disk.
-                    *source = view.lines.clone();
-                    // …and the stamp, so the next save compares against what
-                    // we just wrote rather than against what we opened.
-                    *stamp = fresh;
-                }
-                self.message = Some(match self.arc_edits.get(&path) {
-                    Some((a, m)) if self.lang == Lang::Ja => format!(
-                        "{} の中に保存しました: {m}",
-                        a.file_name().map(|s| s.to_string_lossy()).unwrap_or_default()
-                    ),
-                    Some((a, m)) => format!(
-                        "saved into {}: {m}",
-                        a.file_name().map(|s| s.to_string_lossy()).unwrap_or_default()
-                    ),
-                    None => format!("saved: {}", path.display()),
-                });
-                if let Some(t) = self.active_file_tabs_mut() {
-                    let _ = t.active_mut().reload();
-                }
-                // If this file was opened from a remote pane, push the edit back.
-                self.reupload_remote(&path);
-            }
+            Ok(()) => self.after_viewer_save(&path),
             Err(e) => self.message = Some(if self.lang == Lang::Ja {
                 format!("保存できません: {}", e)
             } else {
                 format!("save failed: {}", e)
             }),
         }
+    }
+
+    /// 保存の後に、未保存の印を消し、書庫やリモートへ書き戻し、保存した場所を表示する。
+    fn after_viewer_save(&mut self, path: &std::path::Path) {
+        // 書庫の中から開いたファイルは一時ファイルのため、書庫の中へ書き戻す。
+        if let Some(err) = self.write_back_to_archive(path) {
+            self.message = Some(err);
+            return;
+        }
+        let fresh = cian_core::stamp::of(path);
+        if let Popup::Viewer { dirty, source, view, stamp, .. } = &mut self.popup {
+            *dirty = false;
+            // プレビューの元の文を、ディスクの内容に合わせる。
+            *source = view.lines.clone();
+            // 次の保存は、開いた時ではなく今書いた時のファイルと比べる。
+            *stamp = fresh;
+        }
+        self.message = Some(match self.arc_edits.get(path) {
+            Some((a, m)) if self.lang == Lang::Ja => format!(
+                "{} の中に保存しました: {m}",
+                a.file_name().map(|s| s.to_string_lossy()).unwrap_or_default()
+            ),
+            Some((a, m)) => format!(
+                "saved into {}: {m}",
+                a.file_name().map(|s| s.to_string_lossy()).unwrap_or_default()
+            ),
+            None => format!("saved: {}", path.display()),
+        });
+        if let Some(t) = self.active_file_tabs_mut() {
+            let _ = t.active_mut().reload();
+        }
+        // リモートのペインから開いたファイルは、編集をサーバへ送り返す。
+        self.reupload_remote(path);
     }
 
     /// Close whatever is open, jump the active pane to `path`'s folder, and put
@@ -562,4 +511,56 @@ impl App {
             format!("pasted {n} line(s)")
         });
     }
+}
+
+/// hex の編集で保存する前に、元のファイルを `.bak` を付けた名前でコピーする。バイナリは書き込んだ後に取り消せないためである。
+fn backup_binary(path: &std::path::Path, lang: Lang) -> Result<(), String> {
+    let bak = path.with_extension(format!(
+        "{}bak",
+        path.extension().map(|e| format!("{}.", e.to_string_lossy())).unwrap_or_default()
+    ));
+    std::fs::copy(path, &bak).map(|_| ()).map_err(|e| {
+        if lang == Lang::Ja {
+            format!("控えを作れないので保存しません: {e}")
+        } else {
+            format!("backup failed, not saving: {e}")
+        }
+    })
+}
+
+/// ビューアの文を、開いた時の改行コード・末尾の改行・BOM・文字コードのまま、保存するバイト列にする。
+/// 文字コードで表せない字がある場合は、保存せずに理由を返す。
+fn viewer_text_bytes(view: &cian_core::viewer::View, lang: Lang) -> Result<Vec<u8>, String> {
+    let sep = view.eol.as_str();
+    let mut text = view.lines.join(sep);
+    // 末尾の改行は、開いた時に有った場合だけ付ける。見ただけのファイルを git の差分に出さないためである。
+    if view.trailing_eol {
+        text.push_str(sep);
+    }
+    let mut bytes = Vec::new();
+    // BOM を外すのは `:nobom` の仕事のため、保存では開いた時の BOM を残す。
+    if view.bom {
+        bytes.extend_from_slice(match view.encoding {
+            cian_core::viewer::TextEncoding::Utf8 => &[0xEF, 0xBB, 0xBF][..],
+            cian_core::viewer::TextEncoding::Utf16Le => &[0xFF, 0xFE][..],
+            cian_core::viewer::TextEncoding::Utf16Be => &[0xFE, 0xFF][..],
+            cian_core::viewer::TextEncoding::ShiftJis => &[][..],
+        });
+    }
+    let lost = view.encoding.cannot_hold(&text);
+    if !lost.is_empty() {
+        return Err(if lang == Lang::Ja {
+            format!(
+                "保存しません。Shift_JIS に {} がありません",
+                lost.iter().collect::<String>()
+            )
+        } else {
+            format!(
+                "not saved: Shift_JIS has no {}",
+                lost.iter().collect::<String>()
+            )
+        });
+    }
+    bytes.extend_from_slice(&view.encoding.encode(&text));
+    Ok(bytes)
 }

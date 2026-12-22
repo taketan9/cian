@@ -191,210 +191,21 @@ impl App {
     }
 
     fn handle_key_inner(&mut self, key: KeyEvent) -> Result<()> {
-        // A Japanese IME turns `:` into `：` and `/` into `／` on its way
-        // through. Where a keystroke is a command, that is still the colon key
-        // being pressed — so read it as one rather than ignoring it. (Letters
-        // are a different matter: the IME holds those until they are
-        // committed, and they never arrive at all.)
-        let key = match key.code {
-            KeyCode::Char(c) if self.key_is_a_command() => {
-                // A character that could only have come from an input method,
-                // arriving where a command was expected, is proof one is on:
-                // cian binds no command to kana, and none to the full-width
-                // block. Worth saying, because the symptom otherwise is that
-                // nothing happens and nothing explains why.
-                //
-                // It cannot catch the case that prompts the question, and that
-                // limit is worth stating plainly: while the IME is *composing*,
-                // a letter is held by the terminal and never reaches cian at
-                // all, so `c` and `s` produce no keystroke to notice. What this
-                // catches is what does arrive — punctuation, and whatever a
-                // composition commits. The real answer to the composing case is
-                // `cian.ime{}`, which switches the input method off whenever
-                // cian is being driven rather than typed into.
-                if c.is_ascii() {
-                    self.ime_warned = false;
-                } else {
-                    self.note_ime_is_on();
-                }
-                match crate::util::fold_ime_key(c) {
-                    Some(a) => KeyEvent::new(KeyCode::Char(a), key.modifiers),
-                    None => key,
-                }
-            }
-            _ => key,
-        };
-        // A copy/move/delete or a directory-compare runs on a worker thread and
-        // stays flagged in-flight until its result is polled in. Those polls
-        // otherwise run only *after* this key is handled, and `event::poll`
-        // blocks for up to a tick — so a job can finish in that window and the
-        // "Esc is the only key" gates just below would silently swallow the very
-        // next keypress (a second copy right after the first appeared to need two
-        // presses). Land any finished job here first, so a gate is closed only
-        // while its op is genuinely still running. Both polls no-op when idle.
+        let key = self.fold_command_key(key);
+        // 終わった作業を、キーを処理する前に取り込む。終わった作業の Esc 待ちが次のキーを消さないためである。
         self.poll_op_job();
         self.poll_diff_job();
-        // While the progress popup is up, it owns the keyboard: Esc stops the
-        // op, and `b`/Enter tucks the popup away so work can continue while
-        // the op runs (a status-line chip keeps showing it; `:queue` manages
-        // the line). Once tucked away, every key means what it always does.
-        if self.op_job.is_some() && !self.op_bar_hidden {
-            match key.code {
-                KeyCode::Esc => self.cancel_op_job(),
-                KeyCode::Char('b') | KeyCode::Enter => {
-                    self.op_bar_hidden = true;
-                    self.message = Some(tr(
-                        self.lang,
-                        "running in the background. :queue to manage",
-                        "バックグラウンドで実行中。:queue で管理",
-                    ).into());
-                }
-                _ => {}
-            }
+        if self.busy_job_key(key) || self.window_key(key) {
             return Ok(());
         }
-        // A directory comparison is likewise interruptible with Esc.
-        if self.diff_job.is_some() {
-            if key.code == KeyCode::Esc {
-                if let Some(j) = &self.diff_job {
-                    j.cancel.store(true, Ordering::Relaxed);
-                }
-            }
-            return Ok(());
-        }
-        // Ctrl+- / Ctrl++ — the terminal's font, one step at a time, from
-        // wherever you are: the panes, the viewer, the shell. The size is
-        // remembered between sessions (see `font.rs`); what it cannot be is
-        // done by cian alone, because the font belongs to the terminal.
-        if key.modifiers.contains(KeyModifiers::CONTROL)
-            && matches!(
-                key.code,
-                KeyCode::Char('-') | KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Char('_')
-            )
-            && !matches!(self.popup, Popup::Viewer { editing: true, .. })
-        {
-            let bigger = matches!(key.code, KeyCode::Char('+') | KeyCode::Char('='));
-            self.font_step(if bigger { 1 } else { -1 });
-            return Ok(());
-        }
-        // Tab crosses to the other side of the window, whatever is drawn
-        // there: a listing, or a file open in the editor panel. It is the one
-        // key for "the other one", so the pair a listing and an editor make
-        // is stepped through the same way as two listings.
-        //
-        // Not the shell: Tab is a character there, and the shell is reached
-        // with Shift+J or a click. Not while editing either, for the same
-        // reason — Tab is four spaces in a file.
-        if key.code == KeyCode::Tab
-            && !key.modifiers.contains(KeyModifiers::CONTROL)
-            && !key.modifiers.contains(KeyModifiers::ALT)
-            && matches!(self.popup, Popup::None | Popup::Viewer { .. })
-            && !matches!(self.popup, Popup::Viewer { editing: true, .. })
-            // …nor while any of the panel's prompts is taking text. The replace
-            // bar was the one that had been thought of — Tab moves between its
-            // two fields there — but the `/` search and the `:` command line
-            // have the same claim, and crossing panes from inside one threw
-            // away what had been typed: the prompt row is only drawn for the
-            // pane the panel is docked in, so it left with the focus.
-            && !self.viewer_prompt_is_open()
-            && self.focused != FocusedPane::Shell
-            && self.mode != Mode::Command
-            && self.mode != Mode::Filter
-        {
-            // A floating panel covers the window; there is no other side of
-            // it to cross to.
-            let floating =
-                matches!(self.popup, Popup::Viewer { .. }) && self.viewer_dock.is_none();
-            if !floating {
-                self.focus(match self.focused {
-                    FocusedPane::Left => FocusedPane::Right,
-                    _ => FocusedPane::Left,
-                });
-                return Ok(());
-            }
-        }
-        // Shift+Tab is the tab strip of whatever has the focus — the pane's
-        // directories, or the panel's open files. It used to park the panel
-        // away, which the panel outgrew when it moved into a pane: it is
-        // beside the listing now, and Tab crosses to it.
-        if key.code == KeyCode::BackTab
-            && !key.modifiers.contains(KeyModifiers::CONTROL)
-            && !key.modifiers.contains(KeyModifiers::ALT)
-            && matches!(self.popup, Popup::Viewer { .. })
-            && !matches!(self.popup, Popup::Viewer { editing: true, .. })
-            && !self.viewer_prompt_is_open()
-            && self.viewer_dock == Some(self.focused)
-        {
-            self.viewer_switch_tab(true);
-            return Ok(());
-        }
-        // Ctrl+Shift+Arrow resizes panes from the keyboard, the counterpart to
-        // dragging a border. Ahead of everything that owns the keyboard —
-        // including the editor panel — because it is about the window's
-        // layout rather than about what is in it. The modifier combination is
-        // not one a shell program or an editor expects on an arrow key.
-        if key.modifiers.contains(KeyModifiers::CONTROL)
-            && key.modifiers.contains(KeyModifiers::SHIFT)
-            && matches!(key.code, KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down)
-        {
-            self.resize_split(key.code);
-            return Ok(());
-        }
-        // A docked viewer owns the keyboard only while the pane it sits in
-        // has the focus. With the focus on the other pane it is still on
-        // screen — a file open beside a listing — and the keys belong to the
-        // listing.
+        // パネルとして置いたビューアがキーを受けるのは、置いたペインにフォーカスがある間だけである。
         let docked_elsewhere = matches!(self.popup, Popup::Viewer { .. })
             && self.viewer_dock.is_some_and(|p| p != self.focused);
         if !matches!(self.popup, Popup::None) && !docked_elsewhere {
             return self.handle_popup_key(key);
         }
-        // Ctrl+. shows the key manual. `?` does the same without needing the
-        // kitty keyboard protocol (plain terminals cannot encode Ctrl+.), and
-        // `:man` works everywhere. Full-screen shell apps keep both keys.
-        //
-        // Only where a key is a key. `?` is also a character people type — into
-        // a `:` command, a `/` filter, a glob — and this asked for the shell
-        // pane alone, so those all opened the manual instead. `key_is_a_command`
-        // is the question being asked, and it already knew the answer: it lists
-        // command mode, filter mode and every viewer prompt as text.
-        if self.key_is_a_command()
-            && ((key.code == KeyCode::Char('.') && key.modifiers.contains(KeyModifiers::CONTROL))
-                || (key.code == KeyCode::Char('?') && !key.modifiers.contains(KeyModifiers::CONTROL)))
-        {
-            self.open_manual();
+        if self.global_key(key) {
             return Ok(());
-        }
-
-        // Ctrl+Shift+Enter opens the snippet launcher from anywhere — crucially
-        // while the SHELL pane is focused, where a plain key would just be typed
-        // into the terminal. cian sees the keystroke before the PTY does, so
-        // this global intercept works in either pane. (Needs a terminal that
-        // reports the modifiers with Enter — the Windows console and kitty-
-        // protocol terminals do; `:snip` and the top of the right-click menu
-        // are the fallbacks elsewhere.)
-        if key.code == KeyCode::Enter
-            && key.modifiers.contains(KeyModifiers::CONTROL)
-            && key.modifiers.contains(KeyModifiers::SHIFT)
-        {
-            self.start_snippets();
-            return Ok(());
-        }
-        // F12 toggles full-window zoom of the focused surface; Shift+F12 zooms
-        // only the active split pane within the shell. While a full-screen app
-        // runs in the shell, both are passed through to it.
-        if key.code == KeyCode::F(12) {
-            let shell_fullscreen =
-                self.focused == FocusedPane::Shell && self.shell.active_modes().0;
-            if key.modifiers.contains(KeyModifiers::SHIFT) {
-                if self.focused == FocusedPane::Shell && !shell_fullscreen {
-                    self.toggle_pane_zoom_animated();
-                    return Ok(());
-                }
-            } else if !shell_fullscreen {
-                self.toggle_zoom();
-                return Ok(());
-            }
         }
         if self.mode == Mode::Command {
             return self.handle_command_key(key);
@@ -409,6 +220,150 @@ impl App {
             return self.handle_visual_key(key);
         }
         self.handle_normal_key(key)
+    }
+
+    /// コマンドとして読むキーの全角の記号を半角に直す。IME が `:` を `：` に変えて送るためである。
+    /// IME でしか打てない字が届いた場合は、IME が入っていることを記録する。
+    fn fold_command_key(&mut self, key: KeyEvent) -> KeyEvent {
+        let KeyCode::Char(c) = key.code else { return key };
+        if !self.key_is_a_command() {
+            return key;
+        }
+        if c.is_ascii() {
+            self.ime_warned = false;
+        } else {
+            self.note_ime_is_on();
+        }
+        match crate::util::fold_ime_key(c) {
+            Some(a) => KeyEvent::new(KeyCode::Char(a), key.modifiers),
+            None => key,
+        }
+    }
+
+    /// 進行中のファイル操作と比較の間のキーを処理する。処理した場合に true を返す。
+    /// 進捗の表示が出ている間は、Esc で中止し、`b` と Enter で表示を隠して作業を続ける。
+    fn busy_job_key(&mut self, key: KeyEvent) -> bool {
+        if self.op_job.is_some() && !self.op_bar_hidden {
+            match key.code {
+                KeyCode::Esc => self.cancel_op_job(),
+                KeyCode::Char('b') | KeyCode::Enter => {
+                    self.op_bar_hidden = true;
+                    self.message = Some(tr(
+                        self.lang,
+                        "running in the background. :queue to manage",
+                        "バックグラウンドで実行中。:queue で管理",
+                    ).into());
+                }
+                _ => {}
+            }
+            return true;
+        }
+        if self.diff_job.is_some() {
+            if key.code == KeyCode::Esc {
+                if let Some(j) = &self.diff_job {
+                    j.cancel.store(true, Ordering::Relaxed);
+                }
+            }
+            return true;
+        }
+        false
+    }
+
+    /// 文字の大きさ・反対側への移動・ファイルの切り替え・ペインの大きさのキーを処理する。処理した場合に true を返す。
+    fn window_key(&mut self, key: KeyEvent) -> bool {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let editing = matches!(self.popup, Popup::Viewer { editing: true, .. });
+        // Ctrl+- と Ctrl++ は、どこからでも端末の文字の大きさを1段変える。
+        if ctrl
+            && matches!(
+                key.code,
+                KeyCode::Char('-') | KeyCode::Char('+') | KeyCode::Char('=') | KeyCode::Char('_')
+            )
+            && !editing
+        {
+            let bigger = matches!(key.code, KeyCode::Char('+') | KeyCode::Char('='));
+            self.font_step(if bigger { 1 } else { -1 });
+            return true;
+        }
+        // Tab は反対側の一覧かエディタへ移る。端末・編集中・入力欄では Tab を文字として残す。
+        if key.code == KeyCode::Tab
+            && !ctrl
+            && !alt
+            && matches!(self.popup, Popup::None | Popup::Viewer { .. })
+            && !editing
+            && !self.viewer_prompt_is_open()
+            && self.focused != FocusedPane::Shell
+            && self.mode != Mode::Command
+            && self.mode != Mode::Filter
+        {
+            // 浮かせたパネルはウィンドウを覆うため、移る先が無い。
+            let floating =
+                matches!(self.popup, Popup::Viewer { .. }) && self.viewer_dock.is_none();
+            if !floating {
+                self.focus(match self.focused {
+                    FocusedPane::Left => FocusedPane::Right,
+                    _ => FocusedPane::Left,
+                });
+                return true;
+            }
+        }
+        // Shift+Tab は、フォーカスのあるパネルで開いているファイルを切り替える。
+        if key.code == KeyCode::BackTab
+            && !ctrl
+            && !alt
+            && matches!(self.popup, Popup::Viewer { .. })
+            && !editing
+            && !self.viewer_prompt_is_open()
+            && self.viewer_dock == Some(self.focused)
+        {
+            self.viewer_switch_tab(true);
+            return true;
+        }
+        // Ctrl+Shift+矢印でペインの大きさを変える。ウィンドウの配置の操作のため、エディタより先に見る。
+        if ctrl
+            && key.modifiers.contains(KeyModifiers::SHIFT)
+            && matches!(key.code, KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down)
+        {
+            self.resize_split(key.code);
+            return true;
+        }
+        false
+    }
+
+    /// キーの説明書・スニペット・拡大のキーを、どのペインからでも処理する。処理した場合に true を返す。
+    fn global_key(&mut self, key: KeyEvent) -> bool {
+        // Ctrl+. と `?` は説明書を開く。文字を入力している場面では `?` を文字として残す。
+        if self.key_is_a_command()
+            && ((key.code == KeyCode::Char('.') && key.modifiers.contains(KeyModifiers::CONTROL))
+                || (key.code == KeyCode::Char('?') && !key.modifiers.contains(KeyModifiers::CONTROL)))
+        {
+            self.open_manual();
+            return true;
+        }
+        // Ctrl+Shift+Enter は、端末にフォーカスがある間もスニペットの一覧を開く。
+        if key.code == KeyCode::Enter
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && key.modifiers.contains(KeyModifiers::SHIFT)
+        {
+            self.start_snippets();
+            return true;
+        }
+        // F12 は拡大し、Shift+F12 は端末の分割の1つだけを拡大する。端末で全画面のアプリが動く間は、アプリへ渡す。
+        if key.code == KeyCode::F(12) {
+            let shell_fullscreen =
+                self.focused == FocusedPane::Shell && self.shell.active_modes().0;
+            if key.modifiers.contains(KeyModifiers::SHIFT) {
+                if self.focused == FocusedPane::Shell && !shell_fullscreen {
+                    self.toggle_pane_zoom_animated();
+                    return true;
+                }
+            } else if !shell_fullscreen {
+                self.toggle_zoom();
+                return true;
+            }
+        }
+        false
     }
 
     pub(crate) fn handle_popup_key(&mut self, key: KeyEvent) -> Result<()> {
@@ -561,130 +516,105 @@ impl App {
     }
 
     fn text_input_key(&mut self, key: KeyEvent) -> Result<()> {
-            let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-            // Ctrl+V pastes. Handled before the buffer is borrowed because it
-            // needs the clipboard, which lives on `self`.
-            if ctrl && matches!(key.code, KeyCode::Char('v') | KeyCode::Char('V')) {
-                let text = self.clipboard_text();
-                if let Popup::TextInput { buffer, cursor, .. } = &mut self.popup {
-                    match text {
-                        // Paths and URLs are what get pasted here, and a
-                        // trailing newline from `pwd` or a browser would
-                        // otherwise end up inside the value. Inserted at the
-                        // caret, not always the end.
-                        Some(t) => insert_str_at(buffer, cursor, t.trim_end_matches(['\r', '\n'])),
-                        None => self.message = Some(tr(self.lang, "clipboard has no text", "クリップボードにテキストがありません").into()),
-                    }
-                }
-                return Ok(());
-            }
-            // Clipboard first: it needs the whole `App`, and the borrow of the
-            // popup below would rule that out.
-            if ctrl {
-                match key.code {
-                    KeyCode::Char('c') | KeyCode::Char('C') => return self.input_copy(false),
-                    KeyCode::Char('x') | KeyCode::Char('X') => return self.input_copy(true),
-                    KeyCode::Char('v') | KeyCode::Char('V') => return self.input_paste(),
-                    _ => {}
-                }
-            }
-            // Esc, before the buffer is borrowed, because backing out of a
-            // prompt raised *over* another popup goes back to that popup rather
-            // than to nothing. Opening "adjust this command" and changing your
-            // mind should not cost you the command.
-            if key.code == KeyCode::Esc {
-                let back = match &self.popup {
-                    Popup::TextInput {
-                        kind: InputKind::AiShellRefine { description, rejected },
-                        ..
-                    } => Popup::AiShellConfirm {
-                        command: rejected.clone(),
-                        description: description.clone(),
-                    },
-                    // Otherwise back to whatever the prompt was raised over —
-                    // a docked panel, most of the time. Blanking the slot here
-                    // took the file with it, unsaved edits and all.
-                    _ => {
-                        self.dismiss_to_viewer();
-                        return Ok(());
-                    }
-                };
-                self.popup = back;
-                return Ok(());
-            }
-            let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-            let alt = key.modifiers.contains(KeyModifiers::ALT);
-            let Popup::TextInput { buffer, cursor, select_all, kind, .. } = &mut self.popup else {
-                return Ok(());
-            };
-            let multiline = kind.is_multiline();
-            let len = buffer.chars().count();
-            // Anything that is not a movement or a copy replaces the selection,
-            // which is what "select all and type" means.
-            let selected = std::mem::take(select_all);
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        // クリップボードと Esc は、入力欄を借りる前に処理する。どちらも `App` 全体を使うためである。
+        if ctrl && matches!(key.code, KeyCode::Char('v') | KeyCode::Char('V')) {
+            self.text_input_paste();
+            return Ok(());
+        }
+        if ctrl {
             match key.code {
-                // Shift+Enter is a newline where the field takes one; plain
-                // Enter still submits. Alt+Enter and Ctrl+J do the same, as
-                // fallbacks for terminals that do not report Shift with Enter
-                // — the same three the chat window takes, so the habit carries.
-                KeyCode::Enter if multiline && (shift || alt) => {
-                    if selected {
-                        buffer.clear();
-                        *cursor = 0;
-                    }
-                    insert_char_at(buffer, cursor, '\n');
-                    Ok(())
-                }
-                KeyCode::Char('j') if multiline && ctrl => {
-                    if selected {
-                        buffer.clear();
-                        *cursor = 0;
-                    }
-                    insert_char_at(buffer, cursor, '\n');
-                    Ok(())
-                }
-                KeyCode::Enter => { self.finish_text_input()}
-                // Caret movement, so the middle of a name can be reached.
-                KeyCode::Left => { *cursor = cursor.saturating_sub(1); Ok(())}
-                KeyCode::Right => { *cursor = (*cursor + 1).min(len); Ok(())}
-                KeyCode::Home => { *cursor = 0; Ok(())}
-                KeyCode::End => { *cursor = len; Ok(())}
-                // `Ctrl+A` is select-all, as it is in every address bar and
-                // every text field on a desktop. The readline reading — start
-                // of line — is what `Home` is for, and `End` is the other end.
-                // The rest of the emacs set (`Ctrl+E`, `Ctrl+U`) is gone: cian
-                // is a vim-shaped program and half a line-editor's muscle
-                // memory is worse than none of it.
-                KeyCode::Char('a') | KeyCode::Char('A') if ctrl => {
-                    *select_all = len > 0;
-                    *cursor = len;
-                    Ok(())
-                }
-                KeyCode::Backspace if selected => {
-                    buffer.clear();
-                    *cursor = 0;
-                    Ok(())
-                }
-                KeyCode::Delete if selected => {
-                    buffer.clear();
-                    *cursor = 0;
-                    Ok(())
-                }
-                KeyCode::Backspace => { backspace_at(buffer, cursor); Ok(())}
-                KeyCode::Delete => { delete_at(buffer, cursor); Ok(())}
-                // Without this guard every Ctrl+<key> inserted its bare letter,
-                // so Ctrl+V typed a "v" instead of pasting.
-                KeyCode::Char(_) if ctrl => Ok(()),
-                KeyCode::Char(c) => {
-                    if selected {
-                        buffer.clear();
-                        *cursor = 0;
-                    }
-                    insert_char_at(buffer, cursor, c);
-                    Ok(())
-                }
-                _ => Ok(()),
+                KeyCode::Char('c') | KeyCode::Char('C') => return self.input_copy(false),
+                KeyCode::Char('x') | KeyCode::Char('X') => return self.input_copy(true),
+                KeyCode::Char('v') | KeyCode::Char('V') => return self.input_paste(),
+                _ => {}
             }
+        }
+        if key.code == KeyCode::Esc {
+            self.text_input_escape();
+            return Ok(());
+        }
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let Popup::TextInput { buffer, cursor, select_all, kind, .. } = &mut self.popup else {
+            return Ok(());
+        };
+        let multiline = kind.is_multiline();
+        let len = buffer.chars().count();
+        // 移動とコピーのほかの操作は、全選択した文字を置き換える。
+        let selected = std::mem::take(select_all);
+        let newline = (key.code == KeyCode::Enter && (shift || alt))
+            || (key.code == KeyCode::Char('j') && ctrl);
+        match key.code {
+            // 複数行の欄では、Shift+Enter・Alt+Enter・Ctrl+J で改行を入れる。Enter だけなら確定する。
+            KeyCode::Enter | KeyCode::Char('j') if multiline && newline => {
+                if selected {
+                    buffer.clear();
+                    *cursor = 0;
+                }
+                insert_char_at(buffer, cursor, '\n');
+                Ok(())
+            }
+            KeyCode::Enter => { self.finish_text_input()}
+            KeyCode::Left => { *cursor = cursor.saturating_sub(1); Ok(())}
+            KeyCode::Right => { *cursor = (*cursor + 1).min(len); Ok(())}
+            KeyCode::Home => { *cursor = 0; Ok(())}
+            KeyCode::End => { *cursor = len; Ok(())}
+            // Ctrl+A はデスクトップの入力欄と同じく全選択である。行頭へは Home で移る。
+            KeyCode::Char('a') | KeyCode::Char('A') if ctrl => {
+                *select_all = len > 0;
+                *cursor = len;
+                Ok(())
+            }
+            KeyCode::Backspace | KeyCode::Delete if selected => {
+                buffer.clear();
+                *cursor = 0;
+                Ok(())
+            }
+            KeyCode::Backspace => { backspace_at(buffer, cursor); Ok(())}
+            KeyCode::Delete => { delete_at(buffer, cursor); Ok(())}
+            // Ctrl と字の組み合わせは、字を入力しない。
+            KeyCode::Char(_) if ctrl => Ok(()),
+            KeyCode::Char(c) => {
+                if selected {
+                    buffer.clear();
+                    *cursor = 0;
+                }
+                insert_char_at(buffer, cursor, c);
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// クリップボードの文字を、入力欄のカーソルの位置へ貼り付ける。末尾の改行は除く。
+    fn text_input_paste(&mut self) {
+        let text = self.clipboard_text();
+        if let Popup::TextInput { buffer, cursor, .. } = &mut self.popup {
+            match text {
+                Some(t) => insert_str_at(buffer, cursor, t.trim_end_matches(['\r', '\n'])),
+                None => self.message = Some(tr(self.lang, "clipboard has no text", "クリップボードにテキストがありません").into()),
+            }
+        }
+    }
+
+    /// 入力欄を閉じ、入力欄を開く前の画面へ戻る。コマンドの手直しの欄は、元のコマンドの確認へ戻る。
+    fn text_input_escape(&mut self) {
+        let back = match &self.popup {
+            Popup::TextInput {
+                kind: InputKind::AiShellRefine { description, rejected },
+                ..
+            } => Popup::AiShellConfirm {
+                command: rejected.clone(),
+                description: description.clone(),
+            },
+            // ほかの欄は、欄の下にあったパネルへ戻る。空にすると、未保存の編集ごとファイルが消えるためである。
+            _ => {
+                self.dismiss_to_viewer();
+                return;
+            }
+        };
+        self.popup = back;
     }
 
     /// `Ctrl+C` / `Ctrl+X` in a text field. Copies the selection, or the whole
@@ -2134,15 +2064,10 @@ impl App {
     }
 
     pub(crate) fn handle_shell_key(&mut self, key: KeyEvent) -> Result<()> {
-        // Any keypress ends the selection's highlight — the screen is about to
-        // change under it anyway. **Taken, not dropped**: Ctrl+C below has to
-        // know whether there was one, and this line runs first.
+        // キーを押下すると選択の強調を外す。下の Ctrl+C が選択の有無を見るため、捨てずに取り出しておく。
         let selection = self.shell_sel.take();
         let (alt_screen, app_cursor) = self.shell.active_modes();
-        // …except the two keys whose whole job is to build one. Put back what
-        // the line above took and grow it by a cell. Not while a full-screen
-        // program is running: there Shift+arrow belongs to that program, and
-        // the scrollback the highlight would sit on is not what is on screen.
+        // Shift+←→ は選択を1桁広げる。全画面のアプリが動く間は、アプリへ渡す。
         if !alt_screen
             && key.modifiers.contains(KeyModifiers::SHIFT)
             && matches!(key.code, KeyCode::Left | KeyCode::Right)
@@ -2157,49 +2082,16 @@ impl App {
                 key.code, key.modifiers, alt_screen
             ));
         }
-        // Scrolling back through what has already gone past. Shift+PageUp /
-        // Shift+PageDown are what a terminal emulator uses, and Shift+Home /
-        // Shift+End are the two ends of it. Not while a full-screen app runs:
-        // there the shell's own scrollback is not what is on screen, and the
-        // app wants those keys.
-        if !alt_screen && key.modifiers.contains(KeyModifiers::SHIFT) {
-            let page = (self.layout_rects.shell.height as isize - 2).max(1);
-            let by = match key.code {
-                KeyCode::PageUp => Some(page),
-                KeyCode::PageDown => Some(-page),
-                KeyCode::Up => Some(1),
-                KeyCode::Down => Some(-1),
-                KeyCode::Home => Some(isize::MAX / 2),
-                KeyCode::End => Some(isize::MIN / 2),
-                _ => None,
-            };
-            if let Some(by) = by {
-                let at = self.shell.active_session().map(|s| s.scroll_back(by)).unwrap_or(0);
-                self.message = Some(if at == 0 {
-                    tr(self.lang, "live output", "最新の出力").into()
-                } else if self.lang == Lang::Ja {
-                    format!("{at} 行さかのぼり中。何か入力すると戻ります")
-                } else {
-                    format!("{at} lines back. typing returns to the end")
-                });
-                return Ok(());
-            }
+        if !alt_screen && self.shell_scrollback_key(key) {
+            return Ok(());
         }
-        // Anything else typed goes back to live output first, as it does in a
-        // terminal: typing into a screen that is not the current one is how
-        // commands end up somewhere nobody was looking.
+        // ほかのキーを打つと、最新の出力の位置へ戻る。見ていない画面へ入力しないためである。
         if let Some(s) = self.shell.active_session() {
             if s.scrollback_pos() != 0 {
                 s.scroll_to_bottom();
             }
         }
-        // Esc returns to the file pane — unless a full-screen app (alternate
-        // screen) is running, in which case Esc belongs to that app (e.g. vim).
-        //
-        // With a selection standing, Esc drops that first. Esc cancels the
-        // innermost thing everywhere else in cian, and leaving the shell
-        // *and* clearing the highlight on one press would make the selection
-        // impossible to abandon without also going somewhere.
+        // Esc はファイルのペインへ戻る。選択がある場合は、まず選択だけを外す。全画面のアプリが動く間は、アプリへ渡す。
         if key.code == KeyCode::Esc && !alt_screen {
             if selection.is_some_and(|s| s.ready) {
                 self.message =
@@ -2209,112 +2101,29 @@ impl App {
             self.focus(self.last_file_pane);
             return Ok(());
         }
-        // Ctrl+Enter opens cian's `:` command line — typing `:` here would just
-        // go to the terminal, so this is the shell's keyboard way in (the
-        // "Command…" menu item is the fallback where the terminal cannot report
-        // the modifier). Passed through to a full-screen app.
-        if key.code == KeyCode::Enter
-            && key.modifiers.contains(KeyModifiers::CONTROL)
-            && !key.modifiers.contains(KeyModifiers::SHIFT)
-            && !alt_screen
-        {
-            self.enter_command_mode();
+        if !alt_screen && (self.shell_enter_key(key) || self.shell_fkey(key)) {
             return Ok(());
         }
-        // Shift+Enter opens the shell's context menu, the way it does in a file
-        // pane — the shell cannot type `:menu`, so this is its way in by
-        // keyboard (right-click is the other). Passed through to a full-screen
-        // app, which may want it.
-        if key.code == KeyCode::Enter && key.modifiers.contains(KeyModifiers::SHIFT) && !alt_screen {
-            self.open_menu_at_cursor();
-            return Ok(());
-        }
-        // Tab and split controls via F-keys — reserved only at a normal prompt.
-        // The Ctrl modifier is swallowed before reaching the app on some setups
-        // (IME/OS), so F-keys (independent escape sequences) are used instead.
-        // Shift+F drives splits. While a full-screen app runs (alternate screen)
-        // they pass through, like F12.
-        if !alt_screen {
-            let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-            match key.code {
-                // Pane navigation (parallels file-pane tab nav): Shift+F1/F2.
-                // F1 back, F2 forward — which is what the hint bar says and
-                // what the comment above claims to parallel. The two arms were
-                // the other way round, so the binding contradicted both.
-                KeyCode::F(1) if shift => {
-                    self.shell.prev_pane();
-                    return Ok(());
-                }
-                KeyCode::F(2) if shift => {
-                    self.shell.next_pane();
-                    return Ok(());
-                }
-                // Splits within the active tab: Shift+F8 left/right, F9 top/bottom.
-                KeyCode::F(8) if shift => {
-                    let cwd = self.shell_cwd();
-                    self.shell.split_active(&cwd, SplitDir::LeftRight);
-                    return Ok(());
-                }
-                KeyCode::F(9) if shift => {
-                    let cwd = self.shell_cwd();
-                    self.shell.split_active(&cwd, SplitDir::TopBottom);
-                    return Ok(());
-                }
-                // Close the active split pane, with confirmation.
-                KeyCode::F(10) if shift => {
-                    self.open_popup(Popup::ConfirmClose { target: CloseTarget::ShellPane });
-                    return Ok(());
-                }
-                // Tab controls: plain F-keys.
-                KeyCode::F(n @ 1..=8) if !shift => {
-                    self.shell.select((n - 1) as usize);
-                    return Ok(());
-                }
-                KeyCode::F(9) if !shift => {
-                    let cwd = self.shell_cwd();
-                    self.shell.new_tab(&cwd);
-                    return Ok(());
-                }
-                KeyCode::F(10) if !shift => {
-                    self.open_popup(Popup::ConfirmClose { target: CloseTarget::ShellTab });
-                    return Ok(());
-                }
-                _ => {}
-            }
-        }
-        // Ctrl+C with something selected copies it, the way Windows Terminal
-        // and every console host do. With nothing selected it is the interrupt
-        // it has always been — a shell you cannot stop is worse than one you
-        // cannot copy from, so the selection is what decides, never a mode.
-        //
-        // The drag already copied on release; this is for the hand that
-        // selects and then reaches for Ctrl+C, which was sending SIGINT and
-        // killing whatever was running.
+        // 選択がある間の Ctrl+C はコピーし、選択が無ければ割り込みとして送る。
         if key.modifiers.contains(KeyModifiers::CONTROL)
             && matches!(key.code, KeyCode::Char('c') | KeyCode::Char('C'))
             && selection.is_some_and(|s| s.ready)
         {
             debug_assert!(self.shell_ctrl_c_copies_with(selection));
-            // Put back what the first line took: the copy reads it from there.
+            // コピーは `shell_sel` から読むため、取り出した選択を戻してからコピーする。
             self.shell_sel = selection;
             self.copy_shell_selection();
             self.shell_sel = None;
             return Ok(());
         }
-        // Ctrl+V pastes into the shell.
-        //
-        // In a terminal this rarely arrives: the terminal takes Ctrl+V itself
-        // and hands cian a paste event, which is why this worked in Windows
-        // Terminal and not in the window build, where nothing was listening.
-        // Answering the key too costs nothing and makes the two the same.
+        // Ctrl+V は端末へ貼り付ける。ウィンドウ版では貼り付けのイベントが届かないため、キーでも受ける。
         if key.modifiers.contains(KeyModifiers::CONTROL)
             && matches!(key.code, KeyCode::Char('v') | KeyCode::Char('V'))
         {
             self.paste_from_clipboard();
             return Ok(());
         }
-        // Everything else is forwarded to the shell — to every pane in the tab
-        // when broadcast/synchronize is on, otherwise just the active one.
+        // ほかのキーは端末へ送る。シンクロ入力の間は、タブの全ペインへ送る。
         if let Some(bytes) = encode_key(key, app_cursor) {
             if self.shell.is_broadcasting() {
                 self.shell.write_all_panes(&bytes);
@@ -2323,6 +2132,80 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// Shift+PageUp・PageDown・↑↓・Home・End で、端末の過去の出力をさかのぼる。処理した場合に true を返す。
+    fn shell_scrollback_key(&mut self, key: KeyEvent) -> bool {
+        if !key.modifiers.contains(KeyModifiers::SHIFT) {
+            return false;
+        }
+        let page = (self.layout_rects.shell.height as isize - 2).max(1);
+        let by = match key.code {
+            KeyCode::PageUp => page,
+            KeyCode::PageDown => -page,
+            KeyCode::Up => 1,
+            KeyCode::Down => -1,
+            KeyCode::Home => isize::MAX / 2,
+            KeyCode::End => isize::MIN / 2,
+            _ => return false,
+        };
+        let at = self.shell.active_session().map(|s| s.scroll_back(by)).unwrap_or(0);
+        self.message = Some(if at == 0 {
+            tr(self.lang, "live output", "最新の出力").into()
+        } else if self.lang == Lang::Ja {
+            format!("{at} 行さかのぼり中。何か入力すると戻ります")
+        } else {
+            format!("{at} lines back. typing returns to the end")
+        });
+        true
+    }
+
+    /// 端末で Ctrl+Enter はコマンドの行を開き、Shift+Enter はメニューを開く。処理した場合に true を返す。
+    fn shell_enter_key(&mut self, key: KeyEvent) -> bool {
+        if key.code != KeyCode::Enter {
+            return false;
+        }
+        if key.modifiers.contains(KeyModifiers::CONTROL) && !key.modifiers.contains(KeyModifiers::SHIFT) {
+            self.enter_command_mode();
+            return true;
+        }
+        if key.modifiers.contains(KeyModifiers::SHIFT) {
+            self.open_menu_at_cursor();
+            return true;
+        }
+        false
+    }
+
+    /// 端末のタブと分割を F キーで操作する。Ctrl は IME や OS が取ることがあるため、F キーを使う。
+    fn shell_fkey(&mut self, key: KeyEvent) -> bool {
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        match key.code {
+            // Shift+F1 は前の分割へ、Shift+F2 は次の分割へ移る。
+            KeyCode::F(1) if shift => self.shell.prev_pane(),
+            KeyCode::F(2) if shift => self.shell.next_pane(),
+            // Shift+F8 は左右に、Shift+F9 は上下に分割する。
+            KeyCode::F(8) if shift => {
+                let cwd = self.shell_cwd();
+                self.shell.split_active(&cwd, SplitDir::LeftRight);
+            }
+            KeyCode::F(9) if shift => {
+                let cwd = self.shell_cwd();
+                self.shell.split_active(&cwd, SplitDir::TopBottom);
+            }
+            KeyCode::F(10) if shift => {
+                self.open_popup(Popup::ConfirmClose { target: CloseTarget::ShellPane });
+            }
+            KeyCode::F(n @ 1..=8) if !shift => self.shell.select((n - 1) as usize),
+            KeyCode::F(9) if !shift => {
+                let cwd = self.shell_cwd();
+                self.shell.new_tab(&cwd);
+            }
+            KeyCode::F(10) if !shift => {
+                self.open_popup(Popup::ConfirmClose { target: CloseTarget::ShellTab });
+            }
+            _ => return false,
+        }
+        true
     }
 
     pub(crate) fn handle_visual_key(&mut self, mut key: KeyEvent) -> Result<()> {
@@ -2380,130 +2263,87 @@ impl App {
     }
 
     pub(crate) fn handle_normal_key(&mut self, mut key: KeyEvent) -> Result<()> {
-        // Full-width input (全角英数) → ASCII so commands work without leaving
-        // the Japanese IME. Kana can be bound per-key via init.lua.
+        // 全角英数の入力を ASCII に直す。IME を切らずにコマンドを使えるようにするためである。
         normalize_jp_key(&mut key);
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-        let alt = key.modifiers.contains(KeyModifiers::ALT);
-
-        // `gg` chord → jump to top
+        // `gg` で先頭へ移る。ほかのキーは通常どおり処理する。
         if self.pending_g {
             self.pending_g = false;
             if matches!(key.code, KeyCode::Char('g')) && !ctrl {
                 if let Some(p) = self.active_pane_mut() { p.cursor = 0; }
                 return Ok(());
             }
-            // anything else: fall through to normal handling
         }
-
-        // User keymap overrides. Only keys the user explicitly bound appear
-        // here, so default behaviour is untouched for everything else. Shift
-        // is not part of the lookup — the uppercase character already carries
-        // it, and terminals disagree about whether to report both.
+        // 利用者が割り当てたキーだけを、既定の処理より先に見る。Shift は大文字の字が持つため、照合に使わない。
         if let KeyCode::Char(c) = key.code {
             let mods = key.modifiers & (KeyModifiers::CONTROL | KeyModifiers::ALT);
             if let Some(action) = self.keymap.get(&(c, mods)).copied() {
                 return self.execute_action(action);
             }
         }
-
-        // A remote (SFTP) pane drives navigation over the network and does not
-        // (yet) do local file operations. Handle its keys before the local ones.
-        if self.active_pane().map(|p| p.is_remote()).unwrap_or(false) {
-            match key.code {
-                // Enter / `l` go into a folder, `-` / Backspace go up. The
-                // local panes leave `-` for init.lua to bind and answer only
-                // Backspace; here both are taken, since a remote pane has no
-                // competing use for the key. The ←/→ arrows are NOT navigation here —
-                // they switch panes, so they fall through to the shared handler
-                // below (using them to go up/into was reported as confusing).
-                KeyCode::Enter | KeyCode::Char('l') => {
-                    self.remote_pane_enter();
-                    return Ok(());
-                }
-                KeyCode::Char('-') | KeyCode::Backspace => {
-                    self.remote_pane_parent();
-                    return Ok(());
-                }
-                KeyCode::Esc | KeyCode::Char('q') => {
-                    self.leave_remote_pane();
-                    return Ok(());
-                }
-                // `c` copies across the boundary, `m` moves (copy then delete the
-                // source, after a confirm).
-                KeyCode::Char('c') if !ctrl => {
-                    self.try_remote_pane_transfer(false);
-                    return Ok(());
-                }
-                KeyCode::Char('m') if !ctrl => {
-                    self.try_remote_pane_transfer(true);
-                    return Ok(());
-                }
-                // Write ops on the server, same keys as the local pane:
-                // A = new folder, a = new file, r = rename, d = delete.
-                KeyCode::Char('A') if !ctrl => {
-                    self.remote_pane_mkdir();
-                    return Ok(());
-                }
-                KeyCode::Char('a') if !ctrl => {
-                    self.remote_pane_touch();
-                    return Ok(());
-                }
-                KeyCode::Char('r') if !ctrl => {
-                    self.remote_pane_rename();
-                    return Ok(());
-                }
-                KeyCode::Char('d') if !ctrl => {
-                    self.remote_pane_delete();
-                    return Ok(());
-                }
-                // Not wired for remote yet: checksum, branch, compare.
-                KeyCode::Char('x' | 'b' | '=') if !ctrl => {
-                    self.message = Some(tr(
-                        self.lang,
-                        "remote pane: not available (c copy, m move, A/a/r/d write)",
-                        "リモートペインではできません（c コピー, m 移動, A/a/r/d 書込）",
-                    ).into());
-                    return Ok(());
-                }
-                _ => {} // j/k, marks, filter, sort still work on the fetched list
-            }
+        // リモートのペインは、ローカルのキーより先に自分のキーを処理する。
+        if self.active_pane().map(|p| p.is_remote()).unwrap_or(false) && self.remote_pane_key(key) {
+            return Ok(());
         }
+        if self.normal_pane_key(key)? || self.normal_tool_key(key) || self.normal_mark_key(key) {
+            return Ok(());
+        }
+        self.normal_move_key(key)
+    }
 
+    /// リモートのペインで、移動・転送・サーバ上の書き込みのキーを処理する。処理した場合に true を返す。
+    fn remote_pane_key(&mut self, key: KeyEvent) -> bool {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            // ←→ はペインの切り替えに使うため、リモートのペインのキーとしては扱わない。
+            KeyCode::Enter | KeyCode::Char('l') => self.remote_pane_enter(),
+            KeyCode::Char('-') | KeyCode::Backspace => self.remote_pane_parent(),
+            KeyCode::Esc | KeyCode::Char('q') => self.leave_remote_pane(),
+            // `c` は境界を越えてコピーし、`m` は移動する。
+            KeyCode::Char('c') if !ctrl => { self.try_remote_pane_transfer(false); }
+            KeyCode::Char('m') if !ctrl => { self.try_remote_pane_transfer(true); }
+            KeyCode::Char('A') if !ctrl => self.remote_pane_mkdir(),
+            KeyCode::Char('a') if !ctrl => self.remote_pane_touch(),
+            KeyCode::Char('r') if !ctrl => self.remote_pane_rename(),
+            KeyCode::Char('d') if !ctrl => self.remote_pane_delete(),
+            KeyCode::Char('x' | 'b' | '=') if !ctrl => {
+                self.message = Some(tr(
+                    self.lang,
+                    "remote pane: not available (c copy, m move, A/a/r/d write)",
+                    "リモートペインではできません（c コピー, m 移動, A/a/r/d 書込）",
+                ).into());
+            }
+            // j/k・マーク・絞り込み・並べ替えは、取得した一覧に対して通常どおり処理する。
+            _ => return false,
+        }
+        true
+    }
+
+    /// 履歴の移動・終了・コマンド・ペインの移動・タブのキーを処理する。処理した場合に true を返す。
+    fn normal_pane_key(&mut self, key: KeyEvent) -> Result<bool> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
         match (ctrl, shift, key.code) {
-            // The browser's arrows over this pane's history. First in the
-            // match on purpose: the unmodified `h`, `l`, ← and → arms below
-            // would otherwise claim these before the Alt guard is reached.
+            // Alt と矢印は、修飾の無い `h`・`l`・←・→ より先に見る。
             (_, _, KeyCode::Left) if alt => self.pane_go_back(),
             (_, _, KeyCode::Right) if alt => self.pane_go_forward(),
             (_, _, KeyCode::Char('h')) if alt => self.pane_go_back(),
             (_, _, KeyCode::Char('l')) if alt => self.pane_go_forward(),
-            // **`l` inside an archive.** The hint row has advertised
-            // `Enter/l  入る` there since it was written, in both builds, and
-            // neither ever bound it — `Action::EnterDir` handles archives but
-            // is on Enter. A bar that names a key nobody implemented is worse
-            // than a bar that stays quiet: it sends the hand somewhere.
+            // 書庫の中の `l` は、キーの説明の行が示すとおり中へ入る。
             (false, _, KeyCode::Char('l')) if self.in_archive() => {
                 self.execute_action(Action::EnterDir)?;
             }
             (false, _, KeyCode::Char('q')) => self.start_quit_confirm(),
-            // `_` for shift, not `false`: `:` is Shift+; on most layouts, and a
-            // terminal with the kitty keyboard protocol (WezTerm, kitty, foot)
-            // reports that Shift, so `(false, false, …)` never matched there and
-            // `:` did nothing. The character already encodes the shift; whether
-            // the modifier is also set is irrelevant. Same for the punctuation
-            // bindings below.
+            // 記号のキーは Shift を問わない。kitty の方式の端末は `:` に Shift を付けて送るためである。
             (false, _, KeyCode::Char(':')) => {
                 self.mode = Mode::Command;
                 self.command_buffer.clear();
                 self.command_cursor = 0;
                 self.command_hist_at = None;
             }
+            // Esc は、枝の表示と検索の一覧ではまず元のディレクトリへ戻り、それ以外ではマークと絞り込みを外す。
             (false, _, KeyCode::Esc) => {
-                // In a branch / search listing, Esc is the way out of the view
-                // first; only once back in a normal directory does it clear
-                // marks and the filter.
                 if self.active_pane().map(|p| p.is_flat()).unwrap_or(false) {
                     if let Some(p) = self.active_pane_mut() {
                         let _ = p.leave_flat();
@@ -2513,8 +2353,7 @@ impl App {
                     p.clear_filter();
                 }
             }
-            // Pane navigation: Shift + H/J/K/L (universally works, no terminal config needed).
-            // Ctrl+H/J/K/L is the alternative — needs `enable_kitty_keyboard = true` in WezTerm.
+            // ペインの移動は Shift + H/J/K/L、端末が Ctrl を渡す場合は Ctrl + h/j/k/l でも行う。
             (false, _, KeyCode::Char('H')) => self.focus_direction('h'),
             (false, _, KeyCode::Char('J')) => self.focus_direction('j'),
             (false, _, KeyCode::Char('K')) => self.focus_direction('k'),
@@ -2523,22 +2362,15 @@ impl App {
             (true, _, KeyCode::Char('j')) => self.focus_direction('j'),
             (true, _, KeyCode::Char('k')) => self.focus_direction('k'),
             (true, _, KeyCode::Char('l')) => self.focus_direction('l'),
-            // Tab crosses to the other pane (handled before this table);
-            // Shift+Tab is this pane's own tab strip. F1 / F2 are still the
-            // pair that steps it in either direction.
             (_, _, KeyCode::BackTab) => {
                 if let Some(t) = self.active_file_tabs_mut() { t.next_tab(); }
             }
-            // Tab management: t = new tab, w = close active tab. Both ask
-            // first — `t` is a letter, and a letter is the easiest key in the
-            // world to press by accident.
+            // `t` で新しいタブを開く前に確認する。字のキーは押し間違えやすいためである。
             (false, false, KeyCode::Char('t')) => self.ask_new_tab(),
             (false, false, KeyCode::Char('w')) => {
                 if let Some(t) = self.active_file_tabs_mut() { t.close_active(); }
             }
-            // F-key tab controls, matching the shell panel: F9 = new tab,
-            // F1/F2 = previous/next tab, F10 = close tab (with confirm). Plain
-            // and shifted both work, so the muscle memory carries over.
+            // F キーのタブの操作は、端末のパネルと同じである。
             (false, _, KeyCode::F(9)) => self.ask_new_tab(),
             (false, _, KeyCode::F(1)) => {
                 if let Some(t) = self.active_file_tabs_mut() { t.prev_tab(); }
@@ -2549,75 +2381,47 @@ impl App {
             (false, _, KeyCode::F(10)) => {
                 self.open_popup(Popup::ConfirmClose { target: CloseTarget::FileTab(self.focused) });
             }
-            // search, filter, history, shortcuts
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// 検索・絞り込み・パレット・並べ替えなど、一覧やパネルを開くキーを処理する。処理した場合に true を返す。
+    fn normal_tool_key(&mut self, key: KeyEvent) -> bool {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        match (ctrl, shift, key.code) {
             (false, false, KeyCode::Char('f')) => self.start_search(),
             (false, _, KeyCode::Char('/')) => self.start_filter(),
             (false, true, KeyCode::Char('F')) => self.start_find_prompt(),
-            // Ctrl+A marks the lot. Only where the terminal hands Ctrl over —
-            // bind `mark_all` to something else in keymap.lua where it does
-            // not, or use `:markall`.
             (true, _, KeyCode::Char('a')) => self.mark_all(),
-            // Ctrl+F is the grep; Ctrl+G is the same thing under the name
-            // Sakura gives it, which is the name a lot of people here reach
-            // for first. `:grep` is the third route, for the terminal that
-            // keeps Ctrl to itself.
+            // Ctrl+G は Ctrl+F と同じ grep である。
             (true, _, KeyCode::Char('f')) | (true, _, KeyCode::Char('g')) => {
                 self.start_grep_prompt()
             }
-            // Ctrl+Shift+P is the palette everywhere, and it must be tested
-            // before plain Ctrl+P below or the finder would swallow it: a
-            // terminal may send the capital with the modifier, or the
-            // lowercase with Shift reported alongside, and cian has to answer
-            // to both spellings.
+            // Ctrl+Shift+P は Ctrl+P より先に見る。端末によって大文字か Shift 付きの小文字で届くためである。
             (true, _, KeyCode::Char('P')) | (true, true, KeyCode::Char('p')) => {
                 self.start_command_palette()
             }
-            // Ctrl+P finds a file, as it has in every editor since CtrlP. It
-            // was ruled out once because macOS terminals eat Ctrl+P/O — that
-            // is no longer a constraint worth designing around, and the finder
-            // had no key at all, which made the best thing in here the hardest
-            // to reach. `//` from the filter is the same door.
             (true, false, KeyCode::Char('p')) => self.start_file_finder(),
-            // `C` = command palette (mnemonic: Commands), `Z` = fuzzy-jump to a
-            // recent dir (complements `z`, jump-to-typed-path). Letters rather
-            // than `;`, which is too easily confused with `:` on a US keyboard.
-            // The char already encodes the shift, so `_` matches whether or not
-            // the modifier is reported.
-            // Ctrl+, joins it, now that a terminal which can encode Ctrl and a
-            // punctuation mark is the one being used. `C` stays: that encoding
-            // needs the kitty keyboard protocol, and a plain terminal sends
-            // nothing at all for this — a key that silently does not arrive is
-            // worse than a second way in.
+            // Ctrl+, は kitty の方式の端末でだけ届くため、`C` もパレットを開く。
             (true, _, KeyCode::Char(',')) => self.start_command_palette(),
             (false, _, KeyCode::Char('C')) => self.start_command_palette(),
             (false, _, KeyCode::Char('Z')) => self.start_fuzzy_jump(),
-            // `T` = the UI-toggles menu (dotfiles, input sync, notifications…).
             (false, _, KeyCode::Char('T')) => self.start_toggles(),
             (false, _, KeyCode::Char(',')) => self.start_sort_picker(),
             (false, false, KeyCode::Char('z')) => self.start_jump_path(),
-            // `b` flattens the subtree into this pane (branch view); again to leave.
             (false, false, KeyCode::Char('b')) => self.toggle_branch_view(),
-            // F3 reads it in the *other* pane; Enter reads it here.
+            // F3 は反対のペインで、Enter は同じペインで中を表示する。
             (false, false, KeyCode::F(3)) => self.look_inside_other(),
-            // `=` for "are these equal": free, mnemonic, and next to the
-            // keys already used for the two panes.
             (false, _, KeyCode::Char('=')) => self.open_diff(),
-            // Manual refresh, for the cases the timer cannot see — a file
-            // whose contents changed without the directory being touched.
+            // F5 は、ディレクトリを変えずに中身が変わったファイルのために一覧を読み直す。
             (false, false, KeyCode::F(5)) => {
                 self.reload_both();
                 self.message = Some(tr(self.lang, "refreshed", "更新しました").into());
             }
-            // Redo, on the key vi puts it on. It was the second key for
-            // refresh, which still has F5 and `:refresh`.
             (true, _, KeyCode::Char('r')) => self.redo_last(),
-            // `M` (and Shift+Enter, where the terminal can report it) opens the
-            // same menu the right mouse button does, for the entry under the
-            // cursor. Shift+Enter needs a terminal that distinguishes it from
-            // plain Enter — the Windows console does, and Unix terminals with
-            // the kitty keyboard protocol (kitty, WezTerm, foot). macOS
-            // Terminal.app cannot, so `M` is the reliable key there; `:menu`
-            // always works too.
+            // `M` と Shift+Enter は右クリックと同じメニューを開く。Shift+Enter を区別できない端末では `M` を使う。
             (false, _, KeyCode::Char('M')) => self.open_menu_at_cursor(),
             (false, true, KeyCode::Enter) => self.open_menu_at_cursor(),
             (false, true, KeyCode::Char('S')) => self.start_ssh(),
@@ -2625,9 +2429,17 @@ impl App {
             (false, _, KeyCode::Char('N')) => self.jump_to_next_match(false),
             (false, false, KeyCode::Char('h')) => self.start_history(),
             (false, false, KeyCode::Char('s')) => self.start_shortcuts(),
-            // `@` — vim's play-a-macro key — opens the macro launcher.
             (false, _, KeyCode::Char('@')) => self.start_macros(),
-            // navigation: gg/G + Shift+U/D for fast cursor moves
+            _ => return false,
+        }
+        true
+    }
+
+    /// カーソルの大きな移動・マーク・転送・クリップボード・削除・取り消し・作成のキーを処理する。
+    fn normal_mark_key(&mut self, key: KeyEvent) -> bool {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        match (ctrl, shift, key.code) {
             (false, false, KeyCode::Char('g')) => { self.pending_g = true; }
             (false, _, KeyCode::Char('G')) => {
                 if let Some(p) = self.active_pane_mut() {
@@ -2640,7 +2452,7 @@ impl App {
             (false, _, KeyCode::Char('D')) => {
                 if let Some(p) = self.active_pane_mut() { p.move_cursor(10); }
             }
-            // p = copy path strings; P = copy file references (Finder/Explorer-style)
+            // p はパスの文字列を、P はファイルそのものをクリップボードへコピーする。
             (false, false, KeyCode::Char('p')) => self.copy_paths_to_clipboard(),
             (false, true, KeyCode::Char('P')) => self.copy_file_refs_to_clipboard(),
             (false, false, KeyCode::Char(' ')) => {
@@ -2659,82 +2471,44 @@ impl App {
                     for i in 0..p.entries.len() { p.toggle_mark_at(i); }
                 }
             }
-            // `c` copies the selection to the other pane; `m` moves it. `y`
-            // pastes (an alias for Ctrl+V), so the vim-style transfer keys and
-            // the Windows-style clipboard keys coexist.
+            // `c` と `m` は反対のペインへコピーと移動をし、`y` は Ctrl+V と同じく貼り付ける。
             (false, false, KeyCode::Char('c')) => self.start_transfer(PendingOp::Copy),
             (false, false, KeyCode::Char('m')) => self.start_transfer(PendingOp::Move),
             (false, false, KeyCode::Char('y')) => { let _ = self.paste_clip(); }
-            // Windows-style file clipboard (file panes only — in the shell these
-            // keys keep their terminal meaning: Ctrl+C is interrupt, Ctrl+V is
-            // handled by the terminal emulator).
+            // ファイルのクリップボードである。端末では Ctrl+C と Ctrl+V を端末の意味のまま残す。
             (true, false, KeyCode::Char('c')) => self.clip_targets(ClipOp::Copy),
             (true, false, KeyCode::Char('x')) => self.clip_targets(ClipOp::Cut),
             (true, false, KeyCode::Char('v')) => { let _ = self.paste_clip(); }
             (false, false, KeyCode::Char('d')) => self.start_delete(),
-            // Undo the last rename / create / copy / move (also `:undo`).
+            // 取り消しは `u` と Ctrl+Z で行う。raw モードでは Ctrl+Z がサスペンドにならずキーとして届く。
             (false, false, KeyCode::Char('u')) => self.undo_last(),
-            // …and on the other convention for it, for a hand used to that.
-            //
-            // Ctrl+Z is not the shell's suspend here: raw mode turns ISIG off,
-            // so the key arrives as a key. It is the one undo every other
-            // program on both platforms has, and `u` alone meant reaching for
-            // it did nothing at all.
             (true, false, KeyCode::Char('z')) => self.undo_last(),
             (true, true, KeyCode::Char('Z')) => self.redo_last(),
             (true, _, KeyCode::Char('y')) => self.redo_last(),
             (false, false, KeyCode::Char('r')) => self.start_rename(),
             (false, false, KeyCode::Char('a')) => self.start_new_file(),
             (false, true, KeyCode::Char('A')) => self.start_new_dir(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// カーソルの移動・親へ戻る・ペインの切り替え・開く・ディレクトリの同期のキーを処理する。
+    fn normal_move_key(&mut self, key: KeyEvent) -> Result<()> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        match (ctrl, shift, key.code) {
             (false, false, KeyCode::Char('j')) | (_, _, KeyCode::Down) => {
                 if let Some(p) = self.active_pane_mut() { p.move_cursor(1); }
             }
             (false, false, KeyCode::Char('k')) | (_, _, KeyCode::Up) => {
                 if let Some(p) = self.active_pane_mut() { p.move_cursor(-1); }
             }
-            // Parent: Backspace (and whatever init.lua binds to the `parent`
-            // action — the examples suggest `-`). The arrows move between panes
-            // instead, which is what a two-pane layout makes people reach for —
-            // using them for up/into a directory was reported as confusing.
-            (_, _, KeyCode::Backspace) => {
-                // A narrowed listing is undone before the directory is left.
-                //
-                // `/sample` and Enter leaves the pane showing the handful of
-                // entries that matched, and Backspace there went *up a
-                // directory* — which is a long way from where the eye is, and
-                // takes the filter with it silently. So Backspace peels one
-                // layer at a time: the filter first, then a search listing,
-                // then the directory. The `parent` action — what `cian.set_keymap
-                // ("-", "parent")` binds, and what the ↑ button presses — still
-                // climbs in one go, for when that is what was meant.
-                if self.active_pane().map(|p| !p.filter.is_empty()).unwrap_or(false) {
-                    if let Some(p) = self.active_pane_mut() {
-                        p.clear_filter();
-                    }
-                    self.filter_buffer.clear();
-                } else if self.in_archive() {
-                    self.archive_go_up();
-                } else if self.active_pane().map(|p| p.is_flat()).unwrap_or(false) {
-                    // A search listing has no parent to climb to: "up" from a
-                    // set of results means back to the folder they came from,
-                    // which is what Esc does. Wandering off to a parent
-                    // directory instead is a surprise nobody asked for.
-                    if let Some(p) = self.active_pane_mut() {
-                        let _ = p.leave_flat();
-                    }
-                } else if let Some(p) = self.active_pane_mut() { p.go_parent()?; }
-            }
+            // ←→ はペインを移る。親へ戻るのは Backspace と、init.lua で `parent` に割り当てたキーである。
+            (_, _, KeyCode::Backspace) => self.normal_backspace()?,
             (_, _, KeyCode::Left) => self.focus(FocusedPane::Left),
             (_, _, KeyCode::Right) => self.focus(FocusedPane::Right),
-            // `l` is deliberately unbound. Entering a folder is Enter; the
-            // vim-shaped `l` kept firing when a hand rested on the home row.
-            // Ctrl+Enter hands the file to its own program — the thing Enter
-            // used to do, moved off the key one presses by reflex. On a
-            // directory it keeps its old job of opening that folder in the
-            // other pane, which is not something a launcher could mean.
-            // (Ctrl+Shift+Enter is the global snippet launcher.) Needs a
-            // terminal that reports the modifier with Enter; `x` does the same
-            // where one does not.
+            // Ctrl+Enter は、ディレクトリを反対のペインで開き、ファイルを OS の関連付けで開く。
             (true, false, KeyCode::Enter) => {
                 let on_dir = self
                     .active_pane()
@@ -2747,20 +2521,31 @@ impl App {
                     self.open_externally();
                 }
             }
-            // `o` pulls the other pane's directory into this one; `O` pushes
-            // this pane's directory onto the other. (Open-into-other-pane lives
-            // on Ctrl+Enter above.)
+            // `o` は反対のペインのディレクトリを今のペインへ移し、`O` は今のペインのディレクトリを反対のペインへ移す。
             (false, false, KeyCode::Char('o')) => { self.sync_active_from_other()?; }
             (false, true, KeyCode::Char('O')) => { self.sync_other_from_active()?; }
-            // Enter and a double-click must be the same action, so both go
-            // through activate_selected — which also knows about archives
-            // (browse in, not OS-open) and archive members. The keyboard used
-            // to have its own copy of the logic here, which is exactly how
-            // Enter on a zip kept opening Finder after the mouse learned
-            // better.
+            // Enter はダブルクリックと同じ処理である。書庫は OS で開かずに中へ入る。
             (false, _, KeyCode::Enter) => self.activate_selected()?,
             _ => {}
         }
+        Ok(())
+    }
+
+    /// Backspace で、絞り込み・書庫・検索の一覧・ディレクトリの順に1段ずつ戻る。
+    fn normal_backspace(&mut self) -> Result<()> {
+        if self.active_pane().map(|p| !p.filter.is_empty()).unwrap_or(false) {
+            if let Some(p) = self.active_pane_mut() {
+                p.clear_filter();
+            }
+            self.filter_buffer.clear();
+        } else if self.in_archive() {
+            self.archive_go_up();
+        } else if self.active_pane().map(|p| p.is_flat()).unwrap_or(false) {
+            // 検索の一覧には親が無いため、一覧を作った元のディレクトリへ戻る。
+            if let Some(p) = self.active_pane_mut() {
+                let _ = p.leave_flat();
+            }
+        } else if let Some(p) = self.active_pane_mut() { p.go_parent()?; }
         Ok(())
     }
 
@@ -2810,6 +2595,14 @@ impl App {
                     if is_dir { p.enter_selected()?; }
                 }
             }
+            _ => return self.execute_command_action(action),
+        }
+        Ok(())
+    }
+
+    /// カーソルの移動と出入りのほかの、割り当てできる操作を実行する。
+    fn execute_command_action(&mut self, action: Action) -> Result<()> {
+        match action {
             Action::Quit => self.start_quit_confirm(),
             Action::Search => self.start_search(),
             Action::SearchNext => self.jump_to_next_match(true),
@@ -2870,6 +2663,8 @@ impl App {
             }
             Action::Manual => self.open_manual(),
             Action::Nop => {}
+            // カーソルの移動と出入りは `execute_action` が処理する。
+            _ => {}
         }
         Ok(())
     }

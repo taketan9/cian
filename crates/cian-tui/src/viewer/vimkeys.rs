@@ -56,40 +56,7 @@ impl App {
         }
         // `i` / `a` waiting for the object it belongs to.
         if let Some(around) = self.vim_obj.take() {
-            let op = self.viewer_pending_op();
-            let (at, lines) = self.viewer_where();
-            let span = crate::vim::text_object(&lines, at, around == 'a', c);
-            self.viewer_clear_op();
-            return match (op, span) {
-                (Some(op), Some(span)) => {
-                    self.viewer_apply_op(op, span);
-                    true
-                }
-                // Over a selection with no operator — `viw` — the object is
-                // what to select, not what to act on.
-                (None, Some(span)) if selecting => {
-                    if let Popup::Viewer { visual, anchor, line, col, goal, .. } = &mut self.popup {
-                        match span {
-                            crate::vim::Span::Lines { first, last } => {
-                                *visual = Some(ViewVisual::Line);
-                                *anchor = (first, 0);
-                                *line = last;
-                                *col = 0;
-                            }
-                            crate::vim::Span::Chars { start, end } => {
-                                *visual = Some(ViewVisual::Char);
-                                *anchor = start;
-                                (*line, *col) = end;
-                            }
-                        }
-                        *goal = *col;
-                    }
-                    true
-                }
-                // An object with no operator in front of it is not a command;
-                // an operator with no object simply stops.
-                _ => true,
-            };
+            return self.viewer_object_key(around, c, selecting);
         }
 
         let op = self.viewer_pending_op();
@@ -133,18 +100,7 @@ impl App {
         }
         // `;` and `,` repeat the last one, forwards and backwards.
         if matches!(c, ';' | ',') {
-            let Some((fkey, arg)) = self.vim_last_find else { return false };
-            let fkey = if c == ',' {
-                match fkey {
-                    'f' => 'F',
-                    'F' => 'f',
-                    't' => 'T',
-                    _ => 't',
-                }
-            } else {
-                fkey
-            };
-            return self.viewer_run_motion(fkey, Some(arg));
+            return self.viewer_repeat_find(c);
         }
         // With an operator waiting, this key has to be a motion or the command
         // is abandoned — vi's rule, and it stops a stray key from deleting
@@ -157,6 +113,58 @@ impl App {
             return true;
         }
         false
+    }
+
+    /// `i` と `a` の後に続くテキストオブジェクトを処理する。演算子があれば適用し、選択中なら選択する。
+    fn viewer_object_key(&mut self, around: char, c: char, selecting: bool) -> bool {
+        let op = self.viewer_pending_op();
+        let (at, lines) = self.viewer_where();
+        let span = crate::vim::text_object(&lines, at, around == 'a', c);
+        self.viewer_clear_op();
+        match (op, span) {
+            (Some(op), Some(span)) => {
+                self.viewer_apply_op(op, span);
+                true
+            }
+            // 演算子が無く選択中の場合（`viw`）は、オブジェクトの範囲を選択する。
+            (None, Some(span)) if selecting => {
+                if let Popup::Viewer { visual, anchor, line, col, goal, .. } = &mut self.popup {
+                    match span {
+                        crate::vim::Span::Lines { first, last } => {
+                            *visual = Some(ViewVisual::Line);
+                            *anchor = (first, 0);
+                            *line = last;
+                            *col = 0;
+                        }
+                        crate::vim::Span::Chars { start, end } => {
+                            *visual = Some(ViewVisual::Char);
+                            *anchor = start;
+                            (*line, *col) = end;
+                        }
+                    }
+                    *goal = *col;
+                }
+                true
+            }
+            // 演算子の無いオブジェクトと、オブジェクトの無い演算子は、何もせずに終える。
+            _ => true,
+        }
+    }
+
+    /// `;` と `,` で、直前の `f` と `t` の移動を前方と後方に繰り返す。
+    fn viewer_repeat_find(&mut self, c: char) -> bool {
+        let Some((fkey, arg)) = self.vim_last_find else { return false };
+        let fkey = if c == ',' {
+            match fkey {
+                'f' => 'F',
+                'F' => 'f',
+                't' => 'T',
+                _ => 't',
+            }
+        } else {
+            fkey
+        };
+        self.viewer_run_motion(fkey, Some(arg))
     }
 
     /// Is a count already being typed? `0` is a motion until then.

@@ -155,13 +155,10 @@ impl App {
         self.command_cursor = 0;
         self.command_hist_at = None;
         self.mode = Mode::Normal;
-        // Remembered before it runs, so a command that fails is still there
-        // for ↑ — that is the one you most want back. The same line twice in
-        // a row is kept once; a history that repeats is a history you have to
-        // press past.
+        // 履歴には実行の前に記録する。失敗したコマンドも ↑ で呼び戻せるようにするためである。
+        // 直前と同じ行は記録せず、件数は200件までにする。
         if !raw.is_empty() && self.command_history.last().map(String::as_str) != Some(raw.as_str()) {
             self.command_history.push(raw.clone());
-            // A session's worth, not a lifetime's.
             if self.command_history.len() > 200 {
                 self.command_history.remove(0);
             }
@@ -169,25 +166,17 @@ impl App {
         if raw.is_empty() {
             return;
         }
-        // `!cmd` is a shell escape: everything after the bang is the command,
-        // so it is split off before tokenising (the command has its own
-        // quoting, and `%`-substitution happens inside).
+        // `!cmd` はシェルのコマンドとして、字句に分ける前に切り出す。
         if let Some(rest) = raw.strip_prefix('!') {
             self.run_bang(rest);
             return;
         }
-
-        // Split into a verb and its arguments. Whitespace-separated is enough:
-        // the commands that take a path accept it as the whole remainder, and
-        // the ones that take flags take single tokens.
+        // 空白で動詞と引数に分ける。パスを取るコマンドは、残りの全体を1つの引数として読む。
         let mut parts = raw.split_whitespace();
         let raw_verb = parts.next().unwrap_or("");
         let args: Vec<&str> = parts.collect();
-        let rest = raw[raw_verb.len()..].trim(); // the arguments as one string
-        // A verb typed with the IME on comes through in full-width — `ｑ` for
-        // `q`. Verbs are ASCII by definition, so folding one costs nothing;
-        // the arguments are left exactly as typed, since a path may genuinely
-        // hold full-width characters.
+        let rest = raw[raw_verb.len()..].trim();
+        // IME を入れたまま打った全角の動詞は半角に直す。引数のパスは全角を含みうるため、そのままにする。
         let folded_verb;
         let verb = if raw_verb.is_ascii() {
             raw_verb
@@ -195,179 +184,77 @@ impl App {
             folded_verb = crate::util::fold_ime_word(raw_verb);
             folded_verb.as_str()
         };
+        // 動詞を種類ごとの関数で、元の一覧の順に照合する。
+        let handled = self.run_app_verb(verb, rest)
+            || self.run_tool_verb(verb, rest)
+            || self.run_file_verb(verb, rest, &args)
+            || self.run_viewer_verb(verb, rest, &raw);
+        if !handled {
+            self.message = Some(if self.lang == Lang::Ja {
+                format!("そのコマンドはありません: :{}", verb)
+            } else {
+                format!("unknown command: :{}", verb)
+            })
+        }
+    }
 
+    /// 終了・表示・入力の補助など、画面全体に関わる動詞を実行する。該当した場合に true を返す。
+    fn run_app_verb(&mut self, verb: &str, rest: &str) -> bool {
         match verb {
             "q" | "quit" => self.should_quit = true,
             "shell" => self.focus(FocusedPane::Shell),
             "help" | "man" | "h" => self.open_manual(),
             "paste" => { let _ = self.paste_clip(); }
             "hidden" => self.toggle_hidden(),
-            // **AFXW のマスク。** `/` の絞り込みはディレクトリを移ると消える
-            // （それが `/` の仕事）。こちらは付けたまま歩くもので、
-            // 「今日はログを見ている」を画面に固定する。引数なしで解除し、
-            // 何が外れたかを言う。通知なしに全部出ると、直前に何を見ていたのか
-            // が分からなくなる。
+            // `/` の絞り込みと違い、マスクはディレクトリを移っても残る。
             "mask" => self.cmd_mask(rest),
-            // 二画面の同期移動。名前は `:mirror` とする（`:sync` はシェルの
-            // シンクロ入力で埋まっている）。
+            // `:sync` はシェルのシンクロ入力が使うため、同期移動は `:mirror` とする。
             "mirror" => self.toggle_mirror(),
-            // `r` and the menu have always had this; the command line never
-            // did, and the name was taken by the AI renamer.
             "rename" | "ren" => self.start_rename(),
-            // `:view` opens the file under the cursor. It used to take
-            // `details` / `classic` / `icons` as well, which set a flag only
-            // the windowed build collected — so in a terminal they were three
-            // words that did nothing. The window has its own `:view` and keeps
-            // both looks; the terminal has one look and says so.
-            // `classic` / `details` はウィンドウ版で `:view` の別名（表示モード）。
-            // 端末版は見た目が一つなので、**そのパネルが無いことを言う。** 名前が
-            // 通らないのと、この端末には無いのとは別のことだ。
-            "view" | "classic" | "details" => match (verb, rest) {
-                ("view", "") => self.look_inside(),
-                _ => {
-                    self.message = Some(
-                        tr(
-                            self.lang,
-                            "the two looks are the window's. a terminal has one, and :view opens the file under the cursor",
-                            "表示モードの切替はウィンドウ版のものです。端末版の見た目は一つで、:view はカーソル位置のファイルを開きます",
-                        )
-                        .into(),
-                    )
-                }
-            },
+            "view" | "classic" | "details" => self.cmd_view(verb, rest),
             "diff" | "compare" => self.open_diff(),
             "copyto" => self.start_dest_picker(PendingOp::Copy),
             "moveto" => self.start_dest_picker(PendingOp::Move),
             "version" | "about" => self.show_version(),
-            // Pixels or half-blocks, for a terminal that offers a picture
-            // protocol and then does not draw with it.
-            // Not `:gfx` — three letters nobody reaches for, and `image` says
-            // what it is about.
+            // 画像を画素で描くか、半ブロックで描くかを切り替える。
             "image" => self.toggle_image_protocol(),
-            // The prompt opens seeded when a pattern was given: it used to be
-            // parsed off the line and thrown away, so `:grep foo` and `:grep`
-            // did the same thing and one of them looked broken.
             "grep" => {
                 self.start_grep_prompt();
-                if !rest.is_empty() {
-                    if let Popup::TextInput { buffer, cursor, .. } = &mut self.popup {
-                        *buffer = rest.to_string();
-                        *cursor = buffer.chars().count();
-                    }
-                }
+                self.seed_prompt(rest);
             }
-            // A blank file in this pane, with no name until `:w <name>`.
+            // 名前の無い空のファイルを開く。名前は `:w <name>` で付ける。
             "new" | "scratch" => self.open_scratch_viewer(),
             "markall" | "selectall" => self.mark_all(),
             "office" => self.open_in_office(),
             "officelink" => self.write_office_link(),
-            // Repaint from nothing. A stray control character — one the
-            // terminal acted on rather than passing along — can leave the
-            // screen holding text cian never drew, and there is otherwise no
-            // way back short of restarting.
+            // 画面を描き直す。端末が処理した制御文字が画面に残った場合の戻し方である。
             "redraw" | "refresh!" => {
                 self.full_clear = true;
                 self.message = Some(tr(self.lang, "redrawn", "画面を描き直しました").into());
             }
-            // The input-method switch: what is configured, which way it is
-            // thrown, and `:ime on` / `:ime off` to test the helper.
             "ime" | "inputmethod" => self.ime_report(rest),
-            // Which key did the terminal actually send? The answer to every
-            // "that shortcut does nothing on my machine".
-            "key" => {
-                self.key_probe = !self.key_probe;
-                let mode = if self.kbd_enhanced { "enhanced" } else { "legacy" };
-                self.message = Some(if self.key_probe {
-                    format!(
-                        "{} [keyboard: {mode}]",
-                        tr(self.lang, "showing every key as cian receives it. :keys again to stop", "受け取ったキーをそのまま表示します。止めるには もう一度 :keys"),
-                    )
-                } else {
-                    tr(self.lang, "key report off", "キー表示をやめました").to_string()
-                });
-            }
+            "key" => self.cmd_key_probe(),
             "find" => {
                 self.start_find_prompt();
-                if !rest.is_empty() {
-                    if let Popup::TextInput { buffer, cursor, .. } = &mut self.popup {
-                        *buffer = rest.to_string();
-                        *cursor = buffer.chars().count();
-                    }
-                }
+                self.seed_prompt(rest);
             }
             "menu" => self.open_menu_at_cursor(),
-            // `:limit 2M` — how fast a transfer to or from a server may go.
-            // Bare, it says what the ceiling is; `off` takes it away.
-            "limit" | "speed" | "ratelimit" => match rest {
-                "" => {
-                    let ja = self.lang == Lang::Ja;
-                    self.message = Some(match (self.transfer_limit, ja) {
-                        (Some(b), true) => {
-                            format!("転送速度の上限: {}。:limit off で解除", rate_text(b))
-                        }
-                        (Some(b), false) => {
-                            format!("transfer limit: {}. :limit off to remove", rate_text(b))
-                        }
-                        (None, true) => "転送速度の上限なし。:limit 2M で設定".to_string(),
-                        (None, false) => "no transfer limit. :limit 2M to set one".to_string(),
-                    });
-                }
-                arg => match parse_rate(arg) {
-                    Some(b) => {
-                        self.transfer_limit = Some(b);
-                        self.message = Some(if self.lang == Lang::Ja {
-                            format!("転送速度の上限: {}", rate_text(b))
-                        } else {
-                            format!("transfer limit: {}", rate_text(b))
-                        });
-                    }
-                    // `off`, `none`, `0` — and anything unreadable, which is
-                    // told apart from them so a typo is not silently "off".
-                    None if matches!(arg.trim().to_lowercase().as_str(), "off" | "none" | "0") => {
-                        self.transfer_limit = None;
-                        self.message = Some(
-                            tr(self.lang, "transfer limit removed", "転送速度の上限を解除").into(),
-                        );
-                    }
-                    None => {
-                        self.message = Some(if self.lang == Lang::Ja {
-                            format!("{arg} は読めません。:limit 2M | 500k | off の形で指定してください")
-                        } else {
-                            format!("{arg}? use :limit 2M | 500k | off")
-                        })
-                    }
-                },
-            },
-            "sync" | "broadcast" => {
-                self.focus(FocusedPane::Shell);
-                let on = self.shell.toggle_broadcast();
-                self.message = Some(match (on, self.lang == Lang::Ja) {
-                    (true, true) => {
-                        "⇄ シンクロ入力 ON。このタブの全ペインに入力が届きます".to_string()
-                    }
-                    (true, false) => {
-                        "⇄ synchronize ON. input goes to all panes in this tab".to_string()
-                    }
-                    (false, true) => "シンクロ入力 OFF".to_string(),
-                    (false, false) => "synchronize off".to_string(),
-                });
-            }
+            "limit" | "speed" | "ratelimit" => self.cmd_limit(rest),
+            "sync" | "broadcast" => self.cmd_broadcast(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// 一覧を開く動詞と、AI・git・svn の動詞を実行する。該当した場合に true を返す。
+    fn run_tool_verb(&mut self, verb: &str, rest: &str) -> bool {
+        match verb {
             "count" | "step" => self.start_count(),
             "du" | "diskusage" => self.start_du_here(),
             "palette" => self.start_command_palette(),
             "jump" => self.start_fuzzy_jump(),
-            // Singular is the house rule, whatever the command opens a list
-            // of: "when in doubt, drop the s" is a rule you can hold in your
-            // head, and one that is right more often than it is wrong.
             "toggle" => self.start_toggles(),
-            // Named by what you get, because that is what someone types when
-            // the editor is not behaving the way their hands expect. `T` is
-            // the same switch from a listing; from inside the editor `T` is a
-            // vi motion, so it needs a name that is not a letter.
-            //
-            // Not `:vim` — that is taken, and means the external editor. The
-            // way *back* to vim keys is the panel's menu rather than a command
-            // anyway: notepad style has no command line to type one at.
+            // エディタの操作をメモ帳風と vim 風で切り替える。`:vim` は外部のエディタに使うため、別の名前にする。
             "notepad" | "editstyle" | "vimkey" => self.edit_style_command(verb, rest.trim()),
             "files" | "finder" => self.start_file_finder(),
             "recent" | "oldfiles" => self.start_recent_files(),
@@ -375,53 +262,24 @@ impl App {
             "undo" => self.undo_last(),
             "redo" => self.redo_last(),
             "edit" | "e" => self.edit_selected_file(),
-            // Rename by editing a list of names (vidir's interface).
-            // Named for what they do, because `:bulkrename` and `:brename`
-            // were three characters apart and did different things. The
-            // family now reads together: `:rename` one file, `:renamelist`
-            // edit them all as text, `:renamepattern` by rule. All three are
-            // deterministic and offline; `:airename` used to sit beside them
-            // proposing names over the network, which is a fourth way to do a
-            // job that already had three better ones.
+            // 名前の一覧をテキストとして編集して改名する。
             "renamelist" => self.start_editor_rename(),
-            // Cursor-follow preview in the shell panel's area.
             "preview" => self.toggle_preview(),
-            // The operation queue: running + waiting file operations.
             "queue" => self.start_op_queue(),
-            // The pane's directory history. It lost its `h` key to pane
-            // movement, so it needs a name you can reach.
-            //
-            // `:history` is an alias here rather than on the commit log
- // It meant the commit log in this build and the
-            // directory history in the window — **the same word, two
-            // features, depending on which front end you were looking at**.
-            // `parity.py` reads the words on screen, not what a verb does, so
-            // nothing had ever complained.
+            // ペインのディレクトリの履歴である。ウィンドウ版の `:history` と同じ機能に合わせる。
             "back" | "history" => self.start_history(),
-            // Strip UTF-8 BOMs from the selection (UTF-16 left alone).
             "nobom" | "stripbom" => self.start_nobom(),
-            // Open the file in a specific vi-family editor in a new shell tab.
             "vi" | "vim" | "nvim" => self.edit_in_new_tab(Some(verb)),
             "macro" => self.start_macros(),
             "ssh" => self.start_ssh(),
-            // `remote` is what it is; `sftp` is how, and people do search by
-            // protocol. `scp` named the fallback rather than the thing, and
-            // `browse`/`remotepane` named an action and a piece of the UI.
             "remote" | "sftp" => self.start_scp(ScpDir::BrowsePane),
-            // **AI の入口は2語。** 実務ではほぼ使わず、たまに
-            // コマンドを訊くくらい）。`:ai` が引数で振り分け、`:aicmd` だけ別に
-            // 残る。あれはシェル向けで、返るのが会話ではなく一行のコマンドだ
-            // から。古い名前（`:aierror` `:aidiff` `:ailog` `:aicommit`）は
-            // 通るが、一覧には出さない。
             "ai" | "chat" => match rest {
                 "" => self.open_ai_chat(),
                 "commit" => self.start_ai_commit_message(),
                 "error" => self.explain_shell_error(),
                 "diff" => self.explain_diff(),
                 "log" => self.triage_log(),
-                // 一語のキーワードでなければ質問。`:ai commit` と打って「commit とは
-                // 何か」を訊きたい人は想定していない。**打ち込むだけで送らない**
-                // 何がこのパソコンから出ていくかは、利用者が最後に見る。
+                // キーワードでない引数は質問として入力欄へ入れ、送信は利用者に任せる。
                 q => {
                     if self.ai_ready_for_chat() {
                         self.new_ai_chat_with(q);
@@ -435,60 +293,22 @@ impl App {
                     self.start_ai_shell_cmd(rest);
                 }
             }
-            // These dispatch to git or svn based on the pane's VCS.
             "stage" | "add" | "svnadd" => self.git_stage(),
             "unstage" | "reset" => self.git_unstage(),
-            // Not `:checkout`: in git that switches branches, and here it threw
-            // work away. A name that means something else somewhere else, on a
-            // command that cannot be undone, is not a convenience.
+            // 取り消せない操作のため、git で別の意味を持つ `:checkout` の名前は使わない。
             "discard" | "revert" | "svnrevert" => self.git_discard_prompt(),
- // **`:log` went to diagnostics** (his call: 「ログを
-            // とってくれ」が一番自然), so the commit log took the name a
-            // person says out loud — "git のログ" — and svn's spelling of the
-            // same sentence. Both reach one function, which reads whichever
-            // VCS the directory is under: the two names are for the hand, not
-            // a choice about what happens.
             "gitlog" | "svnlog" => self.start_git_log(),
-            // Everything that used to need knowing which of seven commands to
-            // type. See `cmd_log`.
             "log" => self.cmd_log(rest),
-            // The session log had no verb at all, while the menu item that
-            // starts it was labelled `(:log)` — a name git had already taken.
             "sessionlog" => self.start_log_prompt(),
             "shellname" | "tabname" => self.start_shell_name_prompt(),
             "gitdiff" | "gdiff" | "svndiff" => self.git_diff_file(),
-            // SVN-only working-copy operations.
-            // svn-only, so it says so in the name. `:up` in a file manager
-            // reads as "go to the parent", which is not what it did.
- // **一語で両方**。svn にしか無い概念なので svn 専用の
-            // ままだが、名前から `svn` を落とした。git のディレクトリで叩いた
-            // ときは、無いのではなく入れていないことを理由つきで言う。
             "update" | "svnupdate" => self.svn_update(),
-            // Likewise. `:svncommit` names svn's, and the bare `:commit`
- // below is git's — the verb was left free for it.
- // **`:commit` は git と svn のどちらでも同じ語**。
-            // どちらのリポジトリかはディレクトリが知っていて、バッジも状態行も
-            // すでにそう言っている。`:svncommit` は手が覚えているので残すが、
-            // 一覧には出さない。取り返しのつかなさの差は訊く画面が言う。
-            // `commit_prompt` の註にある。
+            // `:commit` は git と svn のどちらでも使う。どちらかはディレクトリから決める。
             "commit" | "svncommit" => self.commit_prompt(),
             "resolve" | "svnresolve" => self.svn_resolve(),
             "snip" | "snippet" => self.start_snippets(),
             "aicommit" | "commitmsg" => self.start_ai_commit_message(),
-            // Pattern-based (non-AI) bulk rename. With no argument it prompts;
-            // with one it applies the pattern straight to the review checklist.
-            "renamepattern" => {
-                if rest.is_empty() {
-                    self.start_bulk_rename();
-                } else {
-                    let targets = self.target_paths();
-                    if targets.is_empty() {
-                        self.message = Some(tr(self.lang, "nothing selected to rename", "リネーム対象がありません").into());
-                    } else {
-                        self.build_bulk_rename(&targets, rest);
-                    }
-                }
-            }
+            "renamepattern" => self.cmd_rename_pattern(rest),
             "aierror" | "explain" => self.explain_shell_error(),
             "aidiff" | "explaindiff" => self.explain_diff(),
             "ailog" | "logtriage" | "triage" => self.triage_log(),
@@ -501,18 +321,22 @@ impl App {
                 }
             }
             "reload" | "source" => self.reload_config(),
-            // Re-read both listings. F5's own command, for a keyboard that
-            // cannot spare the function keys.
+            // F5 と同じく、両方の一覧を読み直す。
             "refresh" | "rescan" => {
                 self.reload_both();
                 self.message = Some(tr(self.lang, "refreshed", "更新しました").into());
             }
             "where" | "config" => self.show_config_paths(),
-            // Mark / unmark entries whose name matches a glob (`:mark *.rs`).
+            _ => return false,
+        }
+        true
+    }
+
+    /// マーク・移動・作成・転送・削除・調査・属性・書庫の動詞を実行する。該当した場合に true を返す。
+    fn run_file_verb(&mut self, verb: &str, rest: &str, args: &[&str]) -> bool {
+        match verb {
             "mark" | "select" => self.cmd_mark(rest, true),
             "unmark" | "deselect" => self.cmd_mark(rest, false),
-
-            // Navigation.
             "cd" | "goto" => {
                 if rest.is_empty() {
                     self.start_jump_path();
@@ -521,20 +345,12 @@ impl App {
                 }
             }
             "pwd" => self.cmd_pwd(),
-
-            // Creation.
-            "mkdir" | "md" => self.cmd_mkdir(&args),
-            "touch" => self.cmd_touch(&args),
-
-            // Transfers: no argument means "to the other pane", matching the
-            // y/m keys; an argument is an explicit destination.
+            "mkdir" | "md" => self.cmd_mkdir(args),
+            "touch" => self.cmd_touch(args),
+            // 引数が無ければ反対のペインへ、あれば指定の場所へ転送する。
             "cp" | "copy" => self.cmd_transfer(PendingOp::Copy, rest),
             "mv" | "move" => self.cmd_transfer(PendingOp::Move, rest),
-            // …but `rm` does not take one, and must say so rather than guess.
-            // `:cp` and `:mv` one line up *do* honour an argument, so a hand
-            // that has just used those will write `:rm oldfile.txt` — and this
-            // deleted whatever was marked or under the cursor instead, which is
-            // the one mistake in the group that cannot be taken back.
+            // `rm` は名前を取らない。名前を無視してマークを消すと、取り消せない誤りになるためである。
             "rm" | "del" | "delete" if !rest.is_empty() => {
                 self.message = Some(
                     tr(
@@ -546,73 +362,36 @@ impl App {
                 )
             }
             "rm" | "del" | "delete" => self.start_delete(),
-
-            // Inspection.
-            "ls" | "dir" => self.cmd_ls(&args),
-            // `:ls` is here too: it is the same question asked of the whole
-            // listing rather than the selection, and it is what hands type.
+            "ls" | "dir" => self.cmd_ls(args),
             "attr" | "stat" => self.show_attributes(),
             "wc" => self.cmd_wc(),
-            "head" => self.cmd_peek(cian_core::inspect::End::Head, &args),
-            "tail" => self.cmd_peek(cian_core::inspect::End::Tail, &args),
-            "df" => self.cmd_df(&args),
-
-            // Attributes and integrity.
+            "head" => self.cmd_peek(cian_core::inspect::End::Head, args),
+            "tail" => self.cmd_peek(cian_core::inspect::End::Tail, args),
+            "df" => self.cmd_df(args),
             "chmod" => self.set_attr_command(rest),
-            // Bare toggles, like `:hidden` beside it. `true`/`1`/`false`/`0`
-            // were also taken, which is four more spellings to read and none
- // of them is what a person types (his call: 「短すぎる
-            // し意味がわからない」).
             "readonly" => match rest {
                 "" => self.toggle_readonly_command(),
                 "on" => self.set_readonly_command(true),
                 "off" => self.set_readonly_command(false),
                 _ => self.message = Some(tr(self.lang, "usage: :readonly [on|off]", "使い方: :readonly [on|off]").into()),
             },
-            "hash" | "sha256" | "md5" => {
-                // `:hash md5` or `:md5` both work.
-                let spec = if verb == "hash" { rest } else { verb };
-                match cian_core::attrs::HashKind::parse(spec) {
-                    Some(k) => self.start_hash(k),
-                    None => {
-                        self.message = Some(if self.lang == Lang::Ja {
-                            format!("{} は扱えません。md5 か sha256 を指定してください", spec)
-                        } else {
-                            format!("unknown hash: {} (md5 or sha256)", spec)
-                        })
-                    }
-                }
-            }
-
-            // Archiving.
-            "zip" => self.cmd_zip(&args),
-            "tar" => self.cmd_tar(&args, false),
-            // Not `:tgz` — the extension comes from the *name*, so `:tgz foo`
-            // made `foo.tar.gz` and the verb was a small lie. `:targz foo.tgz`
-            // still gets you a `.tgz`, which is the honest way to ask.
-            "targz" | "tar.gz" => self.cmd_tar(&args, true),
-            // Extraction auto-detects the format (zip / tar / tar.gz), so the
-            // name you use says nothing about what it will open. `:extract` is
-            // the honest one; `:unzip` and `:untar` stay because they are what
-            // hands type. The rest spelled out a format the code never asked
-            // about, and `:unar` is another program's name.
+            "hash" | "sha256" | "md5" => self.cmd_hash(verb, rest),
+            "zip" => self.cmd_zip(args),
+            "tar" => self.cmd_tar(args, false),
+            // 拡張子は名前から決めるため、`:targz foo.tgz` で `.tgz` を作る。
+            "targz" | "tar.gz" => self.cmd_tar(args, true),
+            // 展開は形式を自動で判別する。
             "unzip" | "extract" | "untar" => self.extract_selected(),
+            _ => return false,
+        }
+        true
+    }
 
- // **ウィンドウ版で打てるものは、端末版でも打てる**。
-            //
-            // ここから下は「機能は両方にあるが、端末版では打つ場所が違った」
-            // ものたち。ウィンドウ版の `:` はパネルが一つなので一覧からでもエディタの語が
-            // 通るが、端末版はビューアの中の `:` にしか無かった。
-            //
-            // ビューアが答える語は、開いていればそのまま渡す。開いていなければ
-            // 「先に開いて」と言う。unknown command と言われるより、何が
-            // 足りないかが分かる。
-            // 素の `:s` `:g` `:v` はウィンドウ版が持っている。**三つは別の機能である。**
-            // `:s` は置換の入力欄、`:g` は一致した行を消す、`:v` は一致した行
-            // だけ残す。ビューアの中では `s/…/…/` `g/…/d` の形でも打てる。
+    /// ビューアが答える動詞と、ウィンドウ版と名前をそろえた動詞を実行する。該当した場合に true を返す。
+    fn run_viewer_verb(&mut self, verb: &str, rest: &str, raw: &str) -> bool {
+        // `:s` は置換の入力欄、`:g` は一致した行を消し、`:v` は一致した行だけを残す。
+        match verb {
             "s" if matches!(self.popup, Popup::Viewer { .. }) => self.start_replace_bar(),
-            // 二つに分ける。一つの分岐に並べると「同じ機能の別名」になり、
-            // 実際は逆のことをする二つなので、機械にも人にも誤った表示になる。
             "g" if matches!(self.popup, Popup::Viewer { .. }) => self.viewer_line_filter(rest, false),
             "v" if matches!(self.popup, Popup::Viewer { .. }) => self.viewer_line_filter(rest, true),
             v if crate::viewer::viewer_answers(v)
@@ -620,8 +399,9 @@ impl App {
                 || v.starts_with("g/")
                 || v.starts_with("v/") =>
             {
+                // ビューアが開いていなければ、先に開くよう伝える。
                 if matches!(self.popup, Popup::Viewer { .. }) {
-                    self.run_substitute(raw.as_str());
+                    self.run_substitute(raw);
                 } else {
                     self.message = Some(
                         tr(
@@ -633,7 +413,6 @@ impl App {
                     );
                 }
             }
-            // 機能はあるのに名前が無かったものである。キーは今までどおり使える。
             "branch" => self.toggle_branch_view(),
             "bookmark" => self.start_shortcuts(),
             "visual" => self.visual_start(),
@@ -650,8 +429,7 @@ impl App {
             "diffedit" => self.open_diff(),
             "lsar" => self.look_inside(),
             "filelog" => self.start_git_log(),
-            // **端末版には無いものである。** 名前が通らないのではなく、そのパネルが無い。
-            // 通知なしに unknown command と言うより、どこで同じことができるかを言う。
+            // 端末版に設定画面は無いため、init.lua を直す手段を伝える。
             "settings" | "prefs" => {
                 self.message = Some(
                     tr(
@@ -662,11 +440,135 @@ impl App {
                     .into(),
                 )
             }
-            other => {
+            _other => return false,
+        }
+        true
+    }
+
+    /// 入力欄に、コマンドの引数を最初から入れておく。
+    fn seed_prompt(&mut self, rest: &str) {
+        if !rest.is_empty() {
+            if let Popup::TextInput { buffer, cursor, .. } = &mut self.popup {
+                *buffer = rest.to_string();
+                *cursor = buffer.chars().count();
+            }
+        }
+    }
+
+    /// `:view` でカーソル位置のファイルを開く。表示モードの切り替えはウィンドウ版にしか無いことを伝える。
+    fn cmd_view(&mut self, verb: &str, rest: &str) {
+        match (verb, rest) {
+            ("view", "") => self.look_inside(),
+            _ => {
+                self.message = Some(
+                    tr(
+                        self.lang,
+                        "the two looks are the window's. a terminal has one, and :view opens the file under the cursor",
+                        "表示モードの切替はウィンドウ版のものです。端末版の見た目は一つで、:view はカーソル位置のファイルを開きます",
+                    )
+                    .into(),
+                )
+            }
+        }
+    }
+
+    /// 端末から届いたキーをそのまま表示するかを切り替える。
+    fn cmd_key_probe(&mut self) {
+        self.key_probe = !self.key_probe;
+        let mode = if self.kbd_enhanced { "enhanced" } else { "legacy" };
+        self.message = Some(if self.key_probe {
+            format!(
+                "{} [keyboard: {mode}]",
+                tr(self.lang, "showing every key as cian receives it. :keys again to stop", "受け取ったキーをそのまま表示します。止めるには もう一度 :keys"),
+            )
+        } else {
+            tr(self.lang, "key report off", "キー表示をやめました").to_string()
+        });
+    }
+
+    /// `:limit 2M` でサーバとの転送速度の上限を設定し、`off` で外し、引数が無ければ今の上限を表示する。
+    fn cmd_limit(&mut self, rest: &str) {
+        match rest {
+            "" => {
+                let ja = self.lang == Lang::Ja;
+                self.message = Some(match (self.transfer_limit, ja) {
+                    (Some(b), true) => {
+                        format!("転送速度の上限: {}。:limit off で解除", rate_text(b))
+                    }
+                    (Some(b), false) => {
+                        format!("transfer limit: {}. :limit off to remove", rate_text(b))
+                    }
+                    (None, true) => "転送速度の上限なし。:limit 2M で設定".to_string(),
+                    (None, false) => "no transfer limit. :limit 2M to set one".to_string(),
+                });
+            }
+            arg => match parse_rate(arg) {
+                Some(b) => {
+                    self.transfer_limit = Some(b);
+                    self.message = Some(if self.lang == Lang::Ja {
+                        format!("転送速度の上限: {}", rate_text(b))
+                    } else {
+                        format!("transfer limit: {}", rate_text(b))
+                    });
+                }
+                // 読めない値は `off` と区別する。打ち間違いで上限が外れないようにするためである。
+                None if matches!(arg.trim().to_lowercase().as_str(), "off" | "none" | "0") => {
+                    self.transfer_limit = None;
+                    self.message = Some(
+                        tr(self.lang, "transfer limit removed", "転送速度の上限を解除").into(),
+                    );
+                }
+                None => {
+                    self.message = Some(if self.lang == Lang::Ja {
+                        format!("{arg} は読めません。:limit 2M | 500k | off の形で指定してください")
+                    } else {
+                        format!("{arg}? use :limit 2M | 500k | off")
+                    })
+                }
+            },
+        }
+    }
+
+    /// 端末のタブの全ペインへ同じ入力を送るかを切り替える。
+    fn cmd_broadcast(&mut self) {
+        self.focus(FocusedPane::Shell);
+        let on = self.shell.toggle_broadcast();
+        self.message = Some(match (on, self.lang == Lang::Ja) {
+            (true, true) => {
+                "⇄ シンクロ入力 ON。このタブの全ペインに入力が届きます".to_string()
+            }
+            (true, false) => {
+                "⇄ synchronize ON. input goes to all panes in this tab".to_string()
+            }
+            (false, true) => "シンクロ入力 OFF".to_string(),
+            (false, false) => "synchronize off".to_string(),
+        });
+    }
+
+    /// 決まりに従って一括で改名する。引数が無ければ入力欄を開き、あれば確認の一覧を作る。
+    fn cmd_rename_pattern(&mut self, rest: &str) {
+        if rest.is_empty() {
+            self.start_bulk_rename();
+        } else {
+            let targets = self.target_paths();
+            if targets.is_empty() {
+                self.message = Some(tr(self.lang, "nothing selected to rename", "リネーム対象がありません").into());
+            } else {
+                self.build_bulk_rename(&targets, rest);
+            }
+        }
+    }
+
+    /// `:hash md5` と `:md5` のどちらでも、選んだファイルのハッシュを求める。
+    fn cmd_hash(&mut self, verb: &str, rest: &str) {
+        let spec = if verb == "hash" { rest } else { verb };
+        match cian_core::attrs::HashKind::parse(spec) {
+            Some(k) => self.start_hash(k),
+            None => {
                 self.message = Some(if self.lang == Lang::Ja {
-                    format!("そのコマンドはありません: :{}", other)
+                    format!("{} は扱えません。md5 か sha256 を指定してください", spec)
                 } else {
-                    format!("unknown command: :{}", other)
+                    format!("unknown hash: {} (md5 or sha256)", spec)
                 })
             }
         }

@@ -16,6 +16,18 @@ impl App {
     /// The one thing left behind is the pending edit: handing a real terminal
     /// to vim is something only the terminal build can do.
     pub(crate) fn tick_background(&mut self) -> bool {
+        let mut redraw = self.tick_shell_output();
+        redraw |= self.tick_jobs();
+        // Put the input method where this moment wants it — off while cian is
+        // driven, on the moment it takes text. Compares one bool; only a
+        // change costs anything.
+        self.sync_ime();
+        redraw |= self.tick_transitions();
+        redraw
+    }
+
+    /// 端末の出力・プレビューの待ち・記録中の枠・シェルの起動を見て、描き直しが要るかを返す。
+    fn tick_shell_output(&mut self) -> bool {
         let mut redraw = false;
         // Repaint when any pane in the active shell tab produced new output.
         if self.shell.take_active_tab_dirty() {
@@ -58,6 +70,12 @@ impl App {
             }
             redraw = true;
         }
+        redraw
+    }
+
+    /// マクロ・リモート・AI の確認・集計などの裏の作業の結果を受け取る。描き直しが要るかを返す。
+    fn tick_jobs(&mut self) -> bool {
+        let mut redraw = false;
         // Advance a running layout macro (splits, colours, commands) once the
         // shell is idle between spawns.
         if self.macro_run.is_some() && self.tick_macro() {
@@ -98,10 +116,12 @@ impl App {
         if self.count_job.is_some() && self.poll_count() {
             redraw = true;
         }
-        // Put the input method where this moment wants it — off while cian is
-        // driven, on the moment it takes text. Compares one bool; only a
-        // change costs anything.
-        self.sync_ime();
+        redraw
+    }
+
+    /// 接続の入力・認証・動き・検索・比較・ファイル操作・AI の答え・終了したシェルを処理する。描き直しが要るかを返す。
+    fn tick_transitions(&mut self) -> bool {
+        let mut redraw = false;
         // A connection picked before the shell finished starting.
         if self.pending_shell_input.is_some() {
             self.flush_pending_shell_input();

@@ -210,6 +210,33 @@ pub(crate) fn rate_text(bps: u64) -> String {
     }
 }
 
+/// 起動の引数で指定したマクロ（`--macro`・`--macro-name`・`*.lua`）を、シェルが起動したら組み立てるよう予約する。
+fn queue_startup_macro(app: &mut App, startup: StartupMacro) {
+    match startup {
+        StartupMacro::None => {}
+        StartupMacro::Named(name) => {
+            if !app.start_macro_by_name(&name) {
+                app.message = Some(if app.lang == Lang::Ja {
+                    format!("{:?} というマクロはありません。macro.lua と macro/ を確認してください", name)
+                } else {
+                    format!("no macro named {:?} (check macro.lua / macro/)", name)
+                });
+            }
+        }
+        StartupMacro::File(path) => match cian_lua::macros::load(&path) {
+            Ok(ms) if !ms.is_empty() => app.begin_macro(&ms[0]),
+            Ok(_) => {
+                app.message = Some(if app.lang == Lang::Ja {
+                    format!("{}: ファイルにマクロがありません", path.display())
+                } else {
+                    format!("{}: no macro found in file", path.display())
+                })
+            }
+            Err(e) => app.message = Some(format!("macro {}: {}", path.display(), e)),
+        },
+    }
+}
+
 /// Build the application state: config, theme, session, startup macro.
 ///
 /// Everything done before anyone owns a screen; raw mode and the alternate
@@ -295,31 +322,7 @@ pub(super) fn prepare_app(
         app.popup = Popup::Notice { lines };
     }
 
-    // A startup macro (from `--macro` / `--macro-name` / a `*.lua` argument):
-    // queue it so it builds as soon as the shell is up, like a TeraTerm `.ttl`.
-    match startup {
-        StartupMacro::None => {}
-        StartupMacro::Named(name) => {
-            if !app.start_macro_by_name(&name) {
-                app.message = Some(if app.lang == Lang::Ja {
-                    format!("{:?} というマクロはありません。macro.lua と macro/ を確認してください", name)
-                } else {
-                    format!("no macro named {:?} (check macro.lua / macro/)", name)
-                });
-            }
-        }
-        StartupMacro::File(path) => match cian_lua::macros::load(&path) {
-            Ok(ms) if !ms.is_empty() => app.begin_macro(&ms[0]),
-            Ok(_) => {
-                app.message = Some(if app.lang == Lang::Ja {
-                    format!("{}: ファイルにマクロがありません", path.display())
-                } else {
-                    format!("{}: no macro found in file", path.display())
-                })
-            }
-            Err(e) => app.message = Some(format!("macro {}: {}", path.display(), e)),
-        },
-    }
+    queue_startup_macro(&mut app, startup);
 
     Ok(app)
 }

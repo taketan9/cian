@@ -79,6 +79,116 @@ fn tint_reset_cells(f: &mut Frame, area: Rect, bg: Color, fg: Option<Color>) {
     }
 }
 
+/// シェルの枠の色を決める。枠が囲むペインが記録中の場合は、脈打つ赤にする。
+fn shell_border_style(shell: &ShellPane, focused: bool, log_border: Color) -> Style {
+    let panel_logs = shell
+        .active_tab()
+        .map(|t| {
+            let single = t.leaves().len() == 1;
+            (single || shell.zoom_pane)
+                && matches!(
+                    t.nodes.get(t.active).and_then(|n| n.as_ref()),
+                    Some(Node::Leaf { session, .. }) if session.is_logging()
+                )
+        })
+        .unwrap_or(false);
+    if panel_logs {
+        Style::default().fg(log_border).add_modifier(Modifier::BOLD)
+    } else if focused {
+        accent_on_popup()
+    } else {
+        Style::default().fg(theme().border)
+    }
+}
+
+/// シェルがまだ無い場合と、起動したまま何も表示しない場合に、理由を文で描く。描いた場合に true を返す。
+fn draw_shell_placeholder(f: &mut Frame, inner: Rect, shell: &ShellPane, lang: Lang) -> bool {
+    if shell.tabs.get(shell.active).is_none() {
+        let body = if let Some(err) = &shell.error {
+            // 試したコマンドも表示する。起動しない原因は、多くの場合コマンドの名前にあるためである。
+            format!("shell failed to start: {}\n  tried: {}", err, shell.shell_cmd)
+        } else if shell.is_starting() {
+            "starting shell…".to_string()
+        } else {
+            tr(
+                lang,
+                "shell pane — focus here (Shift+J / click / :shell) to start a shell. \
+                 Esc returns to the files",
+                "シェルパネル。ここに焦点を移すと（Shift+J ／ クリック ／ :shell）\
+                 シェルが起動します。Esc でファイルへ戻ります",
+            )
+            .to_string()
+        };
+        f.render_widget(Paragraph::new(body).wrap(Wrap { trim: false }), inner);
+        // 案内の文も、パネルのほかの部分と同じく背景の色を塗る。塗らないと明るい配色で読めないためである。
+        if let Some(bg) = theme().base_bg {
+            tint_shell_base(f, inner, bg, theme().file.plain);
+        }
+        return true;
+    }
+    // 起動して3秒たっても何も表示しない場合は、空の枠ではなく考えられる原因を表示する。
+    let Some(s) = shell.active_session() else { return false };
+    const PATIENCE: std::time::Duration = std::time::Duration::from_secs(3);
+    if !(s.screen_is_blank() && s.age() >= PATIENCE) {
+        return false;
+    }
+    let secs = s.age().as_secs();
+    let waiting = format!(
+        "{} は {secs} 秒前に起動しましたが、まだ何も表示していません。\n\n\
+         プロファイルの読み込みで止まっていることがあります。\
+         とくにホームが OneDrive にある環境では時間がかかります。\n\
+         切り分け: init.lua に次を書いて起動し直すと、\
+         プロファイルが原因かどうか分かります。\n\n\
+         {}",
+        shell.shell_cmd,
+        r#"    cian.set_option("shell", "powershell.exe -NoLogo -NoProfile")"#,
+    );
+    f.render_widget(
+        Paragraph::new(waiting)
+            .wrap(Wrap { trim: false })
+            .style(Style::default().fg(theme().dim)),
+        inner,
+    );
+    true
+}
+
+/// Shift+F12 で拡大したペインだけを、パネルいっぱいに描く。隠したペインの数を右上に表示する。
+fn draw_zoomed_leaf(f: &mut Frame, area: Rect, inner: Rect, shell: &mut ShellPane, focused: bool) {
+    let active = shell.active;
+    let leaf = shell.tabs[active].active;
+    if let Some(tab) = shell.tabs.get_mut(active) {
+        if let Some(Node::Leaf { session: s, .. }) = tab.nodes.get_mut(leaf).and_then(|n| n.as_mut()) {
+            s.resize(inner.height.max(1), inner.width.max(1));
+        }
+    }
+    if let Some(Node::Leaf { session: s, bg }) = shell.tabs[active].nodes.get(leaf).and_then(|n| n.as_ref()) {
+        if let Ok(parser) = s.parser().lock() {
+            f.render_widget(PseudoTerminal::new(parser.screen()), inner);
+        }
+        if let Some(c) = bg {
+            tint_default_cells(f, inner, *c);
+        }
+        draw_shell_scrollback(f, area, inner, s, focused);
+    }
+    let (pos, total) = shell.active_pane_position();
+    if total > 1 {
+        let badge = format!(" ▣ pane {}/{}  ({} hidden) ", pos, total, total - 1);
+        let bw = width(&badge) as u16;
+        if bw < inner.width {
+            let at = Rect::new(inner.x + inner.width - bw, inner.y, bw, 1);
+            f.render_widget(
+                Paragraph::new(badge).style(
+                    Style::default()
+                        .fg(readable_on(theme().accent))
+                        .bg(theme().accent)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                at,
+            );
+        }
+    }
+}
+
 /// シェルのパネルを描いてから、背景の色を塗る。端末の部品が色の無いマスに `Reset` を書くため、塗るのは描いた後である。
 /// `Reset` のマスだけを塗り、シェルが決めた色（ls の色や vim の配色）は変えない。
 #[allow(clippy::too_many_arguments)]
@@ -94,26 +204,7 @@ pub(super) fn draw_shell(
     tab_rects: &mut Vec<(FocusedPane, usize, Rect)>,
     log_border: Color,
 ) {
-    // The panel border turns to the pulsing carmine when the pane it frames
-    // (a lone leaf, or a maximized one) is recording.
-    let panel_logs = shell
-        .active_tab()
-        .map(|t| {
-            let single = t.leaves().len() == 1;
-            (single || shell.zoom_pane)
-                && matches!(
-                    t.nodes.get(t.active).and_then(|n| n.as_ref()),
-                    Some(Node::Leaf { session, .. }) if session.is_logging()
-                )
-        })
-        .unwrap_or(false);
-    let border_style = if panel_logs {
-        Style::default().fg(log_border).add_modifier(Modifier::BOLD)
-    } else if focused {
-        accent_on_popup()
-    } else {
-        Style::default().fg(theme().border)
-    };
+    let border_style = shell_border_style(shell, focused, log_border);
     let mut offsets = Vec::new();
     let title = shell_tabs_title(shell, focused, &mut offsets);
     for (i, off, w) in offsets {
@@ -134,121 +225,19 @@ pub(super) fn draw_shell(
     shell.rows = inner.height.max(1);
     shell.cols = inner.width.max(1);
 
-    let active = shell.active;
-    if shell.tabs.get(active).is_none() {
-        let body = if let Some(err) = &shell.error {
-            // The command that was tried, next to why it did not work: a shell
-            // that will not start is usually a shell that is not where it was
-            // said to be, and the answer is in the name.
-            format!("shell failed to start: {}\n  tried: {}", err, shell.shell_cmd)
-        } else if shell.is_starting() {
-            "starting shell…".to_string()
-        } else {
-            // **日本語で言う。** ここは既定の画面であり（プレビューを
-            // 既定で切にしたので、起動して最初に目に入る枠がこれになった）。
-            // 周りが全部日本語で、この一行だけ英語だった。**`tr()` の外に
-            // あったので、句点の検査（`nothing_cian_says_ends_in_a_full_stop`）
-            // にも掛かっていなかった。** 包んだ瞬間に英語のほうも検知された。
-            tr(
-                lang,
-                "shell pane — focus here (Shift+J / click / :shell) to start a shell. \
-                 Esc returns to the files",
-                "シェルパネル。ここに焦点を移すと（Shift+J ／ クリック ／ :shell）\
-                 シェルが起動します。Esc でファイルへ戻ります",
-            )
-            .to_string()
-        };
-        f.render_widget(Paragraph::new(body).wrap(Wrap { trim: false }), inner);
-        // **Through the same tint as everything else in this panel.** This
-        // early return skipped it, so the placeholder kept `Reset` for its
-        // foreground — the terminal's own colour, which on a light cian theme
-        // in a dark terminal profile is light on light. The other placeholder
-        // below states its colour (`theme().dim`); this one never did.
-        //
- // Found by `every_popup_reads_on_the_theme_it_is_drawn_on`,
-        // the day the preview stopped covering this panel by default — until
-        // then the panel was almost never the thing on screen.
-        if let Some(bg) = theme().base_bg {
-            tint_shell_base(f, inner, bg, theme().file.plain);
-        }
+    if draw_shell_placeholder(f, inner, shell, lang) {
         return;
     }
-
-    // A shell that has started and not yet said anything. The panel would
-    // otherwise be blank, which is what "the shell does not work" looks like
-    // when what is happening is a profile script taking its time.
-    if let Some(s) = shell.active_session() {
-        // Running, and with nothing on its screen. After a few seconds that is
-        // no longer "starting up", and the panel should say what it is instead
-        // of showing an empty rectangle — which is indistinguishable from cian
-        // being broken, and was reported as exactly that.
-        const PATIENCE: std::time::Duration = std::time::Duration::from_secs(3);
-        if s.screen_is_blank() && s.age() >= PATIENCE {
-            let secs = s.age().as_secs();
-            let waiting = format!(
-                "{} は {secs} 秒前に起動しましたが、まだ何も表示していません。\n\n\
-                 プロファイルの読み込みで止まっていることがあります。\
-                 とくにホームが OneDrive にある環境では時間がかかります。\n\
-                 切り分け: init.lua に次を書いて起動し直すと、\
-                 プロファイルが原因かどうか分かります。\n\n\
-                 {}",
-                shell.shell_cmd,
-                r#"    cian.set_option("shell", "powershell.exe -NoLogo -NoProfile")"#,
-            );
-            f.render_widget(
-                Paragraph::new(waiting)
-                    .wrap(Wrap { trim: false })
-                    .style(Style::default().fg(theme().dim)),
-                inner,
-            );
-            return;
-        }
-    }
-
-    // Shift+F12: show only the active leaf, filling the panel. Suppressed
-    // while a pane-zoom transition runs, so the splits show as the backdrop
-    // the pane grows out of.
+    // 拡大の切り替えの動きの間は、分割を背景として描くため拡大しない。
     if shell.zoom_pane && !ov.show_splits {
-        let leaf = shell.tabs[active].active;
-        if let Some(tab) = shell.tabs.get_mut(active) {
-            if let Some(Node::Leaf { session: s, .. }) = tab.nodes.get_mut(leaf).and_then(|n| n.as_mut()) {
-                s.resize(inner.height.max(1), inner.width.max(1));
-            }
-        }
-        if let Some(Node::Leaf { session: s, bg }) = shell.tabs[active].nodes.get(leaf).and_then(|n| n.as_ref()) {
-            if let Ok(parser) = s.parser().lock() {
-                f.render_widget(PseudoTerminal::new(parser.screen()), inner);
-            }
-            if let Some(c) = bg {
-                tint_default_cells(f, inner, *c);
-            }
-            draw_shell_scrollback(f, area, inner, s, focused);
-        }
-        // A maximized pane hides its siblings; say how many, so it is clear
-        // this is one of several and not the whole tab.
-        let (pos, total) = shell.active_pane_position();
-        if total > 1 {
-            let badge = format!(" ▣ pane {}/{}  ({} hidden) ", pos, total, total - 1);
-            let bw = width(&badge) as u16;
-            if bw < inner.width {
-                let at = Rect::new(inner.x + inner.width - bw, inner.y, bw, 1);
-                f.render_widget(
-                    Paragraph::new(badge).style(
-                        Style::default()
-                            .fg(readable_on(theme().accent))
-                            .bg(theme().accent)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                    at,
-                );
-            }
-        }
+        draw_zoomed_leaf(f, area, inner, shell, focused);
         if let Some(bg) = theme().base_bg {
             tint_shell_base(f, inner, bg, theme().file.plain);
         }
         return;
     }
 
+    let active = shell.active;
     let root = shell.tabs[active].root;
     // While a transition runs the PTYs keep their old size; the real resize
     // happens on the frame after it lands.

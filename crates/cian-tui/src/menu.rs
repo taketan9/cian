@@ -237,29 +237,6 @@ impl App {
                 MenuItem::ViewerCrlf,
                 MenuItem::Back,
             ]),
-            MenuItem::AiMenu => {
-                // The local assistant: a plain chat plus the
-                // helpers for whatever it was opened over.
-                let mut v = vec![MenuItem::AiChat];
-                if self.viewer_return.is_some() {
-                    // Over a file being read, the questions are about the text
-                    // in front of you rather than about the folder.
-                    v.push(MenuItem::AiWriting);
-                    v.push(MenuItem::AiCommandHelp);
-                    v.push(MenuItem::AiCodeFix);
-                    v.push(MenuItem::Back);
-                    return Some(v);
-                }
-                if self.focused == FocusedPane::Shell {
-                    v.push(MenuItem::AiShellCmd);
-                    v.push(MenuItem::AiExplainError);
-                } else {
-                    v.push(MenuItem::AiTriageLog);
-                    v.push(MenuItem::AiCommit);
-                }
-                v.push(MenuItem::Back);
-                Some(v)
-            }
             MenuItem::SendMenu => {
                 Some(vec![MenuItem::ScpUpload, MenuItem::ScpDownload, MenuItem::Back])
             }
@@ -282,23 +259,6 @@ impl App {
                 MenuItem::SvnCommit,
                 MenuItem::Back,
             ]),
-            MenuItem::WindowMenu => {
-                let mut v = vec![
-                    MenuItem::ShellSplitLR,
-                    MenuItem::ShellSplitTB,
-                    MenuItem::ShellNewTab,
-                ];
-                // Offer the close that matches what is active: a split pane if
-                // this tab is split, otherwise the tab itself.
-                if self.shell.active_pane_count() > 1 {
-                    v.push(MenuItem::ShellCloseSplit);
-                } else {
-                    v.push(MenuItem::ShellCloseTab);
-                }
-                v.push(MenuItem::ShellZoom);
-                v.push(MenuItem::Back);
-                Some(v)
-            }
             MenuItem::CompressMenu => Some(vec![
                 MenuItem::CompressZip,
                 MenuItem::CompressZipEnc,
@@ -313,9 +273,70 @@ impl App {
                 MenuItem::EditorRename,
                 MenuItem::Back,
             ]),
+            MenuItem::InspectMenu => Some(vec![
+                MenuItem::Attributes,
+                MenuItem::Hash,
+                MenuItem::Compare,
+                MenuItem::Count,
+                MenuItem::DiskUsage,
+                MenuItem::FindDupes,
+                MenuItem::Back,
+            ]),
+            MenuItem::ViewMenu => {
+                Some(vec![
+                    MenuItem::HiddenToggle,
+                    MenuItem::ThemePickPane,
+                    MenuItem::TogglesMenu,
+                    MenuItem::Back,
+                ])
+            }
+            _ => self.context_submenu(item),
+        }
+    }
+
+    /// 開いた場所によって中身が変わるメニューの子を返す。AI・端末・書庫・OS・記録のメニューである。
+    fn context_submenu(&self, item: MenuItem) -> Option<Vec<MenuItem>> {
+        match item {
+            MenuItem::AiMenu => {
+                // 会話に加えて、メニューを開いた場所に合う AI の項目を並べる。
+                let mut v = vec![MenuItem::AiChat];
+                if self.viewer_return.is_some() {
+                    // ファイルを読んでいる場合は、ディレクトリではなく本文について訊く項目を並べる。
+                    v.push(MenuItem::AiWriting);
+                    v.push(MenuItem::AiCommandHelp);
+                    v.push(MenuItem::AiCodeFix);
+                    v.push(MenuItem::Back);
+                    return Some(v);
+                }
+                if self.focused == FocusedPane::Shell {
+                    v.push(MenuItem::AiShellCmd);
+                    v.push(MenuItem::AiExplainError);
+                } else {
+                    v.push(MenuItem::AiTriageLog);
+                    v.push(MenuItem::AiCommit);
+                }
+                v.push(MenuItem::Back);
+                Some(v)
+            }
+            MenuItem::WindowMenu => {
+                let mut v = vec![
+                    MenuItem::ShellSplitLR,
+                    MenuItem::ShellSplitTB,
+                    MenuItem::ShellNewTab,
+                ];
+                // タブが分割されていれば分割を、されていなければタブを閉じる項目を置く。
+                if self.shell.active_pane_count() > 1 {
+                    v.push(MenuItem::ShellCloseSplit);
+                } else {
+                    v.push(MenuItem::ShellCloseTab);
+                }
+                v.push(MenuItem::ShellZoom);
+                v.push(MenuItem::Back);
+                Some(v)
+            }
             MenuItem::ArchiveMenu => {
                 let mut v = vec![MenuItem::CompressMenu];
-                // "Extract here" only when the cursor is on an archive.
+                // 「ここに展開」は、カーソルが書庫の上にある場合だけ置く。
                 let on_archive = self
                     .active_pane()
                     .and_then(|p| p.selected())
@@ -327,22 +348,10 @@ impl App {
                 v.push(MenuItem::Back);
                 Some(v)
             }
-            MenuItem::InspectMenu => Some(vec![
-                MenuItem::Attributes,
-                MenuItem::Hash,
-                MenuItem::Compare,
-                MenuItem::Count,
-                MenuItem::DiskUsage,
-                MenuItem::FindDupes,
-                MenuItem::Back,
-            ]),
-            // The OS-native actions (#9): hand the selected file to the shell's
-            // own verbs rather than reimplementing them.
+            // OS の機能でファイルを開く・表示する項目である。
             MenuItem::OsMenu => {
                 let mut v = vec![MenuItem::OpenDefault, MenuItem::OpenWithOs];
-                // The two Office entries only when there are libraries to
-                // resolve against and the file is one of theirs — an item that
-                // can only ever refuse is not worth the row.
+                // Office の2項目は、SharePoint の設定があり、Office の文書の上にある場合だけ置く。
                 if !self.config.sharepoint.is_empty() && self.office_target_ok() {
                     v.push(MenuItem::OfficeOpen);
                     v.push(MenuItem::OfficeLink);
@@ -351,14 +360,6 @@ impl App {
                 v.push(MenuItem::PropertiesOs);
                 v.push(MenuItem::Back);
                 Some(v)
-            }
-            MenuItem::ViewMenu => {
-                Some(vec![
-                    MenuItem::HiddenToggle,
-                    MenuItem::ThemePickPane,
-                    MenuItem::TogglesMenu,
-                    MenuItem::Back,
-                ])
             }
             MenuItem::SessionMenu => {
                 let mut v = Vec::new();
@@ -482,16 +483,15 @@ impl App {
         // A leaf action closes the whole (possibly nested) menu.
         self.menu_stack.clear();
         self.popup = Popup::None;
+        if self.shell_menu_item(item) || self.viewer_menu_item(item) || self.setting_menu_item(item) {
+            return Ok(());
+        }
+        self.file_menu_item(item)
+    }
+
+    /// 端末の分割・タブ・シンクロ入力・記録・文字コードの項目を実行する。実行した場合に true を返す。
+    fn shell_menu_item(&mut self, item: MenuItem) -> bool {
         match item {
-            MenuItem::AiMenu | MenuItem::SendMenu | MenuItem::WindowMenu | MenuItem::GitMenu | MenuItem::SvnMenu | MenuItem::CompressMenu | MenuItem::FileMenu | MenuItem::ArchiveMenu | MenuItem::InspectMenu | MenuItem::OsMenu | MenuItem::ViewMenu | MenuItem::SessionMenu | MenuItem::Back => {} // handled above
-            MenuItem::OpenDefault => self.open_externally(),
-            MenuItem::OpenWithOs => self.open_with_os(),
-            MenuItem::OfficeOpen => self.open_in_office(),
-            MenuItem::OfficeLink => self.write_office_link(),
-            MenuItem::RevealInOs => self.reveal_in_os(),
-            MenuItem::PropertiesOs => self.properties_os(),
-            MenuItem::CopyPathText => self.copy_paths_to_clipboard(),
-            MenuItem::CopyFileRef => self.copy_file_refs_to_clipboard(),
             MenuItem::ShellSplitLR => {
                 let cwd = self.shell_cwd();
                 self.shell.split_active(&cwd, SplitDir::LeftRight);
@@ -517,7 +517,7 @@ impl App {
             }
             MenuItem::ShellZoom => {
                 self.focus(FocusedPane::Shell);
-                // Don't fight a full-screen TUI running in the pane.
+                // 端末で全画面のアプリが動く間は拡大しない。
                 if !self.shell.active_modes().0 {
                     self.toggle_zoom();
                 }
@@ -541,35 +541,27 @@ impl App {
                     format!("⇄ sync group: {n}/{total}")
                 });
             }
-            // From the viewer's menu, "Copy" means the selection in it; from a
-            // pane's, the files.
-            MenuItem::Copy if self.viewer_return.is_some() => {
-                self.restore_viewer();
-                self.copy_viewer_selection();
-            }
-            MenuItem::Copy => self.clip_targets(ClipOp::Copy),
-            MenuItem::Cut => self.clip_targets(ClipOp::Cut),
-            // In the shell, "Paste" means the text on the clipboard goes to
-            // the running program — the terminal sense of paste. Only in a file
-            // pane does it mean the file clipboard.
-            MenuItem::Paste if self.focused == FocusedPane::Shell => self.paste_text_to_shell(),
-            MenuItem::Paste => return self.paste_clip(),
-            MenuItem::PasteHere => return self.paste_clip(),
-            MenuItem::CommandInput => self.enter_command_mode(),
-            MenuItem::CopyToOther => self.start_transfer(PendingOp::Copy),
-            MenuItem::MoveToOther => self.start_transfer(PendingOp::Move),
-            MenuItem::CopyToPath => self.start_dest_picker(PendingOp::Copy),
-            MenuItem::Rename => self.start_rename(),
-            MenuItem::Delete => self.start_delete(),
-            MenuItem::Manual => self.open_manual(),
-            MenuItem::Ssh => self.start_ssh(),
-            MenuItem::ScpUpload => self.start_scp(ScpDir::Upload),
-            MenuItem::ScpDownload => self.start_scp(ScpDir::Download),
             MenuItem::StartLog => self.start_log_prompt(),
             MenuItem::StopLog => self.stop_session_log(),
-            MenuItem::AiChat => self.open_ai_chat(),
-            MenuItem::AiShellCmd => self.start_ai_shell_prompt(),
-            MenuItem::AiExplainError => self.explain_shell_error(),
+            MenuItem::Encoding => match self.shell.active_session() {
+                Some(s) => {
+                    let cur = cian_core::viewer::TextEncoding::ALL
+                        .iter()
+                        .position(|e| *e == s.encoding())
+                        .unwrap_or(0);
+                    self.popup =
+                        Popup::EncodingPicker { cursor: cur, target: EncTarget::Shell };
+                }
+                None => self.message = Some(tr(self.lang, "no shell here", "ここにシェルがありません").into()),
+            },
+            _ => return false,
+        }
+        true
+    }
+
+    /// ビューアのメニューの項目を実行する。メニューの間は脇に置いたパネルを戻してから実行する。
+    fn viewer_menu_item(&mut self, item: MenuItem) -> bool {
+        match item {
             MenuItem::RevealInPane => {
                 self.restore_viewer();
                 self.viewer_reveal_in_pane();
@@ -577,10 +569,6 @@ impl App {
             MenuItem::AiWriting => self.ai_over_viewer(AiOverText::Writing),
             MenuItem::AiCommandHelp => self.ai_over_viewer(AiOverText::Command),
             MenuItem::AiCodeFix => self.ai_over_viewer(AiOverText::Code),
-            MenuItem::AiCommit => self.start_ai_commit_message(),
-            MenuItem::AiTriageLog => self.triage_log(),
-            // With a `:rag` question behind it this needs no argument, so it
-            // runs; otherwise it opens the prompt for one.
             MenuItem::ViewerSummary => {
                 self.restore_viewer();
                 self.summarize_viewer();
@@ -597,8 +585,7 @@ impl App {
                 self.restore_viewer();
                 self.open_mermaid_in_browser();
             }
-            // One arm for eleven, because they are one thing: the command the
-            // `:` line would have run, run from here instead.
+            // 行の変換の項目は、`:` の行で打つ語をそのまま実行する。
             MenuItem::ViewerSort
             | MenuItem::ViewerRsort
             | MenuItem::ViewerUniq
@@ -624,12 +611,10 @@ impl App {
                 self.restore_viewer();
                 self.run_substitute(cmd);
             }
-            // The one that needs saying what to replace with.
             MenuItem::ViewerSubstitute => {
                 self.restore_viewer();
                 self.start_replace_bar();
             }
-            MenuItem::ViewerLineMenu => {} // a heading; handled above
             MenuItem::ViewerEdit => {
                 self.restore_viewer();
                 self.edit_viewer_file_externally();
@@ -642,21 +627,21 @@ impl App {
                 self.restore_viewer();
                 self.flip_edit_style();
             }
+            // `close_viewer_file` は `popup` のパネルを閉じるため、脇に置いたパネルを戻してから閉じる。
             MenuItem::ViewerCloseDiscard => {
-                // Put it back before closing it: `close_viewer_file` works on
-                // the panel in `popup`, and while the menu is up the panel
-                // is not there.
                 self.restore_viewer();
                 self.close_viewer_file();
             }
-            MenuItem::TogglesMenu => {
-                // Not `restore_viewer` first: the toggles are a popup of
-                // their own and would be written over by it. What was put
-                // aside stays aside and comes back when they close.
-                self.start_toggles();
-            }
-            MenuItem::RemotePane => self.start_scp(ScpDir::BrowsePane),
-            MenuItem::DiskUsage => self.start_du_here(),
+            // 切り替えの一覧は自分のポップアップを開くため、パネルを戻さない。一覧を閉じるとパネルが戻る。
+            MenuItem::TogglesMenu => self.start_toggles(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// git と svn・配色・言語・背景色などの設定の項目を実行する。実行した場合に true を返す。
+    fn setting_menu_item(&mut self, item: MenuItem) -> bool {
+        match item {
             MenuItem::GitStage => self.git_stage(),
             MenuItem::GitUnstage => self.git_unstage(),
             MenuItem::GitDiscard => self.git_discard_prompt(),
@@ -670,28 +655,15 @@ impl App {
             MenuItem::SvnLog => self.start_git_log(),
             MenuItem::SvnUpdate => self.svn_update(),
             MenuItem::SvnCommit => self.svn_commit_prompt(),
-            MenuItem::BulkRename => self.start_bulk_rename(),
-            MenuItem::EditorRename => self.start_editor_rename(),
-            MenuItem::Snippets => self.start_snippets(),
-            MenuItem::Macros => self.start_macros(),
-            MenuItem::EditTab => self.edit_in_new_tab(None),
             MenuItem::ThemePick => self.start_theme_picker(),
             MenuItem::ThemePickPane => {
                 let side = matches!(self.focused, FocusedPane::Right) as usize;
                 self.start_pane_theme_picker(side);
             }
-            MenuItem::Shortcuts => self.start_shortcuts(),
             MenuItem::Lang => {
-                // Flip the interface language; every localized string reads
-                // `self.lang` at draw time, so the next frame is fully in the
-                // new language.
+                // 画面の言語を切り替える。文言は描くたびに `self.lang` を読むため、次のフレームから切り替わる。
                 self.lang = self.lang.toggled();
-                // The menu and the manual read `menu_lang`, which is what this
-                // switch used to leave behind: "Switch to English" put the
-                // status line into English and left the menu it was chosen from
-                // in Japanese. They follow now — unless init.lua asked for them
-                // in a particular language, which is a choice and not an
-                // oversight.
+                // メニューと説明書の言語も合わせる。init.lua で言語を決めてある場合は変えない。
                 if !self.menu_lang_pinned {
                     self.menu_lang = self.lang;
                 }
@@ -700,30 +672,7 @@ impl App {
                     Lang::Ja => "言語: 日本語".into(),
                 });
             }
-            MenuItem::Encoding => {
-                match self.shell.active_session() {
-                    Some(s) => {
-                        let cur = cian_core::viewer::TextEncoding::ALL
-                            .iter()
-                            .position(|e| *e == s.encoding())
-                            .unwrap_or(0);
-                        self.popup =
-                            Popup::EncodingPicker { cursor: cur, target: EncTarget::Shell };
-                    }
-                    None => self.message = Some(tr(self.lang, "no shell here", "ここにシェルがありません").into()),
-                }
-            }
-            MenuItem::Quit => self.start_quit_confirm(),
             MenuItem::HiddenToggle => self.toggle_hidden(),
-            MenuItem::Attributes => self.show_attributes(),
-            MenuItem::Hash => self.start_hash(cian_core::attrs::HashKind::Sha256),
-            MenuItem::Compare => self.open_diff(),
-            MenuItem::FindDupes => self.start_dupes(),
-            MenuItem::Count => self.start_count(),
-            MenuItem::Extract => self.extract_selected(),
-            MenuItem::CompressZip => self.prompt_compress(CompressKind::Zip),
-            MenuItem::CompressZipEnc => self.prompt_compress(CompressKind::ZipEnc),
-            MenuItem::CompressTarGz => self.prompt_compress(CompressKind::TarGz),
             MenuItem::Background => {
                 let pane = self.focused;
                 let current = match pane {
@@ -735,6 +684,68 @@ impl App {
                     .unwrap_or(0);
                 self.open_popup(Popup::ColorPicker { pane, cursor: cur });
             }
+            _ => return false,
+        }
+        true
+    }
+
+    /// ファイルの操作・AI・調べる・書庫などの残りの項目を実行する。
+    fn file_menu_item(&mut self, item: MenuItem) -> Result<()> {
+        match item {
+            MenuItem::OpenDefault => self.open_externally(),
+            MenuItem::OpenWithOs => self.open_with_os(),
+            MenuItem::OfficeOpen => self.open_in_office(),
+            MenuItem::OfficeLink => self.write_office_link(),
+            MenuItem::RevealInOs => self.reveal_in_os(),
+            MenuItem::PropertiesOs => self.properties_os(),
+            MenuItem::CopyPathText => self.copy_paths_to_clipboard(),
+            MenuItem::CopyFileRef => self.copy_file_refs_to_clipboard(),
+            // ビューアのメニューの「コピー」は選択した文字を、ペインのメニューではファイルをコピーする。
+            MenuItem::Copy if self.viewer_return.is_some() => {
+                self.restore_viewer();
+                self.copy_viewer_selection();
+            }
+            MenuItem::Copy => self.clip_targets(ClipOp::Copy),
+            MenuItem::Cut => self.clip_targets(ClipOp::Cut),
+            // 端末の「貼り付け」は、クリップボードの文字を動いているプログラムへ送る。
+            MenuItem::Paste if self.focused == FocusedPane::Shell => self.paste_text_to_shell(),
+            MenuItem::Paste => return self.paste_clip(),
+            MenuItem::PasteHere => return self.paste_clip(),
+            MenuItem::CommandInput => self.enter_command_mode(),
+            MenuItem::CopyToOther => self.start_transfer(PendingOp::Copy),
+            MenuItem::MoveToOther => self.start_transfer(PendingOp::Move),
+            MenuItem::CopyToPath => self.start_dest_picker(PendingOp::Copy),
+            MenuItem::Rename => self.start_rename(),
+            MenuItem::Delete => self.start_delete(),
+            MenuItem::Manual => self.open_manual(),
+            MenuItem::Ssh => self.start_ssh(),
+            MenuItem::ScpUpload => self.start_scp(ScpDir::Upload),
+            MenuItem::ScpDownload => self.start_scp(ScpDir::Download),
+            MenuItem::AiChat => self.open_ai_chat(),
+            MenuItem::AiShellCmd => self.start_ai_shell_prompt(),
+            MenuItem::AiExplainError => self.explain_shell_error(),
+            MenuItem::AiCommit => self.start_ai_commit_message(),
+            MenuItem::AiTriageLog => self.triage_log(),
+            MenuItem::RemotePane => self.start_scp(ScpDir::BrowsePane),
+            MenuItem::DiskUsage => self.start_du_here(),
+            MenuItem::BulkRename => self.start_bulk_rename(),
+            MenuItem::EditorRename => self.start_editor_rename(),
+            MenuItem::Snippets => self.start_snippets(),
+            MenuItem::Macros => self.start_macros(),
+            MenuItem::EditTab => self.edit_in_new_tab(None),
+            MenuItem::Shortcuts => self.start_shortcuts(),
+            MenuItem::Quit => self.start_quit_confirm(),
+            MenuItem::Attributes => self.show_attributes(),
+            MenuItem::Hash => self.start_hash(cian_core::attrs::HashKind::Sha256),
+            MenuItem::Compare => self.open_diff(),
+            MenuItem::FindDupes => self.start_dupes(),
+            MenuItem::Count => self.start_count(),
+            MenuItem::Extract => self.extract_selected(),
+            MenuItem::CompressZip => self.prompt_compress(CompressKind::Zip),
+            MenuItem::CompressZipEnc => self.prompt_compress(CompressKind::ZipEnc),
+            MenuItem::CompressTarGz => self.prompt_compress(CompressKind::TarGz),
+            // グループの見出しと「戻る」は、`run_menu_item` の先頭で処理する。
+            _ => {}
         }
         Ok(())
     }

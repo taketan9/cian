@@ -284,105 +284,95 @@ impl App {
             }
         }
         if let Some(report) = finished {
-            let cancelled = self.op_job.as_ref().map(|j| j.cancel.load(Ordering::Relaxed));
-            let label = self.op_job.as_ref().map(|j| j.label).unwrap_or("");
-            let elapsed = self.op_job.as_ref().map(|j| j.started.elapsed()).unwrap_or_default();
-            let undo = self.op_job.as_mut().and_then(|j| j.undo.take());
-            self.op_job = None;
-            // Record the undo only when the op finished cleanly (a partial move
-            // with conflicts/errors would make undo ambiguous).
-            if cancelled == Some(false) && report.errors.is_empty() {
-                if let Some(a) = undo {
-                    self.record_undo(a);
-                }
-            }
-            self.reload_both();
-            // An archive pane's listing is synthetic too: re-list it so a zip
-            // op (add/delete/rename) shows its result.
-            self.refresh_archive_panes();
-            // A remote pane isn't touched by reload_both (its listing is
-            // synthetic); re-fetch it if an upload just landed files on it.
-            if let Some(side) = self.remote_refresh.take() {
-                if let Some(cwd) = self.side_pane(side).remote_view().map(|(_, p)| p.to_string()) {
-                    self.remote_pane_ls_spawn(side, cwd);
-                }
-            }
-            if let Some(p) = self.active_pane_mut() {
-                p.clear_marks();
-            }
-            self.flash(self.focused);
-            // A refused copy/move is the one failure on Windows with a real
-            // way out, and there are two of them in sequence.
-            //
-            // **First `robocopy /B`** — the administrator's backup privileges,
-            // which is what an ACL that does not name you actually calls for
-            // and what a cian already started as administrator can spend right
-            // now. **Then, only if that was refused too**, a new elevated
-            // process: the one thing it fixes is cian not being administrator
-            // at all, which is precisely what robocopy will have just said.
-            //
-            // Offered in that order rather than side by side, because a dialog
-            // raised by a failure has one job — say what happened, and offer
-            // the thing most likely to help. A second answer on a letter is a
-            // key only somebody who already knows will press.
-            let refused = report.permission_denied && cfg!(windows);
-            let backup_failed = label == "backup mode" && !report.errors.is_empty();
-            let retry = (refused || backup_failed) && self.pending_elevation.is_some();
-            if !retry {
-                self.pending_elevation = None;
-            }
-            // A long job that finished while you were reading mail elsewhere is
-            // exactly what the bell/desktop notification is for. Not for a
-            // cancel, and not while we still need an elevation confirm.
-            if cancelled == Some(false) && !retry {
-                let n = report.ok;
-                // `hashing` repurposes `errors` to carry the digests, so it is
-                // never a failure count there.
-                let summary = if label == "hashing" || report.errors.is_empty() {
-                    format!("{label} finished — {n} item(s)")
-                } else {
-                    format!("{label} finished with {} problem(s)", report.errors.len())
-                };
-                self.notify_task_done(elapsed, &summary);
-            }
-            if cancelled == Some(true) {
-                self.pending_elevation = None;
-                self.message = Some(if self.lang == Lang::Ja {
-                    format!("中止しました。止めるまでに {} 件が終わっています", report.ok)
-                } else {
-                    format!("cancelled. {} done before stopping", report.ok)
-                });
-            } else if retry {
-                let (op, targets, dest, conflict) = self.pending_elevation.take().unwrap();
-                // The second offer only exists because the first was tried.
-                let how = if backup_failed { RetryHow::Elevate } else { RetryHow::Backup };
-                let why = report.errors.first().cloned().unwrap_or_default();
-                self.open_popup(crate::transfer_retry_popup(op, targets, dest, conflict, how, why));
-            } else {
-                self.show_op_report(&report);
-                // A checksum is worth pasting into a verify field, so put the
-                // digest(s) straight onto the clipboard when hashing finishes.
-                if label == "hashing" {
-                    let sums: Vec<String> = report
-                        .errors
-                        .iter()
-                        .filter_map(|l| l.split_whitespace().nth(1).map(str::to_string))
-                        .collect();
-                    if !sums.is_empty() {
-                        if let Some(cb) = self.clipboard.as_mut() {
-                            let _ = cb.set_text(sums.join("\n"));
-                        }
-                        if let Popup::Notice { lines } = &mut self.popup {
-                            lines.push(String::new());
-                            lines.push("→ copied to the clipboard".to_string());
-                        }
-                    }
-                }
-            }
-            // The runner seat is free: pull the next queued op in.
-            self.start_next_op();
+            self.finish_op_job(report);
         }
         changed
+    }
+
+    /// 終わったファイル操作の後始末をする。取り消しの記録・一覧の読み直し・結果の表示を行い、次の操作を始める。
+    fn finish_op_job(&mut self, report: OpReport) {
+        let cancelled = self.op_job.as_ref().map(|j| j.cancel.load(Ordering::Relaxed));
+        let label = self.op_job.as_ref().map(|j| j.label).unwrap_or("");
+        let elapsed = self.op_job.as_ref().map(|j| j.started.elapsed()).unwrap_or_default();
+        let undo = self.op_job.as_mut().and_then(|j| j.undo.take());
+        self.op_job = None;
+        // 取り消しは、中止もエラーも無く終わった場合だけ記録する。一部だけ終わった移動は取り消し方が決まらないためである。
+        if cancelled == Some(false) && report.errors.is_empty() {
+            if let Some(a) = undo {
+                self.record_undo(a);
+            }
+        }
+        self.reload_both();
+        // 書庫のペインの一覧は作った一覧のため、`reload_both` とは別に作り直す。
+        self.refresh_archive_panes();
+        // リモートのペインへアップロードした場合は、一覧を取り直す。
+        if let Some(side) = self.remote_refresh.take() {
+            if let Some(cwd) = self.side_pane(side).remote_view().map(|(_, p)| p.to_string()) {
+                self.remote_pane_ls_spawn(side, cwd);
+            }
+        }
+        if let Some(p) = self.active_pane_mut() {
+            p.clear_marks();
+        }
+        self.flash(self.focused);
+        // Windows で拒否された操作は、まず `robocopy /B` を、`robocopy /B` も拒否されたら管理者での再起動を勧める。
+        let refused = report.permission_denied && cfg!(windows);
+        let backup_failed = label == "backup mode" && !report.errors.is_empty();
+        let retry = (refused || backup_failed) && self.pending_elevation.is_some();
+        if !retry {
+            self.pending_elevation = None;
+        }
+        // 長い操作が終わったら、ベルとデスクトップの通知を出す。中止と、管理者の確認を待つ間は通知しない。
+        if cancelled == Some(false) && !retry {
+            let n = report.ok;
+            // `hashing` は `errors` にハッシュ値を入れるため、失敗の数として数えない。
+            let summary = if label == "hashing" || report.errors.is_empty() {
+                format!("{label} finished — {n} item(s)")
+            } else {
+                format!("{label} finished with {} problem(s)", report.errors.len())
+            };
+            self.notify_task_done(elapsed, &summary);
+        }
+        if cancelled == Some(true) {
+            self.pending_elevation = None;
+            self.message = Some(if self.lang == Lang::Ja {
+                format!("中止しました。止めるまでに {} 件が終わっています", report.ok)
+            } else {
+                format!("cancelled. {} done before stopping", report.ok)
+            });
+        } else if retry {
+            let (op, targets, dest, conflict) = self.pending_elevation.take().unwrap();
+            // 管理者での再起動は、`robocopy /B` を試した後にだけ勧める。
+            let how = if backup_failed { RetryHow::Elevate } else { RetryHow::Backup };
+            let why = report.errors.first().cloned().unwrap_or_default();
+            self.open_popup(crate::transfer_retry_popup(op, targets, dest, conflict, how, why));
+        } else {
+            self.show_op_report(&report);
+            if label == "hashing" {
+                self.copy_hash_digests(&report);
+            }
+        }
+        // 実行枠が空いたので、待っている次の操作を始める。
+        self.start_next_op();
+    }
+
+    /// ハッシュの計算が終わったら、ハッシュ値をクリップボードへコピーする。照合の欄へ貼り付けられるようにする。
+    fn copy_hash_digests(&mut self, report: &OpReport) {
+        let sums: Vec<String> = report
+            .errors
+            .iter()
+            .filter_map(|l| l.split_whitespace().nth(1).map(str::to_string))
+            .collect();
+        if sums.is_empty() {
+            return;
+        }
+        if let Some(cb) = self.clipboard.as_mut() {
+            let _ = cb.set_text(sums.join("\n"));
+        }
+        if let Popup::Notice { lines } = &mut self.popup {
+            lines.push(String::new());
+            lines.push("→ copied to the clipboard".to_string());
+        }
     }
 
     /// Reload any pane whose directory changed underneath it.

@@ -230,28 +230,7 @@ fn render_inner(
 
         // ATX heading (# .. ######).
         if let Some((level, text)) = heading(trimmed) {
-            if !out.is_empty() {
-                out.push(Line::from(""));
-            }
-            // Measured against the page: a heading is the one line that has
-            // to be seen from across the room, and some palettes put their
-            // accent two shades from their own paper.
-            let color = text_tone(theme().accent, surface());
-            let prefix = match level {
-                1 => "█ ",
-                2 => "▊ ",
-                _ => "▎ ",
-            };
-            let style = Style::default().fg(color).add_modifier(Modifier::BOLD);
-            let mut spans = vec![Span::styled(prefix.to_string(), style)];
-            spans.extend(inline(&text, style, width.saturating_sub(2)));
-            out.push(Line::from(spans));
-            if level <= 2 {
-                out.push(Line::from(Span::styled(
-                    "─".repeat(width),
-                    Style::default().fg(dim_text(surface())),
-                )));
-            }
+            md_heading(&mut out, level, &text, width);
             i += 1;
             continue;
         }
@@ -259,19 +238,7 @@ fn render_inner(
         // Blockquote — a coloured left bar over a subtly raised background band
         // so it reads as a quote against the themed viewer surface.
         if let Some(rest) = trimmed.strip_prefix('>') {
-            let qbg = elevate(surface(), 14);
-            let bar = Style::default().fg(text_tone(theme().accent, qbg)).bg(qbg).add_modifier(Modifier::BOLD);
-            let body = Style::default().fg(readable_on(qbg)).bg(qbg).add_modifier(Modifier::ITALIC);
-            for chunk in wrap_str(rest.trim_start(), width.saturating_sub(2)) {
-                let mut spans = vec![Span::styled("▎ ".to_string(), bar)];
-                spans.extend(inline(&chunk, body, width));
-                // Pad the band to full width so the background is a solid block.
-                let used: usize = spans.iter().map(|s| s.content.width()).sum();
-                if used < width {
-                    spans.push(Span::styled(" ".repeat(width - used), Style::default().bg(qbg)));
-                }
-                out.push(Line::from(spans));
-            }
+            md_quote(&mut out, rest, width);
             i += 1;
             continue;
         }
@@ -299,41 +266,7 @@ fn render_inner(
 
         // Unordered / ordered list item.
         if let Some((marker, text, indent)) = list_item(raw) {
-            let pad = " ".repeat(indent);
-            // GitHub task list: `- [ ]` / `- [x]` becomes a checkbox glyph in
-            // place of the bullet, with the marker stripped from the text.
-            let (marker, text, mstyle) = if let Some(r) = task_item(&text) {
-                match r {
-                    (true, rest) => (
-                        "☑".to_string(),
-                        rest,
-                        Style::default()
-                            .fg(text_tone(theme().file.executable, surface()))
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                    (false, rest) => (
-                        "☐".to_string(),
-                        rest,
-                        Style::default().fg(theme().dim).add_modifier(Modifier::BOLD),
-                    ),
-                }
-            } else {
-                (
-                    marker,
-                    text,
-                    Style::default()
-                        .fg(text_tone(theme().accent, surface()))
-                        .add_modifier(Modifier::BOLD),
-                )
-            };
-            let avail = width.saturating_sub(indent + marker.chars().count() + 1);
-            let wrapped = inline(&text, Style::default().fg(readable_on(surface())), avail);
-            let mut spans = vec![
-                Span::styled(pad.clone(), Style::default()),
-                Span::styled(format!("{} ", marker), mstyle),
-            ];
-            spans.extend(wrapped);
-            out.push(Line::from(spans));
+            md_list_item(&mut out, marker, text, indent, width);
             i += 1;
             continue;
         }
@@ -353,6 +286,84 @@ fn render_inner(
         i += 1;
     }
     out
+}
+/// 見出しを描く。1段と2段の見出しには、下に罫線を引く。
+fn md_heading(out: &mut Vec<Line<'static>>, level: usize, text: &str, width: usize) {
+    if !out.is_empty() {
+        out.push(Line::from(""));
+    }
+    // 見出しの色は背景に合わせて読める濃さに直す。強調色が背景に近い配色があるためである。
+    let color = text_tone(theme().accent, surface());
+    let prefix = match level {
+        1 => "█ ",
+        2 => "▊ ",
+        _ => "▎ ",
+    };
+    let style = Style::default().fg(color).add_modifier(Modifier::BOLD);
+    let mut spans = vec![Span::styled(prefix.to_string(), style)];
+    spans.extend(inline(text, style, width.saturating_sub(2)));
+    out.push(Line::from(spans));
+    if level <= 2 {
+        out.push(Line::from(Span::styled(
+            "─".repeat(width),
+            Style::default().fg(dim_text(surface())),
+        )));
+    }
+}
+
+/// 引用を、左の縦線と少し明るい背景の行で描く。
+fn md_quote(out: &mut Vec<Line<'static>>, rest: &str, width: usize) {
+    let qbg = elevate(surface(), 14);
+    let bar = Style::default().fg(text_tone(theme().accent, qbg)).bg(qbg).add_modifier(Modifier::BOLD);
+    let body = Style::default().fg(readable_on(qbg)).bg(qbg).add_modifier(Modifier::ITALIC);
+    for chunk in wrap_str(rest.trim_start(), width.saturating_sub(2)) {
+        let mut spans = vec![Span::styled("▎ ".to_string(), bar)];
+        spans.extend(inline(&chunk, body, width));
+        // 行の末尾まで空白で埋め、背景を1つの塊として塗る。
+        let used: usize = spans.iter().map(|s| s.content.width()).sum();
+        if used < width {
+            spans.push(Span::styled(" ".repeat(width - used), Style::default().bg(qbg)));
+        }
+        out.push(Line::from(spans));
+    }
+}
+
+/// 箇条書きの1項目を描く。`- [ ]` と `- [x]` は、印の代わりにチェックボックスを描く。
+fn md_list_item(out: &mut Vec<Line<'static>>, marker: String, text: String, indent: usize, width: usize) {
+    let pad = " ".repeat(indent);
+    // `- [ ]` と `- [x]` は、印を本文から除いてチェックボックスの字に置き換える。
+    let (marker, text, mstyle) = if let Some(r) = task_item(&text) {
+        match r {
+            (true, rest) => (
+                "☑".to_string(),
+                rest,
+                Style::default()
+                    .fg(text_tone(theme().file.executable, surface()))
+                    .add_modifier(Modifier::BOLD),
+            ),
+            (false, rest) => (
+                "☐".to_string(),
+                rest,
+                Style::default().fg(theme().dim).add_modifier(Modifier::BOLD),
+            ),
+        }
+    } else {
+        (
+            marker,
+            text,
+            Style::default()
+                .fg(text_tone(theme().accent, surface()))
+                .add_modifier(Modifier::BOLD),
+        )
+    };
+    let avail = width.saturating_sub(indent + marker.chars().count() + 1);
+    let wrapped = inline(&text, Style::default().fg(readable_on(surface())), avail);
+    let mut spans = vec![
+        Span::styled(pad.clone(), Style::default()),
+        Span::styled(format!("{} ", marker), mstyle),
+    ];
+    spans.extend(wrapped);
+    out.push(Line::from(spans));
 }
 
 

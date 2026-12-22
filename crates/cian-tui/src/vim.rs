@@ -242,45 +242,7 @@ pub(crate) fn text_object(
     let cs = chars_of(lines, l);
     match obj {
         // A word, or the run of whitespace the cursor is sitting in.
-        'w' | 'W' => {
-            if cs.is_empty() {
-                return None;
-            }
-            let c = c.min(cs.len() - 1);
-            let same = |a: char, b: char| {
-                if obj == 'W' {
-                    a.is_whitespace() == b.is_whitespace()
-                } else {
-                    is_word(a) == is_word(b) && a.is_whitespace() == b.is_whitespace()
-                }
-            };
-            let here = cs[c];
-            let mut s = c;
-            while s > 0 && same(cs[s - 1], here) {
-                s -= 1;
-            }
-            let mut e = c;
-            while e + 1 < cs.len() && same(cs[e + 1], here) {
-                e += 1;
-            }
-            if around {
-                // `aw` takes the whitespace after the word, or before it when
-                // there is none after — vi's rule, and the one that makes
-                // `daw` in a list leave a tidy line.
-                let mut e2 = e;
-                while e2 + 1 < cs.len() && cs[e2 + 1].is_whitespace() {
-                    e2 += 1;
-                }
-                if e2 == e {
-                    while s > 0 && cs[s - 1].is_whitespace() {
-                        s -= 1;
-                    }
-                } else {
-                    e = e2;
-                }
-            }
-            Some(Span::Chars { start: (l, s), end: (l, e) })
-        }
+        'w' | 'W' => word_object(&cs, l, c, around, obj == 'W'),
         // A quoted run, on this line: the quotes are not nested, so the pair
         // is simply the one the cursor is between.
         '"' | '\'' | '`' => {
@@ -302,41 +264,80 @@ pub(crate) fn text_object(
             }
         }
         // A bracketed run, across lines, honouring nesting.
-        '(' | ')' | 'b' | '[' | ']' | '{' | '}' | 'B' | '<' | '>' => {
-            let (open, close) = match obj {
-                '(' | ')' | 'b' => ('(', ')'),
-                '[' | ']' => ('[', ']'),
-                '<' | '>' => ('<', '>'),
-                _ => ('{', '}'),
-            };
-            let (sl, sc) = enclosing(lines, at, open, close, false)?;
-            let (el, ec) = enclosing(lines, at, open, close, true)?;
-            if around {
-                return Some(Span::Chars { start: (sl, sc), end: (el, ec) });
-            }
-            // Inside: step in from each bracket, and give up when there is
-            // nothing between them.
-            let start = if sc + 1 < len_of(lines, sl) {
-                (sl, sc + 1)
-            } else {
-                (sl + 1, 0)
-            };
-            let end = if ec > 0 {
-                (el, ec - 1)
-            } else {
-                (el.checked_sub(1)?, len_of(lines, el.saturating_sub(1)).saturating_sub(1))
-            };
-            // A block whose braces are alone at the ends of their lines is
-            // whole lines, as it is in vi: `di{` on a function body leaves the
-            // braces on adjacent lines rather than an empty one between them.
-            if start.0 > sl && end.0 < el && start.0 <= end.0 {
-                return Some(Span::Lines { first: start.0, last: end.0 });
-            }
-            (start.0 < end.0 || (start.0 == end.0 && start.1 <= end.1))
-                .then_some(Span::Chars { start, end })
-        }
+        '(' | ')' | 'b' | '[' | ']' | '{' | '}' | 'B' | '<' | '>' => bracket_object(lines, at, around, obj),
         _ => None,
     }
+}
+
+/// `iw` と `aw` の範囲を返す。`big` は `W` の形で、空白だけで語を区切る。
+fn word_object(cs: &[char], l: usize, c: usize, around: bool, big: bool) -> Option<Span> {
+    if cs.is_empty() {
+        return None;
+    }
+    let c = c.min(cs.len() - 1);
+    let same = |a: char, b: char| {
+        if big {
+            a.is_whitespace() == b.is_whitespace()
+        } else {
+            is_word(a) == is_word(b) && a.is_whitespace() == b.is_whitespace()
+        }
+    };
+    let here = cs[c];
+    let mut s = c;
+    while s > 0 && same(cs[s - 1], here) {
+        s -= 1;
+    }
+    let mut e = c;
+    while e + 1 < cs.len() && same(cs[e + 1], here) {
+        e += 1;
+    }
+    if around {
+        // `aw` は語の後ろの空白を含め、後ろに空白が無ければ前の空白を含める。vi と同じ規則である。
+        let mut e2 = e;
+        while e2 + 1 < cs.len() && cs[e2 + 1].is_whitespace() {
+            e2 += 1;
+        }
+        if e2 == e {
+            while s > 0 && cs[s - 1].is_whitespace() {
+                s -= 1;
+            }
+        } else {
+            e = e2;
+        }
+    }
+    Some(Span::Chars { start: (l, s), end: (l, e) })
+}
+
+/// 括弧で囲んだ範囲を、入れ子を数えて行をまたいで返す。`around` の形は括弧も含める。
+fn bracket_object(lines: &[String], at: (usize, usize), around: bool, obj: char) -> Option<Span> {
+    let (open, close) = match obj {
+        '(' | ')' | 'b' => ('(', ')'),
+        '[' | ']' => ('[', ']'),
+        '<' | '>' => ('<', '>'),
+        _ => ('{', '}'),
+    };
+    let (sl, sc) = enclosing(lines, at, open, close, false)?;
+    let (el, ec) = enclosing(lines, at, open, close, true)?;
+    if around {
+        return Some(Span::Chars { start: (sl, sc), end: (el, ec) });
+    }
+    // 内側は括弧の1字内側から始め、括弧の間に何も無ければ範囲を返さない。
+    let start = if sc + 1 < len_of(lines, sl) {
+        (sl, sc + 1)
+    } else {
+        (sl + 1, 0)
+    };
+    let end = if ec > 0 {
+        (el, ec - 1)
+    } else {
+        (el.checked_sub(1)?, len_of(lines, el.saturating_sub(1)).saturating_sub(1))
+    };
+    // 括弧が行の端に単独である場合は、vi と同じく行単位の範囲にする。`di{` で空の行を残さないためである。
+    if start.0 > sl && end.0 < el && start.0 <= end.0 {
+        return Some(Span::Lines { first: start.0, last: end.0 });
+    }
+    (start.0 < end.0 || (start.0 == end.0 && start.1 <= end.1))
+        .then_some(Span::Chars { start, end })
 }
 
 /// The `open` before the cursor or the `close` after it, at nesting depth 0.

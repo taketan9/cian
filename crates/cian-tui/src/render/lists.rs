@@ -290,18 +290,8 @@ pub(super) fn draw_snippets(
     );
 }
 
-pub(super) fn draw_remote_browser(
-    f: &mut Frame,
-    area: Rect,
-    popup: &mut Popup,
-    zones: &mut Vec<PopupZone>,
-    lang: Lang,
-) {
-    let Popup::RemoteBrowser { label, cwd, entries, cursor, scroll, marked, loading, purpose } = popup else { return };
-    let uploading = *purpose == BrowsePurpose::Upload;
-    let th = theme();
-    let w = 70u16.min(area.width);
-    let h = area.height.saturating_sub(4).clamp(8, 30);
+/// リモートの一覧の見出しと、下の案内の文を作る。アップロードとダウンロードで文が変わる。
+fn remote_browser_heads(uploading: bool, label: &str, cwd: &str, lang: Lang) -> (String, &'static str) {
     let title = if uploading {
         format!(" upload → {}  :  {} ", label, cwd)
     } else {
@@ -320,6 +310,22 @@ pub(super) fn draw_remote_browser(
             " Enter=開く/選択  Space=選択  -=上  PgUp/PgDn  d=ダウンロード  Esc ",
         )
     };
+    (title, footer)
+}
+
+pub(super) fn draw_remote_browser(
+    f: &mut Frame,
+    area: Rect,
+    popup: &mut Popup,
+    zones: &mut Vec<PopupZone>,
+    lang: Lang,
+) {
+    let Popup::RemoteBrowser { label, cwd, entries, cursor, scroll, marked, loading, purpose } = popup else { return };
+    let uploading = *purpose == BrowsePurpose::Upload;
+    let th = theme();
+    let w = 70u16.min(area.width);
+    let h = area.height.saturating_sub(4).clamp(8, 30);
+    let (title, footer) = remote_browser_heads(uploading, label, cwd, lang);
     let inner = popup_frame(f, area, w, h, title, footer);
     let view_h = inner.height as usize;
     if *loading {
@@ -346,18 +352,7 @@ pub(super) fn draw_remote_browser(
     // the folder to guess — so it says so rather than leaving the reader to
     // find out by walking off the end.
     if entries.len() > view_h {
-        let bar = Rect::new(inner.x + inner.width.saturating_sub(1), inner.y, 1, inner.height);
-        f.render_stateful_widget(
-            Scrollbar::new(ScrollbarOrientation::VerticalRight)
-                .thumb_symbol("█")
-                .thumb_style(Style::default().fg(text_tone(th.accent, th.popup_bg)))
-                .track_symbol(Some("│"))
-                .track_style(Style::default().fg(th.border))
-                .begin_symbol(None)
-                .end_symbol(None),
-            bar,
-            &mut ScrollbarState::new(entries.len().saturating_sub(view_h)).position(*scroll),
-        );
+        draw_popup_scrollbar(f, inner, entries.len().saturating_sub(view_h), *scroll);
     }
     for (i, e) in entries.iter().enumerate().skip(*scroll).take(view_h) {
         let sel = i == *cursor;
@@ -487,6 +482,114 @@ pub(super) fn draw_ssh_users(
     );
 }
 
+/// 一覧の1行の範囲を返す。クリックの範囲を記録し、選択した行は背景を塗る。行の文字の基本の色も返す。
+fn list_row(f: &mut Frame, zones: &mut Vec<PopupZone>, inner: Rect, row: usize, i: usize, sel: bool) -> (Rect, Style) {
+    let y = inner.y + row as u16;
+    let line_area = Rect::new(inner.x, y, inner.width, 1);
+    push_row_zone(zones, inner, y, i);
+    if sel {
+        // 選択した行は、印だけでなく行の幅いっぱいを塗る。
+        f.render_widget(
+            Block::default().style(Style::default().bg(theme().selected_bg)),
+            line_area,
+        );
+    }
+    let base = if sel { Style::default().bg(theme().selected_bg) } else { Style::default() };
+    (line_area, base)
+}
+
+/// ポップアップの右端にスクロールバーを描く。`max` はスクロールできる行数である。
+fn draw_popup_scrollbar(f: &mut Frame, inner: Rect, max: usize, scroll: usize) {
+    let th = theme();
+    let bar = Rect::new(inner.x + inner.width.saturating_sub(1), inner.y, 1, inner.height);
+    f.render_stateful_widget(
+        Scrollbar::new(ScrollbarOrientation::VerticalRight)
+            .thumb_symbol("█")
+            .thumb_style(Style::default().fg(text_tone(th.accent, th.popup_bg)))
+            .track_symbol(Some("│"))
+            .track_style(Style::default().fg(th.border))
+            .begin_symbol(None)
+            .end_symbol(None),
+        bar,
+        &mut ScrollbarState::new(max).position(scroll),
+    );
+}
+
+/// 一括置換の確認で、カーソルの行の置き換える前の文と、読めなかったファイルを下に表示する。
+fn draw_grep_replace_notes(f: &mut Frame, inner: Rect, plan: &ReplacePlan, note: u16, dim: Color) {
+    // カーソルの行は、置き換える前の文も表示する。
+    if let Some(c) = plan.changes.get(plan.cursor) {
+        f.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled(" now ", Style::default().fg(dim)),
+                Span::styled(
+                    truncate(&crate::util::plain(&c.before), inner.width.saturating_sub(5) as usize),
+                    Style::default().fg(text_tone(theme().file.archive, theme().popup_bg)),
+                ),
+            ])),
+            Rect::new(inner.x, inner.y + inner.height.saturating_sub(2 + note), inner.width, 1),
+        );
+    }
+
+    if note == 1 {
+        let why = plan
+            .skipped
+            .iter()
+            .take(2)
+            .map(|s| {
+                format!("{} ({})", s.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), s.why)
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let more = if plan.skipped.len() > 2 { format!(" +{}", plan.skipped.len() - 2) } else { String::new() };
+        f.render_widget(
+            Paragraph::new(truncate(
+                &format!(" {} not read: {why}{more}", plan.skipped.len()),
+                inner.width as usize,
+            ))
+            .style(Style::default().fg(text_tone(theme().file.code, theme().popup_bg))),
+            Rect::new(inner.x, inner.y + inner.height.saturating_sub(2), inner.width, 1),
+        );
+    }
+}
+
+/// 検索の結果の見出しを作る。検索の種類・語・場所と、見つかった件数を表示する。
+fn find_title(find: Option<(&str, &str, Option<cian_core::search::Outcome>, cian_core::search::Mode)>, hits: usize) -> String {
+    match find {
+        Some((query, root, done, mode)) => {
+            let verb = match mode {
+                cian_core::search::Mode::Name => "find",
+                cian_core::search::Mode::Content => "grep",
+            };
+            let state = match done {
+                None => "searching…".to_string(),
+                Some(cian_core::search::Outcome::Complete) => format!("{} found", hits),
+                Some(cian_core::search::Outcome::Cancelled) => {
+                    format!("{} found (stopped)", hits)
+                }
+                Some(cian_core::search::Outcome::Truncated) => {
+                    format!("{} found (too many, stopped)", hits)
+                }
+            };
+            format!(" {} \"{}\" in {} — {} ", verb, query, root, state)
+        }
+        None => " find ".to_string(),
+    }
+}
+
+/// ショートカットの見出しに付ける、開いているフォルダの経路を作る。
+fn shortcut_crumb(entries: &[Shortcut], path: &[usize]) -> String {
+    let mut crumb = String::new();
+    let mut walk: &[Shortcut] = entries;
+    for &i in path.iter() {
+        if let Some(s) = walk.get(i) {
+            crumb.push_str(&format!(" / {}", s.name));
+            walk = s.children.as_deref().unwrap_or(&[]);
+        }
+    }
+    crumb
+}
+
 /// The grep-replace preview: every line that would change, before / after,
 /// with a checkbox. Unchecked rows are dimmed rather than hidden — the point
 /// of the list is to see what you decided *not* to do as well as what you did.
@@ -538,16 +641,7 @@ pub(super) fn draw_grep_replace(
     }
     for (row, (i, c)) in plan.changes.iter().enumerate().skip(plan.scroll).take(body_h).enumerate() {
         let sel = i == plan.cursor;
-        let y = inner.y + row as u16;
-        let line_area = Rect::new(inner.x, y, inner.width, 1);
-        push_row_zone(zones, inner, y, i);
-        if sel {
-            f.render_widget(
-                Block::default().style(Style::default().bg(theme().selected_bg)),
-                line_area,
-            );
-        }
-        let base = if sel { Style::default().bg(theme().selected_bg) } else { Style::default() };
+        let (line_area, base) = list_row(f, zones, inner, row, i, sel);
         // The file name is printed once per run of lines from that file: with
         // twenty hits in one file, repeating the path twenty times crowds out
         // the text that is actually being decided on.
@@ -576,42 +670,7 @@ pub(super) fn draw_grep_replace(
         );
     }
 
-    // The rows show what each line becomes. The one under the cursor is the
-    // one being decided, so show what it is now too — a diff of one, exactly
-    // where it is needed and nowhere it is not.
-    if let Some(c) = plan.changes.get(plan.cursor) {
-        f.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::styled(" now ", Style::default().fg(dim)),
-                Span::styled(
-                    truncate(&crate::util::plain(&c.before), inner.width.saturating_sub(5) as usize),
-                    Style::default().fg(text_tone(theme().file.archive, theme().popup_bg)),
-                ),
-            ])),
-            Rect::new(inner.x, inner.y + inner.height.saturating_sub(2 + note), inner.width, 1),
-        );
-    }
-
-    if note == 1 {
-        let why = plan
-            .skipped
-            .iter()
-            .take(2)
-            .map(|s| {
-                format!("{} ({})", s.path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(), s.why)
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        let more = if plan.skipped.len() > 2 { format!(" +{}", plan.skipped.len() - 2) } else { String::new() };
-        f.render_widget(
-            Paragraph::new(truncate(
-                &format!(" {} not read: {why}{more}", plan.skipped.len()),
-                inner.width as usize,
-            ))
-            .style(Style::default().fg(text_tone(theme().file.code, theme().popup_bg))),
-            Rect::new(inner.x, inner.y + inner.height.saturating_sub(2), inner.width, 1),
-        );
-    }
+    draw_grep_replace_notes(f, inner, plan, note, dim);
 
     f.render_widget(
         Paragraph::new(tr(
@@ -636,28 +695,7 @@ pub(super) fn draw_find_results(
     let Popup::FindResults { hits, cursor, scroll } = popup else { return };
     let w = 96u16.min(area.width.saturating_sub(2));
     let h = area.height.saturating_sub(4).max(8);
-    let title = {
-        match find {
-            Some((query, root, done, mode)) => {
-                let verb = match mode {
-                    cian_core::search::Mode::Name => "find",
-                    cian_core::search::Mode::Content => "grep",
-                };
-                let state = match done {
-                    None => "searching…".to_string(),
-                    Some(cian_core::search::Outcome::Complete) => format!("{} found", hits.len()),
-                    Some(cian_core::search::Outcome::Cancelled) => {
-                        format!("{} found (stopped)", hits.len())
-                    }
-                    Some(cian_core::search::Outcome::Truncated) => {
-                        format!("{} found (too many, stopped)", hits.len())
-                    }
-                };
-                format!(" {} \"{}\" in {} — {} ", verb, query, root, state)
-            }
-            None => " find ".to_string(),
-        }
-    };
+    let title = find_title(find, hits.len());
     let inner = popup_frame_in(
         f,
         area,
@@ -680,16 +718,7 @@ pub(super) fn draw_find_results(
     }
     for (row, (i, hit)) in hits.iter().enumerate().skip(*scroll).take(body_h).enumerate() {
         let sel = i == *cursor;
-        let y = inner.y + row as u16;
-        let line_area = Rect::new(inner.x, y, inner.width, 1);
-        push_row_zone(zones, inner, y, i);
-        if sel {
-            f.render_widget(
-                Block::default().style(Style::default().bg(theme().selected_bg)),
-                line_area,
-            );
-        }
-        let base = if sel { Style::default().bg(theme().selected_bg) } else { Style::default() };
+        let (line_area, base) = list_row(f, zones, inner, row, i, sel);
         // The directory part is context; the name is the answer.
         let rel = hit.rel.display().to_string();
         let (dir, name) = match rel.rfind(std::path::MAIN_SEPARATOR) {
@@ -751,16 +780,7 @@ pub(super) fn draw_shortcuts(
     // wrapped them across lines, which made the list unreadable.
     let w = 96u16.min(area.width.saturating_sub(2));
     let h = (level.len() as u16 + 5).max(8).min(area.height.saturating_sub(2));
-    // Breadcrumb of the current group path in the title.
-    let mut crumb = String::new();
-    let mut walk: &[Shortcut] = entries;
-    for &i in path.iter() {
-        if let Some(s) = walk.get(i) {
-            crumb.push_str(&format!(" / {}", s.name));
-            walk = s.children.as_deref().unwrap_or(&[]);
-        }
-    }
-    let title = format!("{}{} ", tr(lang, " shortcuts", " ショートカット"), crumb);
+    let title = format!("{}{} ", tr(lang, " shortcuts", " ショートカット"), shortcut_crumb(entries, path));
     let inner = popup_frame(f, area, w, h, title, "");
 
     let body_h = inner.height.saturating_sub(1);
@@ -796,22 +816,7 @@ pub(super) fn draw_shortcuts(
         let first = cursor.saturating_sub(view.saturating_sub(1));
         for (row, (i, sc)) in level.iter().enumerate().skip(first).take(view).enumerate() {
             let sel = i == *cursor;
-            let y = inner.y + row as u16;
-            let line_area = Rect::new(inner.x, y, inner.width, 1);
-            push_row_zone(zones, inner, y, i);
-            if sel {
-                // A full-width bar, not just a marker: which row is active
-                // has to be obvious at a glance.
-                f.render_widget(
-                    Block::default().style(Style::default().bg(theme().selected_bg)),
-                    line_area,
-                );
-            }
-            let base = if sel {
-                Style::default().bg(theme().selected_bg)
-            } else {
-                Style::default()
-            };
+            let (line_area, base) = list_row(f, zones, inner, row, i, sel);
             let name_style = if sel {
                 base.fg(text_tone(theme().accent, row_bg(sel))).add_modifier(Modifier::BOLD)
             } else {

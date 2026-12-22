@@ -268,24 +268,25 @@ impl App {
         if cmd.is_empty() {
             return;
         }
-        // vi's filter: a stretch of the file handed to a program, and replaced
-        // by what it says back. Three ranges, the ones a hand types.
+        // vi のフィルタである。範囲の行をプログラムに渡し、プログラムの出力で置き換える。
         if let Some((scope, line)) = split_filter(cmd) {
             self.filter_through_shell(scope, line);
             return;
         }
-        // The same prompt carries the line-ending conversions: they are the
-        // other thing people open replace for, and `s/\r//` cannot express
-        // them (the viewer's lines never hold the ending).
-        let eol = match cmd {
-            "lf" => Some(cian_core::viewer::Eol::Lf),
-            "crlf" => Some(cian_core::viewer::Eol::Crlf),
-            "cr" => Some(cian_core::viewer::Eol::Cr),
-            _ => None,
-        };
-        // The line-transform verbs. Each acts on a v/V selection when there is
-        // one, else the whole buffer, and lands as one undo step.
         let words: Vec<&str> = cmd.split_whitespace().collect();
+        if self.viewer_transform_command(&words)
+            || self.viewer_write_command(&words)
+            || self.viewer_ex_command(cmd, &words)
+            || self.viewer_toggle_command(cmd)
+            || self.viewer_eol_command(cmd)
+        {
+            return;
+        }
+        self.substitute_in_viewer(cmd);
+    }
+
+    /// 行を並べ替える・整える語を、選択した行か全体に適用する。適用した場合に true を返す。
+    fn viewer_transform_command(&mut self, words: &[&str]) -> bool {
         let arg_usize = |i: usize, d: usize| words.get(i).and_then(|w| w.parse().ok()).unwrap_or(d);
         use cian_core::textops as tx;
         let transform: Option<LineTransform> = match words.first().copied() {
@@ -298,10 +299,7 @@ impl App {
             Some("zen") => Some(Box::new(|l: &[String]| {
                 l.iter().map(|s| tx::to_fullwidth(s)).collect()
             })),
-            // `expand` converts the indent only, which is what protects the
-            // tabs inside a tab-separated file. `expand all` is the other
-            // thing people want, and has to be asked for by name because it
-            // destroys those separators.
+            // `expand` は行頭の TAB だけを変換する。`expand all` は区切りの TAB も変換するため、名前で頼ませる。
             Some("expand") => {
                 let all = words.get(1) == Some(&"all");
                 let w = arg_usize(if all { 2 } else { 1 }, cian_core::viewer::tab_width());
@@ -323,65 +321,28 @@ impl App {
             }
             _ => None,
         };
-        if let Some(f) = transform {
-            self.apply_line_transform(&f, words[0]);
-            return;
-        }
-        // vi's own file commands. They exist here because Ctrl+S is not a key
-        // every terminal is willing to hand over — iTerm2 keeps Ctrl+F for its
-        // find bar and macOS takes Ctrl+Q for zoom — and a viewer you can edit
-        // but cannot save is worse than one you cannot edit.
+        let Some(f) = transform else { return false };
+        self.apply_line_transform(&f, words[0]);
+        true
+    }
+
+    /// `:w`・`:wq`・`:q` などの保存と終了の語を実行する。Ctrl+S を渡さない端末のために置く。
+    fn viewer_write_command(&mut self, words: &[&str]) -> bool {
         match words.first().copied().unwrap_or("") {
-            // `:w!` — write it even though it changed underneath. Only the
-            // bang differs, so it is parsed here rather than as its own verb.
+            // `:w!` は、ファイルが外で変わっていても書き込む。
             "w!" | "write!" | "wq!" | "x!" => {
                 self.save_viewer_file_forced(true);
                 if matches!(words.first().copied(), Some("wq!") | Some("x!")) {
                     self.close_viewer_file();
                 }
-                return;
             }
-            "w" | "write" | "saveas" | "wa" => {
-                // `:w <name>` writes it there and adopts the name — which is
-                // how a file that started empty gets one.
-                let rest = words[1..].join(" ");
-                if !rest.is_empty() {
-                    self.save_viewer_file_as(&rest);
-                    return;
-                }
-                if matches!(&self.popup, Popup::Viewer { path, .. } if path.as_os_str().is_empty()) {
-                    self.message = Some(
-                        tr(
-                            self.lang,
-                            "this file has no name yet. :w <name>",
-                            "まだ名前がありません。:w <名前>",
-                        )
-                        .into(),
-                    );
-                    return;
-                }
-                if matches!(self.popup, Popup::Viewer { editable: false, .. }) {
-                    self.message = Some(
-                        tr(
-                            self.lang,
-                            "this one is read-only. it is shown as text, not held as it is",
-                            "これは読み取り専用です（テキストとして表示しているだけ）",
-                        )
-                        .into(),
-                    );
-                    return;
-                }
-                self.save_viewer_file();
-                return;
-            }
+            "w" | "write" | "saveas" | "wa" => self.viewer_write_verb(words),
             "wq" | "x" => {
                 self.save_viewer_file();
-                // Only close if the save actually took: a failed write that
-                // silently shut the file would lose the edit.
+                // 保存に失敗した場合は閉じない。閉じると編集が失われるためである。
                 if matches!(self.popup, Popup::Viewer { dirty: false, .. }) {
                     self.close_viewer_file();
                 }
-                return;
             }
             "q" => {
                 if matches!(self.popup, Popup::Viewer { dirty: true, .. }) {
@@ -389,77 +350,60 @@ impl App {
                 } else {
                     self.close_viewer_file();
                 }
-                return;
             }
-            "q!" => {
-                self.close_viewer_file();
-                return;
-            }
-            // What used to be `S`, `A`, `B`, `e`, `E`, `m` — vi's letters,
-            // handed back. Each is also on the right-click menu.
-            "summary" | "summarise" | "summarize" => {
-                self.summarize_viewer();
-                return;
-            }
-            "blame" => {
-                self.toggle_viewer_blame();
-                return;
-            }
-            "enc" | "encoding" => {
-                self.start_viewer_encoding_pick();
-                return;
-            }
-            "mermaid" | "diagram" => {
-                self.open_mermaid_in_browser();
-                return;
-            }
-            // From here `:edit` means *this* file, not the one under the
-            // pane's cursor.
-            // The slash is part of the pattern: `:g/re/d`, `:v/re/d`. Matching
-            // on the bare letter made this a catch-all for *every* verb
-            // beginning with g or v, and without a slash it returned in
-            // silence — so `:version` in the panel did nothing at all, which
-            // is precisely what the arm below was added to stop. `:image` goes
-            // the same way.
+            "q!" => self.close_viewer_file(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// `:w` を実行する。名前を添えた場合は、名前の場所へ書き込み、以後は添えた名前で扱う。
+    fn viewer_write_verb(&mut self, words: &[&str]) {
+        let rest = words[1..].join(" ");
+        if !rest.is_empty() {
+            self.save_viewer_file_as(&rest);
+            return;
+        }
+        if matches!(&self.popup, Popup::Viewer { path, .. } if path.as_os_str().is_empty()) {
+            self.message = Some(
+                tr(
+                    self.lang,
+                    "this file has no name yet. :w <name>",
+                    "まだ名前がありません。:w <名前>",
+                )
+                .into(),
+            );
+            return;
+        }
+        if matches!(self.popup, Popup::Viewer { editable: false, .. }) {
+            self.message = Some(
+                tr(
+                    self.lang,
+                    "this one is read-only. it is shown as text, not held as it is",
+                    "これは読み取り専用です（テキストとして表示しているだけ）",
+                )
+                .into(),
+            );
+            return;
+        }
+        self.save_viewer_file();
+    }
+
+    /// 要約・blame・文字コード・編集の方式・取り消しなど、ビューアの名前つきの操作を実行する。
+    fn viewer_ex_command(&mut self, cmd: &str, words: &[&str]) -> bool {
+        match words.first().copied().unwrap_or("") {
+            "summary" | "summarise" | "summarize" => self.summarize_viewer(),
+            "blame" => self.toggle_viewer_blame(),
+            "enc" | "encoding" => self.start_viewer_encoding_pick(),
+            "mermaid" | "diagram" => self.open_mermaid_in_browser(),
+            // 斜線までを照合する。`g` と `v` の字だけで照合すると `:version` も受けてしまうためである。
             _ if cmd.starts_with("g/") || cmd.starts_with("v/") => {
-                // `:g/re/d` deletes every line that matches, `:v/re/d` every
-                // line that does not — the two halves of a log triage, and
-                // one undo step either way.
-                if let Some(rest) = cmd.strip_prefix('g').or_else(|| cmd.strip_prefix('v')) {
-                    let keep_matching = cmd.starts_with('v');
-                    let Some(spec) = rest.strip_prefix('/') else { return };
-                    let Some((pat, action)) = spec.rsplit_once('/') else {
-                        self.message = Some(
-                            tr(self.lang, "usage: :g/pattern/d", "使い方: :g/パターン/d").into(),
-                        );
-                        return;
-                    };
-                    if action.trim() != "d" {
-                        self.message = Some(
-                            tr(self.lang, "the action must be d. :g/pattern/d deletes every matching line", "使えるのは d だけです。:g/パターン/d で一致した行を削除します").into(),
-                        );
-                        return;
-                    }
-                    self.viewer_global_delete(pat, keep_matching);
-                    return;
-                }
+                return self.viewer_global_command(cmd);
             }
-            "edit" | "e" => {
-                self.edit_viewer_file_externally();
-                return;
-            }
-            // Undo and redo by name, for the terminal that hands over no
-            // Ctrl combination at all — which is more of them than one would
-            // think, and the reason every Ctrl key here has a `:` twin.
-            "r" => {
-                self.start_search_replace();
-                return;
-            }
-            // `:combine` joins the next line onto this one with a space;
-            // `:combine!` without one, as vi's own `:join!` does. A count
-            // takes that many lines, a selection takes all of it. It is a
-            // command rather than `J`, which is the window's key for the
-            // shell below.
+            // ビューアの `:edit` は、ペインのカーソルの下のファイルではなく開いているファイルを編集する。
+            "edit" | "e" => self.edit_viewer_file_externally(),
+            "r" => self.start_search_replace(),
+            // `:combine` は次の行を空白を挟んで連結し、`:combine!` は空白を挟まない。回数を添えると、回数の行数を連結する。
             "combine" | "combine!" | "join" | "join!" => {
                 let space = !words[0].ends_with('!');
                 if let Some(n) = words.get(1).and_then(|w| w.parse::<usize>().ok()) {
@@ -468,65 +412,61 @@ impl App {
                     }
                 }
                 self.viewer_join(space);
-                return;
             }
-            "replace" | "rep" => {
-                self.start_replace_bar();
-                return;
-            }
-            // Which build is this? The panel has its own `:` line, so a
-            // command that only existed on the panes' one simply did nothing
-            // here — which is the worst answer to "am I running the fix".
-            "version" | "about" => {
-                self.show_version();
-                return;
-            }
-            // The editor's own grammar, switched from inside the editor.
-            //
-            // These lived only on the file pane's command line, which is the
-            // one place you are *not* when you want them: reaching for
-            // notepad keys happens while a file is open and behaving the way
-            // your hands do not expect. Typing `:notepad` here fell through
-            // to the substitute parser and came back complaining that 'n'
-            // cannot separate the parts of a replacement.
+            "replace" | "rep" => self.start_replace_bar(),
+            "version" | "about" => self.show_version(),
+            // 編集の方式を、ファイルを開いたまま切り替える。
             "notepad" | "plain" | "vimkey" | "editstyle" => {
                 self.edit_style_command(words.first().copied().unwrap_or(""), words.get(1).copied().unwrap_or(""));
-                return;
             }
-            "undo" | "u" => {
-                self.viewer_undo();
-                return;
-            }
-            "redo" => {
-                self.viewer_redo();
-                return;
-            }
-            // The block selection, for terminals that keep Ctrl+Q to
-            // themselves.
+            "undo" | "u" => self.viewer_undo(),
+            "redo" => self.viewer_redo(),
+            // 矩形の選択を始める。Ctrl+Q を渡さない端末のために置く。
             "block" => {
                 if let Popup::Viewer { visual, anchor, line, col, .. } = &mut self.popup {
                     *anchor = (*line, *col);
                     *visual = Some(ViewVisual::Block);
                 }
-                return;
             }
-            _ => {}
+            _ => return false,
         }
-        // The Markdown preview, by name — the key that used to do it (`p`)
-        // now pastes, and Ctrl+E is not a key every terminal will hand over.
+        true
+    }
+
+    /// `:g/re/d` は一致した行を、`:v/re/d` は一致しない行を、1回の取り消しの単位で削除する。
+    fn viewer_global_command(&mut self, cmd: &str) -> bool {
+        let Some(rest) = cmd.strip_prefix('g').or_else(|| cmd.strip_prefix('v')) else { return false };
+        let keep_matching = cmd.starts_with('v');
+        let Some(spec) = rest.strip_prefix('/') else { return true };
+        let Some((pat, action)) = spec.rsplit_once('/') else {
+            self.message = Some(
+                tr(self.lang, "usage: :g/pattern/d", "使い方: :g/パターン/d").into(),
+            );
+            return true;
+        };
+        if action.trim() != "d" {
+            self.message = Some(
+                tr(self.lang, "the action must be d. :g/pattern/d deletes every matching line", "使えるのは d だけです。:g/パターン/d で一致した行を削除します").into(),
+            );
+            return true;
+        }
+        self.viewer_global_delete(pat, keep_matching);
+        true
+    }
+
+    /// プレビュー・アウトライン・ルーラー・空白の表示を切り替える。表示だけを変えるため、取り消しの単位にしない。
+    fn viewer_toggle_command(&mut self, cmd: &str) -> bool {
         if matches!(cmd, "preview" | "source" | "md" | "render") {
             self.toggle_markdown_preview();
-            return;
+            return true;
         }
-        // `outline` flips the shape column. Like `ws` it only changes what is
-        // drawn, so it is not an undo step.
         if cmd == "outline" {
             if let Popup::Viewer { shape, .. } = &mut self.popup {
                 let Some(sh) = shape.as_deref_mut() else {
                     self.message = Some(tr(self.lang,
                         "no outline rules for this kind of file",
                         "この種類のファイルにはアウトラインの規則がありません").into());
-                    return;
+                    return true;
                 };
                 sh.shown = !sh.shown;
                 let on = sh.shown;
@@ -536,11 +476,8 @@ impl App {
                     tr(self.lang, "outline hidden", "アウトラインを非表示").into()
                 });
             }
-            return;
+            return true;
         }
-        // `ws` flips the invisible-character marks. It reads the buffer
-        // rather than changing it, so it is not an undo step.
-        // `ruler` flips the column scale and the crosshair.
         if matches!(cmd, "ruler" | "cross") {
             self.show_ruler = !self.show_ruler;
             self.message = Some(if self.show_ruler {
@@ -548,7 +485,7 @@ impl App {
             } else {
                 tr(self.lang, "ruler and crosshair off", "ルーラーと十字を非表示").into()
             });
-            return;
+            return true;
         }
         if cmd == "ws" {
             self.show_ws = !self.show_ws;
@@ -558,35 +495,39 @@ impl App {
             } else {
                 tr(self.lang, "hiding whitespace marks", "空白の表示をやめました").into()
             });
-            return;
+            return true;
         }
-        if let Some(want) = eol {
-            let changed = if let Popup::Viewer { view, dirty, .. } = &mut self.popup {
-                let was = view.eol;
-                view.eol = want;
-                *dirty = *dirty || was != want;
-                was != want
-            } else {
-                false
-            };
-            self.message = Some(match (changed, self.lang == Lang::Ja) {
-                (true, true) => format!("改行コード → {}（Ctrl+S で書き込みます）", want.label()),
-                (true, false) => format!("line endings → {} (Ctrl+S to write)", want.label()),
-                (false, true) => format!("すでに {} です", want.label()),
-                (false, false) => format!("already {}", want.label()),
-            });
-            return;
-        }
-        // Everything the viewer knows has been tried, so what is left is a
-        // replacement — if it looks like one. A replacement is `s` and then a
-        // delimiter, or the bare `/old/new/` the prompt offers, and in both
-        // cases the delimiter is punctuation.
-        //
-        // Without this test every unknown command was handed to the
-        // substitute parser, which read the second letter as the delimiter and
-        // answered accordingly: `:notepad` came back with "'n' cannot separate
-        // the parts". An unknown command should say it does not know the
-        // command.
+        false
+    }
+
+    /// `lf`・`crlf`・`cr` で改行コードを変える。ビューアの行は改行を持たないため、置換では変えられない。
+    fn viewer_eol_command(&mut self, cmd: &str) -> bool {
+        let want = match cmd {
+            "lf" => cian_core::viewer::Eol::Lf,
+            "crlf" => cian_core::viewer::Eol::Crlf,
+            "cr" => cian_core::viewer::Eol::Cr,
+            _ => return false,
+        };
+        let changed = if let Popup::Viewer { view, dirty, .. } = &mut self.popup {
+            let was = view.eol;
+            view.eol = want;
+            *dirty = *dirty || was != want;
+            was != want
+        } else {
+            false
+        };
+        self.message = Some(match (changed, self.lang == Lang::Ja) {
+            (true, true) => format!("改行コード → {}（Ctrl+S で書き込みます）", want.label()),
+            (true, false) => format!("line endings → {} (Ctrl+S to write)", want.label()),
+            (false, true) => format!("すでに {} です", want.label()),
+            (false, false) => format!("already {}", want.label()),
+        });
+        true
+    }
+
+    /// `s/old/new/flags` で置換する。`c` を付けた場合は、一致を1件ずつ確かめる。
+    /// 区切りが記号でない語は置換として読まず、使えないコマンドとして通知する。
+    fn substitute_in_viewer(&mut self, cmd: &str) {
         let body = cmd.strip_prefix('s').unwrap_or(cmd);
         let is_substitute = body
             .chars()
@@ -607,7 +548,7 @@ impl App {
                 return;
             }
         };
-        // A visual selection is the range; otherwise the whole file.
+        // 選択がある場合は選択した行を、無い場合はファイル全体を置換する。
         let range = if let Popup::Viewer { visual: Some(_), anchor, line, .. } = &self.popup {
             let (a, b) = (anchor.0.min(*line), anchor.0.max(*line));
             Some((a, b))
@@ -621,7 +562,7 @@ impl App {
             return;
         }
         if sub.confirm {
-            // Land on the first hit and hand the keyboard to the walk.
+            // 最初の一致へ移り、キーを1件ずつの確認へ渡す。
             let first = hits[0].line;
             if let Popup::Viewer { sub_walk, line, col, visual, .. } = &mut self.popup {
                 *visual = None;

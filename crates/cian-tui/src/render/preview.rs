@@ -94,7 +94,7 @@ pub(super) fn draw_image(f: &mut Frame, area: Rect, app: &mut App) {
 /// where the terminal can, listings for folders and archives.
 pub(super) fn draw_preview_panel(f: &mut Frame, area: Rect, app: &mut App) {
     let lang = app.lang;
-    // Resolve what to show; a reason-not-to is shown as a note.
+    // 表示するものを決める。表示しない理由がある場合は、理由を文で表示する。
     let target = crate::preview::preview_target(app);
     let (title_name, note) = match &target {
         Ok(p) => {
@@ -103,8 +103,47 @@ pub(super) fn draw_preview_panel(f: &mut Frame, area: Rect, app: &mut App) {
         }
         Err(e) => (String::new(), Some(e.clone())),
     };
+    let inner = area.inner(Margin { vertical: 1, horizontal: 1 });
+    // 描く前にパネルを消す。消さないと、前の長いファイルの末尾が新しい短いファイルの下に残るためである。
+    f.render_widget(Clear, area);
+    f.render_widget(
+        Block::default().style(Style::default().bg(surface())),
+        area,
+    );
+    f.render_widget(preview_block(lang, &title_name), area);
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
+    // 2行より低い場合は、1行の切れ端を描かずに理由を表示する。
+    if inner.height < 2 {
+        f.render_widget(
+            Paragraph::new(tr(lang, "(drag the border down for a preview)", "（境界線を下げるとプレビューが出ます）"))
+                .style(Style::default().fg(theme().dim)),
+            inner,
+        );
+        return;
+    }
+    if let Some(msg) = note {
+        // 理由は複数行になることがあるため、折り返して表示する。
+        f.render_widget(
+            Paragraph::new(msg)
+                .wrap(Wrap { trim: false })
+                .style(Style::default().fg(theme().dim)),
+            inner,
+        );
+        return;
+    }
+    if matches!(app.preview.as_ref().map(|p| &p.body), Some(crate::preview::PreviewBody::Image)) {
+        draw_preview_image(f, inner, app);
+        return;
+    }
+    let Some(state) = app.preview.as_ref() else { return };
+    draw_preview_body(f, inner, &state.body, lang);
+}
 
-    let block = Block::default()
+/// プレビューのパネルの枠を作る。下の見出しは、枠線の色ではなく読める色で描く。
+fn preview_block(lang: Lang, title_name: &str) -> Block<'static> {
+    Block::default()
         .borders(Borders::ALL)
         .border_type(border_type())
         .border_style(Style::default().fg(theme().border))
@@ -115,11 +154,9 @@ pub(super) fn draw_preview_panel(f: &mut Frame, area: Rect, app: &mut App) {
                     .fg(text_tone(theme().accent, surface()))
                     .add_modifier(Modifier::BOLD),
             ),
-            Span::styled(truncate_middle(&title_name, 48), Style::default().fg(dim_text(surface()))),
+            Span::styled(truncate_middle(title_name, 48), Style::default().fg(dim_text(surface()))),
             Span::raw(" "),
         ]))
-        // Explicitly styled: an unstyled title takes the *border's* colour,
-        // and a border colour is chosen to be quiet.
         .title_bottom(Span::styled(
             tr(
                 lang,
@@ -127,142 +164,101 @@ pub(super) fn draw_preview_panel(f: &mut Frame, area: Rect, app: &mut App) {
                 " :preview で解除   シェルは Shift+J ",
             ),
             Style::default().fg(dim_text(surface())),
-        ));
-    let inner = area.inner(Margin { vertical: 1, horizontal: 1 });
-    // Wipe the panel before drawing into it. A `Paragraph` writes only the
-    // characters it has, and a `Block`'s style recolours cells without
-    // replacing them — so the tail of a longer previous file stayed on screen
-    // underneath the shorter new one, and the two read as one garbled
-    // document. The preview changes contents on every cursor move, which is
-    // the worst case for leaving anything behind.
-    f.render_widget(Clear, area);
-    f.render_widget(
-        Block::default().style(Style::default().bg(surface())),
-        area,
-    );
-    f.render_widget(block, area);
-    if inner.width == 0 || inner.height == 0 {
-        return;
-    }
-    // Two rows is the floor for anything readable. Below it, say why rather
-    // than drawing a one-line sliver that looks like a failure.
-    if inner.height < 2 {
-        f.render_widget(
-            Paragraph::new(tr(lang, "(drag the border down for a preview)", "（境界線を下げるとプレビューが出ます）"))
-                .style(Style::default().fg(theme().dim)),
-            inner,
-        );
-        return;
-    }
+        ))
+}
 
-    if let Some(msg) = note {
-        // A note can be several lines (the cloud explanation is), so it wraps
-        // rather than being clipped to the first row.
-        f.render_widget(
-            Paragraph::new(msg)
-                .wrap(Wrap { trim: false })
-                .style(Style::default().fg(theme().dim)),
-            inner,
-        );
-        return;
-    }
-
-    // Image: pixels when the terminal can, half-blocks otherwise. Cached like
-    // the F3 popup, but in preview-owned state.
-    if matches!(app.preview.as_ref().map(|p| &p.body), Some(crate::preview::PreviewBody::Image)) {
-        let path = app.preview.as_ref().map(|p| p.path.clone()).unwrap_or_default();
-        // Decoding happens on another thread: several megabytes of PNG has to
-        // be unpacked whole before anything can be scaled, and doing that here
-        // takes the time out of the interface — the cursor stopped dead on
-        // every large picture. `decoded` is what has arrived, if it has.
-        let decoded = app.take_decoded(&path);
-        let waiting = app.preview_decode.is_some();
-        if app.gfx_picker.is_some() && !app.gfx_failed {
-            if app.preview_gfx.as_ref().map(|(p, _)| p != &path).unwrap_or(true) {
-                app.preview_gfx = None;
-                if let (Some(img), Some(picker)) = (decoded.clone(), app.gfx_picker.as_ref()) {
-                    app.preview_gfx = Some((path.clone(), picker.new_resize_protocol(img)));
-                }
-            }
-            if let Some((_, proto)) = app.preview_gfx.as_mut() {
-                f.render_stateful_widget(ratatui_image::StatefulImage::default(), inner, proto);
-                // If the terminal's own image protocol did not produce
-                // anything, fall through to the half-block renderer rather
-                // than leaving an empty box: an unreadable picture is still
-                // better than none, and the failure is silent otherwise.
-                match proto.last_encoding_result() {
-                    Some(Err(_)) => {
-                        app.gfx_failed = true;
-                        app.preview_gfx = None;
-                        app.full_clear = true;
-                    }
-                    _ => return,
-                }
+/// 画像をプレビューする。端末の画像の機能が使えれば画素で、使えなければ半角ブロックで描く。
+/// 画像の展開は別のスレッドで行う。大きな画像でカーソルの移動を止めないためである。
+fn draw_preview_image(f: &mut Frame, inner: Rect, app: &mut App) {
+    let lang = app.lang;
+    let path = app.preview.as_ref().map(|p| p.path.clone()).unwrap_or_default();
+    let decoded = app.take_decoded(&path);
+    let waiting = app.preview_decode.is_some();
+    if app.gfx_picker.is_some() && !app.gfx_failed {
+        if app.preview_gfx.as_ref().map(|(p, _)| p != &path).unwrap_or(true) {
+            app.preview_gfx = None;
+            if let (Some(img), Some(picker)) = (decoded.clone(), app.gfx_picker.as_ref()) {
+                app.preview_gfx = Some((path.clone(), picker.new_resize_protocol(img)));
             }
         }
-        let mut drew = false;
-        // The half-block renderer scales from the image the decoder thread
-        // handed over, rather than decoding it again for every box size.
-        if let Some(img) = decoded {
-            if let Some(state) = app.preview.as_mut() {
-                state.decoded = Some(img);
+        if let Some((_, proto)) = app.preview_gfx.as_mut() {
+            f.render_stateful_widget(ratatui_image::StatefulImage::default(), inner, proto);
+            // 端末の画像の機能が失敗した場合は、空の枠を残さず半角ブロックで描く。
+            match proto.last_encoding_result() {
+                Some(Err(_)) => {
+                    app.gfx_failed = true;
+                    app.preview_gfx = None;
+                    app.full_clear = true;
+                }
+                _ => return,
             }
         }
+    }
+    let mut drew = false;
+    // 半角ブロックは、展開のスレッドから受け取った画像を縮小して描く。
+    if let Some(img) = decoded {
         if let Some(state) = app.preview.as_mut() {
-            if state.thumb.as_ref().map(|(c, r, _)| (*c, *r)) != Some((inner.width, inner.height)) {
-                state.thumb = state
-                    .decoded
-                    .as_ref()
-                    .and_then(|i| {
-                        cian_core::image::thumbnail_of(i, inner.width, inner.height).ok()
-                    })
-                    .map(|t| (inner.width, inner.height, t));
-            }
-            if state.thumb.is_none() && waiting {
-                f.render_widget(
-                    Paragraph::new(tr(lang, "reading the picture…", "画像を読み込み中…"))
-                        .style(Style::default().fg(muted_on(surface()))),
-                    inner,
-                );
-                return;
-            }
-            if let Some((_, _, t)) = &state.thumb {
-                drew = true;
-                let mut rows: Vec<Line> = Vec::new();
-                for ry in 0..t.rows as usize {
-                    let mut spans = Vec::with_capacity(t.cols as usize);
-                    for cx in 0..t.cols as usize {
-                        let (top, bot) = t.cells[ry * t.cols as usize + cx];
-                        spans.push(Span::styled(
-                            "▀",
-                            Style::default()
-                                .fg(Color::Rgb(top.0, top.1, top.2))
-                                .bg(Color::Rgb(bot.0, bot.1, bot.2)),
-                        ));
-                    }
-                    rows.push(Line::from(spans));
-                }
-                let left = inner.x + (inner.width.saturating_sub(t.cols)) / 2;
-                let pic = Rect::new(left, inner.y, t.cols.min(inner.width), (t.rows).min(inner.height));
-                f.render_widget(Paragraph::new(rows), pic);
-            }
+            state.decoded = Some(img);
         }
-        // Never leave the panel blank: an empty box reads as "the feature is
-        // broken", when the honest answer is that this image could not be
-        // decoded (or the panel has no room for it).
-        if !drew {
+    }
+    if let Some(state) = app.preview.as_mut() {
+        if state.thumb.as_ref().map(|(c, r, _)| (*c, *r)) != Some((inner.width, inner.height)) {
+            state.thumb = state
+                .decoded
+                .as_ref()
+                .and_then(|i| {
+                    cian_core::image::thumbnail_of(i, inner.width, inner.height).ok()
+                })
+                .map(|t| (inner.width, inner.height, t));
+        }
+        if state.thumb.is_none() && waiting {
             f.render_widget(
-                Paragraph::new(tr(lang, "(cannot render this image here)", "（この画像はここに描画できません）"))
-                    .style(Style::default().fg(theme().dim)),
+                Paragraph::new(tr(lang, "reading the picture…", "画像を読み込み中…"))
+                    .style(Style::default().fg(muted_on(surface()))),
                 inner,
             );
+            return;
         }
-        return;
+        if let Some((_, _, t)) = &state.thumb {
+            drew = true;
+            draw_half_blocks(f, inner, t);
+        }
     }
+    // 描けなかった場合も、パネルを空にせず理由を表示する。
+    if !drew {
+        f.render_widget(
+            Paragraph::new(tr(lang, "(cannot render this image here)", "（この画像はここに描画できません）"))
+                .style(Style::default().fg(theme().dim)),
+            inner,
+        );
+    }
+}
 
-    let Some(state) = app.preview.as_ref() else { return };
+/// 縮小した画像を、上下2画素を1字にした半角ブロックで、枠の中央に描く。
+fn draw_half_blocks(f: &mut Frame, inner: Rect, t: &cian_core::image::Thumb) {
+    let mut rows: Vec<Line> = Vec::new();
+    for ry in 0..t.rows as usize {
+        let mut spans = Vec::with_capacity(t.cols as usize);
+        for cx in 0..t.cols as usize {
+            let (top, bot) = t.cells[ry * t.cols as usize + cx];
+            spans.push(Span::styled(
+                "▀",
+                Style::default()
+                    .fg(Color::Rgb(top.0, top.1, top.2))
+                    .bg(Color::Rgb(bot.0, bot.1, bot.2)),
+            ));
+        }
+        rows.push(Line::from(spans));
+    }
+    let left = inner.x + (inner.width.saturating_sub(t.cols)) / 2;
+    let pic = Rect::new(left, inner.y, t.cols.min(inner.width), (t.rows).min(inner.height));
+    f.render_widget(Paragraph::new(rows), pic);
+}
+
+/// 文字・一覧・説明のプレビューを描く。文字は構文の色を付け、枠の幅で切る。
+fn draw_preview_body(f: &mut Frame, inner: Rect, body: &crate::preview::PreviewBody, lang: Lang) {
     let body_fg = readable_on(theme().base_bg.unwrap_or(Color::Black));
-    match &state.body {
+    match body {
         crate::preview::PreviewBody::Text { lines, hl } => {
             let mut shown: Vec<Line> = Vec::with_capacity(inner.height as usize);
             for (i, l) in lines.iter().take(inner.height as usize).enumerate() {

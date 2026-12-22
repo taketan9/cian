@@ -33,106 +33,16 @@ impl App {
 
     fn handle_mouse_inner(&mut self, ev: MouseEvent) {
         let (col, row) = (ev.column, ev.row);
-
-        // A drag in progress owns the mouse until the button comes back up,
-        // even if the pointer strays outside the border's grab zone.
-        if let Some(d) = self.drag {
-            match ev.kind {
-                MouseEventKind::Drag(MouseButton::Left) => {
-                    self.set_divider_ratio(d, d.ratio_at(col, row));
-                    return;
-                }
-                MouseEventKind::Up(MouseButton::Left) => {
-                    self.drag = None;
-                    return;
-                }
-                _ => {}
-            }
+        if self.held_drag_mouse(ev) {
+            return;
         }
-
-        // A scrollbar being dragged keeps the pointer until it is let go —
-        // the hand wanders off the one-column track constantly, and a bar
-        // that only worked while exactly on it would be a bar that does not
-        // work.
-        if let Some(what) = self.scroll_drag {
-            match ev.kind {
-                MouseEventKind::Drag(MouseButton::Left) => {
-                    self.scroll_to_fraction(what, col, row);
-                    return;
-                }
-                MouseEventKind::Up(MouseButton::Left) => {
-                    self.scroll_drag = None;
-                    return;
-                }
-                _ => {}
-            }
+        // 境界線の上のクリックは、横に何が描いてあっても大きさの変更として扱う。
+        let on_divider = self.dividers.iter().any(|d| hit_rect(d.zone, col, row));
+        if self.docked_panel_focus_click(ev, on_divider) {
+            return;
         }
-        if matches!(ev.kind, MouseEventKind::Down(MouseButton::Left)) {
-            if let Some(t) = self.scroll_tracks.iter().copied().find(|t| hit_rect(t.rect, col, row)) {
-                self.scroll_drag = Some(t.what);
-                self.scroll_to_fraction(t.what, col, row);
-                return;
-            }
-        }
-        // A border is a border whatever is drawn beside it: a click on one is
-        // a resize, not a click on a pane or on the panel.
-        let on_divider = self.dividers.iter().any(|d| {
-            let r = d.zone;
-            hit_rect(r, col, row)
-        });
-        // A docked panel only owns the mouse inside its own frame. A click on
-        // the listing beside it, or on the shell below, moves the focus there
-        // — the panel is one surface among the window's, not a dialog over
-        // them.
-        if !on_divider && matches!(self.popup, Popup::Viewer { .. }) && self.viewer_dock.is_some() {
-            let inside = self.pointer_over_panel(col, row);
-            // The panes, for working out which one a click outside the panel
-            // landed on. The panel's own frame is `pointer_over_panel`.
-            let hit = |r: Rect| hit_rect(r, col, row);
-            if matches!(ev.kind, MouseEventKind::Down(_)) {
-                let to = if inside {
-                    // Clicking the panel focuses it, the same way clicking a
-                    // listing focuses that pane. Without this the click was
-                    // swallowed by the panel's own handling, which only runs
-                    // for the focused pane — so the panel could be clicked
-                    // *away from* but never *to*.
-                    self.viewer_dock
-                } else if hit(self.layout_rects.left) {
-                    Some(FocusedPane::Left)
-                } else if hit(self.layout_rects.right) {
-                    Some(FocusedPane::Right)
-                } else if hit(self.layout_rects.shell) {
-                    Some(FocusedPane::Shell)
-                } else {
-                    None
-                };
-                if let Some(to) = to {
-                    if to != self.focused {
-                        self.focus(to);
-                        // A click on the panel goes on to do what it came for
-                        // — place the caret, hit a tab, hit the ✕ — now that
-                        // the panel is the focused surface.
-                        if !inside {
-                            return;
-                        }
-                    }
-                }
-            }
-        }
-        // In the viewer: a click places the cursor on that line, a drag selects
-        // whole lines (line-wise visual), the wheel scrolls, and right-click
-        // copies. Handled before the blanket popup guard below.
-        // …and it only handles the mouse *inside its own frame* when it is
-        // docked: outside it, the click belongs to the window — a border to
-        // drag, a pane to focus.
         let inside_panel = self.pointer_over_panel(col, row);
-        // The seam between two panes runs along the panel's own border, so a
-        // click there is a resize even though it is "inside" the frame.
-        // The wheel belongs to whatever the pointer is over, never to whatever
-        // has the focus: scrolling to read something is not the same as
-        // choosing where to type. Without this the panel took every wheel
-        // event in the window, so a flick over the listing beside it moved
-        // the *file's* cursor.
+        // ホイールはフォーカスではなく、ポインタの下にあるものを動かす。
         let wheel = matches!(
             ev.kind,
             MouseEventKind::ScrollUp
@@ -145,400 +55,19 @@ impl App {
             && (self.viewer_dock.is_none()
                 || (inside_panel && !on_divider && self.viewer_dock == Some(self.focused)))
         {
-            // The tab strip lives in the top border. A title starts one column
-            // inside the frame and opens with " ◂ ▸ ", which puts the arrows
-            // at the third and fifth columns of the box.
-            let frame = self.viewer_frame;
-            // The ✕ in the corner. Since Esc no longer closes the file, this
-            // is the way out that does not have to be known about.
-            let x_rect = self.viewer_close_rect;
-            if matches!(ev.kind, MouseEventKind::Down(MouseButton::Left))
-                && x_rect.width > 0
-                && row == x_rect.y
-                && col >= x_rect.x
-                && col < x_rect.x + x_rect.width
-            {
-                if matches!(self.popup, Popup::Viewer { dirty: true, .. }) {
-                    self.message = Some(
-                        tr(
-                            self.lang,
-                            "unsaved changes. :w to save, :q! to discard",
-                            "未保存の変更があります。:w で保存、:q! で破棄",
-                        )
-                        .into(),
-                    );
-                } else {
-                    self.close_viewer_file();
-                }
-                return;
-            }
-            if self.viewer_tab_count() > 1
-                && matches!(ev.kind, MouseEventKind::Down(MouseButton::Left))
-                && row == frame.y
-            {
-                if col == frame.x + 2 {
-                    self.viewer_switch_tab(false);
-                    return;
-                }
-                if col == frame.x + 4 {
-                    self.viewer_switch_tab(true);
-                    return;
-                }
-                // …or the name of the file itself, which is what a tab strip
-                // is for.
-                if let Some((_, i)) = self
-                    .viewer_tab_rects
-                    .iter()
-                    .copied()
-                    .find(|(r, _)| col >= r.x && col < r.x + r.width)
-                {
-                    self.viewer_goto_tab(i);
-                    return;
-                }
-            }
-            // A click in the half that is not in focus crosses to it, rather
-            // than moving a cursor in a file the keyboard is not pointed at.
-            if self.viewer_split.is_some()
-                && matches!(ev.kind, MouseEventKind::Down(MouseButton::Left))
-            {
-                let theirs = self.viewer_half_rects[1];
-                if hit_rect(theirs, col, row)
-                {
-                    self.swap_viewer_split();
-                    self.full_clear = true;
-                    return;
-                }
-            }
-            // A click in the outline column jumps to that entry — the reason
-            // the column is worth its width.
-            let ol = self.outline_rect;
-            if ol.width > 0
-                && matches!(ev.kind, MouseEventKind::Down(MouseButton::Left))
-                && hit_rect(ol, col, row)
-            {
-                if let Popup::Viewer { shape, line, col: c, goal, visual, md_map, view, .. } = &mut self.popup {
-                    let items = shape.as_deref().map(|s| s.items.as_slice()).unwrap_or(&[]);
-                    let here = crate::render::src_line(md_map, *line);
-                    let top = crate::render::outline_top(items, here, ol.height as usize);
-                    let idx = top + (row - ol.y) as usize;
-                    if let Some(item) = items.get(idx).cloned() {
-                        *line = crate::render::disp_line(md_map, &view.lines, item.line);
-                        *c = 0;
-                        *goal = 0;
-                        *visual = None;
-                    }
-                }
-                return;
-            }
-            let body = self.viewer_rect;
-            let body_h = (body.height as usize).max(1);
-            // The clicked column, offset past the line-number gutter, so a click
-            // lands on the character under the pointer (not just its line).
-            let text_x = body.x + self.viewer_gutter;
-            let ecol = col;
-            // Closed folds mean screen rows and line numbers are not the same
-            // thing: the rows drawn from `scroll` down, resolved once, so a
-            // click over folded text lands on what is under the pointer.
-            let rows: Vec<usize> = if let Popup::Viewer { view, scroll, shape, preview, .. } = &self.popup {
-                let hid = shape
-                    .as_deref()
-                    .filter(|_| !*preview)
-                    .map(|sh| sh.hidden(view.lines.len()))
-                    .unwrap_or_default();
-                (*scroll..view.lines.len())
-                    .filter(|i| hid.is_empty() || !hid[*i])
-                    .take(body_h)
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            let line_at = |row: u16, scroll: usize, n: usize| -> usize {
-                let rel = row.saturating_sub(body.y) as usize;
-                match rows.get(rel) {
-                    Some(l) => *l,
-                    None => rows.last().copied().unwrap_or((scroll + rel).min(n.saturating_sub(1))),
-                }
-            };
-            // A click on the fold marker in the gutter opens or closes it,
-            // rather than moving the cursor there — the marker is drawn to be
-            // clicked, and a cursor move is what the text itself is for.
-            // The gutter is [line number][fold marker][git change bar], so the
-            // marker is two columns left of where the text starts.
-            if matches!(ev.kind, MouseEventKind::Down(MouseButton::Left))
-                && self.viewer_gutter > 1
-                && col + 2 == text_x
-                && row >= body.y
-                && ((row - body.y) as usize) < rows.len()
-            {
-                let l = line_at(row, 0, 0);
-                self.toggle_viewer_fold(Some(l));
-                return;
-            }
-            // A clicked column is not a character index: a tab is one buffer
-            // character but several drawn columns, and a Japanese character is
-            // one buffer character but two. Both have to be walked back
-            // through the same widths the renderer used — counting every
-            // character as one column put the cursor a character further left
-            // for every wide one before it, which is most of a line of
-            // Japanese.
-            let hscroll = match &self.popup {
-                Popup::Viewer { hscroll, .. } => *hscroll,
-                _ => 0,
-            };
-            let col_at = |view: &cian_core::viewer::View, l: usize| -> usize {
-                // The clicked cell is relative to the body; the line may have
-                // been scrolled sideways underneath it.
-                let rel = ecol.saturating_sub(text_x) as usize + hscroll;
-                let Some(text) = view.lines.get(l) else { return 0 };
-                let mut drawn = 0usize;
-                for (j, ch) in text.chars().enumerate() {
-                    let w = cian_core::textops::char_cols(ch, drawn);
-                    if rel < drawn + w {
-                        return j;
-                    }
-                    drawn += w;
-                }
-                vlen(view, l)
-            };
-            match ev.kind {
-                MouseEventKind::Down(MouseButton::Left) => {
-                    if let Popup::Viewer { view, scroll, line, col, goal, visual, anchor, .. } =
-                        &mut self.popup
-                    {
-                        let l = line_at(row, *scroll, view.lines.len());
-                        let c = col_at(view, l);
-                        *line = l;
-                        *col = c;
-                        *goal = c;
-                        *anchor = (l, c);
-                        *visual = None; // a bare click just moves the cursor
-                    }
-                }
-                MouseEventKind::Drag(MouseButton::Left) => {
-                    // Holding Alt while dragging makes a block (rectangular)
-                    // selection; otherwise it is character-wise.
-                    let mode = if ev.modifiers.contains(KeyModifiers::ALT) {
-                        ViewVisual::Block
-                    } else {
-                        ViewVisual::Char
-                    };
-                    if let Popup::Viewer { view, scroll, line, col, goal, visual, .. } = &mut self.popup {
-                        let l = line_at(row, *scroll, view.lines.len());
-                        let c = col_at(view, l);
-                        *line = l;
-                        *col = c;
-                        *goal = c;
-                        *visual = Some(mode);
-                    }
-                }
-                // The wheel moves the *view*, and takes the cursor only when
-                // it would otherwise be left off screen — which is what a
-                // wheel does everywhere else. It used to move the cursor and
-                // let the view follow, so a flick past the end of the file
-                // moved the insertion point without being asked to.
-                MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
-                    if let Popup::Viewer { view, scroll, line, col, goal, .. } = &mut self.popup {
-                        let n = view.lines.len();
-                        let max_scroll = n.saturating_sub(body_h);
-                        *scroll = if matches!(ev.kind, MouseEventKind::ScrollDown) {
-                            (*scroll + 3).min(max_scroll)
-                        } else {
-                            scroll.saturating_sub(3)
-                        };
-                        *line = (*line).clamp(*scroll, (*scroll + body_h - 1).min(n.saturating_sub(1)));
-                        *col = (*goal).min(vlen(view, *line));
-                    }
-                }
-                // Sideways, for the terminals that report it — a shift-wheel
-                // or a trackpad's second axis. The same three columns, and
-                // the cursor comes along only if the view would leave it
-                // behind.
-                MouseEventKind::ScrollLeft | MouseEventKind::ScrollRight => {
-                    let body_w = (self.viewer_rect.width as usize)
-                        .saturating_sub(self.viewer_gutter as usize)
-                        .max(1);
-                    if let Popup::Viewer { view, hscroll, scroll, line, col, goal, .. } =
-                        &mut self.popup
-                    {
-                        // Bounded by the widest line *in view*, which is what
-                        // the bar along the bottom describes. Bounding it by
-                        // the cursor's own line would make the wheel dead
-                        // whenever the cursor happened to be on a short one.
-                        let widest = view
-                            .lines
-                            .iter()
-                            .skip(*scroll)
-                            .take(body_h)
-                            .map(|l| cian_core::textops::col_span(l, usize::MAX).1)
-                            .max()
-                            .unwrap_or(0);
-                        *hscroll = if matches!(ev.kind, MouseEventKind::ScrollRight) {
-                            (*hscroll + 3).min(widest.saturating_sub(body_w))
-                        } else {
-                            hscroll.saturating_sub(3)
-                        };
-                        // Back to a character index, so the cursor lands on
-                        // the character at that column rather than near it.
-                        if let Some(l) = view.lines.get(*line) {
-                            let (at, _) = cian_core::textops::col_span(l, *col);
-                            if at < *hscroll || at >= *hscroll + body_w {
-                                let want = *hscroll;
-                                let mut c = 0usize;
-                                let mut drawn = 0usize;
-                                for (j, ch) in l.chars().enumerate() {
-                                    if drawn >= want {
-                                        c = j;
-                                        break;
-                                    }
-                                    drawn += cian_core::textops::char_cols(ch, drawn);
-                                    c = j;
-                                }
-                                *col = c;
-                                *goal = c;
-                            }
-                        }
-                    }
-                }
-                // Right-click opens the menu — the same gesture as in the
-                // file panes. Copying moved into it, where it can be seen.
-                MouseEventKind::Down(MouseButton::Right) => self.open_viewer_menu(col, row),
-                _ => {}
+            if !self.viewer_chrome_click(ev) {
+                self.viewer_body_mouse(ev);
             }
             return;
         }
-
-        // In the AI chat, drag selects transcript lines and copies on release;
-        // the wheel scrolls; right-click copies. Same feel as the viewer.
-        if matches!(self.popup, Popup::AiChat { .. }) {
-            // Off the chat altogether: closed, like any other popup. The
-            // conversation is kept — closing a chat archives it — so this
-            // loses nothing but the window.
-            if self.click_dismissed_popup(ev) {
-                return;
-            }
-            let body = self.ai_rect;
-            let n = self.ai_lines.len();
-            let scroll = self.ai_scroll;
-            let line_at = |row: u16| -> usize {
-                let rel = row.saturating_sub(body.y) as usize;
-                (scroll + rel).min(n.saturating_sub(1))
-            };
-            let in_body = hit_rect(body, col, row);
-            match ev.kind {
-                MouseEventKind::Down(MouseButton::Left) if in_body && n > 0 => {
-                    let l = line_at(row);
-                    if let Popup::AiChat { sel, .. } = &mut self.popup {
-                        *sel = Some((l, l));
-                    }
-                }
-                MouseEventKind::Drag(MouseButton::Left) if n > 0 => {
-                    let l = line_at(row);
-                    if let Popup::AiChat { sel: Some(s), .. } = &mut self.popup {
-                        s.1 = l;
-                    }
-                }
-                MouseEventKind::Up(MouseButton::Left) => {
-                    // A drag that actually spanned lines copies; a bare click clears.
-                    let dragged = matches!(self.popup, Popup::AiChat { sel: Some((a, b)), .. } if a != b);
-                    if dragged {
-                        self.copy_ai_text();
-                    } else if let Popup::AiChat { sel, .. } = &mut self.popup {
-                        *sel = None;
-                    }
-                }
-                MouseEventKind::ScrollDown => {
-                    if let Popup::AiChat { scroll, .. } = &mut self.popup {
-                        *scroll = scroll.saturating_add(3);
-                    }
-                }
-                MouseEventKind::ScrollUp => {
-                    if let Popup::AiChat { scroll, .. } = &mut self.popup {
-                        *scroll = scroll.saturating_sub(3);
-                    }
-                }
-                MouseEventKind::Down(MouseButton::Right) => self.copy_ai_text(),
-                _ => {}
-            }
+        if self.list_popup_mouse(ev) {
             return;
         }
-
-        // The review lists all feel the same under the mouse: a click
-        // toggles the row's checkbox and moves the cursor to it, the wheel
-        // scrolls, and a click off the list closes it without carrying
-        // anything out. Approval stays on Enter and the button.
-        if matches!(self.popup, Popup::DupeReview { .. }) {
-            if self.click_dismissed_popup(ev) {
-                return;
-            }
-            let body = self.dupe_rect;
-            if let Popup::DupeReview { items, cursor, scroll } = &mut self.popup {
-                review_list_mouse(items, cursor, scroll, body, ev);
-            }
-            return;
-        }
-        if matches!(self.popup, Popup::RenameReview { .. }) {
-            if self.click_dismissed_popup(ev) {
-                return;
-            }
-            let body = self.rename_rect;
-            if let Popup::RenameReview { items, cursor, scroll, .. } = &mut self.popup {
-                review_list_mouse(items, cursor, scroll, body, ev);
-            }
-            return;
-        }
-
-        // The context menu is mouse-navigable: hovering a row highlights it,
-        // clicking it runs it. Handled before the blanket popup guard below.
-        if matches!(self.popup, Popup::ContextMenu { .. }) {
-            let m = self.menu_rect;
-            let top = m.y + 1; // first row inside the border
-            let in_cols = col >= m.x && col < m.x + m.width;
-            if let Popup::ContextMenu { items, cursor, .. } = &mut self.popup {
-                let n = items.len();
-                let idx = row.saturating_sub(top) as usize;
-                let on_row = in_cols && row >= top && idx < n;
-                match ev.kind {
-                    MouseEventKind::Moved | MouseEventKind::Drag(MouseButton::Left) => {
-                        if on_row {
-                            *cursor = idx;
-                        }
-                    }
-                    MouseEventKind::Down(MouseButton::Left) => {
-                        if on_row {
-                            let item = items[idx];
-                            let _ = self.run_menu_item(item);
-                        } else {
-                            // A click off the menu dismisses it entirely, as
-                            // menus do — including any parent levels.
-                            self.menu_stack.clear();
-                            self.popup = Popup::None;
-                        }
-                    }
-                    MouseEventKind::Down(MouseButton::Right) => {
-                        // Right-click inside a submenu backs out one level.
-                        self.menu_back();
-                    }
-                    _ => {}
-                }
-            }
-            return;
-        }
-
-        // Every other popup — confirm dialogs and list pickers — is driven
-        // through the hit zones the renderer registered, so it is fully
-        // clickable. The wheel scrolls whatever is on screen.
-        // A border drag belongs to the window, not to whatever is drawn in
-        // it. With the panel docked in a pane, dragging the seam between the
-        // panes — or the one above the shell — resizes them as ever.
+        // パネルとして置いたビューアの外では、マウスはポインタの下のペインと境界線のものである。
         let panel_docked = matches!(self.popup, Popup::Viewer { .. }) && self.viewer_dock.is_some();
         let border_gesture = panel_docked
             && (self.drag.is_some()
                 || (on_divider && matches!(ev.kind, MouseEventKind::Down(MouseButton::Left))));
-        // A docked panel is one surface among the window's, not a dialog over
-        // it: outside its own frame the mouse belongs to whatever is there.
-        // This guard was swallowing every event that reached it — so with the
-        // panel open and the focus on the listing beside it, the listing
-        // could be neither clicked nor scrolled.
         let outside_panel = panel_docked && !inside_panel;
         if !matches!(self.popup, Popup::None) && !border_gesture && !outside_panel {
             if self.click_dismissed_popup(ev) {
@@ -547,139 +76,512 @@ impl App {
             let _ = self.handle_popup_mouse(ev);
             return;
         }
+        self.pane_mouse(ev);
+    }
 
-        let in_rect = |r: Rect| hit_rect(r, col, row);
-
-        // Right-click focuses what was clicked, puts the cursor on the row
-        // under the pointer, and opens the context menu there.
-        if matches!(ev.kind, MouseEventKind::Down(MouseButton::Right)) {
-            let target = if in_rect(self.layout_rects.left) {
-                Some(FocusedPane::Left)
-            } else if in_rect(self.layout_rects.right) {
-                Some(FocusedPane::Right)
-            } else if in_rect(self.layout_rects.shell) {
-                Some(FocusedPane::Shell)
-            } else {
-                None
-            };
-            if let Some(t) = target {
-                if self.focused != t {
-                    self.focus(t);
+    /// 境界線とスクロールバーのドラッグを、ボタンを離すまで続ける。処理した場合に true を返す。
+    fn held_drag_mouse(&mut self, ev: MouseEvent) -> bool {
+        let (col, row) = (ev.column, ev.row);
+        if let Some(d) = self.drag {
+            match ev.kind {
+                MouseEventKind::Drag(MouseButton::Left) => {
+                    self.set_divider_ratio(d, d.ratio_at(col, row));
+                    return true;
                 }
-                match t {
-                    // Act on the split pane under the pointer, not whichever
-                    // happened to be active — otherwise a right-click on the
-                    // left half colours the right one.
-                    FocusedPane::Shell => self.select_shell_leaf_at(col, row),
-                    _ => self.cursor_to_row(t, row),
+                MouseEventKind::Up(MouseButton::Left) => {
+                    self.drag = None;
+                    return true;
                 }
-                self.open_context_menu(col, row);
+                _ => {}
             }
-            return;
         }
+        // スクロールバーは、ポインタが1桁の溝から外れてもドラッグを続ける。
+        if let Some(what) = self.scroll_drag {
+            match ev.kind {
+                MouseEventKind::Drag(MouseButton::Left) => {
+                    self.scroll_to_fraction(what, col, row);
+                    return true;
+                }
+                MouseEventKind::Up(MouseButton::Left) => {
+                    self.scroll_drag = None;
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        if matches!(ev.kind, MouseEventKind::Down(MouseButton::Left)) {
+            if let Some(t) = self.scroll_tracks.iter().copied().find(|t| hit_rect(t.rect, col, row)) {
+                self.scroll_drag = Some(t.what);
+                self.scroll_to_fraction(t.what, col, row);
+                return true;
+            }
+        }
+        false
+    }
 
-        // Copied out, so the closure below borrows nothing of `self` — the
-        // wheel needs to reach for the pane mutably right after asking which
-        // pane it is over.
-        let rects = self.layout_rects;
-        let pane_at = move |col: u16, row: u16| -> Option<FocusedPane> {
-            let hit = |r: Rect| hit_rect(r, col, row);
-            if hit(rects.left) {
-                Some(FocusedPane::Left)
-            } else if hit(rects.right) {
-                Some(FocusedPane::Right)
-            } else if hit(rects.shell) {
-                Some(FocusedPane::Shell)
+    /// ポインタの下にあるペインを返す。
+    fn pane_under(&self, col: u16, row: u16) -> Option<FocusedPane> {
+        let hit = |r: Rect| hit_rect(r, col, row);
+        if hit(self.layout_rects.left) {
+            Some(FocusedPane::Left)
+        } else if hit(self.layout_rects.right) {
+            Some(FocusedPane::Right)
+        } else if hit(self.layout_rects.shell) {
+            Some(FocusedPane::Shell)
+        } else {
+            None
+        }
+    }
+
+    /// パネルとして置いたビューアがある間、押下した場所へフォーカスを移す。
+    /// パネルの外を押下してフォーカスが移った場合に true を返し、クリックの処理を終える。
+    fn docked_panel_focus_click(&mut self, ev: MouseEvent, on_divider: bool) -> bool {
+        let (col, row) = (ev.column, ev.row);
+        if on_divider
+            || !matches!(self.popup, Popup::Viewer { .. })
+            || self.viewer_dock.is_none()
+            || !matches!(ev.kind, MouseEventKind::Down(_))
+        {
+            return false;
+        }
+        let inside = self.pointer_over_panel(col, row);
+        // パネルを押下した場合もフォーカスを移す。移さないと、パネルの処理がクリックを受け取らないためである。
+        let to = if inside { self.viewer_dock } else { self.pane_under(col, row) };
+        match to {
+            Some(to) if to != self.focused => {
+                self.focus(to);
+                // パネルの中のクリックは、フォーカスを移した後もカーソルの移動やボタンとして続ける。
+                !inside
+            }
+            _ => false,
+        }
+    }
+
+    /// ビューアの枠の ✕・ファイルの一覧・分割のもう片方・アウトラインの列のクリックを処理する。
+    fn viewer_chrome_click(&mut self, ev: MouseEvent) -> bool {
+        let (col, row) = (ev.column, ev.row);
+        if !matches!(ev.kind, MouseEventKind::Down(MouseButton::Left)) {
+            return false;
+        }
+        let frame = self.viewer_frame;
+        let x_rect = self.viewer_close_rect;
+        if x_rect.width > 0 && row == x_rect.y && col >= x_rect.x && col < x_rect.x + x_rect.width {
+            if matches!(self.popup, Popup::Viewer { dirty: true, .. }) {
+                self.message = Some(
+                    tr(
+                        self.lang,
+                        "unsaved changes. :w to save, :q! to discard",
+                        "未保存の変更があります。:w で保存、:q! で破棄",
+                    )
+                    .into(),
+                );
             } else {
-                None
+                self.close_viewer_file();
+            }
+            return true;
+        }
+        // 題の行は " ◂ ▸ " で始まるため、矢印は枠の3桁目と5桁目にある。
+        if self.viewer_tab_count() > 1 && row == frame.y {
+            if col == frame.x + 2 {
+                self.viewer_switch_tab(false);
+                return true;
+            }
+            if col == frame.x + 4 {
+                self.viewer_switch_tab(true);
+                return true;
+            }
+            if let Some((_, i)) = self
+                .viewer_tab_rects
+                .iter()
+                .copied()
+                .find(|(r, _)| col >= r.x && col < r.x + r.width)
+            {
+                self.viewer_goto_tab(i);
+                return true;
+            }
+        }
+        // フォーカスの無い側を押下した場合は、カーソルを動かさずに押下した側へ移る。
+        if self.viewer_split.is_some() && hit_rect(self.viewer_half_rects[1], col, row) {
+            self.swap_viewer_split();
+            self.full_clear = true;
+            return true;
+        }
+        let ol = self.outline_rect;
+        if ol.width > 0 && hit_rect(ol, col, row) {
+            if let Popup::Viewer { shape, line, col: c, goal, visual, md_map, view, .. } = &mut self.popup {
+                let items = shape.as_deref().map(|s| s.items.as_slice()).unwrap_or(&[]);
+                let here = crate::render::src_line(md_map, *line);
+                let top = crate::render::outline_top(items, here, ol.height as usize);
+                let idx = top + (row - ol.y) as usize;
+                if let Some(item) = items.get(idx).cloned() {
+                    *line = crate::render::disp_line(md_map, &view.lines, item.line);
+                    *c = 0;
+                    *goal = 0;
+                    *visual = None;
+                }
+            }
+            return true;
+        }
+        false
+    }
+
+    /// 画面に描いた行の番号を、上から順に返す。閉じた折りたたみの行は含めない。
+    fn viewer_rows_on_screen(&self, body_h: usize) -> Vec<usize> {
+        let Popup::Viewer { view, scroll, shape, preview, .. } = &self.popup else { return Vec::new() };
+        let hid = shape
+            .as_deref()
+            .filter(|_| !*preview)
+            .map(|sh| sh.hidden(view.lines.len()))
+            .unwrap_or_default();
+        (*scroll..view.lines.len())
+            .filter(|i| hid.is_empty() || !hid[*i])
+            .take(body_h)
+            .collect()
+    }
+
+    /// ビューアの本文で、クリックでカーソルを置き、ドラッグで選択し、ホイールで表示を動かす。
+    fn viewer_body_mouse(&mut self, ev: MouseEvent) {
+        let (col, row) = (ev.column, ev.row);
+        let body = self.viewer_rect;
+        let body_h = (body.height as usize).max(1);
+        let text_x = body.x + self.viewer_gutter;
+        let rows = self.viewer_rows_on_screen(body_h);
+        let line_at = |row: u16, scroll: usize, n: usize| -> usize {
+            let rel = row.saturating_sub(body.y) as usize;
+            match rows.get(rel) {
+                Some(l) => *l,
+                None => rows.last().copied().unwrap_or((scroll + rel).min(n.saturating_sub(1))),
             }
         };
-
-        // A file drag in progress owns the mouse until release.
-        if self.file_drag.is_some() {
-            match ev.kind {
-                MouseEventKind::Drag(MouseButton::Left) => {
-                    let over = pane_at(col, row);
-                    let (from, anchor) =
-                        self.file_drag.as_ref().map(|d| (d.from, d.anchor)).unwrap();
-                    if let Some(d) = &mut self.file_drag {
-                        d.moved = true;
-                        d.over = over;
-                    }
-                    // Dragging within the origin pane just moves the cursor.
-                    // It used to rubber-band-select rows, which fought the
-                    // deliberate marking `Space` and visual mode already do,
-                    // and made every slightly-shaky click reshuffle the marks.
-                    let _ = anchor;
-                    if over == Some(from) && from != FocusedPane::Shell {
-                        self.cursor_to_row(from, row);
-                    }
-                    return;
-                }
-                MouseEventKind::Up(MouseButton::Left) => {
-                    let over = pane_at(col, row);
-                    self.finish_file_drag(over, ev.modifiers);
-                    return;
-                }
-                _ => {}
-            }
-        }
-
-        // The mouse wheel scrolls whatever is under the pointer: a listing's
-        // cursor, or the shell's output back through its scrollback.
-        if matches!(ev.kind, MouseEventKind::ScrollDown | MouseEventKind::ScrollUp) {
-            let up = matches!(ev.kind, MouseEventKind::ScrollUp);
-            match pane_at(col, row) {
-                Some(pane @ (FocusedPane::Left | FocusedPane::Right)) => {
-                    self.focus(pane);
-                    if let Some(p) = self.active_pane_mut() {
-                        p.move_cursor(if up { -3 } else { 3 });
-                    }
-                }
-                Some(FocusedPane::Shell) => {
-                    // The pane under the pointer, not the active one — the
-                    // shell can be split, and the wheel belongs to what it is
-                    // over. Focus is left alone: scrolling to read something
-                    // is not the same as choosing where to type.
-                    self.select_shell_leaf_at(col, row);
-                    if let Some(s) = self.shell.active_session() {
-                        s.scroll_back(if up { 3 } else { -3 });
-                    }
-                }
-                None => {}
-            }
+        // 行番号の欄の折りたたみの印は、本文の2桁左にある。押下すると開閉する。
+        if matches!(ev.kind, MouseEventKind::Down(MouseButton::Left))
+            && self.viewer_gutter > 1
+            && col + 2 == text_x
+            && row >= body.y
+            && ((row - body.y) as usize) < rows.len()
+        {
+            let l = line_at(row, 0, 0);
+            self.toggle_viewer_fold(Some(l));
             return;
         }
-
-        // A shell-pane selection in progress: extend on drag, copy on release.
-        if self.shell_sel.is_some() {
-            match ev.kind {
-                MouseEventKind::Drag(MouseButton::Left) => {
-                    if let Some(sel) = &mut self.shell_sel {
-                        sel.end = grid_pos(sel.inner, col, row);
-                        sel.ready = true;
-                    }
-                    return;
+        let rel = |hscroll: usize| col.saturating_sub(text_x) as usize + hscroll;
+        match ev.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                if let Popup::Viewer { view, scroll, hscroll, line, col, goal, visual, anchor, .. } =
+                    &mut self.popup
+                {
+                    let l = line_at(row, *scroll, view.lines.len());
+                    let c = col_at_cell(view, l, rel(*hscroll));
+                    (*line, *col, *goal, *anchor) = (l, c, c, (l, c));
+                    *visual = None;
                 }
-                MouseEventKind::Up(MouseButton::Left) => {
-                    let dragged = self.shell_sel.map(|s| s.ready).unwrap_or(false);
-                    if dragged {
-                        self.copy_shell_selection(); // copy-on-select; keep the highlight
-                    } else {
-                        self.shell_sel = None; // a bare click, not a selection
-                    }
-                    return;
-                }
-                _ => {}
             }
+            // Alt を押しながらのドラッグは矩形の選択、それ以外は字の選択である。
+            MouseEventKind::Drag(MouseButton::Left) => {
+                let mode = if ev.modifiers.contains(KeyModifiers::ALT) {
+                    ViewVisual::Block
+                } else {
+                    ViewVisual::Char
+                };
+                if let Popup::Viewer { view, scroll, hscroll, line, col, goal, visual, .. } = &mut self.popup {
+                    let l = line_at(row, *scroll, view.lines.len());
+                    let c = col_at_cell(view, l, rel(*hscroll));
+                    (*line, *col, *goal) = (l, c, c);
+                    *visual = Some(mode);
+                }
+            }
+            MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
+                self.viewer_vwheel(matches!(ev.kind, MouseEventKind::ScrollDown), body_h)
+            }
+            MouseEventKind::ScrollLeft | MouseEventKind::ScrollRight => {
+                self.viewer_hwheel(matches!(ev.kind, MouseEventKind::ScrollRight), body_h)
+            }
+            MouseEventKind::Down(MouseButton::Right) => self.open_viewer_menu(col, row),
+            _ => {}
         }
+    }
 
+    /// ホイールで表示を3行動かす。カーソルは画面の外へ出る場合だけ動かす。
+    fn viewer_vwheel(&mut self, down: bool, body_h: usize) {
+        if let Popup::Viewer { view, scroll, line, col, goal, .. } = &mut self.popup {
+            let n = view.lines.len();
+            let max_scroll = n.saturating_sub(body_h);
+            *scroll = if down { (*scroll + 3).min(max_scroll) } else { scroll.saturating_sub(3) };
+            *line = (*line).clamp(*scroll, (*scroll + body_h - 1).min(n.saturating_sub(1)));
+            *col = (*goal).min(vlen(view, *line));
+        }
+    }
+
+    /// 横のホイールで表示を3桁動かす。カーソルは画面の外へ出る場合だけ、表示の左端の字へ動かす。
+    fn viewer_hwheel(&mut self, right: bool, body_h: usize) {
+        let body_w = (self.viewer_rect.width as usize)
+            .saturating_sub(self.viewer_gutter as usize)
+            .max(1);
+        let Popup::Viewer { view, hscroll, scroll, line, col, goal, .. } = &mut self.popup else { return };
+        // 動かせる幅は、画面に出ている行でいちばん長い行で決める。下のスクロールバーと同じ基準である。
+        let widest = view
+            .lines
+            .iter()
+            .skip(*scroll)
+            .take(body_h)
+            .map(|l| cian_core::textops::col_span(l, usize::MAX).1)
+            .max()
+            .unwrap_or(0);
+        *hscroll = if right {
+            (*hscroll + 3).min(widest.saturating_sub(body_w))
+        } else {
+            hscroll.saturating_sub(3)
+        };
+        let Some(l) = view.lines.get(*line) else { return };
+        let (at, _) = cian_core::textops::col_span(l, *col);
+        if at < *hscroll || at >= *hscroll + body_w {
+            let want = *hscroll;
+            let mut c = 0usize;
+            let mut drawn = 0usize;
+            for (j, ch) in l.chars().enumerate() {
+                if drawn >= want {
+                    c = j;
+                    break;
+                }
+                drawn += cian_core::textops::char_cols(ch, drawn);
+                c = j;
+            }
+            *col = c;
+            *goal = c;
+        }
+    }
+
+    /// AI の会話・確認の一覧・右クリックのメニューのマウスを処理する。処理した場合に true を返す。
+    fn list_popup_mouse(&mut self, ev: MouseEvent) -> bool {
+        match &self.popup {
+            Popup::AiChat { .. } => {
+                // 会話の外を押下すると閉じる。会話は保存してあるため、閉じても失われない。
+                if !self.click_dismissed_popup(ev) {
+                    self.ai_chat_mouse(ev);
+                }
+            }
+            Popup::DupeReview { .. } => {
+                if !self.click_dismissed_popup(ev) {
+                    let body = self.dupe_rect;
+                    if let Popup::DupeReview { items, cursor, scroll } = &mut self.popup {
+                        review_list_mouse(items, cursor, scroll, body, ev);
+                    }
+                }
+            }
+            Popup::RenameReview { .. } => {
+                if !self.click_dismissed_popup(ev) {
+                    let body = self.rename_rect;
+                    if let Popup::RenameReview { items, cursor, scroll, .. } = &mut self.popup {
+                        review_list_mouse(items, cursor, scroll, body, ev);
+                    }
+                }
+            }
+            Popup::ContextMenu { .. } => self.context_menu_mouse(ev),
+            _ => return false,
+        }
+        true
+    }
+
+    /// AI の会話で、ドラッグした行を離した時点でコピーし、ホイールでスクロールする。
+    fn ai_chat_mouse(&mut self, ev: MouseEvent) {
+        let (col, row) = (ev.column, ev.row);
+        let body = self.ai_rect;
+        let n = self.ai_lines.len();
+        let scroll = self.ai_scroll;
+        let line_at = |row: u16| -> usize {
+            let rel = row.saturating_sub(body.y) as usize;
+            (scroll + rel).min(n.saturating_sub(1))
+        };
+        let in_body = hit_rect(body, col, row);
+        match ev.kind {
+            MouseEventKind::Down(MouseButton::Left) if in_body && n > 0 => {
+                let l = line_at(row);
+                if let Popup::AiChat { sel, .. } = &mut self.popup {
+                    *sel = Some((l, l));
+                }
+            }
+            MouseEventKind::Drag(MouseButton::Left) if n > 0 => {
+                let l = line_at(row);
+                if let Popup::AiChat { sel: Some(s), .. } = &mut self.popup {
+                    s.1 = l;
+                }
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                // 複数の行にわたってドラッグした場合はコピーし、ただのクリックは選択を外す。
+                let dragged = matches!(self.popup, Popup::AiChat { sel: Some((a, b)), .. } if a != b);
+                if dragged {
+                    self.copy_ai_text();
+                } else if let Popup::AiChat { sel, .. } = &mut self.popup {
+                    *sel = None;
+                }
+            }
+            MouseEventKind::ScrollDown => {
+                if let Popup::AiChat { scroll, .. } = &mut self.popup {
+                    *scroll = scroll.saturating_add(3);
+                }
+            }
+            MouseEventKind::ScrollUp => {
+                if let Popup::AiChat { scroll, .. } = &mut self.popup {
+                    *scroll = scroll.saturating_sub(3);
+                }
+            }
+            MouseEventKind::Down(MouseButton::Right) => self.copy_ai_text(),
+            _ => {}
+        }
+    }
+
+    /// 右クリックのメニューで、ポインタの下の行を選び、押下した行を実行する。
+    fn context_menu_mouse(&mut self, ev: MouseEvent) {
+        let (col, row) = (ev.column, ev.row);
+        let m = self.menu_rect;
+        let top = m.y + 1;
+        let in_cols = col >= m.x && col < m.x + m.width;
+        let Popup::ContextMenu { items, cursor, .. } = &mut self.popup else { return };
+        let n = items.len();
+        let idx = row.saturating_sub(top) as usize;
+        let on_row = in_cols && row >= top && idx < n;
+        match ev.kind {
+            MouseEventKind::Moved | MouseEventKind::Drag(MouseButton::Left) => {
+                if on_row {
+                    *cursor = idx;
+                }
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                if on_row {
+                    let item = items[idx];
+                    let _ = self.run_menu_item(item);
+                } else {
+                    // メニューの外を押下すると、親のメニューも含めてすべて閉じる。
+                    self.menu_stack.clear();
+                    self.popup = Popup::None;
+                }
+            }
+            // サブメニューの中の右クリックは、1段上へ戻る。
+            MouseEventKind::Down(MouseButton::Right) => self.menu_back(),
+            _ => {}
+        }
+    }
+
+    /// ペインと端末のマウスを処理する。
+    fn pane_mouse(&mut self, ev: MouseEvent) {
+        let (col, row) = (ev.column, ev.row);
+        if matches!(ev.kind, MouseEventKind::Down(MouseButton::Right)) {
+            self.pane_right_click(col, row);
+            return;
+        }
+        if self.file_drag_mouse(ev) || self.pane_wheel(ev) || self.shell_select_mouse(ev) {
+            return;
+        }
         if !matches!(ev.kind, MouseEventKind::Down(MouseButton::Left)) {
             return;
         }
+        if self.title_row_click(col, row) {
+            return;
+        }
+        // タブ以外の場所で境界線をつかむと、大きさの変更を始める。
+        if let Some(d) = self.dividers.iter().copied().find(|d| hit_rect(d.zone, col, row)) {
+            self.drag = Some(d);
+            return;
+        }
+        self.pane_body_click(col, row);
+    }
 
-        // The ◀ / ▶ arrows at the head of the title, before anything else on
-        // that row can claim the click.
+    /// 右クリックしたペインへフォーカスを移し、ポインタの下の行にカーソルを置いてメニューを開く。
+    fn pane_right_click(&mut self, col: u16, row: u16) {
+        let Some(t) = self.pane_under(col, row) else { return };
+        if self.focused != t {
+            self.focus(t);
+        }
+        match t {
+            // 端末は、分割したうちのポインタの下の側を選ぶ。
+            FocusedPane::Shell => self.select_shell_leaf_at(col, row),
+            _ => self.cursor_to_row(t, row),
+        }
+        self.open_context_menu(col, row);
+    }
+
+    /// ファイルのドラッグを、ボタンを離すまで続ける。処理した場合に true を返す。
+    fn file_drag_mouse(&mut self, ev: MouseEvent) -> bool {
+        let (col, row) = (ev.column, ev.row);
+        let Some((from, _anchor)) = self.file_drag.as_ref().map(|d| (d.from, d.anchor)) else { return false };
+        match ev.kind {
+            MouseEventKind::Drag(MouseButton::Left) => {
+                let over = self.pane_under(col, row);
+                if let Some(d) = &mut self.file_drag {
+                    d.moved = true;
+                    d.over = over;
+                }
+                // 元のペインの中のドラッグは、カーソルを動かすだけである。
+                if over == Some(from) && from != FocusedPane::Shell {
+                    self.cursor_to_row(from, row);
+                }
+                true
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                let over = self.pane_under(col, row);
+                self.finish_file_drag(over, ev.modifiers);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// ホイールで、ポインタの下の一覧のカーソルか、端末の過去の出力を動かす。処理した場合に true を返す。
+    fn pane_wheel(&mut self, ev: MouseEvent) -> bool {
+        if !matches!(ev.kind, MouseEventKind::ScrollDown | MouseEventKind::ScrollUp) {
+            return false;
+        }
+        let (col, row) = (ev.column, ev.row);
+        let up = matches!(ev.kind, MouseEventKind::ScrollUp);
+        match self.pane_under(col, row) {
+            Some(pane @ (FocusedPane::Left | FocusedPane::Right)) => {
+                self.focus(pane);
+                if let Some(p) = self.active_pane_mut() {
+                    p.move_cursor(if up { -3 } else { 3 });
+                }
+            }
+            // 端末はフォーカスを移さず、ポインタの下の分割を動かす。
+            Some(FocusedPane::Shell) => {
+                self.select_shell_leaf_at(col, row);
+                if let Some(s) = self.shell.active_session() {
+                    s.scroll_back(if up { 3 } else { -3 });
+                }
+            }
+            None => {}
+        }
+        true
+    }
+
+    /// 端末の文字の選択を、ドラッグで広げ、離した時点でコピーする。処理した場合に true を返す。
+    fn shell_select_mouse(&mut self, ev: MouseEvent) -> bool {
+        if self.shell_sel.is_none() {
+            return false;
+        }
+        match ev.kind {
+            MouseEventKind::Drag(MouseButton::Left) => {
+                if let Some(sel) = &mut self.shell_sel {
+                    sel.end = grid_pos(sel.inner, ev.column, ev.row);
+                    sel.ready = true;
+                }
+                true
+            }
+            MouseEventKind::Up(MouseButton::Left) => {
+                let dragged = self.shell_sel.map(|s| s.ready).unwrap_or(false);
+                if dragged {
+                    self.copy_shell_selection();
+                } else {
+                    self.shell_sel = None;
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// 題の行の戻る・進むの矢印、パンくず、列の見出し、タブの押下を処理する。処理した場合に true を返す。
+    /// パンくずはタブの名前の中に描くため、タブより先に見る。
+    fn title_row_click(&mut self, col: u16, row: u16) -> bool {
+        let in_rect = |r: Rect| hit_rect(r, col, row);
         if let Some((pane, fwd, _)) = self.nav_rects.iter().copied().find(|(_, _, r)| in_rect(*r)) {
             self.focus(pane);
             if fwd {
@@ -687,14 +589,9 @@ impl App {
             } else {
                 self.pane_go_back();
             }
-            return;
+            return true;
         }
-        // A breadcrumb click navigates to that ancestor of the pane's cwd.
-        // Checked before tab selection: these rects sit inside the active
-        // tab's label, and the tab click would otherwise swallow them.
-        if let Some((pane, strip, _)) =
-            self.crumb_rects.iter().copied().find(|(_, _, r)| in_rect(*r))
-        {
+        if let Some((pane, strip, _)) = self.crumb_rects.iter().copied().find(|(_, _, r)| in_rect(*r)) {
             self.focus(pane);
             let target = self.active_pane().map(|p| {
                 let mut t = p.cwd.clone();
@@ -710,19 +607,15 @@ impl App {
                     let _ = p.jump_to(t);
                 }
             }
-            return;
+            return true;
         }
-        // A column-header click sorts by that column (repeat = flip).
-        if let Some((pane, key, _)) =
-            self.sort_rects.iter().copied().find(|(_, _, r)| in_rect(*r))
-        {
+        // 列の見出しを押下すると、押下した列で並べ替える。同じ列をもう一度押下すると逆順にする。
+        if let Some((pane, key, _)) = self.sort_rects.iter().copied().find(|(_, _, r)| in_rect(*r)) {
             self.focus(pane);
             self.apply_sort_key(key);
-            return;
+            return true;
         }
-        // Clicking a tab label switches to that tab. Checked before the border
-        // drag, because the shell's tab bar sits on the files|shell seam row —
-        // divider-first would swallow every shell-tab click as a drag.
+        // タブは境界線より先に見る。端末のタブの行は、ファイルと端末の境界線の行に重なるためである。
         if let Some((pane, idx, _)) = self.tab_rects.iter().copied().find(|(_, _, r)| in_rect(*r)) {
             self.focus(pane);
             match pane {
@@ -733,23 +626,18 @@ impl App {
                     }
                 }
             }
-            return;
+            return true;
         }
+        false
+    }
 
-        // Grabbing a border (away from any tab label) starts a resize.
-        if let Some(d) = self.dividers.iter().copied().find(|d| in_rect(d.zone)) {
-            self.drag = Some(d);
-            return;
-        }
-
-        match pane_at(col, row) {
+    /// ペインの本文の押下で、フォーカスとカーソルを移し、ダブルクリックで開き、ファイルのドラッグを準備する。
+    fn pane_body_click(&mut self, col: u16, row: u16) {
+        match self.pane_under(col, row) {
             Some(FocusedPane::Shell) => {
                 self.focus(FocusedPane::Shell);
-                // Clicking a split should focus that split, as in any multiplexer.
                 self.select_shell_leaf_at(col, row);
-                // Begin a text selection anchored here, if the click landed on a
-                // pane's terminal area. A plain drag then selects (no Shift), and
-                // release copies.
+                // 端末の本文を押下した場合は、文字の選択の起点を置く。
                 self.shell_sel = self
                     .shell_leaves
                     .iter()
@@ -762,11 +650,8 @@ impl App {
             }
             Some(pane) => {
                 self.focus(pane);
-                // Put the cursor on the row that was clicked.
                 self.cursor_to_row(pane, row);
-                // A second click on the same row in quick succession is a
-                // double-click: enter a directory, or open a file with its OS
-                // default program — the same as Enter / the open key.
+                // 同じ行を続けて押下した場合はダブルクリックとして、Enter と同じく開く。
                 let now = Instant::now();
                 let is_double = self
                     .last_click
@@ -778,9 +663,7 @@ impl App {
                     return;
                 }
                 self.last_click = Some((now, row));
-                // Otherwise arm a drag from here; whether it becomes a drag or
-                // stays a click is decided on release. The cursor was just put
-                // on the clicked row, so that is the selection anchor.
+                // ドラッグになるかクリックのままかは、ボタンを離した時点で決める。
                 let anchor = self.active_pane().map(|p| p.cursor).unwrap_or(0);
                 let paths = self.target_paths();
                 if !paths.is_empty() {
@@ -1345,4 +1228,18 @@ impl App {
             p.cursor = idx;
         }
     }
+}
+
+/// 本文の桁 `rel` にある字を、行 `l` の字の番号で返す。タブと全角の字は複数の桁を占めるためである。
+fn col_at_cell(view: &cian_core::viewer::View, l: usize, rel: usize) -> usize {
+    let Some(text) = view.lines.get(l) else { return 0 };
+    let mut drawn = 0usize;
+    for (j, ch) in text.chars().enumerate() {
+        let w = cian_core::textops::char_cols(ch, drawn);
+        if rel < drawn + w {
+            return j;
+        }
+        drawn += w;
+    }
+    vlen(view, l)
 }

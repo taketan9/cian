@@ -610,19 +610,27 @@ use super::*;
         assert!(screen.lines().any(|l| l.contains(" 1 ")), "gutter kept:\n{screen}");
     }
 
+    /// ビューアのカーソルの行・桁・入力中か・スクロールの位置を返す。
+    fn vi_at(app: &App) -> (usize, usize, bool, usize) {
+        match &app.popup {
+            Popup::Viewer { line, col, editing, scroll, .. } => (*line, *col, *editing, *scroll),
+            other => panic!("expected the panel, got {other:?}"),
+        }
+    }
+
+    /// 文字列の字を1つずつキーとして押す。
+    fn vi_press(app: &mut App, keys: &str) {
+        for c in keys.chars() {
+            app.handle_key(key(c)).unwrap();
+        }
+    }
+
     /// The vi keys the panel was missing, and the two it had but could not
     /// reach. Everything here was reported by using it.
     #[test]
     fn the_vi_keys_that_were_missing_or_unreachable() {
-        let at = |app: &App| match &app.popup {
-            Popup::Viewer { line, col, editing, scroll, .. } => (*line, *col, *editing, *scroll),
-            other => panic!("expected the panel, got {other:?}"),
-        };
-        let press = |app: &mut App, keys: &str| {
-            for c in keys.chars() {
-                app.handle_key(key(c)).unwrap();
-            }
-        };
+        let at = vi_at;
+        let press = vi_press;
 
         // `zt` — the `t` was being read as the start of a find-till motion,
         // so the fold prefix never saw it and nothing scrolled.
@@ -689,6 +697,13 @@ use super::*;
         let (_d, mut app) = viewer_on("one\ntwo\n");
         combine(&mut app, "combine!");
         assert_eq!(viewer_lines(&app), vec!["onetwo"], "the ! form adds no space");
+    }
+
+    /// ビューアの vi のキーのうち、WORD の移動・`g` の接頭・引用符の範囲・矩形の `A` を試す。
+    #[test]
+    fn the_vi_word_motions_prefixes_and_objects() {
+        let at = vi_at;
+        let press = vi_press;
 
         // W / E / B are the WORD forms: a word stops at punctuation, a WORD
         // runs to the next space.
@@ -962,6 +977,21 @@ use super::*;
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "e\ntwo\n");
     }
 
+    /// 同じキーを2回押す。
+    fn press_twice(app: &mut App, c: char) {
+        for _ in 0..2 {
+            app.handle_key(key(c)).unwrap();
+        }
+    }
+
+    /// 文字列を1字ずつ入力し、Enter を押す。
+    fn type_and_enter(app: &mut App, text: &str) {
+        for c in text.chars() {
+            app.handle_key(key(c)).unwrap();
+        }
+        app.handle_key(code(KeyCode::Enter)).unwrap();
+    }
+
     /// The reported problems, each pinned so it cannot come back:
     /// `:` opened with `s/` already typed so no word command was reachable;
     /// `]]` disagreed with the screen in the Markdown preview; Space did not
@@ -993,16 +1023,10 @@ use super::*;
         // in the preview — where `:outline` is most wanted.
         app.handle_key(key(':')).unwrap();
         assert!(matches!(&app.popup, Popup::Viewer { sub_input: Some(s), preview: true, .. } if s.is_empty()));
-        for c in "outline".chars() {
-            app.handle_key(key(c)).unwrap();
-        }
-        app.handle_key(code(KeyCode::Enter)).unwrap();
+        type_and_enter(&mut app, "outline");
         assert!(matches!(&app.popup, Popup::Viewer { shape: Some(sh), .. } if !sh.shown));
         app.handle_key(key(':')).unwrap();
-        for c in "outline".chars() {
-            app.handle_key(key(c)).unwrap();
-        }
-        app.handle_key(code(KeyCode::Enter)).unwrap();
+        type_and_enter(&mut app, "outline");
 
         // In the preview, `]]` lands on the line that *shows* the next
         // heading — the rendered document has neither the same count of lines
@@ -1015,17 +1039,11 @@ use super::*;
                 other => panic!("not a viewer: {other:?}"),
             }
         };
-        for _ in 0..2 {
-            app.handle_key(key(']')).unwrap();
-        }
+        press_twice(&mut app, ']');
         assert!(shown(&mut app).contains("Two"), "got {:?}", shown(&mut app));
-        for _ in 0..2 {
-            app.handle_key(key(']')).unwrap();
-        }
+        press_twice(&mut app, ']');
         assert!(shown(&mut app).contains("Three"), "got {:?}", shown(&mut app));
-        for _ in 0..2 {
-            app.handle_key(key('[')).unwrap();
-        }
+        press_twice(&mut app, '[');
         assert!(shown(&mut app).contains("Two"), "back: got {:?}", shown(&mut app));
 
         // Space folds, in the source.
@@ -1056,9 +1074,7 @@ use super::*;
         // than on the status line hiding behind it.
         quit_viewer(&mut app);
         open(&mut app, "plain.txt");
-        for _ in 0..2 {
-            app.handle_key(key(']')).unwrap();
-        }
+        press_twice(&mut app, ']');
         let screen = render(&mut app, 100, 30);
         let msg = app.message.clone().unwrap_or_default();
         assert!(msg.contains("outline") || msg.contains("アウトライン"), "{msg:?}");

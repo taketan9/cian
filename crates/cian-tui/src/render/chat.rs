@@ -127,24 +127,9 @@ pub(super) fn md_body_line(
     out
 }
 
-pub(super) fn draw_ai_chat(f: &mut Frame, area: Rect, app: &mut App) {
-    let lang = app.lang;
-    // How this window presents itself: the action that opened it, and whether
-    // the local model or crmaine is answering.
-    let skin = if let Popup::AiChat { skin, .. } = &app.popup {
-        skin.clone()
-    } else {
-        ChatSkin::of(ChatMode::Ai)
-    };
-    let width: u16 = 76u16.min(area.width.saturating_sub(2));
-    let height = area.height.saturating_sub(2).max(8);
-    let rect = centered_rect(width, height, area);
-    clear_popup(f, rect);
-    // Each backend wears its own colour, so the frame alone says who is
-    // answering: crmaine's signature carmine (the same frame the remote pane
-    // wears), and cyan for the local model.
-    let accent = text_tone(if skin.simple { AI_SIMPLE } else { CRMAINE }, theme().popup_bg);
-    let block = Block::default()
+/// AI との会話のパネルの枠を作る。答える側ごとに枠の色を変え、枠だけで誰が答えるかが分かるようにする。
+fn chat_block(skin: &ChatSkin, accent: Color, lang: Lang) -> Block<'static> {
+    Block::default()
         .borders(Borders::ALL)
         .border_type(border_type())
         .border_style(Style::default().fg(accent).add_modifier(Modifier::BOLD))
@@ -160,25 +145,112 @@ pub(super) fn draw_ai_chat(f: &mut Frame, area: Rect, app: &mut App) {
             lang,
             " Enter=send  Shift+Enter=newline  Ctrl+V=paste  Ctrl+R=history  Esc=stop/close ",
             " Enter=送信  Shift+Enter=改行  Ctrl+V=貼り付け  Ctrl+R=履歴  Esc=中断/閉じる ",
-        ));
+        ))
+}
+
+/// 会話の記録を、色付きの行とコピー用の平文の行に組む。発言ごとに話し手の見出しと、折り返した本文を置く。
+fn chat_transcript(log: &[ChatMsg], simple: bool, accent: Color, lang: Lang, body_w: usize, styled: &mut Vec<Line<'static>>, flat: &mut Vec<String>) {
+    let body_c = readable_on(theme().popup_bg);
+    let source_c = Color::Rgb(150, 175, 205);
+    let dim_c = muted_on(theme().popup_bg);
+    for m in log.iter() {
+        // 答えには、実際に答えた側の名前を付ける。
+        let (glyph, name, name_c) = if m.user {
+            ("▍", tr(lang, "you", "あなた"), text_tone(theme().accent, theme().popup_bg))
+        } else if simple {
+            ("◆", "AI - simple", accent)
+        } else {
+            ("◆", tr(lang, "crmaine", "カーマイン"), accent)
+        };
+        styled.push(Line::from(vec![
+            Span::styled(format!("{glyph} "), Style::default().fg(name_c).add_modifier(Modifier::BOLD)),
+            Span::styled(name.to_string(), Style::default().fg(name_c).add_modifier(Modifier::BOLD)),
+        ]));
+        flat.push(name.to_string());
+        // 「— sources —」の行より後ろは参照元の一覧として、控えめな青で描く。
+        let mut in_sources = false;
+        let mut in_code = false;
+        for raw in m.text.split('\n') {
+            if raw.trim() == "— sources —" {
+                in_sources = true;
+                styled.push(Line::from(vec![
+                    Span::styled("  ", Style::default()),
+                    Span::styled(
+                        tr(lang, "sources", "参照元"),
+                        Style::default().fg(dim_c).add_modifier(Modifier::BOLD),
+                    ),
+                ]));
+                flat.push(raw.to_string());
+                continue;
+            }
+            // 答えの本文は Markdown として描き、利用者の文と参照元は文字どおりに描く。
+            if !m.user && !in_sources {
+                for (plain, line) in md_body_line(raw, body_w, name_c, body_c, &mut in_code) {
+                    styled.push(line);
+                    flat.push(plain);
+                }
+                continue;
+            }
+            let text_c = if in_sources { source_c } else { body_c };
+            for chunk in wrap_str(raw, body_w.saturating_sub(2)) {
+                styled.push(Line::from(vec![
+                    Span::styled("▏ ", Style::default().fg(name_c)),
+                    Span::styled(chunk.clone(), Style::default().fg(text_c)),
+                ]));
+                flat.push(chunk);
+            }
+        }
+        styled.push(Line::from(""));
+        flat.push(String::new());
+    }
+}
+
+/// 入力欄を描く。先頭の行に「> 」を付け、末尾にカーソルを描く。入りきらない場合は末尾の行を表示する。
+fn draw_chat_input(f: &mut Frame, area: Rect, input_wrapped: &[String], input_rows: usize) {
+    let in_style = Style::default()
+        .fg(readable_on(theme().selected_bg))
+        .add_modifier(Modifier::BOLD)
+        .bg(theme().selected_bg);
+    let first = input_wrapped.len().saturating_sub(input_rows);
+    let last = input_wrapped.len().saturating_sub(1);
+    let mut in_lines: Vec<Line> = Vec::with_capacity(input_rows);
+    for (i, seg) in input_wrapped.iter().enumerate().skip(first) {
+        let prefix = if i == 0 { "> " } else { "  " };
+        let caret = if i == last { "\u{2588}" } else { "" };
+        in_lines.push(Line::from(Span::styled(format!("{prefix}{seg}{caret}"), in_style)));
+    }
+    f.render_widget(
+        Paragraph::new(in_lines).style(Style::default().bg(theme().selected_bg)),
+        area,
+    );
+}
+
+pub(super) fn draw_ai_chat(f: &mut Frame, area: Rect, app: &mut App) {
+    let lang = app.lang;
+    // How this window presents itself: the action that opened it, and whether
+    // the local model or crmaine is answering.
+    let skin = if let Popup::AiChat { skin, .. } = &app.popup {
+        skin.clone()
+    } else {
+        ChatSkin::of(ChatMode::Ai)
+    };
+    let width: u16 = 76u16.min(area.width.saturating_sub(2));
+    let height = area.height.saturating_sub(2).max(8);
+    let rect = centered_rect(width, height, area);
+    clear_popup(f, rect);
+    let accent = text_tone(if skin.simple { AI_SIMPLE } else { CRMAINE }, theme().popup_bg);
     let inner = rect.inner(Margin { vertical: 1, horizontal: 2 });
-    f.render_widget(block, rect);
+    f.render_widget(chat_block(&skin, accent, lang), rect);
     let body_w = inner.width.max(1) as usize;
 
-    // The input can be several lines (Alt+Enter); the transcript gives up a row
-    // per extra input line, capped so a huge paste can't swallow the answer.
-    // Wrapped, not just split: a long line typed or pasted in one piece used
-    // to run off the right-hand edge, so what had been typed could not be
-    // read back. Capped, so a huge paste still leaves the answer on screen —
-    // and it is the *end* that is kept, which is where the caret is.
+    // 入力は折り返して複数行にする。会話の表示を残すため、行数は8行までにする。
     let input_wrapped: Vec<String> = if let Popup::AiChat { input, .. } = &app.popup {
         wrap_input(input, inner.width.saturating_sub(2) as usize)
     } else {
         Vec::new()
     };
     let input_rows = input_wrapped.len().clamp(1, 8);
-    // Pasted images get their own row above the input, so the count is visible
-    // before sending rather than only in the transient status message.
+    // 貼り付けた画像の枚数は、入力欄の上の1行に表示する。
     let attach_n = app.chat_attachments.len();
     let attach_rows = u16::from(attach_n > 0);
     let view_h = inner.height.saturating_sub(input_rows as u16 + attach_rows) as usize;
@@ -187,73 +259,10 @@ pub(super) fn draw_ai_chat(f: &mut Frame, area: Rect, app: &mut App) {
     let mut shown: Vec<Line> = Vec::new();
     let mut off = 0usize;
     if let Popup::AiChat { log, scroll, pending, sel, .. } = &mut app.popup {
-        // Flat plain-text lines (for copying) and their styled counterparts.
-        // Each turn is a speaker header line followed by the wrapped body,
-        // indented — the "crmaine - Ajent" name is too long to sit inline.
         let mut styled: Vec<Line> = Vec::new();
-        // Message text must contrast with the popup ground under any theme.
-        let body_c = readable_on(theme().popup_bg);
-        let source_c = Color::Rgb(150, 175, 205);
-        let dim_c = muted_on(theme().popup_bg);
-        for m in log.iter() {
-            // The assistant signs with the backend that actually answered — a
-            // reply from the local model must not read as crmaine's work.
-            let (glyph, name, name_c) = if m.user {
-                ("▍", tr(lang, "you", "あなた"), text_tone(theme().accent, theme().popup_bg))
-            } else if skin.simple {
-                ("◆", "AI - simple", accent)
-            } else {
-                ("◆", tr(lang, "crmaine", "カーマイン"), accent)
-            };
-            styled.push(Line::from(vec![
-                Span::styled(format!("{glyph} "), Style::default().fg(name_c).add_modifier(Modifier::BOLD)),
-                Span::styled(name.to_string(), Style::default().fg(name_c).add_modifier(Modifier::BOLD)),
-            ]));
-            flat.push(name.to_string());
-            // Once crmaine's "— sources —" rule appears, the rest of the turn is
-            // its citation list; render those quietly and in a link-ish blue.
-            let mut in_sources = false;
-            let mut in_code = false;
-            for raw in m.text.split('\n') {
-                if raw.trim() == "— sources —" {
-                    in_sources = true;
-                    styled.push(Line::from(vec![
-                        Span::styled("  ", Style::default()),
-                        Span::styled(
-                            tr(lang, "sources", "参照元"),
-                            Style::default().fg(dim_c).add_modifier(Modifier::BOLD),
-                        ),
-                    ]));
-                    flat.push(raw.to_string());
-                    continue;
-                }
-                // The assistant's prose is Markdown; the user's text and the
-                // citation list stay literal.
-                if !m.user && !in_sources {
-                    for (plain, line) in md_body_line(raw, body_w, name_c, body_c, &mut in_code) {
-                        styled.push(line);
-                        flat.push(plain);
-                    }
-                    continue;
-                }
-                let text_c = if in_sources { source_c } else { body_c };
-                for chunk in wrap_str(raw, body_w.saturating_sub(2)) {
-                    styled.push(Line::from(vec![
-                        // A thin gutter in the speaker's colour gives the thread
-                        // a chat feel without boxing every message.
-                        Span::styled("▏ ", Style::default().fg(name_c)),
-                        Span::styled(chunk.clone(), Style::default().fg(text_c)),
-                    ]));
-                    flat.push(chunk);
-                }
-            }
-            styled.push(Line::from(""));
-            flat.push(String::new());
-        }
+        chat_transcript(log, skin.simple, accent, lang, body_w, &mut styled, &mut flat);
         if *pending {
-            // A spinner in the backend's colour, driven off the wall clock so it
-            // turns while the answer is in flight (the loop force-repaints
-            // meanwhile). See [`spinner_frame`] for why it is not braille.
+            // 答えを待つ間は、答える側の色で回る印を表示する。
             let frame = spinner_frame(app.startup_at.elapsed().as_millis());
             let label = tr(lang, "AI - simple is thinking…", "AI - simple が考えています…");
             styled.push(Line::from(vec![
@@ -261,7 +270,7 @@ pub(super) fn draw_ai_chat(f: &mut Frame, area: Rect, app: &mut App) {
                     format!("{frame} "),
                     Style::default().fg(accent).add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(label, Style::default().fg(dim_c).add_modifier(Modifier::ITALIC)),
+                Span::styled(label, Style::default().fg(muted_on(theme().popup_bg)).add_modifier(Modifier::ITALIC)),
             ]));
             flat.push(String::new());
         }
@@ -300,25 +309,8 @@ pub(super) fn draw_ai_chat(f: &mut Frame, area: Rect, app: &mut App) {
             Rect::new(inner.x, inner.y + view_h as u16, inner.width, 1),
         );
     }
-    // The input, possibly several lines. A "> " prompt on the first row, aligned
-    // continuation on the rest, and a block caret at the very end.
-    let in_style = Style::default()
-        .fg(readable_on(theme().selected_bg))
-        .add_modifier(Modifier::BOLD)
-        .bg(theme().selected_bg);
-    // The tail of it: with more than fits, the end is what is being typed.
-    let first = input_wrapped.len().saturating_sub(input_rows);
-    let last = input_wrapped.len().saturating_sub(1);
-    let mut in_lines: Vec<Line> = Vec::with_capacity(input_rows);
-    for (i, seg) in input_wrapped.iter().enumerate().skip(first) {
-        let prefix = if i == 0 { "> " } else { "  " };
-        let caret = if i == last { "\u{2588}" } else { "" };
-        in_lines.push(Line::from(Span::styled(format!("{prefix}{seg}{caret}"), in_style)));
-    }
-    f.render_widget(
-        Paragraph::new(in_lines).style(Style::default().bg(theme().selected_bg)),
-        Rect::new(inner.x, inner.y + view_h as u16 + attach_rows, inner.width, input_rows as u16),
-    );
+    let input_area = Rect::new(inner.x, inner.y + view_h as u16 + attach_rows, inner.width, input_rows as u16);
+    draw_chat_input(f, input_area, &input_wrapped, input_rows);
 }
 
 /// What is being typed, laid out in rows of `cols` columns.

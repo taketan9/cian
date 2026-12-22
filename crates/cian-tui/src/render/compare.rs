@@ -78,66 +78,63 @@ pub(super) fn draw_dir_compare(
     );
 }
 
-pub(super) fn draw_diff(
-    f: &mut Frame,
-    area: Rect,
-    popup: &mut Popup,
-    lang: Lang,
-) {
-    let Popup::Diff { left, right, result, folded, fold, scroll, encoding, find, find_input, .. } = popup else { return };
-    use cian_core::diff::Row;
+/// 差分の1行の左右の欄を作るための、桁数と色をまとめる。
+struct DiffCells {
+    gutter: usize,
+    col: usize,
+    num: Style,
+    dim: Style,
+    del: Style,
+    add: Style,
+    chg: Style,
+    chg_hot: Style,
+}
 
-    let title = format!(" {} ↔ {}  —  {} ", left, right, cian_core::diff::summary(result));
-    let (w, h) = (area.width.saturating_sub(2), area.height.saturating_sub(2));
-    let inner = popup_frame(f, area, w, h, title, "");
+impl DiffCells {
+    fn new(width: u16) -> Self {
+        // 左右を同じ幅の2列にし、間に印を置く。どちらのファイルも上から下へ読めるようにするためである。
+        let gutter = 5usize;
+        let col = (width as usize).saturating_sub(3 + gutter * 2) / 2;
+        let bg = theme().popup_bg;
+        DiffCells {
+            gutter,
+            col,
+            num: Style::default().fg(dim_text(bg)),
+            dim: Style::default().fg(dim_text(bg)),
+            del: Style::default().fg(text_tone(theme().file.archive, bg)),
+            add: Style::default().fg(text_tone(theme().file.executable, bg)),
+            chg: Style::default().fg(text_tone(theme().file.code, bg)),
+            // 変更した行のうち、実際に変わった文字だけを塗りつぶして示す。
+            chg_hot: Style::default()
+                .fg(readable_on(Color::Rgb(240, 210, 120)))
+                .bg(Color::Rgb(240, 210, 120))
+                .add_modifier(Modifier::BOLD),
+        }
+    }
 
-    let body_h = inner.height.saturating_sub(1) as usize;
-    let rows: &[Row] = if *fold { folded } else { &result.rows };
-    let max_scroll = rows.len().saturating_sub(body_h);
-    *scroll = (*scroll).min(max_scroll);
-
-    // Two equal columns with a marker between them, so the eye can run
-    // straight down either file.
-    let gutter = 5usize;
-    let col = (inner.width as usize).saturating_sub(3 + gutter * 2) / 2;
-
-    let dim = Style::default().fg(dim_text(theme().popup_bg));
-    let num = Style::default().fg(dim_text(theme().popup_bg));
-    let del = Style::default().fg(text_tone(theme().file.archive, theme().popup_bg));
-    let add = Style::default().fg(text_tone(theme().file.executable, theme().popup_bg));
-    let chg = Style::default().fg(text_tone(theme().file.code, theme().popup_bg));
-    // The exact edited span within a changed line: a solid bar, the way
-    // WinMerge marks the characters that actually differ.
-    let chg_hot = Style::default()
-        .fg(readable_on(Color::Rgb(240, 210, 120)))
-        .bg(Color::Rgb(240, 210, 120))
-        .add_modifier(Modifier::BOLD);
-
-    let cell = |line: Option<&cian_core::diff::Line>, style: Style| -> Vec<Span<'static>> {
+    /// 行番号と本文の欄を作る。無い側は塗らずに空けて、どちらのファイルに無い行かを示す。
+    fn cell(&self, line: Option<&cian_core::diff::Line>, style: Style) -> Vec<Span<'static>> {
+        let (gutter, col) = (self.gutter, self.col);
         match line {
             Some(l) => vec![
-                Span::styled(format!("{:>w$} ", l.no, w = gutter - 1), num),
+                Span::styled(format!("{:>w$} ", l.no, w = gutter - 1), self.num),
                 Span::styled(pad_to(&truncate(&l.text, col), col), style),
             ],
-            // An absent side is left blank rather than filled, so the gap
-            // itself shows which file the line is missing from.
             None => vec![Span::raw(" ".repeat(gutter + col))],
         }
-    };
+    }
 
-    // A changed line, with its common prefix/suffix left calm and only the
-    // edited middle painted as a bar. `prefix`/`suffix` are the shared char
-    // counts from `common_affixes`; each side clamps `suffix` to its own
-    // length so an insertion (empty middle on one side) stays in bounds.
-    let emph_cell = |line: &cian_core::diff::Line, prefix: usize, suffix: usize| -> Vec<Span<'static>> {
+    /// 変更した行の欄を作る。共通の前後は普通の色で、変わった中央だけを強調して描く。
+    fn emph(&self, line: &cian_core::diff::Line, prefix: usize, suffix: usize) -> Vec<Span<'static>> {
+        let (gutter, col, chg, chg_hot) = (self.gutter, self.col, self.chg, self.chg_hot);
         let chars: Vec<char> = line.text.chars().collect();
         let n = chars.len();
         let suffix = suffix.min(n.saturating_sub(prefix));
         let mid_end = n - suffix;
-        // Match `cell`'s truncation: keep at most `col` chars, ellipsis when cut.
+        // `cell` と同じく `col` 字までを表示し、切った場合は「…」を付ける。
         let fits = n <= col;
         let budget = if fits { col } else { col.saturating_sub(1) };
-        let mut spans = vec![Span::styled(format!("{:>w$} ", line.no, w = gutter - 1), num)];
+        let mut spans = vec![Span::styled(format!("{:>w$} ", line.no, w = gutter - 1), self.num)];
         let mut buf = String::new();
         let mut buf_hot = false;
         let mut shown = String::new();
@@ -162,58 +159,88 @@ pub(super) fn draw_diff(
             spans.push(Span::raw(" ".repeat(pad)));
         }
         spans
-    };
+    }
 
-    // Rows whose text matches the active search get a highlight bar.
-    let needle = find.as_ref().map(|s| s.to_lowercase());
-    let row_matches = |r: &Row| -> bool {
-        let Some(q) = &needle else { return false };
-        let has = |o: Option<&cian_core::diff::Line>| o.map(|l| l.text.to_lowercase().contains(q)).unwrap_or(false);
+    /// 差分の1行を、左の欄・印・右の欄の順に組む。
+    fn row(&self, r: &cian_core::diff::Row, inner: Rect) -> Line<'static> {
+        use cian_core::diff::Row;
+        let (num, dim, del, add, chg) = (self.num, self.dim, self.del, self.add, self.chg);
         match r {
-            Row::Same { left, right } | Row::Changed { left, right } => has(Some(left)) || has(Some(right)),
-            Row::Removed { left } => has(Some(left)),
-            Row::Added { right } => has(Some(right)),
-            Row::Skipped { .. } => false,
+            Row::Skipped { lines } => Line::from(Span::styled(
+                format!("{:^w$}", format!("⋯ {} identical lines", lines), w = inner.width as usize),
+                Style::default().fg(dim_text(theme().popup_bg)),
+            )),
+            Row::Same { left: l, right: rr } => {
+                let mut s = self.cell(Some(l), dim);
+                s.push(Span::styled(" │ ", num));
+                s.extend(self.cell(Some(rr), dim));
+                Line::from(s)
+            }
+            Row::Changed { left: l, right: rr } => {
+                let (p, sfx) = cian_core::diff::common_affixes(&l.text, &rr.text);
+                let mut s = self.emph(l, p, sfx);
+                s.push(Span::styled(" ~ ", chg.add_modifier(Modifier::BOLD)));
+                s.extend(self.emph(rr, p, sfx));
+                Line::from(s)
+            }
+            Row::Removed { left: l } => {
+                let mut s = self.cell(Some(l), del);
+                s.push(Span::styled(" - ", del.add_modifier(Modifier::BOLD)));
+                s.extend(self.cell(None, del));
+                Line::from(s)
+            }
+            Row::Added { right: rr } => {
+                let mut s = self.cell(None, add);
+                s.push(Span::styled(" + ", add.add_modifier(Modifier::BOLD)));
+                s.extend(self.cell(Some(rr), add));
+                Line::from(s)
+            }
         }
-    };
+    }
+}
+
+/// 差分の行の左右どちらかに、検索の語（小文字にしたもの）が含まれるかを返す。
+fn diff_row_matches(r: &cian_core::diff::Row, needle: Option<&str>) -> bool {
+    use cian_core::diff::Row;
+    let Some(q) = needle else { return false };
+    let has = |o: Option<&cian_core::diff::Line>| o.map(|l| l.text.to_lowercase().contains(q)).unwrap_or(false);
+    match r {
+        Row::Same { left, right } | Row::Changed { left, right } => has(Some(left)) || has(Some(right)),
+        Row::Removed { left } => has(Some(left)),
+        Row::Added { right } => has(Some(right)),
+        Row::Skipped { .. } => false,
+    }
+}
+
+pub(super) fn draw_diff(
+    f: &mut Frame,
+    area: Rect,
+    popup: &mut Popup,
+    lang: Lang,
+) {
+    let Popup::Diff { left, right, result, folded, fold, scroll, encoding, find, find_input, .. } = popup else { return };
+    use cian_core::diff::Row;
+
+    let title = format!(" {} ↔ {}  —  {} ", left, right, cian_core::diff::summary(result));
+    let (w, h) = (area.width.saturating_sub(2), area.height.saturating_sub(2));
+    let inner = popup_frame(f, area, w, h, title, "");
+
+    let body_h = inner.height.saturating_sub(1) as usize;
+    let rows: &[Row] = if *fold { folded } else { &result.rows };
+    let max_scroll = rows.len().saturating_sub(body_h);
+    *scroll = (*scroll).min(max_scroll);
+    let cells = DiffCells::new(inner.width);
+
+    // 検索の語を含む行は、背景を塗って示す。
+    let needle = find.as_ref().map(|s| s.to_lowercase());
     let search_bg = Style::default().bg(Color::Rgb(80, 70, 20));
     let body: Vec<Line> = rows
         .iter()
         .skip(*scroll)
         .take(body_h)
         .map(|r| {
-            let line = match r {
-                Row::Skipped { lines } => Line::from(Span::styled(
-                    format!("{:^w$}", format!("⋯ {} identical lines", lines), w = inner.width as usize),
-                    Style::default().fg(dim_text(theme().popup_bg)),
-                )),
-                Row::Same { left: l, right: rr } => {
-                    let mut s = cell(Some(l), dim);
-                    s.push(Span::styled(" │ ", num));
-                    s.extend(cell(Some(rr), dim));
-                    Line::from(s)
-                }
-                Row::Changed { left: l, right: rr } => {
-                    let (p, sfx) = cian_core::diff::common_affixes(&l.text, &rr.text);
-                    let mut s = emph_cell(l, p, sfx);
-                    s.push(Span::styled(" ~ ", chg.add_modifier(Modifier::BOLD)));
-                    s.extend(emph_cell(rr, p, sfx));
-                    Line::from(s)
-                }
-                Row::Removed { left: l } => {
-                    let mut s = cell(Some(l), del);
-                    s.push(Span::styled(" - ", del.add_modifier(Modifier::BOLD)));
-                    s.extend(cell(None, del));
-                    Line::from(s)
-                }
-                Row::Added { right: rr } => {
-                    let mut s = cell(None, add);
-                    s.push(Span::styled(" + ", add.add_modifier(Modifier::BOLD)));
-                    s.extend(cell(Some(rr), add));
-                    Line::from(s)
-                }
-            };
-            if row_matches(r) { line.style(search_bg) } else { line }
+            let line = cells.row(r, inner);
+            if diff_row_matches(r, needle.as_deref()) { line.style(search_bg) } else { line }
         })
         .collect();
 
@@ -225,10 +252,10 @@ pub(super) fn draw_diff(
             } else {
                 "  These are binary files, and their contents differ."
             },
-            dim,
+            cells.dim,
         ))]
     } else if result.identical {
-        vec![Line::from(Span::styled("  The two files are identical.", add))]
+        vec![Line::from(Span::styled("  The two files are identical.", cells.add))]
     } else {
         body
     };

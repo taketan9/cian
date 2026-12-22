@@ -238,30 +238,7 @@ impl App {
                 let first = run.first;
                 run.first = false;
                 if !first {
-                    // `from = N` (1-based) splits pane N rather than the previous
-                    // one — the key to a real grid. Otherwise split off the pane
-                    // built just before. Target the leaf explicitly so the async
-                    // split lands on it even though `active` may move meanwhile.
-                    let target = next
-                        .from
-                        .and_then(|n| run.leaf_ids.get(n.saturating_sub(1)))
-                        .or_else(|| run.leaf_ids.last())
-                        .copied();
-                    let dir = match next.dir {
-                        Split::Right => SplitDir::LeftRight,
-                        Split::Down => SplitDir::TopBottom,
-                    };
-                    let ratio = next.ratio.unwrap_or(50);
-                    if cian_core::log::enabled() {
-                        cian_core::log::log(&format!(
-                            "macro: split from={:?} target_leaf={:?} dir={:?} ratio={} leaf_ids={:?}",
-                            next.from, target, dir, ratio, run.leaf_ids
-                        ));
-                    }
-                    match target {
-                        Some(leaf) => self.shell.split_leaf(&cwd, leaf, dir, ratio),
-                        None => self.shell.split_active(&cwd, dir),
-                    }
+                    self.macro_split_for(&cwd, &run, &next);
                 }
                 run.apply = Some(next);
                 self.macro_run = Some(run);
@@ -278,6 +255,31 @@ impl App {
             }
         }
         true
+    }
+
+    /// マクロの次のペインのために、端末を分割する。`from = N` を書いた場合は、N 番目のペインを分割する。
+    /// 分割は非同期に行うので、分割する葉を名指しする。待つ間に有効なペインが変わっても、同じペインを分割するためである。
+    fn macro_split_for(&mut self, cwd: &std::path::Path, run: &MacroRun, next: &PaneStep) {
+        let target = next
+            .from
+            .and_then(|n| run.leaf_ids.get(n.saturating_sub(1)))
+            .or_else(|| run.leaf_ids.last())
+            .copied();
+        let dir = match next.dir {
+            Split::Right => SplitDir::LeftRight,
+            Split::Down => SplitDir::TopBottom,
+        };
+        let ratio = next.ratio.unwrap_or(50);
+        if cian_core::log::enabled() {
+            cian_core::log::log(&format!(
+                "macro: split from={:?} target_leaf={:?} dir={:?} ratio={} leaf_ids={:?}",
+                next.from, target, dir, ratio, run.leaf_ids
+            ));
+        }
+        match target {
+            Some(leaf) => self.shell.split_leaf(cwd, leaf, dir, ratio),
+            None => self.shell.split_active(cwd, dir),
+        }
     }
 
     /// Colour and log the now-active pane, remember its leaf id (so a later

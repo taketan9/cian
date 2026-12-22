@@ -186,8 +186,6 @@ impl App {
     /// in both grammars and are not duplicated here.
     pub(super) fn notepad_editor_key(&mut self, key: KeyEvent) -> Result<bool> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-        let alt = key.modifiers.contains(KeyModifiers::ALT);
 
         // No Ctrl+W. Everywhere this grammar borrows its keys from, Ctrl+W
         // closes the *window* — and on Windows the terminal takes it before
@@ -211,35 +209,7 @@ impl App {
             key.code,
             KeyCode::Char(_) | KeyCode::Enter | KeyCode::Tab | KeyCode::Backspace | KeyCode::Delete
         ) && !ctrl;
-
-        // Undo, for a grammar with no `i` to hang it on.
-        //
-        // vim takes one snapshot when insert is entered, so a whole typing
-        // session walks back as a unit. Notepad never enters insert — it is
-        // always in it — so nothing was taking a snapshot at all, and Ctrl+Z
-        // had no history to walk. It was not that undo was missing; it was
-        // that nothing was being remembered for it.
-        //
-        // A run of plain characters coalesces into one step, the way every
-        // other editor does it. Anything that is not a plain character ends the
-        // run and is a step of its own, so a line break, a delete and a paste
-        // each come back on their own press.
-        if types_over {
-            let plain = matches!(key.code, KeyCode::Char(_));
-            let selected = matches!(self.popup, Popup::Viewer { visual: Some(_), .. });
-            // A selection about to be replaced is snapshotted by the delete
-            // below, which would otherwise make "select, type" two steps.
-            if !selected && (!plain || !self.notepad_typing) {
-                if let Popup::Viewer { view, undo, redo, line, col, .. } = &mut self.popup {
-                    push_viewer_undo(undo, redo, &view.lines, *line, *col);
-                }
-            }
-            self.notepad_typing = plain;
-        } else {
-            // Moving, selecting or saving ends the run: what is typed next is a
-            // separate thought and comes back separately.
-            self.notepad_typing = false;
-        }
+        self.notepad_undo_point(key, types_over);
 
         if types_over && matches!(self.popup, Popup::Viewer { visual: Some(_), .. }) {
             self.delete_viewer_selection();
@@ -250,10 +220,33 @@ impl App {
                 return Ok(true);
             }
         }
+        Ok(self.notepad_motion_key(key))
+    }
 
-        // Shift and a motion select; the same motion without it moves. The
-        // anchor is planted on the first Shift+key of a run and kept until a
-        // plain motion drops the selection.
+    /// notepad の方式で、取り消しの区切りを記録する。続けて入力した字は1回の取り消しにまとめる。
+    /// 字のほかの入力は、それぞれ1回の取り消しにする。notepad の方式には挿入を始めるキーが無いためである。
+    fn notepad_undo_point(&mut self, key: KeyEvent, types_over: bool) {
+        if !types_over {
+            // 移動・選択・保存で、続けて入力した字のまとまりを終える。
+            self.notepad_typing = false;
+            return;
+        }
+        let plain = matches!(key.code, KeyCode::Char(_));
+        let selected = matches!(self.popup, Popup::Viewer { visual: Some(_), .. });
+        // 選択を置き換える場合は、選択の削除が取り消しを記録するため、入力の側では記録しない。
+        if !selected && (!plain || !self.notepad_typing) {
+            if let Popup::Viewer { view, undo, redo, line, col, .. } = &mut self.popup {
+                push_viewer_undo(undo, redo, &view.lines, *line, *col);
+            }
+        }
+        self.notepad_typing = plain;
+    }
+
+    /// notepad の方式で、Shift と移動のキーで選択し、Ctrl と左右の矢印で単語単位に移る。処理を終えた場合に true を返す。
+    fn notepad_motion_key(&mut self, key: KeyEvent) -> bool {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
         let motion = matches!(
             key.code,
             KeyCode::Left
@@ -266,19 +259,10 @@ impl App {
                 | KeyCode::PageDown
         );
         if !motion {
-            return Ok(false);
+            return false;
         }
         if shift {
-            // Alt as well makes it a rectangle, which is where VS Code and
-            // Notepad++ put column select and so where hands look for it.
-            //
-            // A block keeps vi's reckoning rather than the half-open one the
-            // character-wise selection above got: what matters is that the
-            // highlight, the copy and the cut agree with each other, and all
-            // three already read the rectangle the same way. Matching another
-            // editor's keystroke *count* is not worth six call sites of
-            // off-by-one — the eye stops pressing when the highlight covers
-            // what it wanted, and it covers what will be taken.
+            // Alt も押した場合は矩形で選択する。始点は、同じ種類の選択が続く間は動かさない。
             let want = if alt { ViewVisual::Block } else { ViewVisual::Char };
             let restart = !matches!(
                 &self.popup,
@@ -291,17 +275,16 @@ impl App {
                 }
             }
         } else if let Popup::Viewer { visual, .. } = &mut self.popup {
-            // Moving without Shift lets go, as it does everywhere else.
+            // Shift を押さずに移ると、選択を外す。
             *visual = None;
         }
-        // Ctrl and a sideways arrow steps a word, which is the one motion the
-        // shared editor below does not have. Everything else it does.
+        // Ctrl と左右の矢印は単語単位に移る。ほかの移動は共通の編集の処理が行う。
         if ctrl && matches!(key.code, KeyCode::Left | KeyCode::Right) {
             let forward = key.code == KeyCode::Right;
             self.notepad_word_step(forward);
-            return Ok(true);
+            return true;
         }
-        Ok(false)
+        false
     }
 
     /// Move the caret one word left or right, the way Ctrl+arrow does outside
@@ -415,235 +398,225 @@ impl App {
     }
 
     pub(super) fn handle_viewer_key_inner(&mut self, key: KeyEvent) -> Result<()> {
+        if self.viewer_prompt_key(key)? {
+            return Ok(());
+        }
+        if self.viewer_editor_route(key)? {
+            return Ok(());
+        }
+        if self.viewer_prefix_key(key) {
+            return Ok(());
+        }
+        if self.viewer_window_command_key(key) || self.viewer_search_key(key) {
+            return Ok(());
+        }
+        self.viewer_motion_key(key);
+        Ok(())
+    }
+
+    /// 入力欄・置換バー・確認つき置換が開いている間のキーを処理し、処理した場合に true を返す。
+    fn viewer_prompt_key(&mut self, key: KeyEvent) -> Result<bool> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
-        let alt = key.modifiers.contains(KeyModifiers::ALT);
-
-        // `r` waiting for the character to stamp in. First, because that
-        // character is whatever was typed — `rd` must not be read as a delete.
+        // `r` の後の1字は、コマンドではなく置き換える字として読む。
         if let Some(n) = self.vim_replace.take() {
-            let KeyCode::Char(c) = key.code else { return Ok(()) };
-            if ctrl || alt {
-                return Ok(());
-            }
-            if let Popup::Viewer { view, undo, redo, line, col, dirty, hl, .. } = &mut self.popup {
-                let mut chs: Vec<char> = view.lines[*line].chars().collect();
-                // vi refuses rather than half-doing it when the run would run
-                // off the end of the line.
-                if *col + n <= chs.len() {
-                    push_viewer_undo(undo, redo, &view.lines, *line, *col);
-                    for ch in chs.iter_mut().skip(*col).take(n) {
-                        *ch = c;
-                    }
-                    view.lines[*line] = chs.into_iter().collect();
-                    *col += n - 1;
-                    *dirty = true;
-                    hl.clear();
-                }
-            }
-            return Ok(());
+            self.viewer_replace_chars(key, n);
+            return Ok(true);
         }
-        // The replace bar owns the keyboard while it is open: the letters are
-        // the pattern, and the actions are on keys that letters cannot be.
         if matches!(self.popup, Popup::Viewer { replace: Some(_), .. }) {
-            return self.replace_bar_key(key);
+            self.replace_bar_key(key)?;
+            return Ok(true);
         }
-        // While typing a `/` search, keys build the query; Enter runs it.
         if matches!(self.popup, Popup::Viewer { find_input: Some(_), .. }) {
-            match key.code {
-                KeyCode::Esc => {
-                    if let Popup::Viewer { find_input, .. } = &mut self.popup {
-                        *find_input = None;
-                    }
-                }
-                KeyCode::Enter => {
-                    let q = if let Popup::Viewer { find_input, .. } = &mut self.popup {
-                        find_input.take().unwrap_or_default()
-                    } else {
-                        String::new()
-                    };
-                    if !q.is_empty() {
-                        // Validate a `/re/` pattern now, at the prompt, where
-                        // the error can point at what was typed.
-                        if let Err(e) = cian_core::search::Matcher::parse(&q) {
-                            self.message = Some(e);
-                            return Ok(());
-                        }
-                        if let Popup::Viewer { find_query, .. } = &mut self.popup {
-                            *find_query = Some(q);
-                        }
-                        self.viewer_search_jump(true);
-                    }
-                }
-                KeyCode::Backspace => {
-                    if let Popup::Viewer { find_input: Some(s), .. } = &mut self.popup {
-                        s.pop();
-                    }
-                }
-                KeyCode::Char(c) if !ctrl => {
-                    if let Popup::Viewer { find_input: Some(s), .. } = &mut self.popup {
-                        s.push(c);
-                    }
-                }
-                _ => {}
-            }
-            return Ok(());
+            self.viewer_find_input_key(key);
+            return Ok(true);
         }
-
-        // Ctrl+S saves from normal mode too. It used to live only inside the
-        // insert-mode handler, so a change made with `dd` or `:s` could not be
-        // written without first entering insert mode for no reason.
+        // Ctrl+S は挿入モードに入らずに保存する。
         if ctrl && matches!(key.code, KeyCode::Char('s') | KeyCode::Char('S'))
             && matches!(self.popup, Popup::Viewer { editable: true, .. })
         {
             self.save_viewer_file();
-            return Ok(());
+            return Ok(true);
         }
-        // The keys every editor made from the same seven: save, copy, cut,
-        // paste, undo, redo, select all. Ahead of the mode dispatch below, so
-        // they mean the same thing while reading, while editing and over a
-        // selection — a key you have to change modes to use is a key you do
-        // not reach for.
-        //
-        // Ctrl+V used to start a rectangular selection here, as it does in
-        // vim. It keeps Ctrl+Q — which vim provides for exactly this reason,
-        // terminals having taken Ctrl+V long before cian did — plus Alt+v and
-        // `:block`, so nothing was lost by handing the key to paste.
-        //
-        // The hex editor keeps its own: a paste of text into a hex dump would
-        // edit the rendering rather than the file.
-        // …and not while a prompt is taking text over the top of it. These
-        // reached the file from inside the `:` command line and the
-        // rectangular-edit box, so Ctrl+V pasted into the document behind the
-        // prompt rather than into it. The bracketed-paste route already had the
-        // rule right and said so; this one disagreed with it.
-        if ctrl
-            && !self.viewer_prompt_is_open()
-            && matches!(
+        if self.viewer_ctrl_edit_key(key) {
+            return Ok(true);
+        }
+        if matches!(self.popup, Popup::Viewer { block_input: Some(_), .. }) {
+            self.viewer_block_input_key(key);
+            return Ok(true);
+        }
+        if matches!(self.popup, Popup::Viewer { sub_walk: Some(_), .. }) {
+            self.sub_walk_key(key)?;
+            return Ok(true);
+        }
+        if matches!(self.popup, Popup::Viewer { sub_input: Some(_), .. }) {
+            self.viewer_sub_input_key(key);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// `r` に続けて打った字で、カーソルから回数分の字を置き換える。
+    fn viewer_replace_chars(&mut self, key: KeyEvent, n: usize) {
+        let KeyCode::Char(c) = key.code else { return };
+        if key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
+            return;
+        }
+        if let Popup::Viewer { view, undo, redo, line, col, dirty, hl, .. } = &mut self.popup {
+            let mut chs: Vec<char> = view.lines[*line].chars().collect();
+            // 行末を越える場合は何も置き換えない。vi が半端な置き換えを断るためである。
+            if *col + n <= chs.len() {
+                push_viewer_undo(undo, redo, &view.lines, *line, *col);
+                for ch in chs.iter_mut().skip(*col).take(n) {
+                    *ch = c;
+                }
+                view.lines[*line] = chs.into_iter().collect();
+                *col += n - 1;
+                *dirty = true;
+                hl.clear();
+            }
+        }
+    }
+
+    /// `/` の検索欄に字を入力し、Enter で検索を実行する。
+    fn viewer_find_input_key(&mut self, key: KeyEvent) {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Esc => {
+                if let Popup::Viewer { find_input, .. } = &mut self.popup {
+                    *find_input = None;
+                }
+            }
+            KeyCode::Enter => {
+                let q = if let Popup::Viewer { find_input, .. } = &mut self.popup {
+                    find_input.take().unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                if !q.is_empty() {
+                    // `/re/` の書き間違いは、入力した場でエラーとして表示する。
+                    if let Err(e) = cian_core::search::Matcher::parse(&q) {
+                        self.message = Some(e);
+                        return;
+                    }
+                    if let Popup::Viewer { find_query, .. } = &mut self.popup {
+                        *find_query = Some(q);
+                    }
+                    self.viewer_search_jump(true);
+                }
+            }
+            KeyCode::Backspace => {
+                if let Popup::Viewer { find_input: Some(s), .. } = &mut self.popup {
+                    s.pop();
+                }
+            }
+            KeyCode::Char(c) if !ctrl => {
+                if let Popup::Viewer { find_input: Some(s), .. } = &mut self.popup {
+                    s.push(c);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// コピー・切り取り・貼り付け・取り消し・やり直し・全選択・置換の Ctrl キーを処理する。
+    /// 入力欄が開いている間と16進表示では処理しない。入力中の字がファイルへ入るのを防ぐためである。
+    fn viewer_ctrl_edit_key(&mut self, key: KeyEvent) -> bool {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if !ctrl
+            || self.viewer_prompt_is_open()
+            || !matches!(
                 &self.popup,
                 Popup::Viewer { view, .. } if view.kind == cian_core::viewer::ViewKind::Text
             )
         {
-            match key.code {
-                KeyCode::Char('c') | KeyCode::Char('C') => {
-                    self.viewer_clip_copy(false);
-                    return Ok(());
+            return false;
+        }
+        match key.code {
+            KeyCode::Char('c') | KeyCode::Char('C') => self.viewer_clip_copy(false),
+            KeyCode::Char('x') | KeyCode::Char('X') => self.viewer_clip_copy(true),
+            KeyCode::Char('v') | KeyCode::Char('V') => {
+                if matches!(self.popup, Popup::Viewer { editable: true, .. }) {
+                    self.paste_into_viewer(false);
+                } else {
+                    self.message = Some(
+                        tr(self.lang, "this file cannot be edited", "このファイルは編集できません")
+                            .into(),
+                    );
                 }
-                KeyCode::Char('x') | KeyCode::Char('X') => {
-                    self.viewer_clip_copy(true);
-                    return Ok(());
-                }
-                KeyCode::Char('v') | KeyCode::Char('V') => {
-                    if matches!(self.popup, Popup::Viewer { editable: true, .. }) {
-                        self.paste_into_viewer(false);
-                    } else {
-                        self.message = Some(
-                            tr(self.lang, "this file cannot be edited", "このファイルは編集できません")
-                                .into(),
-                        );
-                    }
-                    return Ok(());
-                }
-                KeyCode::Char('z') | KeyCode::Char('Z') => {
-                    self.viewer_undo();
-                    return Ok(());
-                }
-                // Ctrl+R is vim's own redo; Ctrl+Y is the one the rest of the
-                // world uses. In vim Ctrl+Y scrolls a line, which cian's
-                // viewer has never done — nothing is displaced by taking it.
-                KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Char('r') | KeyCode::Char('R') => {
-                    self.viewer_redo();
-                    return Ok(());
-                }
-                KeyCode::Char('a') | KeyCode::Char('A') => {
-                    self.mark_all();
-                    return Ok(());
-                }
-                // Ctrl+H is replace everywhere outside vi; `:replace` is the
-                // same thing for a terminal that keeps Ctrl to itself.
-                KeyCode::Char('h') | KeyCode::Char('H') => {
-                    self.start_replace_bar();
-                    return Ok(());
-                }
-                _ => {}
             }
-        }
-        // Typing the text for a rectangular edit.
-        if matches!(self.popup, Popup::Viewer { block_input: Some(_), .. }) {
-            match key.code {
-                KeyCode::Esc => {
-                    if let Popup::Viewer { block_input, .. } = &mut self.popup {
-                        *block_input = None;
-                    }
-                }
-                KeyCode::Enter => self.finish_block_edit(),
-                KeyCode::Backspace => {
-                    if let Popup::Viewer { block_input: Some(b), .. } = &mut self.popup {
-                        b.text.pop();
-                    }
-                }
-                KeyCode::Char(c) if !ctrl => {
-                    if let Popup::Viewer { block_input: Some(b), .. } = &mut self.popup {
-                        b.text.push(c);
-                    }
-                }
-                _ => {}
+            KeyCode::Char('z') | KeyCode::Char('Z') => self.viewer_undo(),
+            // Ctrl+R は vim のやり直し、Ctrl+Y はほかのエディタのやり直しである。
+            KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Char('r') | KeyCode::Char('R') => {
+                self.viewer_redo()
             }
-            return Ok(());
+            KeyCode::Char('a') | KeyCode::Char('A') => self.mark_all(),
+            KeyCode::Char('h') | KeyCode::Char('H') => self.start_replace_bar(),
+            _ => return false,
         }
-        // A confirm-each-one replace owns the keyboard while it walks.
-        if matches!(self.popup, Popup::Viewer { sub_walk: Some(_), .. }) {
-            return self.sub_walk_key(key);
-        }
-        // While typing `:s/old/new/`, keys build the command; Enter runs it.
-        if matches!(self.popup, Popup::Viewer { sub_input: Some(_), .. }) {
-            match key.code {
-                KeyCode::Esc => {
-                    if let Popup::Viewer { sub_input, .. } = &mut self.popup {
-                        *sub_input = None;
-                    }
+        true
+    }
+
+    /// 矩形の編集で入れる文字を入力し、Enter で矩形へ反映する。
+    fn viewer_block_input_key(&mut self, key: KeyEvent) {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Esc => {
+                if let Popup::Viewer { block_input, .. } = &mut self.popup {
+                    *block_input = None;
                 }
-                KeyCode::Enter => {
-                    let cmd = if let Popup::Viewer { sub_input, .. } = &mut self.popup {
-                        sub_input.take().unwrap_or_default()
-                    } else {
-                        String::new()
-                    };
-                    self.run_substitute(&cmd);
-                }
-                KeyCode::Backspace => {
-                    if let Popup::Viewer { sub_input: Some(s), .. } = &mut self.popup {
-                        s.pop();
-                    }
-                }
-                KeyCode::Char(c) if !ctrl => {
-                    if let Popup::Viewer { sub_input: Some(s), .. } = &mut self.popup {
-                        s.push(c);
-                    }
-                }
-                _ => {}
             }
-            return Ok(());
+            KeyCode::Enter => self.finish_block_edit(),
+            KeyCode::Backspace => {
+                if let Popup::Viewer { block_input: Some(b), .. } = &mut self.popup {
+                    b.text.pop();
+                }
+            }
+            KeyCode::Char(c) if !ctrl => {
+                if let Popup::Viewer { block_input: Some(b), .. } = &mut self.popup {
+                    b.text.push(c);
+                }
+            }
+            _ => {}
         }
-        // `:` opens the command line. It used to arrive with `s/` already
-        // typed, to show the shape of a replace — but the same prompt takes a
-        // dozen word commands (`outline`, `ws`, `sort`, `crlf`…) and every one
-        // of them had to begin by deleting two characters nobody asked for.
-        // The shape lives in the hint under the prompt instead.
-        //
-        // It works in the Markdown preview too, so `:outline` is reachable
-        // without dropping to the source first.
-        // On every file, not only the ones that can be edited: `:q` is how the
-        // viewer closes now, and a document that cannot be written is exactly
-        // as much in need of being closed as one that can. The commands that
-        // *write* check for themselves.
-        //
-        // But not while the editor is taking text. After `i`, `a`, `o`, `c`,
-        // `s` or `R` the keyboard belongs to the file, and a colon is a colon —
-        // a YAML key, a Rust path, a time of day. vi opens its command line
-        // from normal mode only, and so does this: Esc first, then `:`. The hex
-        // editor is exempt because it types hex digits rather than text, so a
-        // colon there could only ever have been the command line.
+    }
+
+    /// `:` のコマンド欄に字を入力し、Enter でコマンドを実行する。
+    fn viewer_sub_input_key(&mut self, key: KeyEvent) {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Esc => {
+                if let Popup::Viewer { sub_input, .. } = &mut self.popup {
+                    *sub_input = None;
+                }
+            }
+            KeyCode::Enter => {
+                let cmd = if let Popup::Viewer { sub_input, .. } = &mut self.popup {
+                    sub_input.take().unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                self.run_substitute(&cmd);
+            }
+            KeyCode::Backspace => {
+                if let Popup::Viewer { sub_input: Some(s), .. } = &mut self.popup {
+                    s.pop();
+                }
+            }
+            KeyCode::Char(c) if !ctrl => {
+                if let Popup::Viewer { sub_input: Some(s), .. } = &mut self.popup {
+                    s.push(c);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `:` でコマンド欄を開き、編集中のキーをエディタへ渡す。処理した場合に true を返す。
+    fn viewer_editor_route(&mut self, key: KeyEvent) -> Result<bool> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        // 文字を入力している間の `:` は文字として扱う。16進の編集では `:` を入力しないため、コマンド欄を開く。
         let typing_text = matches!(
             &self.popup,
             Popup::Viewer { editing: true, view, .. }
@@ -655,352 +628,321 @@ impl App {
             if let Popup::Viewer { sub_input, .. } = &mut self.popup {
                 *sub_input = Some(String::new());
             }
-            return Ok(());
+            return Ok(true);
         }
-        // While editing, the built-in plain-text editor owns every key — bar
-        // the ones it could never want. An F-key is not text in any mode, and
-        // neither editor handles one: everything below this line that answers
-        // to an F-key was simply dead while typing. F12 zoomed the pane, F2
-        // walked the open files, Shift+F8/9/10 split the panel — until you
-        // pressed `i`, and then they did nothing at all, with no way to tell
-        // why. They cost nothing to let past.
-        // Shift+Enter joins them: it opens the panel's menu, and the editor has
-        // no use for it that plain Enter does not already serve.
-        //
-        // Worth knowing where it does not arrive: a terminal has to report the
-        // Shift on an Enter for this to be distinguishable at all, and plenty
-        // do not (iTerm2 without the kitty protocol, macOS Terminal). There the
-        // key stays a newline, which is the harmless failure — `:keys` says
-        // what a terminal is actually sending.
+        // 編集中も F キーと Shift+Enter はパネルの操作として通す。エディタはどちらも使わないためである。
         let window_key =
             matches!(key.code, KeyCode::F(_)) || (key.code == KeyCode::Enter && shift);
         if !window_key && matches!(self.popup, Popup::Viewer { editing: true, .. }) {
-            return self.handle_editor_key(key);
+            self.handle_editor_key(key)?;
+            return Ok(true);
         }
+        Ok(false)
+    }
 
-        // `ZZ` saves and closes, `ZQ` closes without saving: the two ways out
-        // of vim that hands reach for before they reach for `:`. `Z` on its own
-        // commands nothing in vim, so holding it as a prefix displaces nothing —
-        // and anything that is not the second half clears it below.
-        if !ctrl && matches!(key.code, KeyCode::Char('Z' | 'Q')) {
-            let armed = matches!(self.popup, Popup::Viewer { pending: Some('Z'), .. });
-            let c = match key.code {
-                KeyCode::Char(c) => c,
-                _ => unreachable!(),
-            };
-            if !armed {
-                if c == 'Z' {
-                    if let Popup::Viewer { pending, .. } = &mut self.popup {
-                        *pending = Some('Z');
-                    }
-                    return Ok(());
-                }
-                // A bare `Q` is not ours; let the rest of the chain have it.
-            } else {
-                if let Popup::Viewer { pending, .. } = &mut self.popup {
-                    *pending = None;
-                }
-                match c {
-                    'Z' => {
-                        self.save_viewer_file();
-                        // Only if it took. A save that failed has already said
-                        // so, and closing on top of that would throw the work
-                        // away and the message with it.
-                        if !matches!(self.popup, Popup::Viewer { dirty: true, .. }) {
-                            self.close_viewer_file();
-                        }
-                    }
-                    // `ZQ` is "leave, and I mean it" — the door that does not
-                    // ask, which is the whole of what ZQ means.
-                    _ => self.close_viewer_file(),
-                }
-                return Ok(());
-            }
+    /// 2打で1つのコマンドになるキーと、編集の開始と、印のキーを処理する。処理した場合に true を返す。
+    fn viewer_prefix_key(&mut self, key: KeyEvent) -> bool {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        if self.viewer_zz_key(key) || self.viewer_diff_step_key(key) {
+            return true;
         }
-        // `]c` / `[c` — the next and previous difference, vimdiff's own keys,
-        // while a comparison is running.
-        if !ctrl && key.code == KeyCode::Char('c') && self.viewer_diff.is_some() {
-            let armed = match &self.popup {
-                Popup::Viewer { pending: Some(p), .. } if matches!(p, ']' | '[') => Some(*p),
-                _ => None,
-            };
-            if let Some(p) = armed {
-                if let Popup::Viewer { pending, .. } = &mut self.popup {
-                    *pending = None;
-                }
-                self.viewer_diff_step(p == ']');
-                return Ok(());
-            }
-        }
-        // F12 zooms the pane the panel is docked in — the same zoom the
-        // listings and the shell have, applied to the surface the panel is
-        // drawn on. F3 used to do it too, and no longer does: one key for
-        // "fill the window" is enough, and F3 belongs to the listings, where
-        // it opens a file in the *other* pane.
+        // F12 はパネルのあるペインを拡大する。拡大の動きは省いて、すぐに描き直す。
         if matches!(key.code, KeyCode::F(12)) && self.viewer_dock.is_some() {
             self.toggle_zoom();
-            // Landed at once rather than eased: the zoom animation grows an
-            // empty rectangle while the panel is still drawn at its old size,
-            // which reads as a flicker rather than as motion.
             self.finish_anim();
             self.full_clear = true;
-            return Ok(());
+            return true;
         }
-        // Shift+H / Shift+L / Shift+J move the focus, as they do between the
-        // listings — but only while reading. In the editor, and while a
-        // selection is up, `H` and `L` belong to the file.
-        //
-        // The capital letter is the signal, not the Shift bit. cian reads a
-        // letter's case as its shift everywhere — terminals do not report the
-        // modifier for letters reliably, and the window build strips it for
-        // exactly that reason — and this one line asked for the bit instead.
-        // So it worked in a terminal and did nothing at all in the window,
-        // which is how it was reported.
-        if self.viewer_dock.is_some()
-            && self.viewer_split.is_none()
-            && matches!(
-                self.popup,
-                Popup::Viewer {
-                    editing: false,
-                    visual: None,
-                    find_input: None,
-                    sub_input: None,
-                    // …and with nothing half-typed. `gJ` is vi's join, and its
-                    // `J` is the file's however the letter is spelled: a key
-                    // that means one thing on its own and another after `g`
-                    // has to see the `g` first.
-                    pending: None,
-                    count: None,
-                    ..
-                }
-            )
-        {
-            // H / L / J are the window's, as they are from a listing: left
-            // pane, right pane, the shell below. vi's `J` — join — is `gJ`
-            // (which is vi's own spelling for the no-space form) and
-            // `:combine`, since a two-key sequence and a command are things
-            // no terminal and no other binding can take away.
-            let to = match key.code {
-                KeyCode::Char('H') => Some(FocusedPane::Left),
-                KeyCode::Char('L') => Some(FocusedPane::Right),
-                KeyCode::Char('J') => Some(FocusedPane::Shell),
-                _ => None,
-            };
-            if let Some(to) = to {
-                self.focus(to);
-                return Ok(());
-            }
+        if self.viewer_focus_key(key) {
+            return true;
         }
-        // Marks: `ma` here, `'a` back. Ahead of the grammar, which would read
-        // the `a` of `ma` as a text object.
+        // 印の `ma` は文法より先に見る。文法が `a` をテキストオブジェクトとして読むためである。
         if self.viewer_mark_key(key) {
-            return Ok(());
+            return true;
         }
-        // Ctrl+O / Ctrl+I walk back and forward through the places a jump
-        // came from.
         if ctrl && matches!(key.code, KeyCode::Char('o') | KeyCode::Char('i')) {
             self.viewer_jump_list(key.code == KeyCode::Char('o'));
-            return Ok(());
+            return true;
         }
-        // `.` repeats the last change — the keys of it, replayed.
         if !ctrl && !alt && key.code == KeyCode::Char('.')
             && matches!(self.popup, Popup::Viewer { editing: false, .. })
         {
             self.viewer_repeat_change();
-            return Ok(());
+            return true;
         }
-        // vi's grammar, ahead of the keys it shares letters with: `i` is
-        // insert on its own and the start of a text object after an operator,
-        // and only the grammar knows which of the two this is.
-        if self.viewer_vim_key(key) {
-            return Ok(());
+        // vi の文法は `i` より先に見る。演算子の後の `i` はテキストオブジェクトの始まりのためである。
+        if self.viewer_vim_key(key) || self.viewer_enter_editor(key) {
+            return true;
         }
-        // `i` enters the editor on an editable text file. A Markdown preview
-        // drops to its source first, since edits belong on the raw file.
-        if !ctrl && !alt && key.code == KeyCode::Char('i')
-            && matches!(self.popup, Popup::Viewer { editable: true, .. })
-        {
-            let mut binary = false;
-            if let Popup::Viewer { preview, editing, line, col, scroll, visual, view, undo, redo, .. } =
-                &mut self.popup
-            {
-                if *preview {
-                    *preview = false;
-                    (*line, *col, *scroll, *visual) = (0, 0, 0, None);
-                }
-                binary = view.kind == cian_core::viewer::ViewKind::Binary;
-                if binary {
-                    // The hex editor stores the nibble index in `col`.
-                    *col = 0;
-                } else {
-                    // One insert session = one undo unit (vim's coarse model).
-                    push_viewer_undo(undo, redo, &view.lines, *line, *col);
-                }
-                *editing = true;
-            }
-            if binary {
-                self.message = Some(tr(
-                    self.lang,
-                    "hex edit. 0-9a-f overwrites, Ctrl+S saves (.bak kept), Esc leaves",
-                    "hex編集。0-9a-f で上書き、Ctrl+S 保存（.bak を残す）、Esc で終了",
-                ).into());
-            } else {
-                self.entered_editing_message();
-            }
-            return Ok(());
-        }
-        // Tab used to step to the next difference while comparing. It crosses
-        // to the other pane now, like everywhere else in the window; `]c` and
-        // `[c` step the differences either way, which is what vimdiff calls
-        // them and what the `?` list has always shown first.
-        // `z` folds: `za` toggles the one at the cursor, `zR` opens every fold,
-        // `zM` closes them all. Same prefix trick as the brackets, and for the
-        // same reason it has to come before the edit operators — which
-        // claim `a` and would otherwise swallow both halves.
-        // Space is the one-handed way to fold: it is what the eye reaches for
-        // over a collapsed outline, and it was doing nothing here.
+        // Space はカーソル位置の折りたたみを切り替える。
         if !ctrl && !alt && key.code == KeyCode::Char(' ')
             && matches!(self.popup, Popup::Viewer { editing: false, sub_walk: None, .. })
         {
             self.toggle_viewer_fold(None);
-            return Ok(());
+            return true;
         }
-        // `g` is a prefix, not a jump: `gg` is the top of the file (vi's own
-        // spelling — a bare `g` used to do it, which meant every `gJ` and
-        // `gg` typed by habit landed somewhere unexpected), and `gJ` joins
-        // without the space `J` adds.
-        if !ctrl && !alt && matches!(self.popup, Popup::Viewer { editing: false, sub_walk: None, .. })
+        self.viewer_g_prefix(key) || self.viewer_z_prefix(key)
+    }
+
+    /// `ZZ` で保存して閉じ、`ZQ` で保存せずに閉じる。
+    fn viewer_zz_key(&mut self, key: KeyEvent) -> bool {
+        let KeyCode::Char(c @ ('Z' | 'Q')) = key.code else { return false };
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            return false;
+        }
+        let armed = matches!(self.popup, Popup::Viewer { pending: Some('Z'), .. });
+        if !armed {
+            if c == 'Z' {
+                if let Popup::Viewer { pending, .. } = &mut self.popup {
+                    *pending = Some('Z');
+                }
+                return true;
+            }
+            // 単独の `Q` は扱わず、後の処理へ渡す。
+            return false;
+        }
+        if let Popup::Viewer { pending, .. } = &mut self.popup {
+            *pending = None;
+        }
+        if c == 'Z' {
+            self.save_viewer_file();
+            // 保存に失敗した場合は閉じない。閉じると編集の内容と失敗の通知が消えるためである。
+            if !matches!(self.popup, Popup::Viewer { dirty: true, .. }) {
+                self.close_viewer_file();
+            }
+        } else {
+            self.close_viewer_file();
+        }
+        true
+    }
+
+    /// 比較中の `]c` と `[c` で、次と前の差分へ移る。
+    fn viewer_diff_step_key(&mut self, key: KeyEvent) -> bool {
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            || key.code != KeyCode::Char('c')
+            || self.viewer_diff.is_none()
         {
-            let armed_g = matches!(self.popup, Popup::Viewer { pending: Some('g'), .. });
-            if armed_g {
-                if let Popup::Viewer { pending, .. } = &mut self.popup {
-                    *pending = None;
-                }
-                match key.code {
-                    KeyCode::Char('g') => {
-                        // `gg` is the top; `5gg` is line 5.
-                        let n = match &mut self.popup {
-                            Popup::Viewer { count, .. } => count.take(),
-                            _ => None,
-                        };
-                        if let Popup::Viewer { line, col, goal, view, .. } = &mut self.popup {
-                            *line = n
-                                .map(|c| c.saturating_sub(1))
-                                .unwrap_or(0)
-                                .min(view.lines.len().saturating_sub(1));
-                            (*col, *goal) = (0, 0);
-                        }
-                        self.scroll_viewer_to_cursor();
-                    }
-                    KeyCode::Char('J') => self.viewer_join(false),
-                    // `ge` / `gE` — back to the end of the previous word.
-                    KeyCode::Char(k @ ('e' | 'E')) => {
-                        let big = k == 'E';
-                        if let Popup::Viewer { view, line, col, goal, .. } = &mut self.popup {
-                            let (bl, bc) =
-                                crate::util::viewer_word_back_big(&view.lines, *line, *col, big);
-                            let (el, ec) = if (bl, bc) == (*line, *col) {
-                                (*line, *col)
-                            } else {
-                                // The start of the previous word, then its end
-                                // — which is the character before this word.
-                                crate::util::viewer_word_back_big(&view.lines, bl, bc, big)
-                            };
-                            let (nl, nc) =
-                                crate::util::viewer_word_end_big(&view.lines, el, ec, big);
-                            if (nl, nc) < (*line, *col) {
-                                (*line, *col, *goal) = (nl, nc, nc);
-                            } else {
-                                (*line, *col, *goal) = (bl, bc, bc);
-                            }
-                        }
-                    }
-                    // Anything else after `g` is not a command; vi drops it.
-                    _ => {}
-                }
-                return Ok(());
-            }
-            if key.code == KeyCode::Char('g')
-                && !matches!(self.popup, Popup::Viewer { pending: Some(_), .. })
-            {
-                if let Popup::Viewer { pending, .. } = &mut self.popup {
-                    *pending = Some('g');
-                }
-                return Ok(());
-            }
+            return false;
         }
-        if !ctrl && matches!(key.code, KeyCode::Char('z' | 'a' | 'A' | 'R' | 'M' | 't' | 'b')) {
-            let c = match key.code {
-                KeyCode::Char(c) => c,
-                _ => unreachable!(),
+        let armed = match &self.popup {
+            Popup::Viewer { pending: Some(p), .. } if matches!(p, ']' | '[') => Some(*p),
+            _ => None,
+        };
+        let Some(p) = armed else { return false };
+        if let Popup::Viewer { pending, .. } = &mut self.popup {
+            *pending = None;
+        }
+        self.viewer_diff_step(p == ']');
+        true
+    }
+
+    /// 読んでいる間の Shift+H / Shift+L / Shift+J で、左右のペインと端末へ移る。
+    /// 大文字かどうかで判定する。ウィンドウ版は字の Shift の情報を外して送るためである。
+    fn viewer_focus_key(&mut self, key: KeyEvent) -> bool {
+        // 入力途中の `g` や回数がある間は移らない。`gJ` の `J` はファイルの結合に使うためである。
+        let reading = matches!(
+            self.popup,
+            Popup::Viewer {
+                editing: false,
+                visual: None,
+                find_input: None,
+                sub_input: None,
+                pending: None,
+                count: None,
+                ..
+            }
+        );
+        if self.viewer_dock.is_none() || self.viewer_split.is_some() || !reading {
+            return false;
+        }
+        let to = match key.code {
+            KeyCode::Char('H') => FocusedPane::Left,
+            KeyCode::Char('L') => FocusedPane::Right,
+            KeyCode::Char('J') => FocusedPane::Shell,
+            _ => return false,
+        };
+        self.focus(to);
+        true
+    }
+
+    /// 編集できるテキストで `i` を押下した場合に、エディタを開始する。
+    /// Markdown のプレビュー中は、元のテキストの表示へ戻してから開始する。
+    fn viewer_enter_editor(&mut self, key: KeyEvent) -> bool {
+        if key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            || key.code != KeyCode::Char('i')
+            || !matches!(self.popup, Popup::Viewer { editable: true, .. })
+        {
+            return false;
+        }
+        let mut binary = false;
+        if let Popup::Viewer { preview, editing, line, col, scroll, visual, view, undo, redo, .. } =
+            &mut self.popup
+        {
+            if *preview {
+                *preview = false;
+                (*line, *col, *scroll, *visual) = (0, 0, 0, None);
+            }
+            binary = view.kind == cian_core::viewer::ViewKind::Binary;
+            if binary {
+                // 16進の編集では、`col` に半バイトの位置を入れる。
+                *col = 0;
+            } else {
+                // 1回の挿入を、取り消しの1単位にする。
+                push_viewer_undo(undo, redo, &view.lines, *line, *col);
+            }
+            *editing = true;
+        }
+        if binary {
+            self.message = Some(tr(
+                self.lang,
+                "hex edit. 0-9a-f overwrites, Ctrl+S saves (.bak kept), Esc leaves",
+                "hex編集。0-9a-f で上書き、Ctrl+S 保存（.bak を残す）、Esc で終了",
+            ).into());
+        } else {
+            self.entered_editing_message();
+        }
+        true
+    }
+
+    /// `g` を前置きとして受け、`gg`・`gJ`・`ge`・`gE` を実行する。処理した場合に true を返す。
+    fn viewer_g_prefix(&mut self, key: KeyEvent) -> bool {
+        if key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+            || !matches!(self.popup, Popup::Viewer { editing: false, sub_walk: None, .. })
+        {
+            return false;
+        }
+        let armed_g = matches!(self.popup, Popup::Viewer { pending: Some('g'), .. });
+        if armed_g {
+            if let Popup::Viewer { pending, .. } = &mut self.popup {
+                *pending = None;
+            }
+            match key.code {
+                KeyCode::Char('g') => self.viewer_goto_counted_line(),
+                KeyCode::Char('J') => self.viewer_join(false),
+                KeyCode::Char(k @ ('e' | 'E')) => self.viewer_word_end_back(k == 'E'),
+                // `g` の後のほかの字は、vi と同じく何もしない。
+                _ => {}
+            }
+            return true;
+        }
+        if key.code == KeyCode::Char('g')
+            && !matches!(self.popup, Popup::Viewer { pending: Some(_), .. })
+        {
+            if let Popup::Viewer { pending, .. } = &mut self.popup {
+                *pending = Some('g');
+            }
+            return true;
+        }
+        false
+    }
+
+    /// `gg` で先頭の行へ、`5gg` で5行目へ移る。
+    fn viewer_goto_counted_line(&mut self) {
+        let n = match &mut self.popup {
+            Popup::Viewer { count, .. } => count.take(),
+            _ => None,
+        };
+        if let Popup::Viewer { line, col, goal, view, .. } = &mut self.popup {
+            *line = n
+                .map(|c| c.saturating_sub(1))
+                .unwrap_or(0)
+                .min(view.lines.len().saturating_sub(1));
+            (*col, *goal) = (0, 0);
+        }
+        self.scroll_viewer_to_cursor();
+    }
+
+    /// `ge` と `gE` で、前の語の末尾へ戻る。
+    fn viewer_word_end_back(&mut self, big: bool) {
+        if let Popup::Viewer { view, line, col, goal, .. } = &mut self.popup {
+            let (bl, bc) = crate::util::viewer_word_back_big(&view.lines, *line, *col, big);
+            let (el, ec) = if (bl, bc) == (*line, *col) {
+                (*line, *col)
+            } else {
+                // 前の語の先頭から、さらに1語戻った位置を求める。
+                crate::util::viewer_word_back_big(&view.lines, bl, bc, big)
             };
-            let armed = matches!(self.popup, Popup::Viewer { pending: Some('z'), .. });
-            // `b` and `t` only mean anything here after `z`; on their own they
-            // are the word motion and (for now) nothing.
-            if !armed && matches!(c, 'b' | 't') {
-                // fall through to the motion handler
-            } else if c == 'z' && !armed {
-                if let Popup::Viewer { pending, .. } = &mut self.popup {
-                    *pending = Some('z');
-                }
-                return Ok(());
-            }
-            if armed {
-                if let Popup::Viewer { pending, .. } = &mut self.popup {
-                    *pending = None;
-                }
-                match c {
-                    // zz / zt / zb — the cursor line to the middle, the top or
-                    // the bottom of the window, without moving the cursor.
-                    'z' | 't' | 'b' => {
-                        let body = (self.viewer_rect.height as usize).max(1);
-                        if let Popup::Viewer { scroll, line, .. } = &mut self.popup {
-                            *scroll = match c {
-                                't' => *line,
-                                'b' => line.saturating_sub(body.saturating_sub(1)),
-                                _ => line.saturating_sub(body / 2),
-                            };
-                        }
-                    }
-                    'a' => self.toggle_viewer_fold(None),
-                    // `zA` is the whole file as one switch: anything still
-                    // open means "close it all", everything closed means
-                    // "open it all". One key instead of remembering which of
-                    // zR and zM is which.
-                    'A' => {
-                        let any_open = if let Popup::Viewer { shape, view, .. } = &self.popup {
-                            match shape.as_deref() {
-                                Some(sh) => sh
-                                    .items
-                                    .iter()
-                                    .filter(|i| sh.extent_at(i.line, view.lines.len()).is_some())
-                                    .any(|i| !sh.folds.contains(&i.line)),
-                                None => false,
-                            }
-                        } else {
-                            false
-                        };
-                        self.fold_all(any_open);
-                    }
-                    'R' => self.fold_all(false),
-                    'M' => self.fold_all(true),
-                    _ => {}
-                }
-                return Ok(());
+            let (nl, nc) = crate::util::viewer_word_end_big(&view.lines, el, ec, big);
+            if (nl, nc) < (*line, *col) {
+                (*line, *col, *goal) = (nl, nc, nc);
+            } else {
+                (*line, *col, *goal) = (bl, bc, bc);
             }
         }
-        // Splits, on the keys the shell panel already uses for its own: the
-        // reflex is the same and so should be the reach.
+    }
+
+    /// `z` を前置きとして受け、表示位置の調整と折りたたみを実行する。処理した場合に true を返す。
+    fn viewer_z_prefix(&mut self, key: KeyEvent) -> bool {
+        let KeyCode::Char(c @ ('z' | 'a' | 'A' | 'R' | 'M' | 't' | 'b')) = key.code else {
+            return false;
+        };
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            return false;
+        }
+        let armed = matches!(self.popup, Popup::Viewer { pending: Some('z'), .. });
+        if c == 'z' && !armed {
+            if let Popup::Viewer { pending, .. } = &mut self.popup {
+                *pending = Some('z');
+            }
+            return true;
+        }
+        if !armed {
+            return false;
+        }
+        if let Popup::Viewer { pending, .. } = &mut self.popup {
+            *pending = None;
+        }
+        match c {
+            // zz / zt / zb は、カーソルを動かさずにカーソル行を中央・上端・下端へ表示する。
+            'z' | 't' | 'b' => {
+                let body = (self.viewer_rect.height as usize).max(1);
+                if let Popup::Viewer { scroll, line, .. } = &mut self.popup {
+                    *scroll = match c {
+                        't' => *line,
+                        'b' => line.saturating_sub(body.saturating_sub(1)),
+                        _ => line.saturating_sub(body / 2),
+                    };
+                }
+            }
+            'a' => self.toggle_viewer_fold(None),
+            // `zA` は、開いた折りたたみが1つでもあればすべて閉じ、無ければすべて開く。
+            'A' => {
+                let any_open = if let Popup::Viewer { shape, view, .. } = &self.popup {
+                    match shape.as_deref() {
+                        Some(sh) => sh
+                            .items
+                            .iter()
+                            .filter(|i| sh.extent_at(i.line, view.lines.len()).is_some())
+                            .any(|i| !sh.folds.contains(&i.line)),
+                        None => false,
+                    }
+                } else {
+                    false
+                };
+                self.fold_all(any_open);
+            }
+            'R' => self.fold_all(false),
+            'M' => self.fold_all(true),
+            _ => {}
+        }
+        true
+    }
+
+    /// 分割・ファイルの切り替え・見出しの移動・編集の演算子・メニュー・貼り付けのキーを処理する。
+    fn viewer_window_command_key(&mut self, key: KeyEvent) -> bool {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        // 分割は、端末のパネルと同じ Shift+F8 / F9 / F10 で操作する。
         if shift && matches!(key.code, KeyCode::F(8) | KeyCode::F(9) | KeyCode::F(10)) {
             match key.code {
                 KeyCode::F(8) => self.split_viewer(true),
                 KeyCode::F(9) => self.split_viewer(false),
                 _ => self.close_viewer_split(),
             }
-            return Ok(());
+            return true;
         }
-        // Shift+H / Shift+L cross between the two halves — the same keys that
-        // cross between the file panes.
         if self.viewer_split.is_some()
             && matches!(key.code, KeyCode::Char('H') | KeyCode::Char('L'))
         {
@@ -1008,409 +950,369 @@ impl App {
             if self.viewer_split_focus != want {
                 self.swap_viewer_split();
             }
-            return Ok(());
+            return true;
         }
-        // F2 / Shift+F2 walk the open files, as they do in the shell panel.
         if matches!(key.code, KeyCode::F(2)) {
             self.viewer_switch_tab(!shift);
-            return Ok(());
+            return true;
         }
-        // `]]` / `[[` step to the next / previous outline entry — vim's section
-        // motion, over the shape the outline column is showing. Doubled, like
-        // vim, so a single bracket stays free.
-        //
-        // Ahead of the edit operators: they clear the pending key on every
-        // keystroke, which would eat the first bracket of the pair.
-        if !ctrl && matches!(key.code, KeyCode::Char(']') | KeyCode::Char('[')) {
-            let c = if key.code == KeyCode::Char(']') { ']' } else { '[' };
-            let mut empty = false;
-            // Arm it and wait for the second half — `]` alone means nothing.
-            if let Popup::Viewer { pending, shape, line, col, goal, md_map, view, .. } = &mut self.popup {
-                if *pending == Some(c) {
-                    *pending = None;
-                    let items = shape.as_deref().map(|s| s.items.as_slice()).unwrap_or(&[]);
-                    // The comparison happens in the file's line numbers and the
-                    // jump lands in the screen's, which are the same thing only
-                    // when the Markdown preview is off.
-                    let here = crate::render::src_line(md_map, *line);
-                    if items.is_empty() {
-                        empty = true;
-                    } else if let Some(t) = if c == ']' {
-                        items.iter().find(|i| i.line > here).map(|i| i.line)
-                    } else {
-                        items.iter().rev().find(|i| i.line < here).map(|i| i.line)
-                    } {
-                        *line = crate::render::disp_line(md_map, &view.lines, t);
-                        *col = 0;
-                        *goal = 0;
-                    }
-                } else {
-                    *pending = Some(c);
-                }
-            }
-            if empty {
-                self.message = Some(tr(self.lang,
-                    "no outline for this kind of file",
-                    "この種類のファイルにはアウトラインがありません").into());
-            }
-            return Ok(());
+        // `]]` と `[[` は、編集の演算子より先に見る。演算子が1打目の括弧を消すためである。
+        if self.viewer_outline_step_key(key) || self.viewer_edit_operator(key) {
+            return true;
         }
-        // The vim change set (x, dd, o, u, …) works from normal mode on an
-        // editable file; a consumed key stops here.
-        if self.viewer_edit_operator(key) {
-            return Ok(());
-        }
-
-
-
-        // Shift+Enter opens the viewer's menu — the keyboard's version of the
-        // right-click, as it is in the file panes. Revealing the file in the
-        // pane, which used to be here, is an item in it.
         if key.code == KeyCode::Enter && shift {
             let (c, r) = (self.viewer_rect.x + 4, self.viewer_rect.y + 2);
             self.open_viewer_menu(c, r);
-            return Ok(());
+            return true;
         }
-        // `y` copies the selection. (`c` used to as well; it is the change
-        // operator now, and copy has never been what `c` means in vi.)
         if !ctrl && key.code == KeyCode::Char('y')
             && matches!(self.popup, Popup::Viewer { visual: Some(_), .. })
         {
             self.copy_viewer_selection();
-            return Ok(());
+            return true;
         }
-        // `p` / `P` paste, where vi puts them: after the cursor and before it.
-        // The Markdown preview, which used to hold `p`, moved to Ctrl+E and
-        // `:preview` — paste is the more general key and belongs on the
-        // more general finger.
+        // `p` はカーソルの後へ、`P` はカーソルの前へ貼り付ける。
         if !ctrl && !alt && matches!(key.code, KeyCode::Char('p') | KeyCode::Char('P'))
             && matches!(self.popup, Popup::Viewer { editable: true, editing: false, .. })
         {
             self.paste_into_viewer(key.code == KeyCode::Char('P'));
-            return Ok(());
+            return true;
         }
-        // Ctrl+E toggles the Markdown preview. `:preview` does the same, and
-        // is the one that works on a terminal keeping Ctrl for itself.
         if ctrl && key.code == KeyCode::Char('e') {
             self.toggle_markdown_preview();
-            return Ok(());
+            return true;
         }
-        // `m` opens any mermaid blocks as a real diagram in the browser (the
-        // terminal shows the readable flow; this is the crisp picture).
         if false {
             self.open_mermaid_in_browser();
-            return Ok(());
+            return true;
         }
-        // `=` compares the two halves, in place. Both stay editable and the
-        // marks follow every edit — the difference between reading a diff and
-        // working inside one.
+        // `=` は分割した左右を比較する。比較中も両方を編集できる。
         if !ctrl && !alt && key.code == KeyCode::Char('=') {
             self.toggle_viewer_diff();
-            return Ok(());
+            return true;
         }
-        // `?` here answers "what can I do in this window", not "what can cian
-        // do" — the whole manual buries the one in the other.
+        false
+    }
+
+    /// `]]` と `[[` で、アウトラインの次と前の項目へ移る。
+    fn viewer_outline_step_key(&mut self, key: KeyEvent) -> bool {
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            || !matches!(key.code, KeyCode::Char(']') | KeyCode::Char('['))
+        {
+            return false;
+        }
+        let c = if key.code == KeyCode::Char(']') { ']' } else { '[' };
+        let mut empty = false;
+        if let Popup::Viewer { pending, shape, line, col, goal, md_map, view, .. } = &mut self.popup {
+            if *pending == Some(c) {
+                *pending = None;
+                let items = shape.as_deref().map(|s| s.items.as_slice()).unwrap_or(&[]);
+                // 比べるのはファイルの行番号で、移る先は画面の行番号である。
+                let here = crate::render::src_line(md_map, *line);
+                if items.is_empty() {
+                    empty = true;
+                } else if let Some(t) = if c == ']' {
+                    items.iter().find(|i| i.line > here).map(|i| i.line)
+                } else {
+                    items.iter().rev().find(|i| i.line < here).map(|i| i.line)
+                } {
+                    *line = crate::render::disp_line(md_map, &view.lines, t);
+                    *col = 0;
+                    *goal = 0;
+                }
+            } else {
+                *pending = Some(c);
+            }
+        }
+        if empty {
+            self.message = Some(tr(self.lang,
+                "no outline for this kind of file",
+                "この種類のファイルにはアウトラインがありません").into());
+        }
+        true
+    }
+
+    /// 一覧・検索・入力途中のコマンドの取り消し・回数のキーを処理する。処理した場合に true を返す。
+    fn viewer_search_key(&mut self, key: KeyEvent) -> bool {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
         if !ctrl && !alt && key.code == KeyCode::Char('?') {
-            // As a scrolling report, not a notice: the viewer's keys do not
-            // fit a fixed block, and half a key list is worse than none. The
-            // file itself waits behind it and comes back on Esc.
-            let lines = crate::viewer_manual_lines(self.lang);
-            let back = std::mem::replace(&mut self.popup, Popup::None);
-            self.open_popup(Popup::Report {
-                title: tr(self.lang, " the viewer ", " ビューア ").to_string(),
-                lines,
-                scroll: 0,
-                back: Box::new(back),
-            });
-            return Ok(());
+            self.open_viewer_key_report();
+            return true;
         }
-        // `/`, `f` and `Shift+F` all open the search prompt (the pane's own
-        // find keys, so the reflex carries over into the viewer and preview).
         if !ctrl && key.code == KeyCode::Char('/') {
             if let Popup::Viewer { find_input, .. } = &mut self.popup {
                 *find_input = Some(String::new());
             }
-            return Ok(());
+            return true;
         }
-        // Ctrl+n / Ctrl+N step to the next / previous grep hit's preview,
-        // without returning to the results list.
+        // Ctrl+n / Ctrl+N は、検索結果の一覧へ戻らずに次と前の該当箇所を表示する。
         if ctrl && matches!(key.code, KeyCode::Char('n') | KeyCode::Char('N')) {
-            let forward = key.code == KeyCode::Char('n') && !shift;
-            self.viewer_grep_step(forward);
-            return Ok(());
+            self.viewer_grep_step(key.code == KeyCode::Char('n') && !shift);
+            return true;
         }
-        // n / N jump to the next / previous match of the in-file search.
         if !ctrl && matches!(key.code, KeyCode::Char('n') | KeyCode::Char('N')) {
-            let forward = key.code == KeyCode::Char('n');
-            self.viewer_search_jump(forward);
-            return Ok(());
+            self.viewer_search_jump(key.code == KeyCode::Char('n'));
+            return true;
         }
-        // Esc abandons a half-typed command — the `48` of `48G`, the `d` of
-        // `dd` — before it means anything else. vi does the same, and it is
-        // the way out of "what have I pressed?" now that the prompt row shows
-        // what that is.
+        // Esc は、入力途中の回数と前置きを先に取り消す。
         if key.code == KeyCode::Esc {
             if let Popup::Viewer { count, pending, .. } = &mut self.popup {
                 if count.is_some() || pending.is_some() {
                     *count = None;
                     *pending = None;
-                    return Ok(());
+                    return true;
                 }
             }
         }
-        // `*` / `#` — search for the word under the cursor, forward or back.
-        // The word is taken literally, so a name full of `.` or `(` is not
-        // read as a pattern.
         if !ctrl && !alt && matches!(key.code, KeyCode::Char('*') | KeyCode::Char('#')) {
-            let forward = key.code == KeyCode::Char('*');
-            let word = if let Popup::Viewer { view, line, col, .. } = &self.popup {
-                crate::util::word_under_cursor(view.lines.get(*line).map(String::as_str).unwrap_or(""), *col)
-            } else {
-                None
-            };
-            match word {
-                Some(w) => {
-                    if let Popup::Viewer { find_query, .. } = &mut self.popup {
-                        *find_query = Some(w);
-                    }
-                    self.viewer_search_jump(forward);
-                }
-                None => {
-                    self.message =
-                        Some(tr(self.lang, "no word under the cursor", "カーソル位置に語がありません").into())
-                }
-            }
-            return Ok(());
+            self.viewer_search_word(key.code == KeyCode::Char('*'));
+            return true;
         }
-        // The places worth being able to come back from: a jump to a line, and
-        // a search landing. Noted before the cursor moves.
+        // 行への移動と検索の前に、戻る先として今の位置を記録する。
         if !ctrl && !alt
             && matches!(key.code, KeyCode::Char('G') | KeyCode::Char('n') | KeyCode::Char('N'))
             && matches!(self.popup, Popup::Viewer { editing: false, .. })
         {
             self.viewer_note_jump();
         }
-        // A numeric prefix builds a count for the next motion (vim's `42G`).
+        // 数字は次の移動の回数として溜める（vim の `42G`）。
         if !ctrl {
             if let KeyCode::Char(c @ '0'..='9') = key.code {
                 if let Popup::Viewer { count, .. } = &mut self.popup {
                     if c != '0' || count.is_some() {
                         let d = c as usize - '0' as usize;
                         *count = Some(count.unwrap_or(0).saturating_mul(10) + d);
-                        return Ok(());
+                        return true;
                     }
                 }
             }
         }
+        false
+    }
 
+    /// ビューアのキーの一覧を、スクロールできる報告として表示する。Esc で元のファイルへ戻る。
+    fn open_viewer_key_report(&mut self) {
+        let lines = crate::viewer_manual_lines(self.lang);
+        let back = std::mem::replace(&mut self.popup, Popup::None);
+        self.open_popup(Popup::Report {
+            title: tr(self.lang, " the viewer ", " ビューア ").to_string(),
+            lines,
+            scroll: 0,
+            back: Box::new(back),
+        });
+    }
+
+    /// `*` と `#` で、カーソル位置の語を字のまま前と後ろへ検索する。
+    fn viewer_search_word(&mut self, forward: bool) {
+        let word = if let Popup::Viewer { view, line, col, .. } = &self.popup {
+            crate::util::word_under_cursor(view.lines.get(*line).map(String::as_str).unwrap_or(""), *col)
+        } else {
+            None
+        };
+        match word {
+            Some(w) => {
+                if let Popup::Viewer { find_query, .. } = &mut self.popup {
+                    *find_query = Some(w);
+                }
+                self.viewer_search_jump(forward);
+            }
+            None => {
+                self.message =
+                    Some(tr(self.lang, "no word under the cursor", "カーソル位置に語がありません").into())
+            }
+        }
+    }
+
+    /// 読む間のキーで、選択の開始とカーソルの移動を行い、カーソルを画面の中に保つ。
+    fn viewer_motion_key(&mut self, key: KeyEvent) {
         let body_h = (self.viewer_rect.height as usize).max(1);
-        let half = (body_h / 2).max(1);
-        let mut say_how_to_close = false;
-        if let Popup::Viewer {
-            view, scroll, line, col, goal, visual, anchor, count, find_query, block_eol, ..
-        } = &mut self.popup
-        {
-            let cnt = count.take();
-            // How many times a motion repeats: the count, or once.
-            let times = cnt.unwrap_or(1).max(1);
+        let (handled, cnt, say_how_to_close) = self.viewer_selection_key(key);
+        if !handled && !self.viewer_vertical_motion(key, cnt, body_h) {
+            self.viewer_horizontal_motion(key, cnt);
+        }
+        if let Popup::Viewer { view, scroll, line, .. } = &mut self.popup {
             let n = view.lines.len();
-            let last = n.saturating_sub(1);
-            // Move the cursor to a line, landing at the goal column (clamped).
-            let to_line = |ln: usize, line: &mut usize, col: &mut usize, goal: usize| {
-                *line = ln.min(last);
-                let len = vlen(view, *line);
-                *col = if goal == usize::MAX { len } else { goal.min(len) };
-            };
-            // A fresh rectangle is a column one until `$` says otherwise.
-            *block_eol = false;
-            let start_visual = |mode: ViewVisual, visual: &mut Option<ViewVisual>, anchor: &mut (usize, usize), line: usize, col: usize| {
-                if *visual == Some(mode) {
-                    *visual = None; // pressing the same key again leaves visual
-                } else {
-                    if visual.is_none() {
-                        *anchor = (line, col);
-                    }
-                    *visual = Some(mode);
-                }
-            };
-
-            // Modifier+arrow selects like an editor and the motion arm below
-            // extends it: Alt+arrow is block-wise (a rectangle), Shift+arrow is
-            // character-wise. Both begin at the cursor; a plain arrow keeps vim's
-            // behaviour. Home/End/PageUp/Dn extend the same way.
-            let is_arrow = matches!(
-                key.code,
-                KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down
-                    | KeyCode::Home | KeyCode::End | KeyCode::PageUp | KeyCode::PageDown
-            );
-            if is_arrow {
-                if alt {
-                    if visual.is_none() {
-                        *anchor = (*line, *col);
-                    }
-                    *visual = Some(ViewVisual::Block);
-                } else if shift && visual.is_none() {
-                    *anchor = (*line, *col);
-                    *visual = Some(ViewVisual::Char);
-                }
-            }
-
-            match (ctrl, key.code) {
-                (false, KeyCode::Esc) => {
-                    // Esc peels state off one layer at a time — a half-typed
-                    // command (handled above), a visual selection, an active
-                    // search and its highlights — and then stops. It does not
-                    // close the file: in vi that is `:q`, and a key that
-                    // sometimes means "never mind" and sometimes means "put
-                    // this away" is a key you cannot press quickly. The ✕ in
-                    // the corner is the mouse's way out.
-                    if visual.is_some() {
-                        *visual = None;
-                    } else if find_query.is_some() {
-                        *find_query = None;
-                    } else {
-                        say_how_to_close = true;
-                    }
-                }
-                // Backspace is the other key a hand reaches for to back out
-                // of something, and it has nothing else to do while reading.
-                (false, KeyCode::Backspace) => say_how_to_close = true,
-                // Alt+v too, since a terminal that keeps Ctrl+V usually keeps
-                // Ctrl+Q as well. Ahead of plain `v`, which this match would
-                // otherwise claim first. `:block` is the one route nothing can
-                // intercept.
-                (false, KeyCode::Char('v')) if alt => {
-                    start_visual(ViewVisual::Block, visual, anchor, *line, *col)
-                }
-                (false, KeyCode::Char('v')) => start_visual(ViewVisual::Char, visual, anchor, *line, *col),
-                (false, KeyCode::Char('V')) => start_visual(ViewVisual::Line, visual, anchor, *line, *col),
-                // Ctrl+Q is vim's own synonym for Ctrl+V, and is the key here
-                // now: Ctrl+V pastes, as it does everywhere else. vim provides
-                // Ctrl+Q for exactly this situation — terminals have been
-                // taking Ctrl+V for far longer than cian has.
-                (true, KeyCode::Char('q')) => {
-                    start_visual(ViewVisual::Block, visual, anchor, *line, *col)
-                }
-
-                (false, KeyCode::Char('o')) if visual.is_some() => {
-                    // Swap the cursor and the anchor.
-                    let a = *anchor;
-                    *anchor = (*line, *col);
-                    *line = a.0;
-                    *col = a.1;
-                    *goal = *col;
-                }
-
-                // Vertical motion keeps the goal column. A count repeats the
-                // motion, as it does in vi: `3j`, `5}`, `2Ctrl-d`.
-                (false, KeyCode::Char('j')) | (_, KeyCode::Down) => to_line(*line + times, line, col, *goal),
-                (false, KeyCode::Char('k')) | (_, KeyCode::Up) => to_line(line.saturating_sub(times), line, col, *goal),
-                (false, KeyCode::Char('d')) | (true, KeyCode::Char('d')) | (_, KeyCode::PageDown) => {
-                    to_line(*line + half * times, line, col, *goal)
-                }
-                (false, KeyCode::Char('u')) | (true, KeyCode::Char('u')) | (_, KeyCode::PageUp) => {
-                    to_line(line.saturating_sub(half * times), line, col, *goal)
-                }
-                (true, KeyCode::Char('f')) => to_line(*line + body_h * times, line, col, *goal),
-                (true, KeyCode::Char('b')) => to_line(line.saturating_sub(body_h * times), line, col, *goal),
-                // `gg` is the top, `5gg` is line 5 — the other half of `G`.
-                (false, KeyCode::Char('g')) => {
-                    to_line(cnt.map(|c| c.saturating_sub(1)).unwrap_or(0), line, col, *goal)
-                }
-                // `G` goes to the bottom, or to line N when a count was typed.
-                (false, KeyCode::Char('G')) => {
-                    let target = cnt.map(|c| c.saturating_sub(1)).unwrap_or(last);
-                    to_line(target, line, col, *goal);
-                }
-                // `%` jumps to the matching bracket.
-                (false, KeyCode::Char('%')) => {
-                    if let Some((nl, nc)) = viewer_match_bracket(view, *line, *col) {
-                        *line = nl;
-                        *col = nc;
-                        *goal = nc;
-                    }
-                }
-                // `{` / `}` jump between paragraph (blank-line) boundaries.
-                (false, KeyCode::Char('{')) => {
-                    for _ in 0..times {
-                        *line = viewer_paragraph(view, *line, false);
-                    }
-                    *col = 0;
-                    *goal = 0;
-                }
-                (false, KeyCode::Char('}')) => {
-                    for _ in 0..times {
-                        *line = viewer_paragraph(view, *line, true);
-                    }
-                    *col = 0;
-                    *goal = 0;
-                }
-
-                // Horizontal motion resets the goal to the real column.
-                (false, KeyCode::Char('h')) | (_, KeyCode::Left) => {
-                    *col = col.saturating_sub(times);
-                    *goal = *col;
-                }
-                (false, KeyCode::Char('l')) | (_, KeyCode::Right) => {
-                    *col = (*col + times).min(vlen(view, *line));
-                    *goal = *col;
-                }
-                (false, KeyCode::Char('0')) | (_, KeyCode::Home) => {
-                    *col = 0;
-                    *goal = 0;
-                }
-                (false, KeyCode::Char('$')) | (_, KeyCode::End) => {
-                    *col = vlen(view, *line);
-                    *goal = usize::MAX;
-                    // In a rectangle, `$` means "to the end of every line",
-                    // not "to this column" — which is what makes `$A` able to
-                    // put the same text on the end of lines of different
-                    // lengths. Any other motion takes it back to a column.
-                    *block_eol = matches!(visual, Some(ViewVisual::Block));
-                }
-                // A word stops at punctuation; a WORD runs to the next space.
-                (false, KeyCode::Char(k @ ('w' | 'W'))) => {
-                    let big = k == 'W';
-                    for _ in 0..times {
-                        let (nl, nc) = crate::util::viewer_word_forward_big(
-                            &view.lines, *line, *col, last, big,
-                        );
-                        *line = nl;
-                        *col = nc;
-                    }
-                    *goal = *col;
-                }
-                (false, KeyCode::Char(k @ ('e' | 'E'))) => {
-                    let big = k == 'E';
-                    for _ in 0..times {
-                        let (nl, nc) =
-                            crate::util::viewer_word_end_big(&view.lines, *line, *col, big);
-                        *line = nl;
-                        *col = nc;
-                    }
-                    *goal = *col;
-                }
-                (false, KeyCode::Char(k @ ('b' | 'B'))) => {
-                    let big = k == 'B';
-                    for _ in 0..times {
-                        let (nl, nc) =
-                            crate::util::viewer_word_back_big(&view.lines, *line, *col, big);
-                        *line = nl;
-                        *col = nc;
-                    }
-                    *goal = *col;
-                }
-                _ => {}
-            }
-
-            // Keep the cursor on screen.
-            *line = (*line).min(last);
+            *line = (*line).min(n.saturating_sub(1));
             clamp_scroll(*line, scroll, body_h);
             *scroll = (*scroll).min(n.saturating_sub(body_h));
         }
         if say_how_to_close {
             self.viewer_way_out(3);
         }
-        Ok(())
+    }
+
+    /// 回数を取り出し、選択の開始・解除と Esc を処理する。
+    /// 返す値は、処理したかどうか・回数・閉じ方を通知するかどうかである。
+    fn viewer_selection_key(&mut self, key: KeyEvent) -> (bool, Option<usize>, bool) {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let Popup::Viewer { line, col, goal, visual, anchor, count, find_query, block_eol, .. } =
+            &mut self.popup
+        else {
+            return (true, None, false);
+        };
+        let cnt = count.take();
+        // 新しい矩形は、`$` を押下するまで列で区切る。
+        *block_eol = false;
+        let start_visual = |mode: ViewVisual, visual: &mut Option<ViewVisual>, anchor: &mut (usize, usize), line: usize, col: usize| {
+            if *visual == Some(mode) {
+                *visual = None;
+            } else {
+                if visual.is_none() {
+                    *anchor = (line, col);
+                }
+                *visual = Some(mode);
+            }
+        };
+        // Alt と矢印で矩形の選択、Shift と矢印で字の選択を、カーソルの位置から始める。
+        let is_arrow = matches!(
+            key.code,
+            KeyCode::Left | KeyCode::Right | KeyCode::Up | KeyCode::Down
+                | KeyCode::Home | KeyCode::End | KeyCode::PageUp | KeyCode::PageDown
+        );
+        if is_arrow {
+            if alt {
+                if visual.is_none() {
+                    *anchor = (*line, *col);
+                }
+                *visual = Some(ViewVisual::Block);
+            } else if shift && visual.is_none() {
+                *anchor = (*line, *col);
+                *visual = Some(ViewVisual::Char);
+            }
+        }
+        let mut say_how_to_close = false;
+        match (ctrl, key.code) {
+            // Esc は選択と検索の強調を1段ずつ外し、ファイルは閉じない。閉じるのは `:q` である。
+            (false, KeyCode::Esc) => {
+                if visual.is_some() {
+                    *visual = None;
+                } else if find_query.is_some() {
+                    *find_query = None;
+                } else {
+                    say_how_to_close = true;
+                }
+            }
+            (false, KeyCode::Backspace) => say_how_to_close = true,
+            // Alt+v と Ctrl+Q は矩形の選択を始める。Ctrl+V は貼り付けに使うためである。
+            (false, KeyCode::Char('v')) if alt => {
+                start_visual(ViewVisual::Block, visual, anchor, *line, *col)
+            }
+            (false, KeyCode::Char('v')) => start_visual(ViewVisual::Char, visual, anchor, *line, *col),
+            (false, KeyCode::Char('V')) => start_visual(ViewVisual::Line, visual, anchor, *line, *col),
+            (true, KeyCode::Char('q')) => {
+                start_visual(ViewVisual::Block, visual, anchor, *line, *col)
+            }
+            // `o` は選択の起点とカーソルを入れ替える。
+            (false, KeyCode::Char('o')) if visual.is_some() => {
+                let a = *anchor;
+                *anchor = (*line, *col);
+                *line = a.0;
+                *col = a.1;
+                *goal = *col;
+            }
+            _ => return (false, cnt, false),
+        }
+        (true, cnt, say_how_to_close)
+    }
+
+    /// 縦の移動を、回数の分だけ行う。縦の移動では目標の列を保つ。処理した場合に true を返す。
+    fn viewer_vertical_motion(&mut self, key: KeyEvent, cnt: Option<usize>, body_h: usize) -> bool {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let half = (body_h / 2).max(1);
+        let Popup::Viewer { view, line, col, goal, .. } = &mut self.popup else { return true };
+        let times = cnt.unwrap_or(1).max(1);
+        let last = view.lines.len().saturating_sub(1);
+        // 指定の行へ移り、目標の列（行の長さで切り詰める）に置く。
+        let to_line = |ln: usize, line: &mut usize, col: &mut usize, goal: usize| {
+            *line = ln.min(last);
+            let len = vlen(view, *line);
+            *col = if goal == usize::MAX { len } else { goal.min(len) };
+        };
+        match (ctrl, key.code) {
+            (false, KeyCode::Char('j')) | (_, KeyCode::Down) => to_line(*line + times, line, col, *goal),
+            (false, KeyCode::Char('k')) | (_, KeyCode::Up) => to_line(line.saturating_sub(times), line, col, *goal),
+            (false, KeyCode::Char('d')) | (true, KeyCode::Char('d')) | (_, KeyCode::PageDown) => {
+                to_line(*line + half * times, line, col, *goal)
+            }
+            (false, KeyCode::Char('u')) | (true, KeyCode::Char('u')) | (_, KeyCode::PageUp) => {
+                to_line(line.saturating_sub(half * times), line, col, *goal)
+            }
+            (true, KeyCode::Char('f')) => to_line(*line + body_h * times, line, col, *goal),
+            (true, KeyCode::Char('b')) => to_line(line.saturating_sub(body_h * times), line, col, *goal),
+            (false, KeyCode::Char('g')) => {
+                to_line(cnt.map(|c| c.saturating_sub(1)).unwrap_or(0), line, col, *goal)
+            }
+            // `G` は末尾の行へ、回数がある場合は回数の番号の行へ移る。
+            (false, KeyCode::Char('G')) => {
+                let target = cnt.map(|c| c.saturating_sub(1)).unwrap_or(last);
+                to_line(target, line, col, *goal);
+            }
+            (false, KeyCode::Char('%')) => {
+                if let Some((nl, nc)) = viewer_match_bracket(view, *line, *col) {
+                    *line = nl;
+                    *col = nc;
+                    *goal = nc;
+                }
+            }
+            // `{` と `}` は、空行で区切った段落の境目へ移る。
+            (false, KeyCode::Char(k @ ('{' | '}'))) => {
+                for _ in 0..times {
+                    *line = viewer_paragraph(view, *line, k == '}');
+                }
+                *col = 0;
+                *goal = 0;
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// 横の移動と語の移動を、回数の分だけ行う。横の移動では目標の列を今の列にする。
+    fn viewer_horizontal_motion(&mut self, key: KeyEvent, cnt: Option<usize>) {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let Popup::Viewer { view, line, col, goal, visual, block_eol, .. } = &mut self.popup else {
+            return;
+        };
+        let times = cnt.unwrap_or(1).max(1);
+        let last = view.lines.len().saturating_sub(1);
+        match (ctrl, key.code) {
+            (false, KeyCode::Char('h')) | (_, KeyCode::Left) => {
+                *col = col.saturating_sub(times);
+                *goal = *col;
+            }
+            (false, KeyCode::Char('l')) | (_, KeyCode::Right) => {
+                *col = (*col + times).min(vlen(view, *line));
+                *goal = *col;
+            }
+            (false, KeyCode::Char('0')) | (_, KeyCode::Home) => {
+                *col = 0;
+                *goal = 0;
+            }
+            (false, KeyCode::Char('$')) | (_, KeyCode::End) => {
+                *col = vlen(view, *line);
+                *goal = usize::MAX;
+                // 矩形の選択中の `$` は、各行の末尾までを選ぶ。長さの違う行の末尾へ `$A` で同じ文字を足すためである。
+                *block_eol = matches!(visual, Some(ViewVisual::Block));
+            }
+            // word は記号で止まり、WORD は次の空白まで進む。
+            (false, KeyCode::Char(k @ ('w' | 'W' | 'e' | 'E' | 'b' | 'B'))) => {
+                let big = k.is_ascii_uppercase();
+                for _ in 0..times {
+                    let (nl, nc) = match k.to_ascii_lowercase() {
+                        'w' => crate::util::viewer_word_forward_big(&view.lines, *line, *col, last, big),
+                        'e' => crate::util::viewer_word_end_big(&view.lines, *line, *col, big),
+                        _ => crate::util::viewer_word_back_big(&view.lines, *line, *col, big),
+                    };
+                    *line = nl;
+                    *col = nc;
+                }
+                *goal = *col;
+            }
+            _ => {}
+        }
     }
 }

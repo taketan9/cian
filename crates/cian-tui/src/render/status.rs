@@ -124,13 +124,15 @@ pub(super) fn focus_badge_color(mode: Mode) -> Color {
     }
 }
 
+/// 英語と日本語のどちらかの説明を選ぶ関数の型である。キーの列は言語によらず同じである。
+type Pick<'a> = &'a dyn Fn(&'static str, &'static str) -> &'static str;
+
 /// The keys worth advertising in the current context.
 ///
 /// Deliberately short and mode-specific: a bar listing everything is wallpaper
 /// that stops being read. `?` is always last so the full manual is reachable
 /// from whatever state the user is stuck in.
 pub(crate) fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
-    // Pick the English or Japanese label; the key column is the same either way.
     let ja = app.lang == Lang::Ja;
     let d = move |en: &'static str, jp: &'static str| -> &'static str {
         if ja {
@@ -139,100 +141,12 @@ pub(crate) fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             en
         }
     };
-    // A file docked in this pane: the hints are the file's, because the keys
-    // are. The full-screen viewer carries its own bar inside its frame; a
-    // docked one is only as wide as the pane, so its hints go here where
-    // there is room for them.
+    // ペインに置いたファイルにフォーカスがある場合は、ファイルのキーを案内する。
     if matches!(app.popup, Popup::Viewer { .. }) && app.viewer_dock == Some(app.focused) {
-        let editing = matches!(app.popup, Popup::Viewer { editing: true, .. });
-        // Notepad style first: half of what the editor otherwise advertises
-        // does not exist there. There is no mode for Esc to leave and no
-        // command line for `:q` to be typed at, so those two hints would be
-        // instructions that fail.
-        if app.notepad_keys() {
-            return vec![
-                ("Ctrl+S", d("save", "保存")),
-                ("Shift+←→", d("select", "選択")),
-                ("Ctrl+C / V", d("copy / paste", "コピー / 貼り付け")),
-                ("Ctrl+F", d("search", "検索")),
-                ("Esc", d("close", "閉じる")),
-                // Not `T`: that is a character in this grammar and a vi motion
-                // in the other, so it only reaches the switch from a listing.
-                // The panel's own menu is what is reachable from inside it —
-                // by right-click too, which no terminal can take away.
-                ("S-Enter", d("menu. editor keys", "メニュー。キー操作切替")),
-            ];
-        }
-        // `T` on both of vim's rows. Someone who opens a file, types a
-        // sentence and watches it not appear is not going to find the switch
-        // by guessing that a *file manager* menu holds it — and that person is
-        // exactly who it was added for. It costs one column to say so, and no
-        // heuristic has to work out whether they are lost.
-        // Only what works *while typing*. `:` and `?` are characters here —
-        // the editor takes every key that is not an F-key or Shift+Enter — so
-        // `:q`, `:notepad` and `?` were three hints that typed themselves into
-        // the file. The `T` on this row was found and fixed; its neighbours,
-        // which are wrong for the same reason, were not re-read at the time.
-        return if editing {
-            vec![
-                ("Ctrl+S", d("save", "保存")),
-                ("Esc", d("leave the editor", "編集終了")),
-                ("S-Enter", d("menu", "メニュー")),
-            ]
-        } else {
-            vec![
-                ("/", d("search", "検索")),
-                ("i", d("edit", "編集")),
-                ("v", d("select", "選択")),
-                ("y", d("copy", "コピー")),
-                ("d c y", d("+ motion", "＋モーション")),
-                ("Tab", d("the other pane", "反対ペインへ")),
-                (":q", d("close", "閉じる")),
-                (":notepad", d("notepad keys", "notepad のキー操作に")),
-                ("?", d("keys", "キー一覧")),
-            ]
-        };
+        return viewer_hints(app, &d);
     }
     if app.focused == FocusedPane::Shell {
-        let mut v = vec![("Esc", d("files", "ファイル"))];
-        // How to copy out of a shell, which nothing on screen said. Shown while
-        // a selection is up, when it is the question being asked; the rest of
-        // the time the row has more useful things on it.
-        if app.shell_ctrl_c_copies() {
-            v.push(("^C", d("copy the selection", "選択をコピー")));
-        } else {
-            v.push((d("drag", "ドラッグ"), d("select = copy", "選択でコピー")));
-        }
-        // When the last output looks like an error, nudge toward asking Carmine
-        // to explain it — the action lives at the top of the shell menu
-        // (Shift+Enter), which works everywhere a modifier-combo might not.
-        if app.shell_error_detected() {
-            v.push(("⚠ S-Enter", d("explain error", "エラーを説明")));
-        }
-        // Moving between split panes only exists once there is a split, and it
-        // is the hint most worth showing then — the key is easy to forget and
-        // there is nothing on screen otherwise to suggest it.
-        if app.shell.active_pane_count() > 1 {
-            v.push(("S-F1/S-F2", d("prev/next pane", "前/次のペイン")));
-        }
-        v.extend([
-            // F1..F8 jump straight to tab N; naming F1/F2 stands in for the row.
-            ("F1/F2", d("tab 1/2", "タブ1/2")),
-            ("F9", d("new tab", "新規タブ")),
-            ("F10", d("close tab", "タブを閉じる")),
-            // Named per key rather than as a pair. "S-F8/F9" read as
-            // "Shift+F8 or F9" — with plain F9 (new tab) sitting right beside
-            // it — and gave no clue which key gave which orientation.
-            ("S-F8", d("v-split", "左右分割")),
-            ("S-F9", d("h-split", "上下分割")),
-            ("S-F10", d("close split", "分割を閉じる")),
-            ("F12", d("zoom", "ズーム")),
-            // No `? help` here: in the shell `?` is a literal character that
-            // goes to the running program, so advertising it would be a lie.
-            // Shift+Enter opens the menu, which leads to the manual.
-            ("S-Enter", d("menu", "メニュー")),
-        ]);
-        return v;
+        return shell_hints(app, &d);
     }
     match app.mode {
         Mode::Visual => vec![
@@ -248,45 +162,10 @@ pub(crate) fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             ("Esc", d("clear", "解除")),
         ],
         Mode::Command => vec![("Enter", d("run", "実行")), ("Esc", d("cancel", "取消"))],
-        // A flat / search listing is a mode of its own: the one thing that must
-        // be obvious is how to get out of it, then that marks and file ops work
-        // on the results just like a normal listing.
-        // Inside an archive the keys mean archive things — and there is
-        // nothing else on screen to say so, which is exactly when the bar
-        // earns its row.
         _ if app.active_pane().map(|p| p.archive_view().is_some()).unwrap_or(false) => {
-            let mut v = vec![
-                ("Enter/l", d("in", "入る")),
-                // Backspace, not `-/h`: `-` is bound to nothing at all unless
-                // a keymap says so, and `h` opens the directory history.
-                ("Bksp", d("out", "戻る")),
-                ("F3", d("view member", "メンバー閲覧")),
-                ("Space", d("mark", "マーク")),
-                ("c", d("extract →", "展開 →")),
-            ];
-            // The write half exists for zip only; saying so beats a key that
-            // answers "read-only for now".
-            let zip = app
-                .active_pane()
-                .and_then(|p| p.archive_view())
-                .map(|(a, _)| {
-                    a.extension()
-                        .and_then(|e| e.to_str())
-                        .map(|e| e.eq_ignore_ascii_case("zip") || e.eq_ignore_ascii_case("jar"))
-                        .unwrap_or(false)
-                })
-                .unwrap_or(false);
-            if zip {
-                v.extend([("r", d("rename", "リネーム")), ("d", d("delete", "削除"))]);
-            } else {
-                v.push(("", d("(this archive cannot be written)", "（このアーカイブは書き換えられません）")));
-            }
-            v.push(("?", d("help", "ヘルプ")));
-            v
+            archive_hints(app, &d)
         }
-        // A narrowed listing says how to widen it again, in the bar rather than
-        // in the manual: the state is easy to get into and used to be hard to
-        // notice you were in.
+        // 絞り込んだ一覧は、絞り込みを外す方法を案内する。
         _ if app.active_pane().map(|p| !p.filter.is_empty()).unwrap_or(false) => vec![
             ("⇦/Esc", d("clear filter", "フィルタ解除")),
             ("Space", d("mark", "マーク")),
@@ -304,34 +183,125 @@ pub(crate) fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
             ("F3", d("view", "閲覧")),
             ("?", d("help", "ヘルプ")),
         ],
-        // Ordered by how often each is reached for: a narrow window drops
-        // from the end, and `? help` is reserved separately. Kept short on
-        // purpose — a bar listing everything becomes wallpaper, and the
-        // manual is one keystroke away.
-        _ => vec![
-            // Switching focus between the two file panes and the shell is the
-            // core two-pane move, so it leads the bar.
-            ("←→", d("panes", "ペイン")),
-            ("S-J", d("shell", "シェル")),
-            ("Space", d("mark", "マーク")),
-            ("/", d("filter", "フィルタ")),
-            (",", d("sort", "並替")),
-            ("S-F", d("find", "検索")),
-            ("C-F", d("grep", "grep")),
-            ("b", d("branch", "ブランチ")),
-            ("F3", d("view", "閲覧")),
-            ("M", d("menu", "メニュー")),
-            // The tab F-keys, which are otherwise invisible: F1/F2 step tabs,
-            // F9 opens one, F10 closes one.
-            ("F1/F2", d("prev/next tab", "前/次タブ")),
-            ("F9", d("new tab", "新規タブ")),
-            ("F10", d("close tab", "タブを閉じる")),
-            // Last, so it is the first to drop on a narrow window: comparing
-            // two files is the rarest of these by some distance.
-            ("=", d("diff", "差分")),
-            ("?", d("help", "ヘルプ")),
-        ],
+        _ => listing_hints(&d),
     }
+}
+
+/// ペインに置いたファイルのキーの案内を作る。notepad の方式では、Esc で抜けるモードも `:` の行も無い。
+fn viewer_hints(app: &App, d: Pick) -> Vec<(&'static str, &'static str)> {
+    let editing = matches!(app.popup, Popup::Viewer { editing: true, .. });
+    if app.notepad_keys() {
+        return vec![
+            ("Ctrl+S", d("save", "保存")),
+            ("Shift+←→", d("select", "選択")),
+            ("Ctrl+C / V", d("copy / paste", "コピー / 貼り付け")),
+            ("Ctrl+F", d("search", "検索")),
+            ("Esc", d("close", "閉じる")),
+            // キー操作の切り替えは、パネルのメニューから行う。`T` は字として入力されるためである。
+            ("S-Enter", d("menu. editor keys", "メニュー。キー操作切替")),
+        ];
+    }
+    // 編集中は、入力しても字にならないキーだけを案内する。`:` と `?` はファイルへ入力されるためである。
+    if editing {
+        vec![
+            ("Ctrl+S", d("save", "保存")),
+            ("Esc", d("leave the editor", "編集終了")),
+            ("S-Enter", d("menu", "メニュー")),
+        ]
+    } else {
+        vec![
+            ("/", d("search", "検索")),
+            ("i", d("edit", "編集")),
+            ("v", d("select", "選択")),
+            ("y", d("copy", "コピー")),
+            ("d c y", d("+ motion", "＋モーション")),
+            ("Tab", d("the other pane", "反対ペインへ")),
+            (":q", d("close", "閉じる")),
+            (":notepad", d("notepad keys", "notepad のキー操作に")),
+            ("?", d("keys", "キー一覧")),
+        ]
+    }
+}
+
+/// 端末のキーの案内を作る。端末では `?` が字としてプログラムへ届くため、`?` を案内しない。
+fn shell_hints(app: &App, d: Pick) -> Vec<(&'static str, &'static str)> {
+    let mut v = vec![("Esc", d("files", "ファイル"))];
+    // 選択がある間は、Ctrl+C でコピーできることを案内する。
+    if app.shell_ctrl_c_copies() {
+        v.push(("^C", d("copy the selection", "選択をコピー")));
+    } else {
+        v.push((d("drag", "ドラッグ"), d("select = copy", "選択でコピー")));
+    }
+    // 直前の出力がエラーに見える場合は、メニューのエラーの説明を案内する。
+    if app.shell_error_detected() {
+        v.push(("⚠ S-Enter", d("explain error", "エラーを説明")));
+    }
+    // 分割の移動は、分割がある場合だけ案内する。
+    if app.shell.active_pane_count() > 1 {
+        v.push(("S-F1/S-F2", d("prev/next pane", "前/次のペイン")));
+    }
+    v.extend([
+        ("F1/F2", d("tab 1/2", "タブ1/2")),
+        ("F9", d("new tab", "新規タブ")),
+        ("F10", d("close tab", "タブを閉じる")),
+        // 分割のキーは1つずつ書く。「S-F8/F9」と書くと、F9 だけで分割すると読めるためである。
+        ("S-F8", d("v-split", "左右分割")),
+        ("S-F9", d("h-split", "上下分割")),
+        ("S-F10", d("close split", "分割を閉じる")),
+        ("F12", d("zoom", "ズーム")),
+        ("S-Enter", d("menu", "メニュー")),
+    ]);
+    v
+}
+
+/// 書庫の中のキーの案内を作る。書き換えられるのは zip と jar だけである。
+fn archive_hints(app: &App, d: Pick) -> Vec<(&'static str, &'static str)> {
+    let mut v = vec![
+        ("Enter/l", d("in", "入る")),
+        // 戻るキーは Backspace である。`h` はディレクトリの履歴を開く。
+        ("Bksp", d("out", "戻る")),
+        ("F3", d("view member", "メンバー閲覧")),
+        ("Space", d("mark", "マーク")),
+        ("c", d("extract →", "展開 →")),
+    ];
+    let zip = app
+        .active_pane()
+        .and_then(|p| p.archive_view())
+        .map(|(a, _)| {
+            a.extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.eq_ignore_ascii_case("zip") || e.eq_ignore_ascii_case("jar"))
+                .unwrap_or(false)
+        })
+        .unwrap_or(false);
+    if zip {
+        v.extend([("r", d("rename", "リネーム")), ("d", d("delete", "削除"))]);
+    } else {
+        v.push(("", d("(this archive cannot be written)", "（このアーカイブは書き換えられません）")));
+    }
+    v.push(("?", d("help", "ヘルプ")));
+    v
+}
+
+/// 一覧のキーの案内を、よく使う順に作る。狭いウィンドウでは末尾から省く。
+fn listing_hints(d: Pick) -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("←→", d("panes", "ペイン")),
+        ("S-J", d("shell", "シェル")),
+        ("Space", d("mark", "マーク")),
+        ("/", d("filter", "フィルタ")),
+        (",", d("sort", "並替")),
+        ("S-F", d("find", "検索")),
+        ("C-F", d("grep", "grep")),
+        ("b", d("branch", "ブランチ")),
+        ("F3", d("view", "閲覧")),
+        ("M", d("menu", "メニュー")),
+        ("F1/F2", d("prev/next tab", "前/次タブ")),
+        ("F9", d("new tab", "新規タブ")),
+        ("F10", d("close tab", "タブを閉じる")),
+        ("=", d("diff", "差分")),
+        ("?", d("help", "ヘルプ")),
+    ]
 }
 
 pub(super) fn draw_key_hints(f: &mut Frame, area: Rect, app: &App) {
@@ -381,49 +351,40 @@ pub(super) fn draw_key_hints(f: &mut Frame, area: Rect, app: &App) {
     );
 }
 
-pub(super) fn draw_status(f: &mut Frame, area: Rect, app: &App) {
+/// 状態行の項目の区切りを作る。
+fn status_sep() -> Span<'static> {
+    Span::styled(
+        "  ▏  ",
+        Style::default().fg(muted_on(theme().status_bg)).bg(theme().status_bg),
+    )
+}
+
+/// 状態行の項目を作る。色は状態行の背景に合わせて読める濃さに直す。
+fn status_chip(label: String, fg: Color) -> Span<'static> {
+    Span::styled(
+        label,
+        Style::default()
+            .fg(text_tone(fg, theme().status_bg))
+            .bg(theme().status_bg)
+            .add_modifier(Modifier::BOLD),
+    )
+}
+
+/// 状態行の先頭の、ペインとモードの印・件数・マーク数・カーソルの下の名前を作る。
+fn status_head(app: &App) -> Vec<Span<'static>> {
     let focus_label = match app.focused {
         FocusedPane::Left => "L",
         FocusedPane::Right => "R",
         FocusedPane::Shell => "S",
     };
-    let badge_bg = focus_badge_color(app.mode);
     let (item_count, mark_count) = match app.active_pane() {
         Some(p) => (p.entries.len(), p.mark_count()),
         None => (0, 0),
     };
-    let dim_sep = Span::styled(
-        "  ▏  ",
-        Style::default().fg(muted_on(theme().status_bg)).bg(theme().status_bg),
-    );
-    let pad = Span::styled(" ", Style::default().bg(theme().status_bg));
-    // Every chip's colour is fitted to the bar it is drawn on. The colours
-    // here mean something — amber for a filling disk, green for a clean tree
-    // — and were picked against a dark bar; on a light one they were their
-    // own background with words in it.
-    let chip = |label: String, fg: Color| {
-        Span::styled(
-            label,
-            Style::default()
-                .fg(text_tone(fg, theme().status_bg))
-                .bg(theme().status_bg)
-                .add_modifier(Modifier::BOLD),
-        )
-    };
-
     let ja = app.lang == Lang::Ja;
-    let items_chip = if ja {
-        format!("{} 件", item_count)
-    } else {
-        format!("{} items", item_count)
-    };
-    let marks_chip = if ja {
-        format!("マーク {}", mark_count)
-    } else {
-        format!("marks {}", mark_count)
-    };
-    // The badge names the mode once it leaves Normal (helix-style): the pane
-    // letter alone said *where* keys go but not *what* they currently mean.
+    let items_chip = if ja { format!("{} 件", item_count) } else { format!("{} items", item_count) };
+    let marks_chip = if ja { format!("マーク {}", mark_count) } else { format!("marks {}", mark_count) };
+    // 印は、Normal 以外のモードの名前も表示する。次のキーがどう読まれるかを示すためである。
     let mode_word = match app.mode {
         Mode::Normal | Mode::Shell => "",
         Mode::Visual => " VISUAL",
@@ -431,77 +392,62 @@ pub(super) fn draw_status(f: &mut Frame, area: Rect, app: &App) {
         Mode::Command => " CMD",
         Mode::Filter => " FILTER",
     };
-    // With the editor panel in focus, the badge is the *file's* mode — READ,
-    // EDIT, COMMAND, VISUAL — because that is what the next key will mean.
-    // It used to live on the panel's own frame; docked in a pane there is no
-    // room for it there, and this is where the window already reports what is
-    // going on.
-    let notepad_keys = app.notepad_keys();
+    // エディタのパネルにフォーカスがある場合は、ファイルのモードを印に表示する。
     let docked_editor = app
         .viewer_dock
         .filter(|p| *p == app.focused)
-        .and_then(|_| editor_mode_of(&app.popup, notepad_keys))
+        .and_then(|_| editor_mode_of(&app.popup, app.notepad_keys()))
         .map(editor_mode);
     let (badge_text, badge_bg) = match docked_editor {
         Some((word, colour)) => (format!(" {focus_label} {word} "), colour),
-        None => (format!(" {}{} ", focus_label, mode_word), badge_bg),
+        None => (format!(" {}{} ", focus_label, mode_word), focus_badge_color(app.mode)),
     };
     let mut spans: Vec<Span> = vec![
         Span::styled(
             badge_text,
             Style::default().fg(readable_on(badge_bg)).bg(badge_bg).add_modifier(Modifier::BOLD),
         ),
-        pad.clone(),
+        Span::styled(" ", Style::default().bg(theme().status_bg)),
     ];
     if docked_editor.is_some() {
         if let Some((line, col)) = editor_position(&app.popup) {
-            spans.push(chip(format!("{line}:{col}"), readable_on(theme().status_bg)));
-            spans.push(dim_sep.clone());
+            spans.push(status_chip(format!("{line}:{col}"), readable_on(theme().status_bg)));
+            spans.push(status_sep());
         }
     }
     spans.extend([
-        chip(items_chip, readable_on(theme().status_bg)),
-        dim_sep.clone(),
-        chip(
+        status_chip(items_chip, readable_on(theme().status_bg)),
+        status_sep(),
+        status_chip(
             marks_chip,
             if mark_count > 0 { theme().mark_fg } else { muted_on(theme().status_bg) },
         ),
     ]);
-
-    // The whole name of the file under the cursor.
-    //
-    // Both desktop views cut a long name to the width they have — the detail
-    // view to its name column, the grid to its tile — and a cut name is not a
-    // name: `2026-04_...port.xlsx` could be any of six files. The bar has the
-    // width, and the cursor is the one row anyone needs it for.
+    // カーソルの下のファイルの名前を省かずに表示する。一覧では長い名前が切れるためである。
     if let Some(name) = app
         .active_pane()
         .and_then(|p| p.selected())
         .map(|e| e.name.clone())
         .filter(|n| n != "..")
     {
-        spans.push(dim_sep.clone());
-        spans.push(chip(name, readable_on(theme().status_bg)));
+        spans.push(status_sep());
+        spans.push(status_chip(name, readable_on(theme().status_bg)));
     }
+    spans
+}
 
-    // `:mirror` is a mode, and a mode that moves the *other* pane has to be
-    // visible on the bar that describes this one.
+/// ミラー・マスク・絞り込みの項目を足す。一覧の一部を隠している状態を、常に見えるようにする。
+fn push_view_chips(app: &App, spans: &mut Vec<Span<'static>>) {
+    let ja = app.lang == Lang::Ja;
     if app.mirror {
-        spans.push(dim_sep.clone());
-        spans.push(chip(
+        spans.push(status_sep());
+        spans.push(status_chip(
             if ja { "ミラー".to_string() } else { "mirror".to_string() },
             Color::Rgb(120, 180, 240),
         ));
     }
-
-    // **A mask is the one that follows you**, so it is the one most likely to
-    // be forgotten: a directory that looks empty, three folders later, with
-    // nothing on screen to say why. It is drawn in the filter's own green so
-    // the two read as the same kind of fact, and it is never not shown.
     if let Some(mask) = app.active_pane().map(|p| p.mask.clone()).filter(|m| !m.is_empty()) {
-        // **Counted without `..`.** `item_count` includes the way-up row, so
-        // a masked listing said "4 of 4" while hiding one — a chip claiming
-        // nothing was hidden is worse than no chip at all.
+        // `..` の行を数えない。数えると、1件隠していても「4/4 件」と表示するためである。
         let (shown, total) = match app.active_pane() {
             Some(p) => (
                 p.entries.iter().filter(|e| !e.is_parent).count(),
@@ -509,32 +455,31 @@ pub(super) fn draw_status(f: &mut Frame, area: Rect, app: &App) {
             ),
             None => (0, 0),
         };
-        spans.push(dim_sep.clone());
+        spans.push(status_sep());
         let mask_chip = if ja {
             format!("マスク {} ({}/{} 件)", mask, shown, total)
         } else {
             format!("mask {} ({} of {})", mask, shown, total)
         };
-        spans.push(chip(mask_chip, Color::Rgb(80, 200, 120)));
+        spans.push(status_chip(mask_chip, Color::Rgb(80, 200, 120)));
     }
-
-    // A narrowed listing must never look like a complete one, so the active
-    // filter stays visible after leaving filter mode.
     if let Some(filter) = app.active_pane().map(|p| p.filter.clone()).filter(|f| !f.is_empty()) {
+        let item_count = app.active_pane().map(|p| p.entries.len()).unwrap_or(0);
         let total = app.active_pane().map(|p| p.all_entries.len()).unwrap_or(0);
-        spans.push(dim_sep.clone());
+        spans.push(status_sep());
         let filter_chip = if ja {
             format!("フィルタ /{} ({}/{} 件)", filter, item_count, total)
         } else {
             format!("filter /{} ({} of {})", filter, item_count, total)
         };
-        spans.push(chip(filter_chip, Color::Rgb(80, 200, 120)));
+        spans.push(status_chip(filter_chip, Color::Rgb(80, 200, 120)));
     }
+}
 
-    // The git branch of the active pane's repository, with ahead/behind and a
-    // changed-file count — the "branch bar" every developer glances at.
+/// git のブランチ・ディスクの空き・拡大の項目を足す。
+fn push_place_chips(app: &App, spans: &mut Vec<Span<'static>>) {
     if let Some(git) = app.git_for(app.focused) {
-        spans.push(dim_sep.clone());
+        spans.push(status_sep());
         let branch_glyph = if nerd_fonts() { "\u{e0a0} " } else { "" };
         let mut label = format!("{}{}", branch_glyph, git.branch);
         if git.ahead > 0 {
@@ -547,16 +492,13 @@ pub(super) fn draw_status(f: &mut Frame, area: Rect, app: &App) {
         if changed > 0 {
             label.push_str(&format!("  ✚{}", changed));
         }
-        // Green when clean, amber when there are uncommitted changes.
+        // 変更が無ければ緑、未コミットの変更があれば黄色にする。
         let color = if changed > 0 { Color::Rgb(240, 210, 120) } else { Color::Rgb(130, 205, 150) };
-        spans.push(chip(label, color));
+        spans.push(status_chip(label, color));
     }
-
-    // Free space on the active pane's mount — always in view, since a copy or
-    // an extract of a huge tree is a glance away from "will this fit". Amber
-    // past 80% used, red past 95%, so a filling disk announces itself.
+    // 使用率が80%を超えると黄色、95%を超えると赤にする。
     if let Some(u) = app.disk_for(app.focused) {
-        spans.push(dim_sep.clone());
+        spans.push(status_sep());
         let frac = u.used_fraction();
         let color = if frac >= 0.95 {
             Color::Rgb(230, 110, 110)
@@ -571,55 +513,60 @@ pub(super) fn draw_status(f: &mut Frame, area: Rect, app: &App) {
             cian_core::disk::human_size(u.free),
             cian_core::disk::human_size(u.total),
         );
-        spans.push(chip(label, color));
+        spans.push(status_chip(label, color));
     }
-
     if app.zoomed {
-        spans.push(dim_sep.clone());
-        spans.push(chip("[zoom]".to_string(), theme().accent));
+        spans.push(status_sep());
+        spans.push(status_chip("[zoom]".to_string(), theme().accent));
     }
+}
 
-    // A running operation keeps a chip here — the whole story once the
-    // progress popup is tucked away, a heartbeat even while it shows.
-    if let Some(job) = &app.op_job {
-        spans.push(dim_sep.clone());
-        let p = &job.latest;
-        let pct = if let Some(f) = (p.bytes_done * 100).checked_div(p.bytes_total) {
-            format!(" {}%", f.min(100))
-        } else if p.files_total > 0 {
-            format!(" {}/{}", p.files_done, p.files_total)
-        } else {
-            String::new()
+/// 実行中のファイル操作の項目を足す。進捗の表示を隠した後も、作業の状態が分かるようにする。
+fn push_job_chip(app: &App, spans: &mut Vec<Span<'static>>) {
+    let Some(job) = &app.op_job else { return };
+    spans.push(status_sep());
+    let p = &job.latest;
+    let pct = if let Some(f) = (p.bytes_done * 100).checked_div(p.bytes_total) {
+        format!(" {}%", f.min(100))
+    } else if p.files_total > 0 {
+        format!(" {}/{}", p.files_done, p.files_total)
+    } else {
+        String::new()
+    };
+    let queued = if app.op_queue.is_empty() {
+        String::new()
+    } else {
+        format!(" +{}", app.op_queue.len())
+    };
+    if app.op_stalled() {
+        let secs = job.last_progress.elapsed().as_secs();
+        spans.push(status_chip(
+            format!("⚠ {}{} — stalled {}s{}", job.label, pct, secs, queued),
+            Color::Rgb(235, 200, 100),
+        ));
+    } else {
+        // 転送の速さに上限がある場合は、上限も表示する。
+        let capped = match app.transfer_limit {
+            Some(b) => format!("  ≤{}", crate::rate_text(b)),
+            None => String::new(),
         };
-        let queued = if app.op_queue.is_empty() {
-            String::new()
-        } else {
-            format!(" +{}", app.op_queue.len())
-        };
-        if app.op_stalled() {
-            let secs = job.last_progress.elapsed().as_secs();
-            spans.push(chip(
-                format!("⚠ {}{} — stalled {}s{}", job.label, pct, secs, queued),
-                Color::Rgb(235, 200, 100),
-            ));
-        } else {
-            // …and the ceiling, when there is one: a transfer that is slow on
-            // purpose should say so, or it looks like a transfer that is slow.
-            let capped = match app.transfer_limit {
-                Some(b) => format!("  ≤{}", crate::rate_text(b)),
-                None => String::new(),
-            };
-            spans.push(chip(
-                format!("↻ {}{}{}{}", job.label, pct, queued, capped),
-                theme().accent,
-            ));
-        }
+        spans.push(status_chip(
+            format!("↻ {}{}{}{}", job.label, pct, queued, capped),
+            theme().accent,
+        ));
     }
+}
+
+pub(super) fn draw_status(f: &mut Frame, area: Rect, app: &App) {
+    let mut spans = status_head(app);
+    push_view_chips(app, &mut spans);
+    push_place_chips(app, &mut spans);
+    push_job_chip(app, &mut spans);
 
     let has_msg = app.message.as_ref().is_some_and(|m| !m.is_empty());
     if let Some(msg) = app.message.as_ref() {
         if !msg.is_empty() {
-            spans.push(dim_sep.clone());
+            spans.push(status_sep());
             spans.push(Span::styled(
                 format!("◂ {}", msg),
                 Style::default()
@@ -629,19 +576,10 @@ pub(super) fn draw_status(f: &mut Frame, area: Rect, app: &App) {
             ));
         }
     }
-
-    // Everything on this row except the message is also on screen somewhere
-    // else — the path is in the pane title, the branch in its header. The
-    // message is the only thing here that is news, and it was last in the
-    // queue for space: on a real terminal with a long path and a git chip it
-    // was pushed off the right-hand edge and simply never seen. So when they
-    // do not all fit, the chips give way, one at a time, from the left —
-    // keeping the mode chip, which is what says whether a keystroke will be
-    // read as a command.
+    // 収まらない場合は、モードの印とメッセージを残して左の項目から省く。ほかの項目は画面の別の場所にも出ているためである。
     if has_msg {
         let total = |v: &[Span]| v.iter().map(|s| width(&s.content)).sum::<usize>();
         let room = area.width as usize;
-        // The message is the last two spans (separator + text); never drop it.
         while total(&spans) > room && spans.len() > 3 {
             spans.remove(1);
         }
@@ -651,12 +589,7 @@ pub(super) fn draw_status(f: &mut Frame, area: Rect, app: &App) {
     let p = Paragraph::new(line).style(Style::default().bg(theme().status_bg));
     f.render_widget(p, area);
 
-    // The active shell pane's title (its `user@host: cwd`), right-aligned so it
-    // sits in the bottom-right and tracks whichever split/tab is active —
-    // rather than staying on the first pane. Drawn as its own right-aligned
-    // paragraph over the same row.
-    // …but not over a message. The title is the same every frame; the message
-    // is the answer to what was just pressed.
+    // 有効な端末の見出しを右端に重ねて描く。メッセージがある間は、メッセージを隠さないよう描かない。
     if let Some(title) = app.shell.active_title().filter(|_| !has_msg) {
         let shown = format!(" {} ", truncate(&title, (area.width / 2).max(8) as usize));
         f.render_widget(

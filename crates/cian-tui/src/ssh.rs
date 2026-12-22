@@ -627,6 +627,40 @@ impl App {
         }
     }
 
+    /// ホストをまたぐ移動の計画を作り、確認のダイアログを開く。移動はコピーした後に元を削除する。
+    fn ask_remote_move(&mut self, active: FocusedPane, opp: FocusedPane, o_remote: bool) {
+        let files: Vec<String> = self
+            .side_pane(active)
+            .target_paths()
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        if files.is_empty() {
+            self.message = Some(tr(self.lang, "nothing to move", "移動対象なし").into());
+            return;
+        }
+        let dst_dir = if o_remote {
+            self.side_pane(opp).remote_view().map(|(_, p)| p.to_string())
+        } else {
+            Some(self.side_pane(opp).cwd.display().to_string())
+        };
+        let Some(dst_dir) = dst_dir else { return };
+        let src_target = self.remote_targets[Self::side_idx(active)].clone();
+        let dst_target = self.remote_targets[Self::side_idx(opp)].clone();
+        let from = src_target.as_ref().map(|(_, l)| l.clone()).unwrap_or_else(|| "local".into());
+        let to = dst_target.as_ref().map(|(_, l)| l.clone()).unwrap_or_else(|| "local".into());
+        self.open_popup(Popup::ConfirmRemoteMove {
+            plan: RemoteMovePlan {
+                files,
+                src_target: src_target.map(|(t, _)| t),
+                dst_target: dst_target.map(|(t, _)| t),
+                dst_dir,
+            },
+            from,
+            to,
+        });
+    }
+
     /// If a copy (`c`) crosses the local/remote boundary, run it as an SFTP
     /// transfer and return true. Local→remote uploads the marked files to the
     /// remote pane's directory; remote→local downloads them. `move` and
@@ -640,38 +674,7 @@ impl App {
             return false; // purely local — let the normal copy handle it
         }
         if is_move {
-            // A host-crossing move: copy across, then delete the source. Build a
-            // plan for whichever direction and confirm before touching anything.
-            let files: Vec<String> = self
-                .side_pane(active)
-                .target_paths()
-                .iter()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect();
-            if files.is_empty() {
-                self.message = Some(tr(self.lang, "nothing to move", "移動対象なし").into());
-                return true;
-            }
-            let dst_dir = if o_remote {
-                self.side_pane(opp).remote_view().map(|(_, p)| p.to_string())
-            } else {
-                Some(self.side_pane(opp).cwd.display().to_string())
-            };
-            let Some(dst_dir) = dst_dir else { return true };
-            let src_target = self.remote_targets[Self::side_idx(active)].clone();
-            let dst_target = self.remote_targets[Self::side_idx(opp)].clone();
-            let from = src_target.as_ref().map(|(_, l)| l.clone()).unwrap_or_else(|| "local".into());
-            let to = dst_target.as_ref().map(|(_, l)| l.clone()).unwrap_or_else(|| "local".into());
-            self.open_popup(Popup::ConfirmRemoteMove {
-                plan: RemoteMovePlan {
-                    files,
-                    src_target: src_target.map(|(t, _)| t),
-                    dst_target: dst_target.map(|(t, _)| t),
-                    dst_dir,
-                },
-                from,
-                to,
-            });
+            self.ask_remote_move(active, opp, o_remote);
             return true;
         }
         if a_remote && !o_remote {

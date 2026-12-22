@@ -243,6 +243,34 @@ use super::*;
         set_theme(ResolvedTheme::DARK);
     }
 
+    /// 画面の部品の色を測るための App を作る。2つのファイルに印を付け、`stage` に応じてビューアと `:` を開く。
+    fn chrome_app(stage: u32) -> (tempfile::TempDir, App) {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("a.txt"), "AAA\n").unwrap();
+        std::fs::write(d.path().join("b.txt"), "BBB\n").unwrap();
+        let p = d.path().to_path_buf();
+        let mut app = App::new(p.clone(), p, en_config()).unwrap();
+        for n in ["a.txt", "b.txt"] {
+            let path = app
+                .active_pane()
+                .unwrap()
+                .entries
+                .iter()
+                .find(|e| e.name == n)
+                .unwrap()
+                .path
+                .clone();
+            app.active_pane_mut().unwrap().marks.insert(path);
+        }
+        if stage >= 1 {
+            app.handle_key(code(KeyCode::F(3))).unwrap();
+        }
+        if stage == 2 {
+            app.handle_key(key(':')).unwrap();
+        }
+        (d, app)
+    }
+
     /// cian's chrome — the status bar, the pane tabs and column headings, the
     /// viewer's badge / tab strip / hint bar / prompt — was written as fixed
     /// colours chosen against a dark page: black on a chip, white on the
@@ -262,29 +290,7 @@ use super::*;
             // stage 0 = the panes and the bars under them; 1 = the viewer over
             // them (two files, so the tab strip is drawn); 2 = with `:` open.
             for stage in 0..3 {
-                let d = tempfile::tempdir().unwrap();
-                std::fs::write(d.path().join("a.txt"), "AAA\n").unwrap();
-                std::fs::write(d.path().join("b.txt"), "BBB\n").unwrap();
-                let p = d.path().to_path_buf();
-                let mut app = App::new(p.clone(), p, en_config()).unwrap();
-                for n in ["a.txt", "b.txt"] {
-                    let path = app
-                        .active_pane()
-                        .unwrap()
-                        .entries
-                        .iter()
-                        .find(|e| e.name == n)
-                        .unwrap()
-                        .path
-                        .clone();
-                    app.active_pane_mut().unwrap().marks.insert(path);
-                }
-                if stage >= 1 {
-                    app.handle_key(code(KeyCode::F(3))).unwrap();
-                }
-                if stage == 2 {
-                    app.handle_key(key(':')).unwrap();
-                }
+                let (_d, mut app) = chrome_app(stage);
                 let buf = render_buf(&mut app, 100, 30);
                 let h = buf.area.height;
                 let row_text = |y: u16| {

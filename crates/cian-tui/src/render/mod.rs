@@ -414,57 +414,87 @@ fn mend_wide_leftovers(f: &mut Frame, whole: bool) {
 
 fn draw_frame(f: &mut Frame, app: &mut App) {
     let area = f.area();
-    // What the popup covers is worked out afresh every frame, by the drawing
-    // itself. See [`clear_popup`].
+    // ポップアップが覆う範囲は、毎フレーム描きながら求め直す。[`clear_popup`] を参照。
     POPUP_INK.with(|c| c.set(None));
-    // Which editor grammar is in force, for this frame. See [`notepad_keys`].
+    // 描画中のフレームで使うエディタの操作の種類である。[`notepad_keys`] を参照。
     NOTEPAD_KEYS.with(|c| c.set(app.notepad_keys()));
-
-    // A popup that opened, closed, changed or scrolled: repaint everything.
-    // See [`App::popup_shape`].
+    // ポップアップが開閉・変化・スクロールした場合は、全体を塗り直す。[`App::popup_shape`] を参照。
     let shape = (std::mem::discriminant(&app.popup), popup_scroll(&app.popup));
     if app.popup_shape != Some(shape) {
         app.popup_shape = Some(shape);
-        // Painted again, not wiped. What this is for is overhanging ink, and
-        // painting over it is enough to remove it — blanking the screen first
-        // only added the flash. See [`App::full_repaint`].
         app.full_repaint = true;
     }
-    // A light theme paints the whole surface so gaps, the shell panel and the
-    // bottom bars share one background rather than showing the terminal's own.
+    // 明るい配色では画面全体を塗り、隙間や下端の行の背景を端末の色にしない。
     if let Some(bg) = theme().base_bg {
         f.render_widget(Block::default().style(Style::default().bg(bg)), area);
     }
-    // Command and filter modes add a prompt line above the status bar; the key
-    // hints take another. A very short window drops the hints rather than the
-    // listing.
-    // The editor panel types on cian's own prompt line while it is docked in
-    // a pane, so everything typed at cian is typed in the same place.
+    let bottom = bottom_rows(app, area);
+    let vertical = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(1), Constraint::Length(bottom.lines)])
+        .split(area);
+    draw_main_area(f, vertical[0], app);
+    // 端末の文字の選択は、描いた上から反転する。
+    if let Some(sel) = app.shell_sel {
+        highlight_shell_selection(f, &sel);
+    }
+    draw_bottom_rows(f, vertical[1], app, &bottom);
+    if app.op_job.is_some() && !app.op_bar_hidden {
+        draw_op_progress(f, area, app);
+    }
+    if let Some(job) = &app.diff_job {
+        draw_progress_bar(f, area, job.label, &job.latest, job.started, app.lang);
+    }
+    // 自分で枠を描くポップアップは、共通の枠を描く前に描いて終える。
+    if draws_its_own_frame(f, area, app) {
+        return;
+    }
+    if !draw_frame_popup(f, area, app) {
+        return;
+    }
+    if !matches!(app.popup, Popup::Viewer { .. }) {
+        app.viewer_tab_rects.clear();
+    }
+    if app.viewer_split.is_none() {
+        app.viewer_half_rects = [Rect::new(0, 0, 0, 0); 2];
+    }
+    // AI の確認を待つ間は、起動中の表示を出す。入力は妨げず、ポップアップが開くと消える。
+    if matches!(app.popup, Popup::None) && app.is_starting_up() {
+        draw_startup_splash(f, area, app.startup_at.elapsed().as_millis());
+    }
+}
+
+/// 画面の下端に積む行の数と、入力の行・キーの説明の行を出すかどうかである。
+struct BottomRows {
+    lines: u16,
+    prompt_line: bool,
+    hint_line: bool,
+    docked_prompt: Option<String>,
+}
+
+/// 下端の行の構成を決める。行の数が変わった場合は、全体を塗り直す。
+fn bottom_rows(app: &mut App, area: Rect) -> BottomRows {
+    // パネルとして置いたエディタは、cian の入力の行に入力する。
     let docked_prompt = app
         .viewer_dock
         .filter(|p| *p == app.focused)
         .and_then(|_| editor_prompt(&app.popup, app.lang));
     let prompt_line =
         matches!(app.mode, Mode::Command | Mode::Filter) || docked_prompt.is_some();
+    // 低いウィンドウでは、一覧ではなくキーの説明の行を省く。
     let hint_line = app.show_key_hints && area.height >= 12;
-    let bottom_lines = 1 + u16::from(prompt_line) + u16::from(hint_line);
-    // 画面の下にある行が増え減りすると、その上の枠が1行ずれる。
-    // ずれた分の古い字が残る端末があるので、そのフレームは全部を塗り直す。
-    if app.bottom_lines != Some(bottom_lines) {
-        app.bottom_lines = Some(bottom_lines);
+    let lines = 1 + u16::from(prompt_line) + u16::from(hint_line);
+    // 下端の行の数が変わると上の枠が1行ずれ、古い字が残る端末があるため、全体を塗り直す。
+    if app.bottom_lines != Some(lines) {
+        app.bottom_lines = Some(lines);
         app.full_repaint = true;
     }
-    let vertical = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(1), Constraint::Length(bottom_lines)])
-        .split(area);
-    let main_area = vertical[0];
-    let bottom_area = vertical[1];
+    BottomRows { lines, prompt_line, hint_line, docked_prompt }
+}
 
+/// ペインと端末を描く。拡大の動きの途中は、通常の配置の上に拡大中の領域を描く。
+fn draw_main_area(f: &mut Frame, main_area: Rect, app: &mut App) {
     let ov = app.anim_override();
-    // A zoom transition draws the normal layout as a backdrop and floats the
-    // zooming surface above it, so it visibly grows out of (or shrinks back
-    // into) its own pane.
     if let Some(Anim { kind: AnimKind::Zoom { from, to }, .. }) = app.anim {
         let t = app.anim.map(|a| a.progress()).unwrap_or(1.0);
         draw_split(f, main_area, app, ov);
@@ -472,37 +502,21 @@ fn draw_frame(f: &mut Frame, app: &mut App) {
         f.render_widget(Clear, rect);
         draw_zoom_overlay(f, rect, app, ov);
     } else if let Some(Anim { kind: AnimKind::PaneZoom { from, to }, .. }) = app.anim {
-        // Backdrop keeps the shell's splits (ov.show_splits); the active pane
-        // floats above them, growing out of or shrinking into its slot.
         let t = app.anim.map(|a| a.progress()).unwrap_or(1.0);
         draw_split(f, main_area, app, ov);
         let rect = lerp_rect(from, to, t);
         f.render_widget(Clear, rect);
         draw_pane_zoom_overlay(f, rect, app);
-    // ここにアイコンビューと詳細ビュー（Finder ふう）の枝があった。
- // 撤去。どちらも winit 版のウィンドウが出していた見せ方で、端末版は
-    // クラシックだけ（`:view` 自身が「その表示はウィンドウ版のものです」と答えていた）。
-    // ウィンドウ版（Electron）の詳細一覧は JS の別実装なので、そちらは無関係である。
     } else if app.zoomed {
         draw_zoomed(f, main_area, app, ov);
     } else {
         draw_split(f, main_area, app, ov);
     }
+}
 
-    // Nothing is drawn over a popup. The picture layer composites on top of
-    // every cell, so an icon recorded for a row underneath would sit on the
-    // dialog rather than behind it — and a file listing's worth of them looks
-    // like the listing is still there.
-
-    // Reverse the cells of a shell text selection, over whatever was drawn.
-    if let Some(sel) = app.shell_sel {
-        highlight_shell_selection(f, &sel);
-    }
-
-    // Stack the bottom rows: [prompt] [hints] [status]. Each is claimed only if
-    // the strip actually has room — a window can be short enough that Layout
-    // hands back fewer rows than were asked for, and writing past the buffer
-    // panics.
+/// 下端に、入力の行・キーの説明・状態行を積む。
+/// 低いウィンドウでは配置が求めた行数より少ない行を返すため、残りがある行だけを使う。
+fn draw_bottom_rows(f: &mut Frame, bottom_area: Rect, app: &mut App, b: &BottomRows) {
     let end = bottom_area.y.saturating_add(bottom_area.height);
     let mut row = bottom_area.y;
     let claim = |row: &mut u16| -> Option<Rect> {
@@ -513,12 +527,9 @@ fn draw_frame(f: &mut Frame, app: &mut App) {
         *row += 1;
         Some(r)
     };
-
-    // Note: `claim` must only be called for rows that are actually drawn, so
-    // each branch guards its flag *before* claiming.
-    if prompt_line {
+    if b.prompt_line {
         if let Some(cmd_area) = claim(&mut row) {
-            if let Some(text) = &docked_prompt {
+            if let Some(text) = &b.docked_prompt {
                 f.render_widget(
                     Paragraph::new(truncate(text, cmd_area.width as usize)).style(prompt_style()),
                     cmd_area,
@@ -537,7 +548,7 @@ fn draw_frame(f: &mut Frame, app: &mut App) {
             }
         }
     }
-    if hint_line {
+    if b.hint_line {
         if let Some(r) = claim(&mut row) {
             draw_key_hints(f, r, app);
         }
@@ -545,276 +556,196 @@ fn draw_frame(f: &mut Frame, app: &mut App) {
     if let Some(r) = claim(&mut row) {
         draw_status(f, r, app);
     }
+}
 
-    if app.op_job.is_some() && !app.op_bar_hidden {
-        draw_op_progress(f, area, app);
-    }
-    // The directory comparison shows the same bar while it runs.
-    if let Some(job) = &app.diff_job {
-        draw_progress_bar(f, area, job.label, &job.latest, job.started, app.lang);
-    }
-    // The popups that draw themselves and are the last word on the frame — each
-    // needs `&mut App`, to stash the geometry the mouse is measured against.
-    //
-    // They leave through one door on purpose. Each used to `return` where it
-    // stood, which skipped the tidying at the foot of this function — and the
-    // first thing that tidying does is take the file icons away from under the
-    // popup. So in the window, where the icons are real pictures composited
-    // over the cells, a listing's worth of them was drawn *on top of* the AI
-    // chat. Which is exactly how it was reported.
-    if draws_its_own_frame(f, area, app) {
-        return;
-    }
-    // Where the viewer goes: over everything when it was opened with F3 or
-    // Shift+Tab, or in the pane whose listing it replaced when Enter opened
-    // it. Everything below — the geometry the mouse is measured against and
-    // the drawing itself — is told the same rectangle.
-    // `viewer_return` counts too: a menu opened from the panel leaves the
-    // file stashed behind it, and it is still docked in its pane — drawing it
-    // over the whole window instead looked like the panel had maximised.
+/// ポップアップを描き、マウスが測る位置を記録する。分割したビューアを描いた場合は false を返す。
+fn draw_frame_popup(f: &mut Frame, area: Rect, app: &mut App) -> bool {
+    // パネルとして置いたビューアは、置いたペインの中に描く。パネルから開いたメニューの後ろでも同じである。
     let viewer_area = match app.viewer_dock {
         Some(p) if matches!(app.popup, Popup::Viewer { .. }) || app.viewer_return.is_some() => {
             app.layout_rects.for_pane(p)
         }
         _ => area,
     };
-    if !matches!(app.popup, Popup::None) {
-        // Remember where the context menu landed so a click can hit its rows.
-        if let Popup::ContextMenu { items, at, .. } = &app.popup {
-            app.menu_rect = context_menu_rect(items, *at, area, app.menu_lang);
-        }
-        // And the viewer's text body, so a drag maps to a line — plus the
-        // line-number gutter width, so it maps to a char column too.
-        if let Popup::Viewer { view, preview, blame, editing, shape, .. } = &app.popup {
-            let inner_w = centered_rect(
-                viewer_area.width.saturating_sub(4),
-                viewer_area.height.saturating_sub(2),
-                viewer_area,
-            )
-            .inner(Margin { vertical: 1, horizontal: 2 })
-            .width;
-            let ow = shape.as_deref().map_or(0, |s| outline_width(inner_w, s.shown, s.items.len()));
-            // The ruler takes the first row of the body; without counting it
-            // here a click lands one line above what was pointed at.
-            let rr = u16::from(
-                app.show_ruler && !*preview && view.kind == cian_core::viewer::ViewKind::Text,
-            );
-            let docked = app.viewer_dock.is_some();
-            app.viewer_frame = viewer_frame_rect_docked(viewer_area, docked);
-            app.viewer_rect = viewer_body_rect_docked(viewer_area, ow, rr, docked);
-            app.outline_rect = Rect::new(
-                app.viewer_rect.x.saturating_sub(ow),
-                app.viewer_rect.y,
-                ow.saturating_sub(1),
-                app.viewer_rect.height,
-            );
-            app.viewer_gutter = if !blame.is_empty() && !*preview && !*editing {
-                BLAME_W as u16
-            } else if !*preview && view.kind == cian_core::viewer::ViewKind::Text {
-                let fold_col = u16::from(shape.as_deref().is_some_and(|s| !s.items.is_empty()));
-                (format!("{}", view.lines.len()).len().max(3) + 1) as u16 + fold_col
-            } else {
-                0
-            };
-        }
-        let find_state = app
-            .find_job
-            .as_ref()
-            .map(|j| (j.query.as_str(), j.root_label.as_str(), j.done, j.mode));
-        let dests = app.dest_choices();
-        let lang = app.lang;
-        let menu_lang = app.menu_lang;
-        let show_ws = app.show_ws;
-        let ruler = app.show_ruler;
+    if matches!(app.popup, Popup::None) {
         app.popup_zones.clear();
-        // Every open file's name, in order, with the one on screen back in its
-        // place — the strip has to name them all, and the active one is not in
-        // the list while it is being read.
-        let names: Vec<String> = {
-            let mut v: Vec<String> = app
-                .viewer_tabs
-                .iter()
-                .map(|p| match p {
-                    Popup::Viewer { title, .. } => title.clone(),
-                    _ => String::new(),
-                })
-                .collect();
-            if let Popup::Viewer { title, .. } = &app.popup {
-                let at = app.viewer_tab_idx.min(v.len());
-                v.insert(at, title.clone());
-            }
-            v
-        };
-        let mut tab_rects: Vec<(Rect, usize)> = Vec::new();
-        let mut close_rect = Rect::new(0, 0, 0, 0);
-        let mut vtracks: Vec<crate::ScrollTrack> = Vec::new();
-        // A menu — or a chat, or the theme gallery — opened *from* the viewer
-        // is drawn on top of it, not instead of it. The file is what the
-        // question is about; losing sight of it while answering is the wrong
-        // way round.
-        if let Some(behind) = app.viewer_return.take() {
-            let mut behind = behind;
-            if let Some(other) = app.viewer_split.take() {
-                let (first, second) = split_viewer_areas(viewer_area, app.viewer_split_lr);
-                let (mine, theirs) = if app.viewer_split_focus {
-                    (second, first)
-                } else {
-                    (first, second)
-                };
-                let mut other = other;
-                let docked = app.viewer_dock.is_some();
-                draw_viewer(f, theirs, &mut other, lang, (show_ws, ruler), (0, &[], &[]), docked, true, &mut Vec::new());
-                draw_viewer(f, mine, &mut behind, lang, (show_ws, ruler), (0, &[], &[]), docked, true, &mut Vec::new());
-                app.viewer_split = Some(other);
-            } else {
-                draw_viewer(
-                    f,
-                    viewer_area,
-                    &mut behind,
-                    lang,
-                    (show_ws, ruler),
-                    (0, &[], &[]),
-                    app.viewer_dock.is_some(),
-                    true,
-                    &mut Vec::new(),
-                );
-            }
-            app.viewer_return = Some(behind);
-        }
-        // A split viewer is two viewers. The half not in focus is drawn first
-        // and dimmed, exactly as the unfocused file pane is, so which one the
-        // keyboard is pointed at is never a guess.
-        // Only while a viewer is what is on screen. A menu, a confirm dialog
-        // or a chat is a different popup entirely, and letting the split
-        // branch draw it meant drawing nothing at all — the dialog was there,
-        // invisible, quietly taking the next Enter.
-        if matches!(app.popup, Popup::Viewer { .. }) && app.viewer_split.is_some() {
-            let other = app.viewer_split.take().expect("just checked");
-            let full = area;
-            // Within the panel: a docked panel splits inside the pane it is
-            // docked in, not across the window it happens to sit on.
-            let (first, second) = split_viewer_areas(viewer_area, app.viewer_split_lr);
-            // Which half each file occupies is fixed; crossing over moves the
-            // focus, not the files. Drawing the focused one always on the left
-            // made the two look as though they had traded places.
-            let (mine, theirs) = if app.viewer_split_focus {
-                (second, first)
-            } else {
-                (first, second)
-            };
-            // Where each half ended up, so a click in the one the keyboard is
-            // not on can cross to it.
-            app.viewer_half_rects = [mine, theirs];
-            let mut other = other;
-            // Either buffer moved on: work the marks out again, so the
-            // comparison keeps telling the truth while both are edited. This
-            // is the whole reason for doing it in place rather than in a
-            // window that would have gone stale the moment you typed.
-            if app.viewer_diff.is_some() {
-                let now = {
-                    let f = |p: &Popup| match p {
-                        Popup::Viewer { view, .. } => crate::content_key(&view.lines),
-                        _ => 0,
-                    };
-                    (f(&app.popup), f(&other))
-                };
-                if app.viewer_diff.as_deref().is_some_and(|d| d.fp != now) {
-                    app.viewer_split = Some(other);
-                    app.recompute_viewer_diff();
-                    other = app.viewer_split.take().expect("put back just above");
-                }
-            }
-            let (dm, dt) = match app.viewer_diff.as_deref() {
-                Some(d) => (d.mine.as_slice(), d.theirs.as_slice()),
-                None => (&[][..], &[][..]),
-            };
-            draw_viewer(f, theirs, &mut other, lang, (show_ws, ruler), (0, &[], dt), false, true, &mut Vec::new());
-            f.render_widget(
-                Block::default().style(Style::default().fg(Color::Rgb(90, 90, 105))),
-                theirs,
-            );
-            (app.viewer_tab_rects, app.viewer_close_rect) = draw_viewer(
-                f,
-                mine,
-                &mut app.popup,
-                lang,
-                (show_ws, ruler),
-                (app.viewer_tab_idx, &names, dm),
-                false,
-                true,
-                &mut app.scroll_tracks,
-            );
-            app.viewer_split = Some(other);
-            app.popup_zones.clear();
-            // Everything the mouse needs, for the half the keyboard is on —
-            // without this the clicks were being measured against a viewer
-            // that filled the whole screen, which is not where anything was.
-            let ow = if let Popup::Viewer { shape, .. } = &app.popup {
-                let inner_w = viewer_frame_rect(mine)
-                    .inner(Margin { vertical: 1, horizontal: 2 })
-                    .width;
-                shape.as_deref().map_or(0, |s| outline_width(inner_w, s.shown, s.items.len()))
-            } else {
-                0
-            };
-            let rr = if let Popup::Viewer { preview, view, .. } = &app.popup {
-                u16::from(
-                    app.show_ruler && !*preview && view.kind == cian_core::viewer::ViewKind::Text,
-                )
-            } else {
-                0
-            };
-            app.viewer_frame = viewer_frame_rect(mine);
-            app.viewer_rect = viewer_body_rect(mine, ow, rr);
-            app.outline_rect = Rect::new(
-                app.viewer_rect.x.saturating_sub(ow),
-                app.viewer_rect.y,
-                ow.saturating_sub(1),
-                app.viewer_rect.height,
-            );
-            let _ = full;
-            return;
-        }
-        draw_popup(
-            f,
-            viewer_area,
-            &mut app.popup,
-            &app.config.ssh_hosts,
-            &app.config.snippets,
-            find_state,
-            &dests,
-            &mut app.popup_zones,
-            lang,
-            menu_lang,
-            show_ws,
-            ruler,
-            app.viewer_tab_idx,
-            &names,
-            &mut tab_rects,
-            &mut close_rect,
-            app.viewer_dock.is_some(),
-            app.viewer_dock.map(|d| d == app.focused).unwrap_or(true),
-            &mut vtracks,
-        );
-        app.scroll_tracks.append(&mut vtracks);
-        app.viewer_tab_rects = tab_rects;
-        app.viewer_close_rect = close_rect;
-    } else {
-        app.popup_zones.clear();
+        return true;
     }
-    if !matches!(app.popup, Popup::Viewer { .. }) {
-        app.viewer_tab_rects.clear();
+    if let Popup::ContextMenu { items, at, .. } = &app.popup {
+        app.menu_rect = context_menu_rect(items, *at, area, app.menu_lang);
     }
-    if app.viewer_split.is_none() {
-        app.viewer_half_rects = [Rect::new(0, 0, 0, 0); 2];
+    measure_viewer(app, viewer_area);
+    app.popup_zones.clear();
+    let names = viewer_tab_names(app);
+    // ビューアから開いたメニューや会話は、ビューアの上に重ねて描く。
+    draw_viewer_behind(f, app, viewer_area);
+    if matches!(app.popup, Popup::Viewer { .. }) && app.viewer_split.is_some() {
+        draw_split_viewer(f, app, viewer_area, &names);
+        return false;
     }
+    let find_state = app
+        .find_job
+        .as_ref()
+        .map(|j| (j.query.as_str(), j.root_label.as_str(), j.done, j.mode));
+    let dests = app.dest_choices();
+    let mut tab_rects: Vec<(Rect, usize)> = Vec::new();
+    let mut close_rect = Rect::new(0, 0, 0, 0);
+    let mut vtracks: Vec<crate::ScrollTrack> = Vec::new();
+    draw_popup(
+        f,
+        viewer_area,
+        &mut app.popup,
+        &app.config.ssh_hosts,
+        &app.config.snippets,
+        find_state,
+        &dests,
+        &mut app.popup_zones,
+        app.lang,
+        app.menu_lang,
+        app.show_ws,
+        app.show_ruler,
+        app.viewer_tab_idx,
+        &names,
+        &mut tab_rects,
+        &mut close_rect,
+        app.viewer_dock.is_some(),
+        app.viewer_dock.map(|d| d == app.focused).unwrap_or(true),
+        &mut vtracks,
+    );
+    app.scroll_tracks.append(&mut vtracks);
+    app.viewer_tab_rects = tab_rects;
+    app.viewer_close_rect = close_rect;
+    true
+}
 
-    // A brief "starting up" splash while the AI probe runs — non-blocking (it
-    // never intercepts input, and yields the moment a popup opens), just so the
-    // first couple of seconds don't feel dead.
-    if matches!(app.popup, Popup::None) && app.is_starting_up() {
-        draw_startup_splash(f, area, app.startup_at.elapsed().as_millis());
+/// ビューアの本文・枠・アウトラインの位置と行番号の欄の幅を記録する。マウスの位置を行と字へ直すためである。
+fn measure_viewer(app: &mut App, viewer_area: Rect) {
+    let Popup::Viewer { view, preview, blame, editing, shape, .. } = &app.popup else { return };
+    let inner_w = centered_rect(
+        viewer_area.width.saturating_sub(4),
+        viewer_area.height.saturating_sub(2),
+        viewer_area,
+    )
+    .inner(Margin { vertical: 1, horizontal: 2 })
+    .width;
+    let ow = shape.as_deref().map_or(0, |s| outline_width(inner_w, s.shown, s.items.len()));
+    // ルーラーは本文の1行目を使う。数えないと、クリックが1行上に当たるためである。
+    let rr = u16::from(
+        app.show_ruler && !*preview && view.kind == cian_core::viewer::ViewKind::Text,
+    );
+    let docked = app.viewer_dock.is_some();
+    app.viewer_frame = viewer_frame_rect_docked(viewer_area, docked);
+    app.viewer_rect = viewer_body_rect_docked(viewer_area, ow, rr, docked);
+    app.outline_rect = Rect::new(
+        app.viewer_rect.x.saturating_sub(ow),
+        app.viewer_rect.y,
+        ow.saturating_sub(1),
+        app.viewer_rect.height,
+    );
+    app.viewer_gutter = if !blame.is_empty() && !*preview && !*editing {
+        BLAME_W as u16
+    } else if !*preview && view.kind == cian_core::viewer::ViewKind::Text {
+        let fold_col = u16::from(shape.as_deref().is_some_and(|s| !s.items.is_empty()));
+        (format!("{}", view.lines.len()).len().max(3) + 1) as u16 + fold_col
+    } else {
+        0
+    };
+}
+
+/// 開いているファイルの名前を順に返す。表示中のファイルは、一覧の元の位置に戻して並べる。
+fn viewer_tab_names(app: &App) -> Vec<String> {
+    let mut v: Vec<String> = app
+        .viewer_tabs
+        .iter()
+        .map(|p| match p {
+            Popup::Viewer { title, .. } => title.clone(),
+            _ => String::new(),
+        })
+        .collect();
+    if let Popup::Viewer { title, .. } = &app.popup {
+        let at = app.viewer_tab_idx.min(v.len());
+        v.insert(at, title.clone());
     }
+    v
+}
+
+/// ビューアから開いたポップアップの後ろに、元のビューアを描く。
+fn draw_viewer_behind(f: &mut Frame, app: &mut App, viewer_area: Rect) {
+    let Some(mut behind) = app.viewer_return.take() else { return };
+    let (lang, marks, docked) = (app.lang, (app.show_ws, app.show_ruler), app.viewer_dock.is_some());
+    if let Some(mut other) = app.viewer_split.take() {
+        let (first, second) = split_viewer_areas(viewer_area, app.viewer_split_lr);
+        let (mine, theirs) = if app.viewer_split_focus { (second, first) } else { (first, second) };
+        draw_viewer(f, theirs, &mut other, lang, marks, (0, &[], &[]), docked, true, &mut Vec::new());
+        draw_viewer(f, mine, &mut behind, lang, marks, (0, &[], &[]), docked, true, &mut Vec::new());
+        app.viewer_split = Some(other);
+    } else {
+        draw_viewer(f, viewer_area, &mut behind, lang, marks, (0, &[], &[]), docked, true, &mut Vec::new());
+    }
+    app.viewer_return = Some(behind);
+}
+
+/// 分割したビューアを描く。フォーカスの無い側を先に描いて暗くし、比較中は差分の印を付ける。
+fn draw_split_viewer(f: &mut Frame, app: &mut App, viewer_area: Rect, names: &[String]) {
+    let mut other = app.viewer_split.take().expect("just checked");
+    // 左右の位置はファイルごとに決まっている。移るのはフォーカスで、ファイルは入れ替えない。
+    let (first, second) = split_viewer_areas(viewer_area, app.viewer_split_lr);
+    let (mine, theirs) = if app.viewer_split_focus { (second, first) } else { (first, second) };
+    app.viewer_half_rects = [mine, theirs];
+    // どちらかを編集した場合は、比較の印を求め直す。
+    if app.viewer_diff.is_some() {
+        let key = |p: &Popup| match p {
+            Popup::Viewer { view, .. } => crate::content_key(&view.lines),
+            _ => 0,
+        };
+        let now = (key(&app.popup), key(&other));
+        if app.viewer_diff.as_deref().is_some_and(|d| d.fp != now) {
+            app.viewer_split = Some(other);
+            app.recompute_viewer_diff();
+            other = app.viewer_split.take().expect("put back just above");
+        }
+    }
+    let (lang, marks) = (app.lang, (app.show_ws, app.show_ruler));
+    let (dm, dt) = match app.viewer_diff.as_deref() {
+        Some(d) => (d.mine.as_slice(), d.theirs.as_slice()),
+        None => (&[][..], &[][..]),
+    };
+    draw_viewer(f, theirs, &mut other, lang, marks, (0, &[], dt), false, true, &mut Vec::new());
+    f.render_widget(
+        Block::default().style(Style::default().fg(Color::Rgb(90, 90, 105))),
+        theirs,
+    );
+    (app.viewer_tab_rects, app.viewer_close_rect) = draw_viewer(
+        f,
+        mine,
+        &mut app.popup,
+        lang,
+        marks,
+        (app.viewer_tab_idx, names, dm),
+        false,
+        true,
+        &mut app.scroll_tracks,
+    );
+    app.viewer_split = Some(other);
+    app.popup_zones.clear();
+    // マウスの位置は、フォーカスのある側のビューアで測る。
+    let (ow, rr) = if let Popup::Viewer { shape, preview, view, .. } = &app.popup {
+        let inner_w = viewer_frame_rect(mine).inner(Margin { vertical: 1, horizontal: 2 }).width;
+        (
+            shape.as_deref().map_or(0, |s| outline_width(inner_w, s.shown, s.items.len())),
+            u16::from(app.show_ruler && !*preview && view.kind == cian_core::viewer::ViewKind::Text),
+        )
+    } else {
+        (0, 0)
+    };
+    app.viewer_frame = viewer_frame_rect(mine);
+    app.viewer_rect = viewer_body_rect(mine, ow, rr);
+    app.outline_rect = Rect::new(
+        app.viewer_rect.x.saturating_sub(ow),
+        app.viewer_rect.y,
+        ow.saturating_sub(1),
+        app.viewer_rect.height,
+    );
 }
 
 thread_local! {
