@@ -82,14 +82,7 @@ use super::*;
             .unwrap();
             let p = d.path().to_path_buf();
             let mut app = App::new(p.clone(), p, en_config()).unwrap();
-            let i = app
-                .active_pane()
-                .unwrap()
-                .entries
-                .iter()
-                .position(|e| e.name == "a.md")
-                .unwrap();
-            app.active_pane_mut().unwrap().cursor = i;
+            cursor_on(&mut app, "a.md");
             app.handle_key(code(KeyCode::Enter)).unwrap();
             app.handle_key(code(KeyCode::F(12))).unwrap();
             let buf = render_buf(&mut app, 100, 30);
@@ -152,14 +145,7 @@ use super::*;
                 .unwrap();
             let p = d.path().to_path_buf();
             let mut app = App::new(p.clone(), p, en_config()).unwrap();
-            let i = app
-                .active_pane()
-                .unwrap()
-                .entries
-                .iter()
-                .position(|e| e.name == "a.md")
-                .unwrap();
-            app.active_pane_mut().unwrap().cursor = i;
+            cursor_on(&mut app, "a.md");
             app.handle_key(code(KeyCode::Enter)).unwrap();
             app.handle_key(code(KeyCode::F(12))).unwrap();
             let (w, at) = worst(&mut app);

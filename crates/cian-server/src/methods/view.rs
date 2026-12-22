@@ -81,34 +81,7 @@ impl Session {
         } else {
             cian_core::grepedit::read_text(&path).ok()
         };
-        let reply = serde_json::json!({
-            "name": name,
-            "path": path.display().to_string(),
-            "lines": shown.lines,
-            "bytes": len,
-            "binary": binary,
-            "truncated": shown.truncated,
-            "encoding": format!("{:?}", shown.encoding),
-            "eol": format!("{:?}", shown.eol),
-            "bom": shown.bom,
-            "lang": if binary {
-                None
-            } else {
-                cian_core::highlight::detect(&path).map(|l| format!("{l:?}"))
-            },
-        });
-        // Text and binary are remembered separately: one saves back
-        // through its encoding, the other as bytes, and a single slot
-        // would make `save` guess which it was holding.
-        if binary {
-            self.open = None;
-            self.hex = Some((path.clone(), shown.clone()));
-        } else {
-            self.hex = None;
-            self.open = file.map(|f| (path.clone(), f, cian_core::stamp::of(&path)));
-        }
-        self.shown = Some((path, shown));
-        Ok(reply)
+        Ok(self.hold_view(path, name, len, shown, file))
     }
 
     // Write the open file back, in the encoding it arrived in.
@@ -607,22 +580,17 @@ impl Session {
         Ok(serde_json::json!({ "lines": out }))
     }
 
-    pub(super) fn on_viewpath(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
-        let path = std::path::PathBuf::from(arg(req, "path"));
-        // **「ありません」は誤りであった。** 名前付きパイプも `/dev/zero` も
-        // 実在する。読むと返らないだけで、消えているわけではない
-        // （所見 S5・S6）。何であるかを言う。
-        if let Some(what) = cian_core::attrs::special(&path) {
-            return Err(special_refusal(&path, what));
-        }
-        let name = path
-            .file_name()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let len = std::fs::metadata(&path)?.len();
-        let shown = cian_core::viewer::view_file(&path)?;
+    /// ビューアに出す1つのファイルを、エンジンが保存のために持ち、画面に返す値を作る。
+    /// `file` は編集できる文字のコピーで、二進のファイルと編集させないファイルでは None である。
+    fn hold_view(
+        &mut self,
+        path: std::path::PathBuf,
+        name: String,
+        len: u64,
+        shown: cian_core::viewer::View,
+        file: Option<cian_core::grepedit::TextFile>,
+    ) -> serde_json::Value {
         let binary = matches!(shown.kind, cian_core::viewer::ViewKind::Binary);
-        let file = if binary { None } else { cian_core::grepedit::read_text(&path).ok() };
         let reply = serde_json::json!({
             "name": name,
             "path": path.display().to_string(),
@@ -639,6 +607,7 @@ impl Session {
                 cian_core::highlight::detect(&path).map(|l| format!("{l:?}"))
             },
         });
+        // 文字と二進は別の欄に持つ。文字は元の文字コードで、二進はバイトのまま保存するため、1つの欄では保存の側が種類を推測することになる。
         if binary {
             self.open = None;
             self.hex = Some((path.clone(), shown.clone()));
@@ -647,7 +616,24 @@ impl Session {
             self.open = file.map(|f| (path.clone(), f, cian_core::stamp::of(&path)));
         }
         self.shown = Some((path, shown));
-        Ok(reply)
+        reply
+    }
+
+    pub(super) fn on_viewpath(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
+        let path = std::path::PathBuf::from(arg(req, "path"));
+        // 名前付きパイプや `/dev/zero` は実在するが、読むと返らない。「ありません」ではなく、何であるかを返す。
+        if let Some(what) = cian_core::attrs::special(&path) {
+            return Err(special_refusal(&path, what));
+        }
+        let name = path
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let len = std::fs::metadata(&path)?.len();
+        let shown = cian_core::viewer::view_file(&path)?;
+        let binary = matches!(shown.kind, cian_core::viewer::ViewKind::Binary);
+        let file = if binary { None } else { cian_core::grepedit::read_text(&path).ok() };
+        Ok(self.hold_view(path, name, len, shown, file))
     }
 
     // Does this path exist, and is it a folder?

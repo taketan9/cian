@@ -760,20 +760,8 @@ impl App {
             .active_session()
             .and_then(|s| s.parser().lock().ok().map(|p| p.screen().contents()));
         let title = self.shell.active_title();
-        let hosts = self.config.ssh_hosts.clone();
-        let known = |h: &str| {
-            hosts
-                .iter()
-                .find(|x| x.host == h || x.name == h)
-                .and_then(|x| x.notes.clone())
-        };
-        let target = cian_core::shellwhere::describe(
-            title.as_deref(),
-            screen.as_deref(),
-            known,
-            cian_core::aiprompt::os_name(),
-            &self.shell_cmd_name(),
-        );
+        let target =
+            cian_lua::describe_shell(&self.config.ssh_hosts, title.as_deref(), screen.as_deref(), &self.shell_cmd_name());
         // No `ai_context_block()` here: `ai_request` prepends it already, and
         // appending it too sent the same paragraph twice.
         let system = cian_core::aiprompt::cmd(&target);

@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 
 use cian_core::archive::Member;
 
-use crate::{theme::Lang, tr, App};
+use crate::{theme::Lang, tr, App, Pane};
 
 // The two pure ones live in cian-core: the GUI's engine browses the same zips,
 // and two front ends disagreeing about what is inside one would be strange.
@@ -235,20 +235,7 @@ impl App {
         };
         let Some(pane) = self.active_pane() else { return };
         // Selected rows → member prefixes (dirs expand to everything under).
-        let arc_prefix = format!("{}/", archive.display());
-        let picked: Vec<(String, bool)> = if pane.mark_count() > 0 {
-            pane.entries
-                .iter()
-                .filter(|e| !e.is_parent && pane.marks.contains(&e.path))
-                .map(|e| (format!("{}{}", sub, e.name), e.is_dir))
-                .collect()
-        } else {
-            match pane.selected().filter(|e| !e.is_parent) {
-                Some(e) => vec![(format!("{}{}", sub, e.name), e.is_dir)],
-                None => Vec::new(),
-            }
-        };
-        let _ = arc_prefix;
+        let picked = picked_members(pane, &sub);
         if picked.is_empty() {
             self.message = Some(tr(self.lang, "nothing selected", "選択がありません").into());
             return;
@@ -336,18 +323,7 @@ impl App {
             return;
         }
         let Some(pane) = self.active_pane() else { return };
-        let picked: Vec<(String, bool)> = if pane.mark_count() > 0 {
-            pane.entries
-                .iter()
-                .filter(|e| !e.is_parent && pane.marks.contains(&e.path))
-                .map(|e| (format!("{}{}", sub, e.name), e.is_dir))
-                .collect()
-        } else {
-            match pane.selected().filter(|e| !e.is_parent) {
-                Some(e) => vec![(format!("{}{}", sub, e.name), e.is_dir)],
-                None => Vec::new(),
-            }
-        };
+        let picked = picked_members(pane, &sub);
         if picked.is_empty() {
             self.message = Some(tr(self.lang, "nothing selected", "選択がありません").into());
             return;
@@ -484,6 +460,23 @@ impl App {
             }
             let rows = archive_rows(&archive, &members, &sub);
             self.side_pane_mut(side).enter_archive(archive, sub, rows);
+        }
+    }
+}
+
+/// 書庫の中を表示しているペインで、印を付けた行（無ければカーソルの行）を、書庫の中の名前とフォルダかどうかの組にする。
+/// `sub` は表示している書庫の中のフォルダで、名前の頭に付ける。親フォルダの行は含めない。
+fn picked_members(pane: &Pane, sub: &str) -> Vec<(String, bool)> {
+    if pane.mark_count() > 0 {
+        pane.entries
+            .iter()
+            .filter(|e| !e.is_parent && pane.marks.contains(&e.path))
+            .map(|e| (format!("{}{}", sub, e.name), e.is_dir))
+            .collect()
+    } else {
+        match pane.selected().filter(|e| !e.is_parent) {
+            Some(e) => vec![(format!("{}{}", sub, e.name), e.is_dir)],
+            None => Vec::new(),
         }
     }
 }

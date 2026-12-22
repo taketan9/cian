@@ -232,7 +232,6 @@ fn extract_tar(
     strip: &str,
     ctl: &mut Ctl,
 ) -> OpReport {
-    use std::io::Write as _;
     let mut report = OpReport::default();
     let wants = |name: &str| members.is_empty() || members.iter().any(|m| m == name);
 
@@ -340,53 +339,72 @@ fn extract_tar(
             }
             continue;
         }
-        if let Some(parent) = target.parent() {
-            if let Err(err) = fs::create_dir_all(parent) {
-                report.note_error(format!("{}: {}", name, err));
-                continue;
-            }
-        }
         p.current = name.clone();
         (ctl.on_progress)(&p);
-        let mut out = match fs::File::create(&target) {
-            Ok(f) => f,
-            Err(err) => {
-                report.note_error(format!("{}: {}", name, err));
-                continue;
-            }
-        };
-        let mut buf = vec![0u8; 256 * 1024];
-        let mut failed = false;
-        loop {
-            if ctl.cancel.load(Ordering::Relaxed) {
-                drop(out);
-                let _ = fs::remove_file(&target);
-                return report;
-            }
-            match e.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
-                    if let Err(err) = out.write_all(&buf[..n]) {
-                        report.note_error(format!("{}: {}", name, err));
-                        failed = true;
-                        break;
-                    }
-                    p.bytes_done += n as u64;
-                    (ctl.on_progress)(&p);
-                }
-                Err(err) => {
-                    report.note_error(format!("{}: {}", name, err));
-                    failed = true;
-                    break;
-                }
-            }
-        }
-        if !failed {
-            report.ok += 1;
+        match write_member(&mut e, &target, &name, ctl, &mut p, &mut report) {
+            Wrote::Done => report.ok += 1,
+            Wrote::Failed => {}
+            Wrote::Cancelled => return report,
         }
         p.files_done += 1;
     }
     report
+}
+
+/// 書庫の1つのメンバーを書き出した結果である。
+enum Wrote {
+    Done,
+    Failed,
+    Cancelled,
+}
+
+/// 展開で、書庫の1つのメンバーを `target` へ 256KB ずつ書き出し、進捗を送る。
+/// 大きなメンバーの途中でも進捗が動き、取り消しが届くためである。取り消された場合は書きかけのファイルを消す。
+fn write_member(
+    e: &mut impl Read,
+    target: &Path,
+    name: &str,
+    ctl: &mut Ctl,
+    p: &mut Progress,
+    report: &mut OpReport,
+) -> Wrote {
+    use std::io::Write as _;
+    if let Some(parent) = target.parent() {
+        if let Err(err) = fs::create_dir_all(parent) {
+            report.note_error(format!("{}: {}", name, err));
+            return Wrote::Failed;
+        }
+    }
+    let mut out = match fs::File::create(target) {
+        Ok(f) => f,
+        Err(err) => {
+            report.note_error(format!("{}: {}", name, err));
+            return Wrote::Failed;
+        }
+    };
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        if ctl.cancel.load(Ordering::Relaxed) {
+            drop(out);
+            let _ = fs::remove_file(target);
+            return Wrote::Cancelled;
+        }
+        match e.read(&mut buf) {
+            Ok(0) => return Wrote::Done,
+            Ok(n) => {
+                if let Err(err) = out.write_all(&buf[..n]) {
+                    report.note_error(format!("{}: {}", name, err));
+                    return Wrote::Failed;
+                }
+                p.bytes_done += n as u64;
+                (ctl.on_progress)(p);
+            }
+            Err(err) => {
+                report.note_error(format!("{}: {}", name, err));
+                return Wrote::Failed;
+            }
+        }
+    }
 }
 
 fn extract_zip(
@@ -472,50 +490,10 @@ fn extract_zip(
             }
             continue;
         }
-        if let Some(parent) = target.parent() {
-            if let Err(err) = fs::create_dir_all(parent) {
-                report.note_error(format!("{}: {}", name, err));
-                continue;
-            }
-        }
-        let mut out = match fs::File::create(&target) {
-            Ok(f) => f,
-            Err(err) => {
-                report.note_error(format!("{}: {}", name, err));
-                continue;
-            }
-        };
-        // Copied in chunks so progress moves inside a large member and a
-        // cancel is noticed without waiting for it to finish.
-        let mut buf = vec![0u8; 256 * 1024];
-        let mut failed = false;
-        loop {
-            if ctl.cancel.load(Ordering::Relaxed) {
-                drop(out);
-                let _ = fs::remove_file(&target);
-                return report;
-            }
-            match e.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
-                    use std::io::Write as _;
-                    if let Err(err) = out.write_all(&buf[..n]) {
-                        report.note_error(format!("{}: {}", name, err));
-                        failed = true;
-                        break;
-                    }
-                    p.bytes_done += n as u64;
-                    (ctl.on_progress)(&p);
-                }
-                Err(err) => {
-                    report.note_error(format!("{}: {}", name, err));
-                    failed = true;
-                    break;
-                }
-            }
-        }
-        if !failed {
-            report.ok += 1;
+        match write_member(&mut e, &target, &name, ctl, &mut p, &mut report) {
+            Wrote::Done => report.ok += 1,
+            Wrote::Failed => {}
+            Wrote::Cancelled => return report,
         }
         p.files_done += 1;
     }
@@ -682,7 +660,6 @@ pub fn zip_modify(
     add_prefix: &str,
     ctl: &mut Ctl,
 ) -> OpReport {
-    use std::io::Write as _;
 
     let mut report = OpReport::default();
     if zip_needs_password(archive) {
@@ -831,28 +808,7 @@ pub fn zip_modify(
             report.note_error(format!("{}: {}", name, e));
             continue;
         }
-        let mut buf = vec![0u8; 256 * 1024];
-        let mut failed = false;
-        loop {
-            match src_f.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
-                    if let Err(e) = zip.write_all(&buf[..n]) {
-                        report.note_error(format!("{}: {}", name, e));
-                        failed = true;
-                        break;
-                    }
-                    p.bytes_done += n as u64;
-                    (ctl.on_progress)(&p);
-                }
-                Err(e) => {
-                    report.note_error(format!("{}: {}", name, e));
-                    failed = true;
-                    break;
-                }
-            }
-        }
-        if !failed {
+        if copy_file_into(&mut src_f, &mut zip, name, ctl, &mut p, &mut report) {
             report.ok += 1;
         }
         p.files_done += 1;
@@ -870,6 +826,62 @@ pub fn zip_modify(
     report
 }
 
+/// 書庫を作る元のファイルとフォルダを、メンバーの一覧に平らにし、進捗の合計を数える。
+/// ファイルを作る前に集めるのは、進捗に合計を出し、空の選択を先に見つけるためである。
+fn gather_sources(sources: &[PathBuf], report: &mut OpReport) -> (Vec<(PathBuf, String)>, Progress) {
+    let mut jobs: Vec<(PathBuf, String)> = Vec::new();
+    for src in sources {
+        let base = match src.file_name().and_then(|n| n.to_str()) {
+            Some(n) => n.to_string(),
+            None => {
+                report.note_error(format!("{}: unusable name", src.display()));
+                continue;
+            }
+        };
+        if src.is_dir() {
+            collect_tree(src, &base, &mut jobs, report);
+        } else {
+            jobs.push((src.clone(), base));
+        }
+    }
+    let p = Progress {
+        files_total: jobs.len(),
+        bytes_total: jobs.iter().filter_map(|(pth, _)| fs::metadata(pth).ok().map(|m| m.len())).sum(),
+        ..Default::default()
+    };
+    (jobs, p)
+}
+
+/// 書庫を作る際に、元のファイル `src` を書庫の中のメンバー `out` へ 256KB ずつ書き込み、進捗を送る。
+/// 読み書きに失敗した場合は `report` に名前と理由を書き、false を返す。
+fn copy_file_into(
+    src: &mut impl Read,
+    out: &mut impl std::io::Write,
+    name: &str,
+    ctl: &mut Ctl,
+    p: &mut Progress,
+    report: &mut OpReport,
+) -> bool {
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        match src.read(&mut buf) {
+            Ok(0) => return true,
+            Ok(n) => {
+                if let Err(e) = out.write_all(&buf[..n]) {
+                    report.note_error(format!("{}: {}", name, e));
+                    return false;
+                }
+                p.bytes_done += n as u64;
+                (ctl.on_progress)(p);
+            }
+            Err(e) => {
+                report.note_error(format!("{}: {}", name, e));
+                return false;
+            }
+        }
+    }
+}
+
 /// Build a zip at `dest` from `sources`, optionally encrypted with `password`.
 ///
 /// Directories are added recursively, with their tree preserved relative to
@@ -883,7 +895,6 @@ pub fn create_zip(
     password: Option<&str>,
     ctl: &mut Ctl,
 ) -> OpReport {
-    use std::io::Write as _;
 
     let mut report = OpReport::default();
     let f = match fs::File::create(dest) {
@@ -895,29 +906,7 @@ pub fn create_zip(
     };
     let mut zip = zip::ZipWriter::new(f);
 
-    // Gather the members first so progress has a total and so an empty
-    // selection is caught before a file is created.
-    let mut jobs: Vec<(PathBuf, String)> = Vec::new();
-    for src in sources {
-        let base = match src.file_name().and_then(|n| n.to_str()) {
-            Some(n) => n.to_string(),
-            None => {
-                report.note_error(format!("{}: unusable name", src.display()));
-                continue;
-            }
-        };
-        if src.is_dir() {
-            collect_tree(src, &base, &mut jobs, &mut report);
-        } else {
-            jobs.push((src.clone(), base));
-        }
-    }
-
-    let mut p = Progress {
-        files_total: jobs.len(),
-        bytes_total: jobs.iter().filter_map(|(pth, _)| fs::metadata(pth).ok().map(|m| m.len())).sum(),
-        ..Default::default()
-    };
+    let (jobs, mut p) = gather_sources(sources, &mut report);
 
     let base_opts: zip::write::FileOptions<()> =
         zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
@@ -947,28 +936,7 @@ pub fn create_zip(
                 continue;
             }
         };
-        let mut buf = vec![0u8; 256 * 1024];
-        let mut failed = false;
-        loop {
-            match src_f.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => {
-                    if let Err(e) = zip.write_all(&buf[..n]) {
-                        report.note_error(format!("{}: {}", name, e));
-                        failed = true;
-                        break;
-                    }
-                    p.bytes_done += n as u64;
-                    (ctl.on_progress)(&p);
-                }
-                Err(e) => {
-                    report.note_error(format!("{}: {}", name, e));
-                    failed = true;
-                    break;
-                }
-            }
-        }
-        if !failed {
+        if copy_file_into(&mut src_f, &mut zip, &name, ctl, &mut p, &mut report) {
             report.ok += 1;
         }
         p.files_done += 1;
@@ -989,28 +957,7 @@ pub fn create_tar(sources: &[PathBuf], dest: &Path, gz: bool, ctl: &mut Ctl) -> 
 
     let mut report = OpReport::default();
 
-    // Same gathering as create_zip: flatten directories to file members first.
-    let mut jobs: Vec<(PathBuf, String)> = Vec::new();
-    for src in sources {
-        let base = match src.file_name().and_then(|n| n.to_str()) {
-            Some(n) => n.to_string(),
-            None => {
-                report.note_error(format!("{}: unusable name", src.display()));
-                continue;
-            }
-        };
-        if src.is_dir() {
-            collect_tree(src, &base, &mut jobs, &mut report);
-        } else {
-            jobs.push((src.clone(), base));
-        }
-    }
-
-    let mut p = Progress {
-        files_total: jobs.len(),
-        bytes_total: jobs.iter().filter_map(|(pth, _)| fs::metadata(pth).ok().map(|m| m.len())).sum(),
-        ..Default::default()
-    };
+    let (jobs, mut p) = gather_sources(sources, &mut report);
 
     let f = match fs::File::create(dest) {
         Ok(f) => f,

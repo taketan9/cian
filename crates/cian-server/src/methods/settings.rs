@@ -1114,9 +1114,7 @@ impl Session {
             anyhow::bail!("IME 連携が設定されていません（init.lua の cian.ime{{…}}）");
         };
         let run = |cmd: &str| -> anyhow::Result<String> {
-            let out = cian_core::proc::quiet(if cfg!(windows) { "cmd" } else { "sh" })
-                .args(if cfg!(windows) { ["/C", cmd] } else { ["-c", cmd] })
-                .output()?;
+            let out = cian_core::proc::shell(cmd).output()?;
             Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
         };
         match req.params["do"].as_str().unwrap_or("") {

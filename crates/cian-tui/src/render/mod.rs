@@ -242,7 +242,7 @@ fn draw_pane_zoom_overlay(f: &mut Frame, rect: Rect, app: &mut App) {
         .border_style(accent_on_popup());
     let inner = rect.inner(Margin { vertical: 1, horizontal: 1 });
     f.render_widget(block, rect);
-    // 枠の中を消してから描く。理由は `draw_shell_inner` と同じである。
+    // 枠の中を消してから描く。理由は `draw_shell` と同じである。
     f.render_widget(Clear, inner);
 
     let tab = app.shell.active;

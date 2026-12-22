@@ -370,7 +370,7 @@ fn run(job: Job, cfg: &cian_lua::ImeOptions) {
 /// Run the query command and take its first line as the current source id.
 fn read_source(cfg: &cian_lua::ImeOptions) -> Option<String> {
     let cmd = cfg.query_cmd()?;
-    match shell_command(&cmd).output() {
+    match cian_core::proc::shell(&cmd).output() {
         Ok(o) if o.status.success() => {
             note(&cmd, None);
             let id = String::from_utf8_lossy(&o.stdout).lines().next()?.trim().to_string();
@@ -389,7 +389,7 @@ fn read_source(cfg: &cian_lua::ImeOptions) -> Option<String> {
 
 fn switch_to(cfg: &cian_lua::ImeOptions, id: &str) {
     let Some(cmd) = cfg.set_cmd(id) else { return };
-    match shell_command(&cmd).output() {
+    match cian_core::proc::shell(&cmd).output() {
         Ok(o) if o.status.success() => note(&cmd, None),
         Ok(o) => note(&cmd, Some(failure_text(&o))),
         Err(e) => note(&cmd, Some(e.to_string())),
@@ -409,23 +409,6 @@ fn failure_text(o: &std::process::Output) -> String {
 fn note(cmd: &str, error: Option<String>) {
     if let Ok(mut slot) = last_switch().lock() {
         *slot = Some(SwitchLog { cmd: cmd.to_string(), error, reported: false });
-    }
-}
-
-/// A command line as the platform's shell would run it, so the config can hold
-/// exactly what the user would type.
-fn shell_command(cmd: &str) -> Command {
-    #[cfg(windows)]
-    {
-        let mut c = cian_core::proc::quiet("cmd");
-        c.args(["/C", cmd]);
-        c
-    }
-    #[cfg(not(windows))]
-    {
-        let mut c = cian_core::proc::quiet("sh");
-        c.args(["-c", cmd]);
-        c
     }
 }
 

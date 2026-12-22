@@ -71,23 +71,13 @@ use super::*;
 
     #[test]
     fn ai_chat_round_trips_a_mock_reply() {
-        let have_py = std::process::Command::new("python3")
-            .arg("--version")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false);
-        if !have_py {
+        if !have_python() {
             eprintln!("no python3; skipping");
             return;
         }
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().to_path_buf();
-        let mut config = en_config();
-        config.ai = Some(cian_lua::AiOptions {
-            python: "python3".into(),
-            auth_mode: "mock".into(),
-            ..Default::default()
-        });
+        let config = mock_ai_config();
         let mut app = App::new(p.clone(), p, config).unwrap();
         assert!(app.ai.is_some(), "AI configured");
         app.ai_ready = Some(true); // the probe is async; treat mock as ready
@@ -121,12 +111,7 @@ use super::*;
     fn explain_diff_opens_the_chat_with_the_diff() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().to_path_buf();
-        let mut config = en_config();
-        config.ai = Some(cian_lua::AiOptions {
-            python: "python3".into(),
-            auth_mode: "mock".into(),
-            ..Default::default()
-        });
+        let config = mock_ai_config();
         let mut app = App::new(p.clone(), p, config).unwrap();
         app.ai_ready = Some(true);
 
@@ -164,12 +149,7 @@ use super::*;
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("app.log"), "INFO ok\nERROR boom\n").unwrap();
         let p = dir.path().to_path_buf();
-        let mut config = en_config();
-        config.ai = Some(cian_lua::AiOptions {
-            python: "python3".into(),
-            auth_mode: "mock".into(),
-            ..Default::default()
-        });
+        let config = mock_ai_config();
         let mut app = App::new(p.clone(), p, config).unwrap();
         app.ai_ready = Some(true);
         if let Some(t) = app.active_file_tabs_mut() {
@@ -308,12 +288,7 @@ use super::*;
     fn pasted_images_ride_along_with_a_chat_turn_only() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().to_path_buf();
-        let mut config = en_config();
-        config.ai = Some(cian_lua::AiOptions {
-            python: "python3".into(),
-            auth_mode: "mock".into(),
-            ..Default::default()
-        });
+        let config = mock_ai_config();
         let mut app = App::new(p.clone(), p, config).unwrap();
         app.ai_ready = Some(true);
 
@@ -404,36 +379,18 @@ use super::*;
     /// and commit — then the message is in the log and the stage is clean.
     #[test]
     fn ai_commit_message_flow_drafts_edits_and_commits() {
-        let have_py = std::process::Command::new("python3")
-            .arg("--version")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false);
-        if !have_py {
+        if !have_python() {
             eprintln!("no python3; skipping");
             return;
         }
-        let d = tempfile::tempdir().unwrap();
-        let dir = std::fs::canonicalize(d.path()).unwrap();
-        let git_ok = std::process::Command::new("git")
-            .arg("-C").arg(&dir).args(["init", "-q"]).status()
-            .map(|s| s.success()).unwrap_or(false);
-        if !git_ok {
+        let Some((_d, dir)) = git_repo(&[]) else {
             eprintln!("no git; skipping");
             return;
-        }
-        for kv in [["user.email", "t@example.com"], ["user.name", "Test"]] {
-            let _ = std::process::Command::new("git").arg("-C").arg(&dir).args(["config", kv[0], kv[1]]).status();
-        }
+        };
         std::fs::write(dir.join("a.txt"), "hello\n").unwrap();
         cian_core::git::stage(&dir, &[dir.join("a.txt")]).unwrap();
 
-        let mut config = en_config();
-        config.ai = Some(cian_lua::AiOptions {
-            python: "python3".into(),
-            auth_mode: "mock".into(),
-            ..Default::default()
-        });
+        let config = mock_ai_config();
         let mut app = App::new(dir.clone(), dir.clone(), config).unwrap();
         app.ai_ready = Some(true); // the probe is async; treat mock as ready
 
@@ -464,23 +421,13 @@ use super::*;
 
     #[test]
     fn ai_shell_command_flow_yields_a_confirm_popup() {
-        let have_py = std::process::Command::new("python3")
-            .arg("--version")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false);
-        if !have_py {
+        if !have_python() {
             eprintln!("no python3; skipping");
             return;
         }
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().to_path_buf();
-        let mut config = en_config();
-        config.ai = Some(cian_lua::AiOptions {
-            python: "python3".into(),
-            auth_mode: "mock".into(),
-            ..Default::default()
-        });
+        let config = mock_ai_config();
         let mut app = App::new(p.clone(), p, config).unwrap();
 
         app.start_ai_shell_cmd("compress the logs");
@@ -586,12 +533,7 @@ use super::*;
 
         // Configured (mock answers offline, so no network and no python call
         // is needed to see which way the verb went).
-        let mut config = en_config();
-        config.ai = Some(cian_lua::AiOptions {
-            python: "python3".into(),
-            auth_mode: "mock".into(),
-            ..Default::default()
-        });
+        let config = mock_ai_config();
         let mut app = App::new(p.clone(), p, config).unwrap();
         app.ai_ready = Some(true);
 

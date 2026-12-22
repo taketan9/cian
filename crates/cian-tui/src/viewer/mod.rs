@@ -13,6 +13,89 @@ mod vimkeys;
 mod replacebar;
 use cian_core::substitute::Pattern as Pat;
 
+/// ビューアを開く際に、開き方（ファイル・文書・git の表示・無題）ごとに違う値である。
+/// `into_popup` が、ほかの欄を開いた直後の値（カーソルは左上、選択・検索・取り消しの記録は空）で埋める。
+pub(crate) struct ViewerOpen {
+    pub(crate) title: String,
+    pub(crate) view: cian_core::viewer::View,
+    pub(crate) path: PathBuf,
+    pub(crate) stamp: Option<cian_core::stamp::Stamp>,
+    pub(crate) scroll: usize,
+    pub(crate) line: usize,
+    pub(crate) shape: Option<Box<Shape>>,
+    pub(crate) git_lines: std::collections::HashMap<usize, cian_core::git::LineChange>,
+    pub(crate) markdown: bool,
+    pub(crate) source: Vec<String>,
+    pub(crate) hl_lang: Option<cian_core::highlight::Lang>,
+    pub(crate) editable: bool,
+}
+
+impl ViewerOpen {
+    /// 題名 `title` と中身 `view` だけを持ち、ファイルに結び付かず編集できない形で始める。
+    pub(crate) fn new(title: String, view: cian_core::viewer::View) -> Self {
+        let source = view.lines.clone();
+        ViewerOpen {
+            title,
+            view,
+            path: PathBuf::new(),
+            stamp: None,
+            scroll: 0,
+            line: 0,
+            shape: None,
+            git_lines: std::collections::HashMap::new(),
+            markdown: false,
+            source,
+            hl_lang: None,
+            editable: false,
+        }
+    }
+
+    /// ビューアのパネルを作る。Markdown は描画した表示で開く。
+    pub(crate) fn into_popup(self) -> Popup {
+        Popup::Viewer {
+            title: self.title,
+            path: self.path,
+            stamp: self.stamp,
+            view: Box::new(self.view),
+            scroll: self.scroll,
+            line: self.line,
+            col: 0,
+            goal: 0,
+            visual: None,
+            anchor: (0, 0),
+            find_input: None,
+            sub_input: None,
+            block_input: None,
+            shape: self.shape,
+            sub_walk: None,
+            find_query: None,
+            count: None,
+            pending: None,
+            git_lines: self.git_lines,
+            markdown: self.markdown,
+            preview: self.markdown,
+            source: self.source,
+            md_styles: Vec::new(),
+            md_map: Vec::new(),
+            md_width: 0,
+            md_gen: 0,
+            md_seek: None,
+            blame: Vec::new(),
+            hl_lang: self.hl_lang,
+            hl: Vec::new(),
+            editable: self.editable,
+            editing: false,
+            dirty: false,
+            undo: Vec::new(),
+            hscroll: 0,
+            block_eol: false,
+            replacing: false,
+            replace: None,
+            redo: Vec::new(),
+        }
+    }
+}
+
 /// The two-character sequences that leave insert mode — vim's oldest custom
 /// mapping (`inoremap jj <Esc>`), which enough hands have that it is closer to
 /// a convention than a preference.

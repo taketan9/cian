@@ -53,19 +53,7 @@ impl Session {
                     .map(|s| s.to_string_lossy().into_owned())
                     .unwrap_or(started.clone());
                 let hosts = cian_lua::load().ssh_hosts;
-                let known = |h: &str| {
-                    hosts
-                        .iter()
-                        .find(|x| x.host == h || x.name == h)
-                        .and_then(|x| x.notes.clone())
-                };
-                let target = cian_core::shellwhere::describe(
-                    title.as_deref(),
-                    screen.as_deref(),
-                    known,
-                    cian_core::aiprompt::os_name(),
-                    &started,
-                );
+                let target = cian_lua::describe_shell(&hosts, title.as_deref(), screen.as_deref(), &started);
                 // And what is in front of the person. "delete the old
                 // logs" is unanswerable without the names, and "zip
                 // these" means the marks.

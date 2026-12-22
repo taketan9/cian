@@ -422,6 +422,16 @@ function screenSource() {
         .map((m) => fs.readFileSync(path.join(__dirname, m[1]), 'utf8')).join('\n');
 }
 
+// 画面で `sel` に当たる最初の要素の真ん中の座標を返す。当たる要素が無い場合は null を返す。
+async function centreOf(cdp, sel) {
+    return cdp.read(`(() => {
+        const n = document.querySelector(${JSON.stringify(sel)});
+        if (!n) return null;
+        const b = n.getBoundingClientRect();
+        return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
+    })()`);
+}
+
 async function main() {
     // Its own sandbox, always. The round presses keys that copy, move and
     // delete; pointed at a home directory it would do all three there. The
@@ -1805,12 +1815,7 @@ async function main() {
             }
             if (key.startsWith('click:')) {
                 const sel = key.slice(6);
-                const box = await cdp.read(`(() => {
-                    const n = document.querySelector(${JSON.stringify(sel)});
-                    if (!n) return null;
-                    const b = n.getBoundingClientRect();
-                    return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
-                })()`);
+                const box = await centreOf(cdp, sel);
                 if (!box) {
                     console.log(`× ${key.padEnd(8)}${(what || '').padEnd(16)} 見つかりません`);
                     bad++;
@@ -1836,12 +1841,7 @@ async function main() {
  // 押す段しか無いと、この形は作れない。
             if (key.startsWith('hover:')) {
                 const sel = key.slice(6);
-                const box = await cdp.read(`(() => {
-                    const n = document.querySelector(${JSON.stringify(sel)});
-                    if (!n) return null;
-                    const b = n.getBoundingClientRect();
-                    return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
-                })()`);
+                const box = await centreOf(cdp, sel);
                 if (!box) {
                     console.log(`× ${key.padEnd(8)}${(what || '').padEnd(16)} 見つかりません`);
                     bad++;
@@ -1885,12 +1885,7 @@ async function main() {
                 const cut = key.lastIndexOf(':');
                 const sel = key.slice(5, cut);
                 const [dx, dy] = key.slice(cut + 1).split(',').map(Number);
-                const box = await cdp.read(`(() => {
-                    const n = document.querySelector(${JSON.stringify(sel)});
-                    if (!n) return null;
-                    const b = n.getBoundingClientRect();
-                    return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };
-                })()`);
+                const box = await centreOf(cdp, sel);
                 if (!box) {
                     console.log(`× ${key.padEnd(8)}${(what || '').padEnd(16)} 見つかりません`);
                     bad++;

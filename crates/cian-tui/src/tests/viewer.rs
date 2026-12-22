@@ -418,14 +418,7 @@ use super::*;
         std::fs::write(d.path().join("bin.dat"), [0u8, 1, 2, 3, 255, 254]).unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
-        let i = app
-            .active_pane()
-            .unwrap()
-            .entries
-            .iter()
-            .position(|e| e.name == "bin.dat")
-            .unwrap();
-        app.active_pane_mut().unwrap().cursor = i;
+        cursor_on(&mut app, "bin.dat");
         app.handle_key(code(KeyCode::F(3))).unwrap();
         let before = match &app.popup {
             Popup::Viewer { view, .. } => view.lines.clone(),
@@ -511,14 +504,7 @@ use super::*;
         std::fs::write(d.path().join("bin.dat"), [0u8, 1, 2, 3]).unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
-        let i = app
-            .active_pane()
-            .unwrap()
-            .entries
-            .iter()
-            .position(|e| e.name == "bin.dat")
-            .unwrap();
-        app.active_pane_mut().unwrap().cursor = i;
+        cursor_on(&mut app, "bin.dat");
         app.handle_key(code(KeyCode::F(3))).unwrap();
         // Force the read-only case the document viewers produce.
         if let Popup::Viewer { editable, .. } = &mut app.popup {
@@ -1251,9 +1237,7 @@ use super::*;
     /// the reply (mock: an echo of the body).
     #[test]
     fn viewer_summarize_opens_the_chat_with_a_reply() {
-        let have_py = std::process::Command::new("python3")
-            .arg("--version").output().map(|o| o.status.success()).unwrap_or(false);
-        if !have_py {
+        if !have_python() {
             eprintln!("no python3; skipping");
             return;
         }

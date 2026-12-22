@@ -573,6 +573,17 @@ mod tests {
         assert_eq!(FileState { index: 'M', worktree: 'M' }.mark(), GitMark::Staged);
     }
 
+    /// 試験用のフォルダ `dir` で `git init` を実行し、git が在って成功したかを返す。
+    fn git_init(dir: &Path) -> bool {
+        crate::proc::quiet("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["init", "-q"])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    }
+
     /// End-to-end against a real throwaway repo, skipped when git is absent.
     /// Deliberately needs no commit — `git commit` depends on an identity and
     /// signing config that vary across CI runners, whereas add/untracked do not.
@@ -582,14 +593,7 @@ mod tests {
         // Canonicalise so paths match `git rev-parse --show-toplevel` (which
         // resolves symlinks like macOS's /var → /private/var).
         let dir = &std::fs::canonicalize(d.path()).unwrap();
-        let init_ok = crate::proc::quiet("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["init", "-q"])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if !init_ok {
+        if !git_init(dir) {
             eprintln!("git not available; skipping");
             return;
         }
@@ -687,14 +691,7 @@ mod tests {
     fn staged_diff_and_commit_round_trip() {
         let d = tempfile::tempdir().unwrap();
         let dir = &std::fs::canonicalize(d.path()).unwrap();
-        let init_ok = crate::proc::quiet("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["init", "-q"])
-            .status()
-            .map(|s| s.success())
-            .unwrap_or(false);
-        if !init_ok {
+        if !git_init(dir) {
             eprintln!("git not available; skipping");
             return;
         }

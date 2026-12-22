@@ -49,41 +49,9 @@ pub(super) fn draw_shell_scrollback(
     }
 }
 
-/// Draw the shell panel, then apply its background tint.
-///
-/// The tint has to be a post-pass. The PTY widget writes an explicit `Reset`
-/// background into every cell the shell left uncolored, which would clobber
-/// any background set on the block underneath. Recoloring only the cells
-/// that are still `Reset` tints the panel while leaving alone every color
-/// the shell chose for itself (ls colors, a vim theme, and so on).
-#[allow(clippy::too_many_arguments)]
-pub(super) fn draw_shell(
-    f: &mut Frame,
-    area: Rect,
-    shell: &mut ShellPane,
-    lang: Lang,
-    focused: bool,
-    dividers: &mut Vec<Divider>,
-    leaves: &mut Vec<(usize, usize, Rect, Rect)>,
-    ov: AnimOverride,
-    tab_rects: &mut Vec<(FocusedPane, usize, Rect)>,
-    log_border: Color,
-) {
-    draw_shell_inner(f, area, shell, lang, focused, dividers, leaves, ov, tab_rects, log_border);
-}
-
 /// Repaint every still-uncolored cell in `area` with `bg`.
 pub(crate) fn tint_default_cells(f: &mut Frame, area: Rect, bg: Color) {
-    let buf = f.buffer_mut();
-    for y in area.y..area.y.saturating_add(area.height) {
-        for x in area.x..area.x.saturating_add(area.width) {
-            if let Some(cell) = buf.cell_mut((x, y)) {
-                if cell.bg == Color::Reset {
-                    cell.set_bg(bg);
-                }
-            }
-        }
-    }
+    tint_reset_cells(f, area, bg, None);
 }
 
 /// Like [`tint_default_cells`], but also recolors the *foreground* of cells the
@@ -91,6 +59,11 @@ pub(crate) fn tint_default_cells(f: &mut Frame, area: Rect, bg: Color) {
 /// text is otherwise a pale terminal color on the pale base — the letters you
 /// type look washed out. Colors the shell chose for itself are left alone.
 pub(super) fn tint_shell_base(f: &mut Frame, area: Rect, bg: Color, fg: Color) {
+    tint_reset_cells(f, area, bg, Some(fg));
+}
+
+/// `area` の中で、シェルが色を決めていない（`Reset` のままの）背景を `bg` に塗る。`fg` を渡した場合は、文字の色も同じ条件で塗る。
+fn tint_reset_cells(f: &mut Frame, area: Rect, bg: Color, fg: Option<Color>) {
     let buf = f.buffer_mut();
     for y in area.y..area.y.saturating_add(area.height) {
         for x in area.x..area.x.saturating_add(area.width) {
@@ -98,7 +71,7 @@ pub(super) fn tint_shell_base(f: &mut Frame, area: Rect, bg: Color, fg: Color) {
                 if cell.bg == Color::Reset {
                     cell.set_bg(bg);
                 }
-                if cell.fg == Color::Reset {
+                if let Some(fg) = fg.filter(|_| cell.fg == Color::Reset) {
                     cell.set_fg(fg);
                 }
             }
@@ -106,8 +79,10 @@ pub(super) fn tint_shell_base(f: &mut Frame, area: Rect, bg: Color, fg: Color) {
     }
 }
 
+/// シェルのパネルを描いてから、背景の色を塗る。端末の部品が色の無いマスに `Reset` を書くため、塗るのは描いた後である。
+/// `Reset` のマスだけを塗り、シェルが決めた色（ls の色や vim の配色）は変えない。
 #[allow(clippy::too_many_arguments)]
-pub(super) fn draw_shell_inner(
+pub(super) fn draw_shell(
     f: &mut Frame,
     area: Rect,
     shell: &mut ShellPane,

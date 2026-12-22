@@ -412,50 +412,8 @@ impl App {
     pub(crate) fn open_text_viewer(&mut self, title: &str, text: String) {
         let total = text.len() as u64;
         let view = cian_core::viewer::View::from_text(text, total, false);
-        let source = view.lines.clone();
-        self.popup = Popup::Viewer {
-            title: title.to_string(),
-            path: PathBuf::new(),
-            // A rendering of what git holds, not a file: there is nothing on
-            // disk for a save to write over.
-            stamp: None,
-            view: Box::new(view),
-            scroll: 0,
-            line: 0,
-            col: 0,
-            goal: 0,
-            visual: None,
-            anchor: (0, 0),
-            find_input: None,
-            sub_input: None,
-            block_input: None,
-            shape: None,
-            sub_walk: None,
-            find_query: None,
-            count: None,
-            pending: None,
-            git_lines: std::collections::HashMap::new(),
-            markdown: false,
-            preview: false,
-            source,
-            md_styles: Vec::new(),
-            md_map: Vec::new(),
-            md_width: 0,
-            md_gen: 0,
-            md_seek: None,
-            blame: Vec::new(),
-            hl_lang: None,
-            hl: Vec::new(),
-            editable: false,
-            editing: false,
-            dirty: false,
-            undo: Vec::new(),
-            hscroll: 0,
-            block_eol: false,
-            replacing: false,
-            replace: None,
-            redo: Vec::new(),
-        };
+        // git が持つ内容の表示であり、保存で上書きするファイルが無いため、path と stamp は空のままにする。
+        self.popup = ViewerOpen::new(title.to_string(), view).into_popup();
         self.sync_edit_style();
     }
 

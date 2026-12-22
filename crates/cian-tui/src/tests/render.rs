@@ -179,14 +179,7 @@ use super::*;
             .unwrap();
         let p = dir.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
-        let i = app
-            .active_pane()
-            .unwrap()
-            .entries
-            .iter()
-            .position(|e| e.name == "shot.png")
-            .unwrap();
-        app.active_pane_mut().unwrap().cursor = i;
+        cursor_on(&mut app, "shot.png");
 
         // Whatever the terminal offered, the picture draws.
         let painted = |app: &mut App| {
@@ -308,14 +301,7 @@ use super::*;
     #[test]
     fn f3_is_not_a_second_way_to_fill_the_window() {
         let (_d, mut app) = app_with(&["a.txt", "b.log"]);
-        let at = app
-            .active_pane()
-            .unwrap()
-            .entries
-            .iter()
-            .position(|e| e.name == "b.log")
-            .unwrap();
-        app.active_pane_mut().unwrap().cursor = at;
+        cursor_on(&mut app, "b.log");
         app.handle_key(code(KeyCode::Enter)).unwrap();
         app.handle_key(code(KeyCode::F(3))).unwrap();
         assert!(!app.zoomed, "F3 does not zoom the panel");
@@ -495,18 +481,10 @@ use super::*;
     /// Stage / unstage / discard through the app on a real throwaway repo.
     #[test]
     fn git_stage_unstage_and_discard_operate_on_the_selection() {
-        let d = tempfile::tempdir().unwrap();
-        let dir = std::fs::canonicalize(d.path()).unwrap();
-        let git_ok = std::process::Command::new("git")
-            .arg("-C").arg(&dir).args(["init", "-q"]).status()
-            .map(|s| s.success()).unwrap_or(false);
-        if !git_ok {
+        let Some((_d, dir)) = git_repo(&[["core.autocrlf", "false"]]) else {
             eprintln!("no git; skipping");
             return;
-        }
-        for kv in [["user.email", "t@example.com"], ["user.name", "Test"], ["core.autocrlf", "false"]] {
-            let _ = std::process::Command::new("git").arg("-C").arg(&dir).args(["config", kv[0], kv[1]]).status();
-        }
+        };
         // Commit an initial file so we have a tracked file to modify/discard.
         std::fs::write(dir.join("tracked.txt"), "one\n").unwrap();
         std::process::Command::new("git").arg("-C").arg(&dir).args(["add", "."]).status().unwrap();
@@ -720,14 +698,7 @@ use super::*;
         let config = en_config();
         let mut app = App::new(d.path().to_path_buf(), empty.path().to_path_buf(), config).unwrap();
         app.focus(FocusedPane::Left);
-        let idx = app
-            .active_pane()
-            .unwrap()
-            .entries
-            .iter()
-            .position(|e| e.name == "file_0400.rs")
-            .unwrap();
-        app.active_pane_mut().unwrap().cursor = idx;
+        cursor_on(&mut app, "file_0400.rs");
         let joined = render(&mut app, 120, 50).join("\n");
         assert!(joined.contains("file_0400.rs"), "the cursor row must be visible");
         assert!(joined.contains("file_0399.rs"), "its neighbour is on screen too");

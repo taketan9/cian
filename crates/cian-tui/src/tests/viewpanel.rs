@@ -435,14 +435,7 @@ use super::*;
         std::fs::write(d.path().join("b.log"), &body).unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
-        let at = app
-            .active_pane()
-            .unwrap()
-            .entries
-            .iter()
-            .position(|e| e.name == "b.log")
-            .unwrap();
-        app.active_pane_mut().unwrap().cursor = at;
+        cursor_on(&mut app, "b.log");
 
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { .. }), "the viewer opened");
@@ -572,14 +565,7 @@ use super::*;
 
         // `F3` reads the file under the cursor in the *other* pane.
         app.focus(FocusedPane::Left);
-        let at = app
-            .active_pane()
-            .unwrap()
-            .entries
-            .iter()
-            .position(|e| e.name == "b.txt")
-            .unwrap();
-        app.active_pane_mut().unwrap().cursor = at;
+        cursor_on(&mut app, "b.txt");
         app.handle_key(code(KeyCode::F(3))).unwrap();
         assert_eq!(app.viewer_dock, Some(FocusedPane::Right), "opened over there");
         assert_eq!(app.focused, FocusedPane::Right, "and the focus followed it");
@@ -756,14 +742,7 @@ use super::*;
             std::fs::write(d.path().join("a.md"), md).unwrap();
             let p = d.path().to_path_buf();
             let mut app = App::new(p.clone(), p, en_config()).unwrap();
-            let i = app
-                .active_pane()
-                .unwrap()
-                .entries
-                .iter()
-                .position(|e| e.name == "a.md")
-                .unwrap();
-            app.active_pane_mut().unwrap().cursor = i;
+            cursor_on(&mut app, "a.md");
             app.handle_key(code(KeyCode::Enter)).unwrap();
             app.handle_key(code(KeyCode::F(12))).unwrap();
             let buf = render_buf(&mut app, 110, 34);
@@ -941,14 +920,7 @@ use super::*;
     #[test]
     fn clicking_the_docked_panel_focuses_it() {
         let (_d, mut app) = app_with(&["a.txt", "b.log"]);
-        let at = app
-            .active_pane()
-            .unwrap()
-            .entries
-            .iter()
-            .position(|e| e.name == "b.log")
-            .unwrap();
-        app.active_pane_mut().unwrap().cursor = at;
+        cursor_on(&mut app, "b.log");
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert_eq!(app.viewer_dock, Some(FocusedPane::Left), "docked on the left");
         let _ = render(&mut app, 120, 30);
@@ -988,14 +960,7 @@ use super::*;
     #[test]
     fn the_menu_does_not_move_the_docked_panel() {
         let (_d, mut app) = app_with(&["a.txt", "b.log"]);
-        let at = app
-            .active_pane()
-            .unwrap()
-            .entries
-            .iter()
-            .position(|e| e.name == "b.log")
-            .unwrap();
-        app.active_pane_mut().unwrap().cursor = at;
+        cursor_on(&mut app, "b.log");
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert_eq!(app.viewer_dock, Some(FocusedPane::Left), "docked in this pane");
         let _ = render(&mut app, 120, 30);

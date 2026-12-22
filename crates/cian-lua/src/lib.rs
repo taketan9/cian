@@ -216,8 +216,7 @@ pub const PASSWORD_CMD_SECONDS: u64 = 60;
 /// (所見 S11). One function, so both builds have the same
 /// deadline rather than one of them having none.
 pub fn run_password_cmd(cmd: &str) -> Result<String, String> {
-    let mut run = cian_core::proc::quiet(if cfg!(windows) { "cmd" } else { "sh" });
-    run.args(if cfg!(windows) { ["/C", cmd] } else { ["-c", cmd] });
+    let run = cian_core::proc::shell(cmd);
     match cian_core::proc::output_within(run, PASSWORD_CMD_SECONDS) {
         Ok(out) if out.status.success() => {
             Ok(String::from_utf8_lossy(&out.stdout).trim_end_matches(['\r', '\n']).to_string())
@@ -257,6 +256,18 @@ pub struct SshHost {
     /// Free-text facts about this server (OS, installed middleware, versions),
     /// fed to the AI as context when a shell is connected here. `None` = none.
     pub notes: Option<String>,
+}
+
+/// AI に端末の行き先を伝える文を作る。端末の題名に出たホストが `hosts` に在る場合は、ホストのメモを添える。
+/// 両前端が同じ文を作るため、`describe_shell` を1つだけ置く。
+pub fn describe_shell(hosts: &[SshHost], title: Option<&str>, screen: Option<&str>, local_shell: &str) -> String {
+    let known = |h: &str| {
+        hosts
+            .iter()
+            .find(|x| x.host == h || x.name == h)
+            .and_then(|x| x.notes.clone())
+    };
+    cian_core::shellwhere::describe(title, screen, known, cian_core::aiprompt::os_name(), local_shell)
 }
 
 /// One command snippet from `cian.snippets{...}`: a labelled line of shell

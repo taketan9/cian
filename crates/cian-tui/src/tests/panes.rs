@@ -842,14 +842,7 @@ use super::*;
 
         // **Missing on the other side: said, and it stays.** Silence here
         // reads as a mirror that broke.
-        let i = app
-            .active_pane()
-            .unwrap()
-            .entries
-            .iter()
-            .position(|e| e.name == "only-here")
-            .unwrap();
-        app.active_pane_mut().unwrap().cursor = i;
+        cursor_on(&mut app, "only-here");
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert_eq!(app.active_pane().unwrap().cwd, l.join("only-here"), "this side moved");
         assert_eq!(app.side_pane(FocusedPane::Right).cwd, r, "the other one stayed");

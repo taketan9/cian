@@ -42,6 +42,53 @@ use crate::ai::StoredChatExt;
         c
     }
 
+    /// python3 を起動できるかを返す。模擬の AI は python3 で動くため、無い機械では AI の試験を飛ばす。
+    fn have_python() -> bool {
+        std::process::Command::new("python3")
+            .arg("--version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+
+    /// 英語の設定に、模擬の応答を返す AI を足して返す。
+    fn mock_ai_config() -> cian_lua::Config {
+        let mut config = en_config();
+        config.ai = Some(cian_lua::AiOptions {
+            python: "python3".into(),
+            auth_mode: "mock".into(),
+            ..Default::default()
+        });
+        config
+    }
+
+    /// 一時フォルダに git の作業ツリーを作り、試験用の名前と `extra` の設定を入れる。
+    /// 名前を入れるのは、コミットが実行する機械の全体の設定に左右されないためである。git が無い機械では None を返す。
+    fn git_repo(extra: &[[&str; 2]]) -> Option<(tempfile::TempDir, PathBuf)> {
+        let d = tempfile::tempdir().unwrap();
+        let dir = std::fs::canonicalize(d.path()).unwrap();
+        let git_ok = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["init", "-q"])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !git_ok {
+            return None;
+        }
+        for kv in [["user.email", "t@example.com"], ["user.name", "Test"]].iter().chain(extra) {
+            let _ = std::process::Command::new("git").arg("-C").arg(&dir).args(["config", kv[0], kv[1]]).status();
+        }
+        Some((d, dir))
+    }
+
+    /// 開いているペインのカーソルを、名前が `name` の行へ動かす。名前の行が無い場合は試験を失敗させる。
+    fn cursor_on(app: &mut App, name: &str) {
+        let at = app.active_pane().unwrap().entries.iter().position(|e| e.name == name).unwrap();
+        app.active_pane_mut().unwrap().cursor = at;
+    }
+
     fn app_with(names: &[&str]) -> (tempfile::TempDir, App) {
         app_with_keymaps(names, Vec::new())
     }

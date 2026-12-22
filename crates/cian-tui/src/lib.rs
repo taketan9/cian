@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use cian_core::ops::{self, Conflict, DeleteMode, OpReport};
+use cian_core::shellwhere::host_from_title;
 use cian_core::{Pane, Sort, SortKey};
 use cian_lua::Config;
 use cian_pty::PtySession;
@@ -90,6 +91,7 @@ use manual::*;
 use startup::*;
 pub use startup::{run, usage_text, version_text, StartupMacro};
 pub use manual::manual_text;
+pub(crate) use viewer::ViewerOpen;
 use event_loop::*;
 use render::{draw, icon_for};
 // Exercised only by the test module.
@@ -2560,23 +2562,6 @@ fn parse_dash_n(args: &[&str]) -> Option<usize> {
         }
     }
     None
-}
-
-/// Pull a host name out of a terminal title like `user@host: ~/dir`, for a
-/// log file name. Returns a filesystem-safe token, or None if there's no `@`.
-fn host_from_title(title: &str) -> Option<String> {
-    let after_at = title.split('@').nth(1)?;
-    // The host runs up to the first `:`, space, or slash.
-    let host: String = after_at
-        .chars()
-        .take_while(|c| !matches!(c, ':' | ' ' | '/' | '\t'))
-        .filter(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_'))
-        .collect();
-    if host.is_empty() {
-        None
-    } else {
-        Some(host)
-    }
 }
 
 /// Reverse the cells covered by a shell selection, so the drag is visible. The

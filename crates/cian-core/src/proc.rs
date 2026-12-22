@@ -32,6 +32,14 @@ pub fn quiet(program: impl AsRef<OsStr>) -> Command {
     cmd
 }
 
+/// 利用者が設定に書いたコマンドの1行を、OS のシェル（Windows は `cmd /C`、Mac は `sh -c`）で動かす形にする。
+/// 設定には利用者が端末に打つとおりの文字を書けるためである。コンソールのウィンドウは開かない。
+pub fn shell(cmd: &str) -> Command {
+    let mut c = quiet(if cfg!(windows) { "cmd" } else { "sh" });
+    c.args(if cfg!(windows) { ["/C", cmd] } else { ["-c", cmd] });
+    c
+}
+
 /// Add the "no console, please" flag to a command built elsewhere.
 pub fn hide(cmd: &mut Command) {
     #[cfg(windows)]

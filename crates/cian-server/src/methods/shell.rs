@@ -465,9 +465,7 @@ impl Session {
         let secret = match (&u.password, &u.password_cmd) {
             (Some(p), _) => Some(p.clone()),
             (None, Some(cmd)) => {
-                let out = cian_core::proc::quiet(if cfg!(windows) { "cmd" } else { "sh" })
-                    .args(if cfg!(windows) { ["/C", cmd.as_str()] } else { ["-c", cmd.as_str()] })
-                    .output()?;
+                let out = cian_core::proc::shell(cmd).output()?;
                 Some(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
             }
             (None, None) => None,

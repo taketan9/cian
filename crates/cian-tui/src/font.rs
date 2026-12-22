@@ -88,7 +88,7 @@ impl App {
             format!("font {level}")
         });
         std::thread::spawn(move || {
-            let out = shell_command(&cmd).output();
+            let out = cian_core::proc::shell(&cmd).output();
             // A helper that is not there is worth knowing about; it is the
             // whole feature failing silently otherwise.
             if let Ok(o) = out {
@@ -100,22 +100,6 @@ impl App {
                 }
             }
         });
-    }
-}
-
-/// A command line as the platform's shell would run it.
-fn shell_command(cmd: &str) -> Command {
-    #[cfg(windows)]
-    {
-        let mut c = cian_core::proc::quiet("cmd");
-        c.args(["/C", cmd]);
-        c
-    }
-    #[cfg(not(windows))]
-    {
-        let mut c = cian_core::proc::quiet("sh");
-        c.args(["-c", cmd]);
-        c
     }
 }
 

@@ -616,27 +616,7 @@ async fn sftp_send(
     total: u64,
     ctl: &mut Ctl<'_>,
 ) -> Result<()> {
-    let mut buf = vec![0u8; CHUNK];
-    let mut done = 0u64;
-    let mut pacer = Pacer::new(ctl.limit_bps);
-    (ctl.on_progress)(0, total);
-    loop {
-        if ctl.cancel.load(Ordering::Relaxed) {
-            return Err(anyhow!("cancelled"));
-        }
-        let n = src.read(&mut buf).await.context("read local")?;
-        if n == 0 {
-            break;
-        }
-        dst.write_all(&buf[..n]).await.context("write remote")?;
-        done += n as u64;
-        (ctl.on_progress)(done, total);
-        // Held to the rate, if there is one — see [`Pacer`].
-        if let Some(wait) = pacer.wait_after(n as u64) {
-            tokio::time::sleep(wait).await;
-        }
-    }
-    Ok(())
+    pump(src, dst, total, ctl, "read local", "write remote").await
 }
 
 async fn sftp_finish(sftp: &SftpSession, local: &Path, remote_path: &str, mode: Option<u32>) {
@@ -726,6 +706,19 @@ async fn sftp_fetch(
     total: u64,
     ctl: &mut Ctl<'_>,
 ) -> Result<()> {
+    pump(src, dst, total, ctl, "read remote", "write local").await
+}
+
+/// 転送で、`src` から `dst` へ `CHUNK` ずつ送り、進捗を送る。速度の上限がある場合は、上限に合わせて待つ。
+/// 読み書きに失敗した場合は、`reading`・`writing` を添えたエラーを返す。取り消しは毎回の読み込みの前に確かめる。
+async fn pump(
+    src: &mut (impl AsyncReadExt + Unpin),
+    dst: &mut (impl AsyncWriteExt + Unpin),
+    total: u64,
+    ctl: &mut Ctl<'_>,
+    reading: &'static str,
+    writing: &'static str,
+) -> Result<()> {
     let mut buf = vec![0u8; CHUNK];
     let mut done = 0u64;
     let mut pacer = Pacer::new(ctl.limit_bps);
@@ -734,11 +727,11 @@ async fn sftp_fetch(
         if ctl.cancel.load(Ordering::Relaxed) {
             return Err(anyhow!("cancelled"));
         }
-        let n = src.read(&mut buf).await.context("read remote")?;
+        let n = src.read(&mut buf).await.context(reading)?;
         if n == 0 {
-            break;
+            return Ok(());
         }
-        dst.write_all(&buf[..n]).await.context("write local")?;
+        dst.write_all(&buf[..n]).await.context(writing)?;
         done += n as u64;
         (ctl.on_progress)(done, total);
         // Held to the rate, if there is one — see [`Pacer`].
@@ -746,7 +739,6 @@ async fn sftp_fetch(
             tokio::time::sleep(wait).await;
         }
     }
-    Ok(())
 }
 
 // classic SCP
@@ -839,26 +831,7 @@ where
     stream.flush().await.ok();
     read_ack(stream).await?; // header accepted
 
-    let mut buf = vec![0u8; CHUNK];
-    let mut done = 0u64;
-    let mut pacer = Pacer::new(ctl.limit_bps);
-    (ctl.on_progress)(0, total);
-    loop {
-        if ctl.cancel.load(Ordering::Relaxed) {
-            return Err(anyhow!("cancelled"));
-        }
-        let n = src.read(&mut buf).await.context("read local")?;
-        if n == 0 {
-            break;
-        }
-        stream.write_all(&buf[..n]).await.context("send file bytes")?;
-        done += n as u64;
-        (ctl.on_progress)(done, total);
-        // Held to the rate, if there is one — see [`Pacer`].
-        if let Some(wait) = pacer.wait_after(n as u64) {
-            tokio::time::sleep(wait).await;
-        }
-    }
+    pump(src, stream, total, ctl, "read local", "send file bytes").await?;
     stream.write_all(&[0u8]).await.context("finish file")?; // end-of-file ack
     stream.flush().await.ok();
     read_ack(stream).await?; // stored ok

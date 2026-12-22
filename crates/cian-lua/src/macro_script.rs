@@ -27,7 +27,6 @@
 use crate::{glob_match, home_dir};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::rc::Rc;
 
 use mlua::{Lua, Table, Value};
@@ -135,6 +134,26 @@ fn resolve(base: &Path, raw: &str) -> PathBuf {
     }
 }
 
+/// マクロの `copy`・`move` が、`paths` を `dest` のフォルダへ上書きでコピーするか移動する。
+/// 戻り値は実際に動かした件数である。`dest` が無い場合は作る。
+fn transfer_into<E: std::fmt::Display>(
+    base: &Path,
+    paths: &Value,
+    dest: &str,
+    op: fn(&Path, &Path, cian_core::ops::Conflict) -> Result<bool, E>,
+) -> mlua::Result<usize> {
+    let srcs = paths_arg(base, paths)?;
+    let dest = resolve(base, dest);
+    std::fs::create_dir_all(&dest).map_err(to_lua_err)?;
+    let mut n = 0;
+    for src in &srcs {
+        if op(src, &dest, cian_core::ops::Conflict::Overwrite).map_err(to_lua_err)? {
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
 /// Read a path argument as one or many paths (a string, or an array of strings).
 fn paths_arg(base: &Path, v: &Value) -> mlua::Result<Vec<PathBuf>> {
     match v {
@@ -231,17 +250,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
         cx.set(
             "copy",
             lua.create_function(move |_, (paths, dest): (Value, String)| {
-                let srcs = paths_arg(&base, &paths)?;
-                let dest = resolve(&base, &dest);
-                std::fs::create_dir_all(&dest).map_err(to_lua_err)?;
-                let mut n = 0;
-                for src in &srcs {
-                    if cian_core::ops::copy_one(src, &dest, cian_core::ops::Conflict::Overwrite)
-                        .map_err(to_lua_err)?
-                    {
-                        n += 1;
-                    }
-                }
+                let n = transfer_into(&base, &paths, &dest, cian_core::ops::copy_one)?;
                 sh.borrow_mut().touched = true;
                 Ok(n)
             })?,
@@ -254,17 +263,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
         cx.set(
             "move",
             lua.create_function(move |_, (paths, dest): (Value, String)| {
-                let srcs = paths_arg(&base, &paths)?;
-                let dest = resolve(&base, &dest);
-                std::fs::create_dir_all(&dest).map_err(to_lua_err)?;
-                let mut n = 0;
-                for src in &srcs {
-                    if cian_core::ops::move_one(src, &dest, cian_core::ops::Conflict::Overwrite)
-                        .map_err(to_lua_err)?
-                    {
-                        n += 1;
-                    }
-                }
+                let n = transfer_into(&base, &paths, &dest, cian_core::ops::move_one)?;
                 sh.borrow_mut().touched = true;
                 Ok(n)
             })?,
@@ -370,7 +369,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
         cx.set(
             "sh",
             lua.create_function(move |lua, cmd: String| {
-                let out = shell_command(&cmd)
+                let out = cian_core::proc::shell(&cmd)
                     .current_dir(&base)
                     .output()
                     .map_err(to_lua_err)?;
@@ -455,20 +454,6 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
     }
 
     Ok(cx)
-}
-
-#[cfg(windows)]
-fn shell_command(cmd: &str) -> Command {
-    let mut c = cian_core::proc::quiet("cmd");
-    c.arg("/C").arg(cmd);
-    c
-}
-
-#[cfg(not(windows))]
-fn shell_command(cmd: &str) -> Command {
-    let mut c = cian_core::proc::quiet("sh");
-    c.arg("-c").arg(cmd);
-    c
 }
 
 #[cfg(test)]

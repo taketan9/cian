@@ -156,14 +156,7 @@ use super::*;
             .unwrap();
         let p = dir.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
-        let i = app
-            .active_pane()
-            .unwrap()
-            .entries
-            .iter()
-            .position(|e| e.name == "shot.png")
-            .unwrap();
-        app.active_pane_mut().unwrap().cursor = i;
+        cursor_on(&mut app, "shot.png");
         assert!(crate::preview::preview_target(&app).is_ok(), "an image is previewable");
 
         let buf = settled(&mut app, 100, 30);
@@ -329,15 +322,10 @@ use super::*;
     /// ステージが空のときは枠を開かず、何をすればよいかを言う。
     #[test]
     fn commit_with_nothing_staged_says_so_instead_of_opening_an_empty_box() {
-        let d = tempfile::tempdir().unwrap();
-        let dir = std::fs::canonicalize(d.path()).unwrap();
-        let git_ok = std::process::Command::new("git")
-            .arg("-C").arg(&dir).args(["init", "-q"]).status()
-            .map(|s| s.success()).unwrap_or(false);
-        if !git_ok {
+        let Some((_d, dir)) = git_repo(&[]) else {
             eprintln!("no git; skipping");
             return;
-        }
+        };
         let mut app = App::new(dir.clone(), dir.clone(), en_config()).unwrap();
         app.start_commit();
         assert!(matches!(app.popup, Popup::None), "枠は開かない: {:?}", app.popup);

@@ -864,18 +864,10 @@ use super::*;
     /// 機能の言いたいことそのものである。
     #[test]
     fn commit_writes_the_message_you_typed_without_asking_the_ai() {
-        let d = tempfile::tempdir().unwrap();
-        let dir = std::fs::canonicalize(d.path()).unwrap();
-        let git_ok = std::process::Command::new("git")
-            .arg("-C").arg(&dir).args(["init", "-q"]).status()
-            .map(|s| s.success()).unwrap_or(false);
-        if !git_ok {
+        let Some((_d, dir)) = git_repo(&[]) else {
             eprintln!("no git; skipping");
             return;
-        }
-        for kv in [["user.email", "t@example.com"], ["user.name", "Test"]] {
-            let _ = std::process::Command::new("git").arg("-C").arg(&dir).args(["config", kv[0], kv[1]]).status();
-        }
+        };
         std::fs::write(dir.join("a.txt"), "hello\n").unwrap();
         cian_core::git::stage(&dir, &[dir.join("a.txt")]).unwrap();
 

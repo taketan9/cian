@@ -211,48 +211,20 @@ impl App {
                 // — for Markdown those are about to become the rendered
                 // preview, whose headings have had their `#` marks taken off.
                 let shape = crate::Shape::read(path, &source, None);
-                self.popup = Popup::Viewer {
-                    title: title.to_string(),
-                    path: path.to_path_buf(),
-                    stamp: cian_core::stamp::of(path),
-                    view: Box::new(view),
-                    scroll: line.saturating_sub(4), // show a little context above
-                    line,
-                    col: 0,
-                    goal: 0,
-                    visual: None,
-                    anchor: (0, 0),
-                    find_input: None,
-                    sub_input: None,
-                    block_input: None,
-                    shape,
-                    sub_walk: None,
-                    find_query: None,
-                    count: None,
-                    pending: None,
-                    git_lines,
-                    markdown,
-                    preview: markdown,
-                    source,
-                    md_styles: Vec::new(),
-                    md_map: Vec::new(),
-                    md_width: 0,
-                    md_gen: 0,
-                    md_seek: None,
-                    blame: Vec::new(),
-                    hl_lang,
-                    hl: Vec::new(),
-                    // A real text file (not a hex dump) can be edited in place.
-                    editable,
-                    editing: false,
-                    dirty: false,
-                    undo: Vec::new(),
-                    hscroll: 0,
-                    block_eol: false,
-                    replacing: false,
-                    replace: None,
-                    redo: Vec::new(),
-                };
+                let mut open = ViewerOpen::new(title.to_string(), view);
+                open.path = path.to_path_buf();
+                open.stamp = cian_core::stamp::of(path);
+                // show a little context above
+                open.scroll = line.saturating_sub(4);
+                open.line = line;
+                open.shape = shape;
+                open.git_lines = git_lines;
+                open.markdown = markdown;
+                open.source = source;
+                open.hl_lang = hl_lang;
+                // A real text file (not a hex dump) can be edited in place.
+                open.editable = editable;
+                self.popup = open.into_popup();
                 // Notepad has no mode to be out of: an editable file opens
                 // already taking text. Vim opens where vi opens.
                 self.sync_edit_style();
@@ -287,49 +259,14 @@ impl App {
                 let view = cian_core::viewer::View::from_text(text, total_bytes, false);
                 let last = view.lines.len().saturating_sub(1);
                 let line = line0.min(last);
-                let source = view.lines.clone();
-                self.popup = Popup::Viewer {
-                    title: format!("{}  ·  {}", title, doc.label()),
-                    path: path.to_path_buf(),
-                    stamp: cian_core::stamp::of(path),
-                    view: Box::new(view),
-                    scroll: line.saturating_sub(4),
-                    line,
-                    col: 0,
-                    goal: 0,
-                    visual: None,
-                    anchor: (0, 0),
-                    find_input: None,
-                    sub_input: None,
-                    block_input: None,
-                    shape: None,
-                    sub_walk: None,
-                    find_query: None,
-                    count: None,
-                    pending: None,
-                    git_lines: std::collections::HashMap::new(),
-                    markdown: false,
-                    preview: false,
-                    source,
-                    md_styles: Vec::new(),
-                    md_map: Vec::new(),
-                    md_width: 0,
-                    md_gen: 0,
-                    md_seek: None,
-                    blame: Vec::new(),
-                    hl_lang: None,
-                    hl: Vec::new(),
-                    // Extracted document text is not the file on disk; read-only.
-                    editable: false,
-                    editing: false,
-                    dirty: false,
-                    undo: Vec::new(),
-                    hscroll: 0,
-                    block_eol: false,
-                    replacing: false,
-                    replace: None,
-                    redo: Vec::new(),
-                };
+                
+                let mut open = ViewerOpen::new(format!("{}  ·  {}", title, doc.label()), view);
+                open.path = path.to_path_buf();
+                open.stamp = cian_core::stamp::of(path);
+                open.scroll = line.saturating_sub(4);
+                open.line = line;
+                // 取り出した文書の文字はディスク上のファイルではないため、編集できないままにする。
+                self.popup = open.into_popup();
                 self.sync_edit_style();
             }
             Err(e) => self.message = Some(if self.lang == Lang::Ja {

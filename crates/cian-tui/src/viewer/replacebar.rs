@@ -266,50 +266,11 @@ impl App {
         if view.lines.is_empty() {
             view.lines.push(String::new());
         }
-        self.popup = Popup::Viewer {
-            title: tr(self.lang, "untitled", "無題").to_string(),
-            // No path: `:w` asks for a name rather than writing somewhere it
-            // was never told about.
-            path: PathBuf::new(),
-            // …and nothing on disk to have changed under it.
-            stamp: None,
-            view: Box::new(view),
-            scroll: 0,
-            line: 0,
-            col: 0,
-            goal: 0,
-            visual: None,
-            anchor: (0, 0),
-            find_input: None,
-            sub_input: None,
-            block_input: None,
-            shape: None,
-            sub_walk: None,
-            find_query: None,
-            count: None,
-            pending: None,
-            git_lines: Default::default(),
-            markdown: false,
-            preview: false,
-            source: Vec::new(),
-            md_styles: Vec::new(),
-            md_map: Vec::new(),
-            md_width: 0,
-            md_gen: 0,
-            md_seek: None,
-            blame: Vec::new(),
-            hl_lang: None,
-            hl: Vec::new(),
-            editable: true,
-            editing: false,
-            dirty: false,
-            undo: Vec::new(),
-            hscroll: 0,
-            block_eol: false,
-            replacing: false,
-            replace: None,
-            redo: Vec::new(),
-        };
+        let mut open = ViewerOpen::new(tr(self.lang, "untitled", "無題").to_string(), view);
+        // path と stamp は空のままにする。`:w` が保存先の名前を尋ね、知らない場所へ書かないためである。
+        open.source = Vec::new();
+        open.editable = true;
+        self.popup = open.into_popup();
         self.sync_edit_style();
         self.full_clear = true;
         self.message = Some(
