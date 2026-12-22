@@ -24,6 +24,8 @@ import os
 import re
 import sys
 
+import guisrc
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def _members() -> list:
@@ -425,12 +427,10 @@ def _ui_text() -> str:
 
     # ウィンドウ版：`tr(英語, 日本語)` の2つめだけである。英語側や変数名を数えると、
     # 家族の言葉がコードの中の英単語に当たって失敗する
-    gui = os.path.join(ROOT, 'gui', 'renderer.js')
-    if os.path.exists(gui):
-        src = _read(gui)
-        q = r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|`(?:[^`\\]|\\.)*`"
-        for m in re.finditer(rf'tr\(\s*(?:{q})\s*,\s*({q})', src):
-            out.append(m.group(1)[1:-1])
+    src = guisrc.renderer_text()
+    q = r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|`(?:[^`\\]|\\.)*`"
+    for m in re.finditer(rf'tr\(\s*(?:{q})\s*,\s*({q})', src):
+        out.append(m.group(1)[1:-1])
 
  # 電話（Swift）はここで読んでいた。** amber へ出た**
     # `~/workspace/amber`。読む先を `if os.path.isdir(...)` で守っていたので、
@@ -579,8 +579,13 @@ def js() -> int:
     print('④ レンダラの JS（重複定義・呼べない呼び出し）')
     print('=' * 72)
     n = 0
-    for path in sorted(glob.glob(os.path.join(ROOT, 'gui', '*.js'))):
-        src = _read(path)
+    # 画面のファイルは名前を共有するので、つなげて1つとして調べる。
+    # ファイルごとに調べると、別のファイルの関数がすべて「定義がない」に入るためである。
+    screen = {str(f) for f in guisrc.renderer_files()}
+    units = [(p, _read(p)) for p in sorted(glob.glob(os.path.join(ROOT, 'gui', '*.js')))
+             if p not in screen]
+    units.append((os.path.join(ROOT, 'gui', 'renderer.js と gui/renderer/*.js'), guisrc.renderer_text()))
+    for path, src in units:
         defs = re.findall(r'^\s*(?:async\s+)?function\s+([A-Za-z_$][\w$]*)', src, re.M)
         dupes = [name for name, c in collections.Counter(defs).items() if c > 1]
         if dupes:

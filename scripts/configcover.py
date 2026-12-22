@@ -3,9 +3,8 @@
 
 **cian でいちばんよく出るバグに、測定方法だけが無かった。**
 
-「設定を直したのに適用されない」は cian の最頻のバグで、renderer.js には
-その顛末が書いてある。*the window was ignoring seventeen of the twenty
-settings cian-tui reads — silently, which is the worst way to ignore a config*。
+「設定を直したのに適用されない」は cian の最頻のバグである。ウィンドウ版は、
+端末版が読む20個の設定のうち17個を、通知せずに読んでいなかった。
 17 個は直った。**そして 同じものが3つ残っていた**
 （`tab_width` `editor` `home`）。エンジンは送っていて、ウィンドウ版は一度も読んで
 いなかった。
@@ -20,7 +19,7 @@ settings cian-tui reads — silently, which is the worst way to ignore a config*
 
 * **送る側である。** `crates/cian-server/src/main.rs` の `"cfg": { … }`。ウィンドウ版が
   設定について知れることの全部で、ここに無いものはウィンドウ版には届かない
-* **読む側である。** `gui/renderer.js` の中の `c.<名前>`（`const c = s.cfg` の
+* **読む側である。** 画面のソース（`gui/renderer.js` と `gui/renderer/`）の中の `c.<名前>`（`const c = s.cfg` の
   `c`）と、`cfg.<名前>`（menu の出し分けに使う保存先）
 
 **下限を書いてある。** 数える対象を取り落とすと、件数が減ったまま百分率を
@@ -34,6 +33,8 @@ import re
 import sys
 from pathlib import Path
 
+import guisrc
+
 ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "crates" / "cian-server" / "src" / "main.rs"
 # エンジンの要求の処理は、領域ごとのファイル（methods）に分けてある。
@@ -44,7 +45,6 @@ def engine_text() -> str:
     """エンジンの main.rs と methods/*.rs を、1つの文字列としてつなげて返す。"""
     paths = [ENGINE, *sorted(METHODS.glob("*.rs"))]
     return "\n".join(p.read_text(encoding="utf-8") for p in paths)
-RENDERER = ROOT / "gui" / "renderer.js"
 
 # **ウィンドウ版が読まなくて正しいものである。**
 #
@@ -124,7 +124,7 @@ def reads() -> set[str]:
     両方。**綴りで拾う。** 使われ方まで見ようとすると、この検査そのものが
     信用できない大きさになる。
     """
-    src = RENDERER.read_text(encoding="utf-8")
+    src = guisrc.renderer_text()
     return set(re.findall(r"\bc\.([a-z_]+)\b", src)) | set(
         re.findall(r"\bcfg\.([a-z_]+)\b", src)
     )

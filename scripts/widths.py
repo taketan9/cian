@@ -40,9 +40,10 @@ import re
 import sys
 from pathlib import Path
 
+import guisrc
+
 ROOT = Path(__file__).resolve().parent.parent
 RUST = sorted((ROOT / "crates").glob("*/src/**/*.rs"))
-JS = ROOT / "gui" / "renderer.js"
 
 # 桁の話ではないものである。**行そのもの**を書く。「この関数は除く」にすると、
 # 中身が変わっても免除が残る。
@@ -155,15 +156,16 @@ def hits():
                 continue
             if DRAW_SUSPECT.search(line) and not RUST_SUSPECT.search(line):
                 out.append((str(path.relative_to(ROOT)), n, t))
-    for n, line in enumerate(JS.read_text(encoding="utf-8").splitlines(), 1):
-        t = line.strip()
-        if t.startswith("//") or t.startswith("///") or t in WAIVED:
-            continue
-        if JS_SUSPECT.search(line):
-            # 数字を作っている行は桁の話ではない。
-            if re.search(r"toString\(\d+\)|String\(\w+\)|\bNumber\b", line):
+    for js in guisrc.renderer_files():
+        for n, line in enumerate(js.read_text(encoding="utf-8").splitlines(), 1):
+            t = line.strip()
+            if t.startswith("//") or t.startswith("///") or t in WAIVED:
                 continue
-            out.append(("gui/renderer.js", n, t))
+            if JS_SUSPECT.search(line):
+                # 数字を作っている行は桁の話ではない。
+                if re.search(r"toString\(\d+\)|String\(\w+\)|\bNumber\b", line):
+                    continue
+                out.append((guisrc.rel(js), n, t))
     return out
 
 

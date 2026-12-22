@@ -1613,6 +1613,34 @@ html, body {
     </div>
   </div>
 
+  <!-- 画面の部品。後のファイルは前のファイルの名前を使い、キーの listener は登録の順に動くため、
+       この順を変えてはいけない。renderer.js は最後に読み、最初の描画を行う。 -->
+  <script src="renderer/core.js"></script>
+  <script src="renderer/operations.js"></script>
+  <script src="renderer/look.js"></script>
+  <script src="renderer/menus.js"></script>
+  <script src="renderer/help.js"></script>
+  <script src="renderer/panes.js"></script>
+  <script src="renderer/keymap.js"></script>
+  <script src="renderer/settings.js"></script>
+  <script src="renderer/chat.js"></script>
+  <script src="renderer/report.js"></script>
+  <script src="renderer/viewer.js"></script>
+  <script src="renderer/commands.js"></script>
+  <script src="renderer/vimtext.js"></script>
+  <script src="renderer/cmdline.js"></script>
+  <script src="renderer/filecommands.js"></script>
+  <script src="renderer/compare.js"></script>
+  <script src="renderer/archive.js"></script>
+  <script src="renderer/shellpanel.js"></script>
+  <script src="renderer/themes.js"></script>
+  <script src="renderer/editorcommands.js"></script>
+  <script src="renderer/misccommands.js"></script>
+  <script src="renderer/system.js"></script>
+  <script src="renderer/layout.js"></script>
+  <script src="renderer/shell.js"></script>
+  <script src="renderer/drop.js"></script>
+  <script src="renderer/events.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

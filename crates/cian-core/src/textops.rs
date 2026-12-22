@@ -229,7 +229,7 @@ mod tests {
     /// ウィンドウ版の `cellWidth` が、エンジンと同じ桁を答えるか。
     ///
     /// **二つの前端が別々に幅を数えていた。** 端末版とエンジンは
-    /// `unicode-width` を引き、ウィンドウ版は `gui/renderer.js` に East Asian Width の
+    /// `unicode-width` を引き、ウィンドウ版は `gui/renderer/themes.js` に East Asian Width の
  /// 主な範囲を手で並べていた。全符号点を突き合わせたら
     /// **11350 個の符号点で食い違う。** 目に見えるのは2つで、どちらも
     /// 「全角と半角が混ざるとおかしい」の正体だった:
@@ -245,21 +245,19 @@ mod tests {
     /// 直すのは表だけでいい。ウィンドウ版の `cellWidth` は、この表を引くほかに
     /// 何も判断していない。
     ///
-    /// 読むのは表そのものである。`renderer.js` の `W_ZERO` と `W_WIDE` は
+    /// 読むのは表そのものである。`gui/renderer/themes.js` の `W_ZERO` と `W_WIDE` は
     /// `始まりの間隔.長さ` を16進で並べた文字列なので、JS を動かさなくても
     /// 復号できる。表がずれたら、ここが落ちる。
     ///
     /// 直し方: `unicode-width` の版を上げたら、この表を作り直す。作り方は
-    /// `renderer.js` の `W_ZERO` の上に書いてある。
+    /// `gui/renderer/themes.js` の `W_ZERO` の上に書いてある。
     #[test]
     fn cell_width_matches_unicode_width() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../gui/renderer.js");
-        if !path.exists() {
-            eprintln!("gui/renderer.js not found at {}; skipping", path.display());
-            return;
-        }
-        let src = std::fs::read_to_string(&path).unwrap();
+            .join("../../gui/renderer/themes.js");
+        // ファイルが無い場合は失敗させる。飛ばすと、ファイルを移したときに比べる相手を失ったまま通るためである。
+        let src = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("{} が読めない: {e}", path.display()));
 
         /// `const NAME = unpackWidths(  '…' + '…' );` の中の文字列をつなぐ。
         fn table(src: &str, name: &str) -> Vec<(u32, u32)> {
@@ -311,7 +309,7 @@ mod tests {
         for c in 0u32..=0x10FFFF {
             let Some(ch) = char::from_u32(c) else { continue };
             let want = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
-            // `renderer.js` の `cellWidth` と同じ順で決める。
+            // `gui/renderer/themes.js` の `cellWidth` と同じ順で決める。
             let got = if (0x20..0x7f).contains(&c) {
                 1
             } else if c == 0x17d8 {

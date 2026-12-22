@@ -54,7 +54,7 @@
 | `crates/cian-server/` | ウィンドウ版が話す相手（エンジン）です。要求を1件ずつ処理します |
 | `crates/cian-lua/` | 設定（`init.lua`）の読み書きと、設定画面の項目の表です |
 | `crates/cian-scp/` | SFTP です。`crates/cian-pty/` は端末の擬似端末です |
-| `gui/` | Electron 版です。`renderer.js` が画面、`engine.js` がエンジンとの受け渡し、`pack.js` が梱包、`drive.js` が自動操作です |
+| `gui/` | Electron 版です。`gui/renderer/` が画面の部品（`index.html` が順に読み込み、最後に `renderer.js` が最初の描画を行います）、`engine.js` がエンジンとの受け渡し、`pack.js` が梱包、`drive.js` が自動操作です |
 | `scripts/` | 検査とツールです。一覧は `python3 scripts/verify.py` が持ちます |
 | `skills/` | リリース前に通す手順です（`itsumono-check` と `massara-check`） |
 | `packaging/` | 配るときに添える説明と、Mac の `.app` を作る手順です |

@@ -21,7 +21,7 @@
 | 前端 | 並び |
 | --- | --- |
 | 端末版（正） | 画面 `crates/cian-tui/src/render/` → 操作 `keys.rs` / `crates/cian-tui/src/actions/` → 純ロジック `cian-core` |
-| Electron 版 | 画面 `gui/index.html` と `gui/renderer.js` → エンジン `crates/cian-server/src/methods/` → 純ロジック `cian-core` |
+| Electron 版 | 画面 `gui/index.html` と `gui/renderer/`（読み込みの最後に `gui/renderer.js`） → エンジン `crates/cian-server/src/methods/` → 純ロジック `cian-core` |
 
 **`cian-core` は入出力と画面に依存しません。** 両方の前端が同じ判断を使うためです。
 端末版から `cian-core` への依存は一方向に保ってください。
@@ -30,7 +30,7 @@
 
 | 段 | どこ |
 | --- | --- |
-| 入口 | 端末版は `Shift+J`、Electron 版も `Shift+J`（`gui/renderer.js` の `openShell()`） |
+| 入口 | 端末版は `Shift+J`、Electron 版も `Shift+J`（`gui/renderer/shellpanel.js` の `openShell()`） |
 | 中心 | 疑似端末は `crates/cian-pty`。端末版の持ち主は `crates/cian-tui/src/panes.rs` の `active_session()`、エンジンの持ち主は `crates/cian-server/src/shell.rs` |
 | コマンドの打ち込み | 端末版は `run_in_shell()`、エンジンは `write_command()`。**打ち込む経路は必ずこの2つを通してください** |
 | 守り | コマンドを打ち込む前に、プロンプトの入力途中の文字を消します（`cian_core::shellwhere::line_clear()`）。消す操作はシェルによって違うため、判定を1か所に集めています |
@@ -46,7 +46,7 @@
 | 段 | どこ |
 | --- | --- |
 | 入口 | `Shift+S`（接続先の一覧）、`:remote`、`:ssh`、右クリックの「SSH接続」 |
-| 中心 | 通信は `crates/cian-scp`。端末版は `crates/cian-tui/src/ssh.rs` の `ssh_connect()`、Electron 版は `gui/renderer.js` の `cmdSshPicker()` と `remoteStep()` |
+| 中心 | 通信は `crates/cian-scp`。端末版は `crates/cian-tui/src/ssh.rs` の `ssh_connect()`、Electron 版は `gui/renderer/commands.js` の `cmdSshPicker()` と `remoteStep()` |
 | エンジンの要求 | `connect` / `disconnect` / `remotelist` / `remoteop` / `remoteview` / `sshshell` / `sshhosts` |
 | 接続先の設定 | `init.lua` の `cian.ssh{}`。`ssh.lua` があればそちらが正本です。書き込み先は設定画面に表示されます |
 | 表示 | ペイン上部はサーバーのパスを表示します。`PaneView.remote_path` を使ってください。**`cwd` は接続前のローカルのパスです** |
@@ -83,7 +83,7 @@
 | 中心 | 前置きの作成は `crates/cian-core/src/aiprompt.rs`、接続先の判定は `crates/cian-core/src/shellwhere.rs` の `describe()`、履歴は `crates/cian-core/src/chatlog.rs` |
 | エンジンの要求 | `ai` / `aicommit` / `aierror` / `aihistory` |
 | 端末版の入口 | `crates/cian-tui/src/ai.rs` の `start_ai_shell_prompt()` が入力欄を表示し、`start_ai_shell_cmd()` が要求を送ります |
-| Electron 版の入口 | `gui/renderer.js` の `promptAiCmd()` が入力欄を表示し、`cmdAiCmd()` が要求を送ります |
+| Electron 版の入口 | `gui/renderer/commands.js` の `promptAiCmd()` が入力欄を表示し、`cmdAiCmd()` が要求を送ります |
 | 守り | 作成したコマンドは確認のうえプロンプトに置くだけで、実行しません。質問は入力欄に書き込むだけで、送信は利用者が Enter を押下したときです |
 | テスト | `ai_chat_round_trips_a_mock_reply`、`clean_ai_command_strips_fences_and_prose`、`ai_context_facts_are_folded_into_prompts` |
 

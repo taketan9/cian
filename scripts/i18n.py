@@ -6,7 +6,7 @@
 作業で、途中で止まると「切り替えたのに半分そのまま」になる。だから
 残りを数える。
 
-数え方: `gui/renderer.js` の文字列リテラルのうち日本語を含むものを取り、
+数え方: 画面のファイル（`gui/renderer.js` と `gui/renderer/*.js`）の文字列リテラルのうち日本語を含むものを取り、
 `tr(` の引数になっているものを引く。**コメントは数えない**（経緯は
 日本語で書いてあり、それは画面に出ない）。
 
@@ -28,6 +28,8 @@
 import re
 import sys
 from pathlib import Path
+
+import guisrc
 
 ROOT = Path(__file__).resolve().parent.parent
 JA = re.compile(r"[぀-ヿ一-鿿]")
@@ -226,27 +228,28 @@ def tui_japanese_only():
 
 
 def main():
-    left = untranslated("gui/renderer.js")
-    bad = nested("gui/renderer.js")
-    stuck = frozen("gui/renderer.js")
-    done = len(spans_inside_tr(source_without_comments(
-        (ROOT / "gui/renderer.js").read_text(encoding="utf-8"))))
+    files = [guisrc.rel(f) for f in guisrc.renderer_files()]
+    left = [(f, n, v) for f in files for n, v in untranslated(f)]
+    bad = [(f, n, v) for f in files for n, v in nested(f)]
+    stuck = [(f, n, v) for f in files for n, v in frozen(f)]
+    done = sum(len(spans_inside_tr(source_without_comments(
+        (ROOT / f).read_text(encoding="utf-8")))) for f in files)
     total = done + len(left)
     if "--list" in sys.argv:
         after = sys.argv[sys.argv.index("--list") + 1:]
         cap = int(after[0]) if after and after[0].isdigit() else 60
-        for n, v in left[:cap]:
-            print(f"  renderer.js:{n}  {v[:90]}")
+        for f, n, v in left[:cap]:
+            print(f"  {f}:{n}  {v[:90]}")
         if len(left) > cap:
             print(f"  …ほか {len(left) - cap} 件")
         print()
     tui = tui_japanese_only()
     pct = 100 * done // total if total else 100
     print("=" * 72)
-    for n, t in bad:
-        print(f"  ■ tr が入れ子になっています  renderer.js:{n}  {t}")
-    for n, t in stuck:
-        print(f"  ■ tr が読み込み時に凍っています  renderer.js:{n}  {t}"
+    for f, n, t in bad:
+        print(f"  ■ tr が入れ子になっています  {f}:{n}  {t}")
+    for f, n, t in stuck:
+        print(f"  ■ tr が読み込み時に凍っています  {f}:{n}  {t}"
               "  関数にして、描くたびに訊いてください")
     if bad or stuck:
         print()

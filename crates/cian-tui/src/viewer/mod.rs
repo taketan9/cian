@@ -24,7 +24,7 @@ use cian_core::substitute::Pattern as Pat;
 /// doubled consonant. All three are somebody pressing j twice, and only the
 /// ASCII one is what vim itself would ever see.
 ///
-/// The window build keeps the same list (`gui/renderer.js`, `const JJ`).
+/// The window build keeps the same list (`gui/renderer/viewer.js`, `const JJ`).
 pub(crate) const JJ_ESCAPES: [&str; 3] = ["jj", "ｊｊ", "っｊ"];
 
 

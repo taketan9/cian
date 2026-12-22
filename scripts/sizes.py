@@ -22,12 +22,12 @@ SKIP = re.compile(r"^(?:gui/vendor/|gui/node_modules/)")
 LEAST_FILES = 150
 LEAST_FUNCS = 3000
 
-RS_FN = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?"
+RS_FN = re.compile(r"^[ \t]*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?"
                    r"(?:extern\s+\"C\"\s+)?fn\s+([A-Za-z_]\w*)", re.M)
-JS_FN = re.compile(r"^\s*(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\("
-                   r"|^\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?"
+JS_FN = re.compile(r"^[ \t]*(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\("
+                   r"|^[ \t]*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?"
                    r"(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)"
-                   r"|^\s*(?:async\s+)?([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{", re.M)
+                   r"|^[ \t]*(?:async\s+)?([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{", re.M)
 JS_KEYWORDS = {"if", "for", "while", "switch", "catch", "function", "return", "with"}
 COMMENT_LINE = {".py": re.compile(r"^\s*(#|$)"), ".js": re.compile(r"^\s*(//|/?\*|\*/|$)"),
                 ".rs": re.compile(r"^\s*(//|/?\*|\*/|$)")}

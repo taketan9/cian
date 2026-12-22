@@ -230,7 +230,12 @@ function checkOut(target, appDir, platform) {
     const bad = [];
     const need = ['main.js', 'renderer.js', 'index.html', 'engine.js', 'preload.js',
                   'vendor/monaco/vs/loader.js', 'vendor/fonts/cian.ttf'];
-    for (const n of need) {
+    // 画面のファイルは index.html が読み込む名前をすべて確かめる。
+    // renderer/ のファイルが1つ欠けると、画面は出るが、欠けたファイルが持つ操作だけが動かないためである。
+    const html = fs.existsSync(path.join(appDir, 'index.html'))
+        ? fs.readFileSync(path.join(appDir, 'index.html'), 'utf8') : '';
+    for (const m of html.matchAll(/<script src="([^"]+\.js)"><\/script>/g)) need.push(m[1]);
+    for (const n of new Set(need)) {
         if (!fs.existsSync(path.join(appDir, n))) bad.push(`resources/app/${n} が無い`);
     }
     const exe = platform === 'win32' ? 'cian-server.exe' : 'cian-server';

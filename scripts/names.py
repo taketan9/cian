@@ -29,9 +29,10 @@ import re
 import sys
 from pathlib import Path
 
+import guisrc
+
 ROOT = Path(__file__).resolve().parent.parent
 TUI = ROOT / "crates" / "cian-tui" / "src" / "commands.rs"
-GUI = ROOT / "gui" / "renderer.js"
 PALETTE = ROOT / "crates" / "cian-tui" / "src" / "palette.rs"
 VIEWER = ROOT / "crates" / "cian-tui" / "src" / "viewer" / "mod.rs"
 
@@ -91,7 +92,7 @@ def viewer_verbs() -> list[list[str]]:
 
 def gui_commands() -> list[list[str]]:
     """ウィンドウ版の `buildCommands()`。`name` が本名、`alias` が別名。"""
-    text = GUI.read_text(encoding="utf-8")
+    text = guisrc.renderer_text()
     start = text.index("function buildCommands()")
     end = text.index("\n}", start)
     body = text[start:end]

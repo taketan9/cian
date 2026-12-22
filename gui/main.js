@@ -318,7 +318,7 @@ app.whenReady().then(async () => {
         }
     });
 
-    // 画面（renderer.js）が F11 を受けた際に、ウィンドウの全画面を切り替える。
+    // 画面（gui/renderer/system.js）が F11 を受けた際に、ウィンドウの全画面を切り替える。
     // ウィンドウを変えられるのはメインのプロセス（main.js）だけのためである。
     ipcMain.handle('cian-fullscreen', (event) => {
         const win = BrowserWindow.fromWebContents(event.sender);

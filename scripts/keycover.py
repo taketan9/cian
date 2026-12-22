@@ -27,8 +27,9 @@ import re
 import sys
 from pathlib import Path
 
+import guisrc
+
 ROOT = Path(__file__).resolve().parent.parent
-RENDERER = ROOT / "gui" / "renderer.js"
 DRIVER = ROOT / "gui" / "drive.js"
 
 # Keys that are the platform's or the terminal's, not this window's, and are
@@ -69,7 +70,7 @@ FLOOR = 40
 
 def documented() -> set[str]:
     """Every key the help's first column names."""
-    src = RENDERER.read_text(encoding="utf-8")
+    src = guisrc.renderer_text()
     keys: set[str] = set()
     # 説明は素の文字列でも `tr(...)` でもよい。
     pattern = r"\['([^']*(?:Ctrl|Shift|Alt|F\d|Enter|Esc|Space)[^']*)',\s*(?:'|\"|`|tr\()"

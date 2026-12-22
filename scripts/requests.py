@@ -17,6 +17,10 @@ and ask before you do".
 Each row's check column is `path ~ regex` (must match) or `path !~ regex`
 (must not appear anywhere in the file).
 
+path にはフォルダも書ける（中のファイルをつなげて調べる）。`a+b` と書くと、a と b を
+つなげて1つとして調べる。画面のソースが gui/renderer.js と gui/renderer/ に分かれており、
+画面のどこにも出てはいけない語を、両方を合わせて調べる必要があるためである。
+
 The negative form is a separate operator on purpose. It was first written as
 a negative lookahead — `^(?!.*やめる).*$` — which passes on any file with one
 line that does not contain the word, i.e. always. Three rows were asserting
@@ -75,7 +79,7 @@ def rows() -> list[dict]:
 
 # `(?s)(?=.*A)(?=.*B)…`：この記録ファイルでいちばん多い書き方である。「A も B も、どこかに
 # 有ること」を1つの正規表現で言うためのものだが、**外れたときに壊滅的に遅い**:
-# 600KB の `renderer.js` に対して、`.*` の伸縮を先読みの数だけ掛け合わせる。
+# 600KB の画面のソース（`gui/renderer.js` と `gui/renderer/`）に対して、`.*` の伸縮を先読みの数だけ掛け合わせる。
 #
 # 実際に固まった。**守られていない依頼が、赤ではなく無反応として
 # 出る。** この記録ファイルがいちばんしてはいけないことだ。意味は「それぞれがどこかに
@@ -139,6 +143,15 @@ def read_target(f: Path) -> str:
     return f.read_text(encoding="utf-8")
 
 
+def locate(texts: list[tuple[str, str]], offset: int) -> tuple[str, int]:
+    """つなげた文字列の位置 offset が、どの対象の何行目にあたるかを返す。対象の間には改行が1つある。"""
+    for name, s in texts:
+        if offset <= len(s):
+            return name, s[:offset].count("\n") + 1
+        offset -= len(s) + 1
+    return texts[-1][0], 0
+
+
 def main() -> int:
     listing = "--list" in sys.argv
     entries = rows()
@@ -151,11 +164,13 @@ def main() -> int:
         if "error" in e:
             bad.append((e, e["error"]))
             continue
-        f = ROOT / e["path"]
-        if not f.exists():
-            bad.append((e, f"{e['path']} がありません"))
+        parts = e["path"].split("+")
+        missing = [p for p in parts if not (ROOT / p).exists()]
+        if missing:
+            bad.append((e, f"{'、'.join(missing)} がありません"))
             continue
-        text = read_target(f)
+        texts = [(p, read_target(ROOT / p)) for p in parts]
+        text = "\n".join(s for _, s in texts)
         if not text:
             bad.append((e, f"{e['path']} に読めるファイルがありません"))
             continue
@@ -165,8 +180,8 @@ def main() -> int:
             bad.append((e, f"正規表現が壊れています: {err}"))
             continue
         if e["negate"] and hit is not None:
-            line = text[: hit].count("\n") + 1
-            bad.append((e, f"{e['path']}:{line} に、あってはならないものがあります"))
+            where, line = locate(texts, hit)
+            bad.append((e, f"{where}:{line} に、あってはならないものがあります"))
         elif not e["negate"] and hit is None:
             bad.append((e, f"{e['path']} が条件を満たしていません"))
         elif listing:

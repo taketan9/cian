@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """エンジンとウィンドウ版の契約を検査する。
 
-**ウィンドウ版（`gui/renderer.js`）はエンジンの中身を知らない。** 知っているのは
+**ウィンドウ版（`gui/renderer.js` と `gui/renderer/`）はエンジンの中身を知らない。** 知っているのは
 名前だけである。ウィンドウ版は `ask('list', …)` のように方法の名前で頼み、エンジン
 （`crates/cian-server/src/methods/` の各ファイルの `METHODS`）が、その名前から処理を引く。
 名前は両方のソースに別々に書いてあるので、**片方だけ変えても両方ビルドは
@@ -37,10 +37,11 @@ import re
 import sys
 from pathlib import Path
 
+import guisrc
+
 ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "crates/cian-server/src/main.rs"
 METHODS = ROOT / "crates/cian-server/src/methods"
-RENDERER = ROOT / "gui/renderer.js"
 DOC = ROOT / "docs/engine-protocol.ja.md"
 
 # 探し方が壊れたときに落とすための下限である。
@@ -87,19 +88,19 @@ def engine_events() -> set[str]:
 
 def renderer_asks() -> set[str]:
     """ウィンドウ版が名前を直接書いて頼んでいるものである。"""
-    r = RENDERER.read_text(encoding="utf-8")
+    r = guisrc.renderer_text()
     return set(re.findall(r"""\bask\(\s*['"]([a-z][a-z0-9_]*)['"]""", r))
 
 
 def renderer_literals() -> set[str]:
     """ウィンドウ版のソースに在る文字列である。変数で渡す名前を見つけるのに使う。"""
-    r = RENDERER.read_text(encoding="utf-8")
+    r = guisrc.renderer_text()
     return set(re.findall(r"""['"]([a-z][a-z0-9_]*)['"]""", r))
 
 
 def renderer_event_cases() -> set[str]:
     """`onEvent` の switch が受ける通知の名前である。"""
-    r = RENDERER.read_text(encoding="utf-8")
+    r = guisrc.renderer_text()
     k = r.index("onEvent(")
     return set(re.findall(r"case '([a-z][a-zA-Z0-9_]*)':", r[k : k + 9000]))
 

@@ -328,6 +328,33 @@ tests.rs（分割前）の試験を、試験の本文が呼ぶ関数（`viewer_o
 
 `scripts/audit.py`・`scripts/deadline.py`・`scripts/i18n.py`・`scripts/kotoba.py`・`scripts/widths.py` は、`tests.rs` という名前で試験を除外していました。`tests` というフォルダの中も試験として扱う形に直しました。
 
+### ウィンドウ版の画面（gui/renderer.js）
+
+`gui/renderer.js`（13,060行）を、元の並びのまま連続した区間に切り、`gui/renderer/` の26のファイルへ移しました。`gui/renderer.js` には、読み込みの最後に動く部分（書体の大きさ・前回の状態の復元・最初の描画）だけを残しました。
+`gui/index.html` は、元と同じ順にファイルを読み込みます。元の順を保つのは、キーの listener が登録の順に動き、順が変わると別の処理がキーを先に受けるためです。
+crmaine の組み立てが、同梱した cian の renderer.js の有無を確かめているため、`gui/renderer.js` の名前は残しました。
+
+| ファイル | 持つもの |
+| --- | --- |
+| `core.js` | 画面全体の状態（`state`・`el`）・言語・状態行・一覧の描画・エンジンへの問い合わせ |
+| `operations.js` | ファイルの操作・入力欄・絞り込み・ファインダー |
+| `look.js` | 配色・表示の切り替え・アイコン・キーの案内 |
+| `menus.js` | 切り替えの一覧とメニュー |
+| `help.js`・`panes.js`・`keymap.js` | ヘルプ・ペインの操作・キーの割り当て |
+| `settings.js`・`chat.js`・`report.js` | 設定画面・AI との会話・結果の一覧 |
+| `viewer.js`・`vimtext.js`・`editorcommands.js` | ビューアとエディタ |
+| `commands.js`・`cmdline.js`・`filecommands.js`・`misccommands.js` | `:` コマンド |
+| `compare.js`・`archive.js` | 比較・書庫・バージョン管理 |
+| `shellpanel.js`・`shell.js` | シェルのパネル |
+| `themes.js`・`system.js`・`layout.js`・`drop.js`・`events.js` | テーマと表示幅・OS との受け渡し・大きさの配分・ファイルの受け取り・エンジンからの通知 |
+
+分ける前に、読み込みの時点で動くコード（関数の外の呼び出し）が、後のファイルで宣言される名前を使っていないことを、構文の解析（acorn）で確かめました。該当は0件です。
+
+画面のソースを読む検査（`scripts/audit.py`・`configcover.py`・`i18n.py`・`keycover.py`・`kotoba.py`・`names.py`・`parity.py`・`protocol.py`・`widths.py`）と `gui/drive.js` は、`scripts/guisrc.py` が `gui/index.html` から取った一覧を読む形に直しました。一覧を `index.html` から取るのは、ファイルを足したときにそのファイルだけ検査から外れることを防ぐためです。
+どの検査も、分ける前と同じ件数を報告することを確かめました（報告の中のファイル名と行番号だけが変わります）。`gui/pack.js` の出口の検証も、`index.html` が読み込むファイルをすべて確かめます。
+
+依頼の記録の50行は、満たすコードがあるファイル（37行）か `gui/renderer` のフォルダ（12行）に向け直しました。画面のどこにも出てはいけない語を調べる1行（4）は、`gui/renderer.js+gui/renderer` と書き、両方を合わせて調べます。この書き方のために、`scripts/requests.py` は `+` でつないだ対象を読むようにしました。
+
 ### 依頼の記録（gui/REQUESTS.ja.md）
 
 依頼の記録の各行は、依頼を満たすコードがあるファイルと条件を名乗ります。分けたことで19行が分ける前のファイルを指したため、利用者の確認を得て、次のように直しました。条件そのものは弱めていません。
@@ -347,6 +374,11 @@ tests.rs（分割前）の試験を、試験の本文が呼ぶ関数（`viewer_o
 そのため、`scripts/widths.py`・`scripts/kotoba.py`・`scripts/i18n.py` はフォルダの中まで読む形に、`scripts/audit.py`・`scripts/names.py`・`scripts/parity.py` と試験の `include_str!` は分けた後のファイルを読む形に直しました。
 `scripts/widths.py` と `scripts/kotoba.py` は、分けたファイルに誤りを足すと失敗することを確かめました。
 
+### 大きさの検査の数え方
+
+`scripts/sizes.py` は、関数の始まりを探す正規表現の先頭を `^\s*` と書いていました。`\s` は改行にも当たるため、関数の上の空行とコメントまで関数の行数に数えていました。
+行の頭の空白だけ（`^[ \t]*`）に直した結果、100行を超える関数は96個ではなく90個になりました。始めた時点の件数の表は、直す前の数え方の値です。
+
 ## 分け方の案（段階4）
 
 crmaine と同じく、行数ではなく業務の領域と層で分けます。cian の層は、クレートの分け方が既に持っています。
@@ -362,7 +394,7 @@ crmaine と同じく、行数ではなく業務の領域と層で分けます。
 | ファイル | 分け方の案 |
 | --- | --- |
 | `crates/cian-server/src/main.rs` | `handle_inner` の要求の分岐を、領域ごとのモジュールに分ける。要求の名前から処理を引く表（レジストリ）にし、`scripts/protocol.py` が名前の一致を確かめる |
-| `gui/renderer.js` | 領域ごとのスクリプトに分け、`gui/index.html` から順に読み込む。読み込む順番で画面が開かなくなる危険があるため、`node gui/drive.js` で確かめながら少しずつ移す |
+| renderer.js（分割前） | 領域ごとのスクリプトに分け、`gui/index.html` から順に読み込む。読み込む順番で画面が開かなくなる危険があるため、`node gui/drive.js` で確かめながら少しずつ移す |
 | render.rs（分割前） | 描画する対象（ファイルの一覧・ビューア・ダイアログ・状態行・プレビュー・AI の会話）ごとに、render という名前のフォルダの下のモジュールへ分ける |
 | viewer.rs（分割前） | キー操作・編集の操作・置換を分ける |
 | `crates/cian-tui/src/lib.rs` | 画面内マニュアルの文を別のモジュールへ分ける。`App` はクレートの最上位に置いたままにする |

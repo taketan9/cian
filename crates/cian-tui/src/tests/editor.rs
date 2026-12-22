@@ -2357,7 +2357,7 @@ use super::*;
 
     /// **`c` の「消す」と「打つ」は1つの変更である。** vim では `ciwX<Esc>` の後の
     /// `u` は1回で元の単語に戻る。ウィンドウ版の monaco-vim はここを2手に割っていて、
- /// 揃えた（renderer.js `vimUndo`）。端末版が正なので、こちらも
+    /// 揃えた（`gui/renderer/vimtext.js` の `vimUndo`）。端末版が正なので、端末版の試験も
     /// 同じ形で縛る。2つ重ねてから戻し、行き過ぎないことまで見る。
     #[test]
     fn a_change_and_what_is_typed_after_it_undo_as_one() {

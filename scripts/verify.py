@@ -73,6 +73,7 @@ NOT_A_CHECK = {
     "append_before_tests.py": "テストの手前に書き足すツールです",
     "comment_review.py": "comments.py が読み込む、コメントの判定の部品です",
     "fetch-vim.py": "同梱する vim を落としてくるツールです",
+    "guisrc.py": "検査が読む、ウィンドウ版の画面のファイルの一覧を返す部品です",
     "release-asset.py": "公開済みの Release に資材を足すツールです",
     "verify.py": "このツールそのものです",
 }

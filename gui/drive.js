@@ -187,7 +187,7 @@ async function target() {
 /// directory.
 async function settle(cdp, sand) {
     for (let i = 0; i < 40; i++) {
-        // Before renderer.js has been evaluated, `state` is not defined and
+        // Before renderer/core.js has been evaluated, `state` is not defined and
         // the read throws — which is "not ready yet", the exact thing this
         // loop exists to wait out. It killed the whole run instead, every
         // run, once mermaid's 3.4MB slowed the page past the first poll.
@@ -415,6 +415,13 @@ const LOOK = `({
     marked: state?.[state.focus]?.marked,
 })`;
 
+// 画面のソース（index.html が読み込む renderer.js と renderer/*.js）を、読み込みの順につなげて返す。
+function screenSource() {
+    const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+    return [...html.matchAll(/<script src="([^"]+\.js)"><\/script>/g)]
+        .map((m) => fs.readFileSync(path.join(__dirname, m[1]), 'utf8')).join('\n');
+}
+
 async function main() {
     // Its own sandbox, always. The round presses keys that copy, move and
     // delete; pointed at a home directory it would do all three there. The
@@ -521,7 +528,7 @@ async function main() {
     // `parity.py` が見ているので、ここで重ねない。**同じことを二つのツールに
     // 見させると、片方を直したときもう片方が何も報告しない。**
     const commandRound = () => {
-        const src = fs.readFileSync(path.join(__dirname, 'renderer.js'), 'utf8');
+        const src = screenSource();
         const names = new Set();
         for (const m of src.matchAll(/\{\s*name:\s*'([^']+)'([\s\S]*?)\},?\n/g)) {
             names.add(m[1]);
@@ -718,7 +725,7 @@ async function main() {
         // **止まっているマウスの下でメニューを開く。** 開いた瞬間、マウスの下に
         // 現れた行が `mouseenter` でカーソルを奪い、`T` → Enter がマウスの
         // 乗っている行を切り替えていた。一周の上の段がそれで「言語」を押し、
- // 画面が英語になった（renderer.js `openMenu` の註）。
+ // 画面が英語になった（renderer/menus.js の `openMenu` の註）。
         // 8番目の行の上にマウスを止めてから開き直し、カーソルが1番目にいる
         // ことを見る。
         ['T', ''], ['wait:300', ''], ['hover:#find-hits > :nth-child(8)', 'マウスを8番目の行へ'],
@@ -777,7 +784,7 @@ async function main() {
  // 行だけがローカル**を指す（
         // 「リモートのパスが下側に表示されていてわかりにくい」）。
         // 繋がなくても測れる: 状態を偽のサーバにして描き直し、上部の字を読む。
-        // **壊して確かめるには** renderer.js の `where` を `pane.cwd` に戻す。
+        // **壊して確かめるには** renderer/core.js の `where` を `pane.cwd` に戻す。
         ['want:(()=>{const p=state[state.focus];const keep=[p.remote,p.remote_path];p.remote="tak@sakura";p.remote_path="/var/opt/todoke";draw(state.focus);const t=document.querySelector(".pane.active .crumb .path").textContent;p.remote=keep[0];p.remote_path=keep[1];draw(state.focus);return t.includes("tak@sakura:/var/opt/todoke")&&!t.includes(p.cwd);})()', 'サーバのペインの上部はサーバのパス'],
 
         // **右クリック ▸ AI の「説明からコマンド生成」は、やりたいことを訊く。**
@@ -785,7 +792,7 @@ async function main() {
         // 行が `cmdAiCmd('')` を呼んでいて、エンジンの「やりたいことを書いて
         // すること」が状態行に出るだけだった。ダイアログが開かないので、選んでも何も
  // 起きないように見える。端末版は同じ項目で
-        // 入力ダイアログを開く。**壊して確かめるには** renderer.js のその行を
+        // 入力ダイアログを開く。**壊して確かめるには** renderer/menus.js のその行を
         // `run: () => cmdAiCmd('')` に戻す。
         // **閉じるのは本物の Esc で行う。** `el.ask.hidden` を直に立てると
         // `askFor` の `keydown`（capture・残りを全部 stopPropagation）が
@@ -877,7 +884,7 @@ async function main() {
         // tested and said nothing about it.
         // **Enter を挟まずに F3 を押し、カーソルの同期が生きているかを見る。**
         //
-        // ウィンドウ版はカーソルを `ask()` の `cursors` に毎回載せている（renderer.js の
+        // ウィンドウ版はカーソルを `ask()` の `cursors` に毎回載せている（renderer/core.js の
         // その行のコメントに、`j` を3回押したあとの `r` が3行上を改名した、と
         // 書いてある）。それが外れると、この一周のほとんどは Enter で入るので
         // 気づかない。だから Enter を挟まない経路を1本だけ通す。
@@ -1201,7 +1208,7 @@ async function main() {
 
         // `cit` / `cat`：タグの中身
         //
-        // **monaco-vim は `t` を持っているのに動かなかった**（renderer.js
+        // **monaco-vim は `t` を持っているのに動かなかった**（renderer/vimtext.js
         // `tagObject` の註）。探すのを CodeMirror の xml-fold に任せていて、
         // Monaco の上にはそれが無い。長さ0の範囲が返り、`cit` は打った字を
         // カーソルの位置に入れるだけになる。
@@ -1223,7 +1230,7 @@ async function main() {
 
         // 行をまたぐ括弧の内側：括弧を元の行に残す
         //
-        // monaco-vim は `ci{` で `{` と `}` を1行につないでいた（renderer.js
+        // monaco-vim は `ci{` で `{` と `}` を1行につないでいた（renderer/vimtext.js
         // `innerBlock` の註）。答えは**本物の vim 9.1（autoindent あり）で取った
         // もの**で、記憶ではない。`di{` は間の行を消して括弧だけを残し、`(` も
         // `{` と同じ規則に従う。
@@ -1248,7 +1255,7 @@ async function main() {
         // しか届けない**ので数が減らず、残った数だけ**その後の打鍵が記録から
         // 消える。** 矩形で6行に足した後にマクロを録ると ` // NOT NULL` が
  // `OT NULL` になった。
-        // renderer.js `neutraliseIgnoreCount` の註である。
+        // renderer/vimtext.js の `neutraliseIgnoreCount` の註である。
         ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'aa\\nbb\\ncc\\ndd\\nee\\nff'}]);viewer.ed.pushUndoStop();window.__m=viewer.ed.getValue();viewer.ed.setPosition({lineNumber:1,column:1});return '6行を仕込んだ';})()", ''],
         ['Esc', ''], ['Ctrl+q', '矩形'], ['type:jjjjj', ''], ['type:$', ''],
         ['type:A', '右端に足す'], ['type:,', ''], ['Esc', ''], ['wait:600', ''],
@@ -1264,7 +1271,7 @@ async function main() {
         // 取り消しの単位：挿入1回ぶんが1手
         //
         // vim では `ciwX<Esc>` の後の `u` は1回で元に戻る。monaco-vim は「消す」
-        // と「打つ」を2手に割っていた（renderer.js `vimUndo` の註）。
+        // と「打つ」を2手に割っていた（renderer/vimtext.js の `vimUndo` の註）。
         //
         // **2つ重ねてから戻す。** 1つだけだと、手が混ざって行き過ぎる壊れ方
         // （仕込みより前まで戻った）が出ない。実際に最初の版はそれを
@@ -1364,7 +1371,7 @@ async function main() {
         ['want:!el.ask.hidden && pair.on', '未保存なら訊く'],
         ['Esc', 'いいえ'], ['wait:500', ''],
         ['want:pair.on && pair.ed.getModifiedEditor().hasTextFocus()', '断ったら開いたまま、焦点も戻る'],
-        // **足元が隠れていると `:` の欄に焦点が渡らない**（renderer.js
+        // **足元が隠れていると `:` の欄に焦点が渡らない**（renderer/viewer.js
         // `setStyle` の註）。vim のエディタを閉じた後はずっと隠れたままで、
         // 一周の前半がそれをやっている。手元で単体で試すと通るのに、
         // 一周でだけ `:w` が動かなかった。

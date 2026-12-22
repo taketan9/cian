@@ -33,12 +33,14 @@ import re
 import sys
 from pathlib import Path
 
+import guisrc
+
 ROOT = Path(__file__).resolve().parent.parent
-GUI = (ROOT / "gui/renderer.js").read_text(encoding="utf-8")
+GUI = guisrc.renderer_text()
 
 
 def region(start, end):
-    """renderer.js の一区画。ファイル全体を探すと、ヘルプ画面に同じ語が
+    """画面のソース（renderer.js と renderer/*.js）の一区画。ファイル全体を探すと、ヘルプ画面に同じ語が
     載っているせいでメニューから消えても通ってしまう（実際、最初の版は
     「リネーム」を「名前を変える」に戻しても何も報告しませんでした）。"""
     i = GUI.index(start)
@@ -98,7 +100,7 @@ RETIRED = {
 }
 
 # 語を数える対象である。コメントは読まない。経緯としてわざと書いてあるので。
-TEXTS = ["gui/renderer.js", "crates/cian-tui/src/lib.rs", "crates/cian-tui/src/menu_item.rs",
+TEXTS = [guisrc.rel(f) for f in guisrc.renderer_files()] + ["crates/cian-tui/src/lib.rs", "crates/cian-tui/src/menu_item.rs",
          "crates/cian-tui/src/palette.rs", "crates/cian-tui/src/toggles.rs",
          "crates/cian-tui/src/commands.rs"] + sorted(
              f"crates/cian-tui/src/render/{p.name}" for p in (ROOT / "crates/cian-tui/src/render").glob("*.rs"))

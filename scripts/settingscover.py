@@ -43,7 +43,6 @@ LUA = ROOT / "crates" / "cian-lua" / "src" / "lib.rs"
 SCHEMA = ROOT / "crates" / "cian-lua" / "src" / "settings_schema.rs"
 # cian が読む設定ファイルの一覧である。端末版も engine もここを歩く。
 CONFIG_FILES_AT = ROOT / "crates" / "cian-lua" / "src" / "lib.rs"
-RENDERER = ROOT / "gui" / "renderer.js"
 SERVER = ROOT / "crates" / "cian-server" / "src" / "main.rs"
 # エンジンの要求の処理は、領域ごとのファイル（methods）に分けてある。
 METHODS = ROOT / "crates" / "cian-server" / "src" / "methods"

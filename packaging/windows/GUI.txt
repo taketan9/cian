@@ -6,6 +6,7 @@ cian — ウィンドウ版（Electron） Windows x64
 
 同梱しているもの
   main.js / renderer.js / index.html   前面（ウィンドウの中身そのもの）
+  renderer\                            前面の部品（index.html が順に読み込みます）
   vendor\                              エディタの実行時一式
                                        （Monaco・monaco-vim・mermaid・同梱フォント）
   cian-server.exe                      エンジン。前面はこれと話します

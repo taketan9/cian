@@ -74,9 +74,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+# hook が別の場所からこのファイルを読み込んでも、隣の guisrc.py を import できるようにする。
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import guisrc  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 TUI = ROOT / "crates" / "cian-tui" / "src"
-JS = ROOT / "gui" / "renderer.js"
 # 設定画面が読み上げる表。**ここもユーザが読む画面である**。この
 # 検査の外だった。設定画面の言葉がここに残っていて、④が
 # 報告せずに通していた。拾うのは `*_ja:` の1行だけで、テストの文字列や
@@ -193,11 +196,12 @@ def screen_strings():
                 + _msg_spans(text)):
             for m in RS_LIT.finditer(text[start : end + 1]):
                 out.append((rel, text[:start].count("\n") + 1, m.group(1)))
-    text = strip_line_comments(unescape_dashes(JS.read_text(encoding="utf-8")))
-    for start, end in _outermost(_call_spans(text, r"\btr\(") + _call_spans(text, r"\bsay\(")):
-        for m in JS_LIT.finditer(text[start : end + 1]):
-            lit = next((g for g in m.groups() if g is not None), "")
-            out.append(("gui/renderer.js", text[:start].count("\n") + 1, lit))
+    for js in guisrc.renderer_files():
+        text = strip_line_comments(unescape_dashes(js.read_text(encoding="utf-8")))
+        for start, end in _outermost(_call_spans(text, r"\btr\(") + _call_spans(text, r"\bsay\(")):
+            for m in JS_LIT.finditer(text[start : end + 1]):
+                lit = next((g for g in m.groups() if g is not None), "")
+                out.append((guisrc.rel(js), text[:start].count("\n") + 1, lit))
     for path in sorted(SRV.rglob("*.rs")):
         rel = path.relative_to(ROOT).as_posix()
         text = strip_line_comments(unescape_dashes(path.read_text(encoding="utf-8")))
@@ -287,24 +291,25 @@ def english_only_rs():
 
 
 def english_only_js():
-    text = strip_line_comments(unescape_dashes(JS.read_text(encoding="utf-8")))
     out = []
-    for m in re.finditer(r"\bsay\(", text):
-        start = m.end() - 1
-        end = balanced(text, start, "(", ")")
-        body = text[start : end + 1]
-        if JA.search(body) or "tr(" in body:
-            continue
-        line = text[: m.start()].count("\n") + 1
-        for x in JS_LIT.finditer(body):
-            lit = x.group(1) or x.group(2) or x.group(3) or ""
-            if JA.search(lit) or lit in WAIVED:
+    for js in guisrc.renderer_files():
+        text = strip_line_comments(unescape_dashes(js.read_text(encoding="utf-8")))
+        for m in re.finditer(r"\bsay\(", text):
+            start = m.end() - 1
+            end = balanced(text, start, "(", ")")
+            body = text[start : end + 1]
+            if JA.search(body) or "tr(" in body:
                 continue
-            # 差し込みだけの行（`${a} → ${b}`）は文ではない。英字2語以上を、
-            # **差し込みを外してから**数える。
-            bare = re.sub(r"\$\{[^}]*\}", "", lit)
-            if len(WORD.findall(bare)) >= 2:
-                out.append(("gui/renderer.js", line, lit))
+            line = text[: m.start()].count("\n") + 1
+            for x in JS_LIT.finditer(body):
+                lit = x.group(1) or x.group(2) or x.group(3) or ""
+                if JA.search(lit) or lit in WAIVED:
+                    continue
+                # 差し込みだけの行（`${a} → ${b}`）は文ではない。英字2語以上を、
+                # **差し込みを外してから**数える。
+                bare = re.sub(r"\$\{[^}]*\}", "", lit)
+                if len(WORD.findall(bare)) >= 2:
+                    out.append((guisrc.rel(js), line, lit))
     return out
 
 

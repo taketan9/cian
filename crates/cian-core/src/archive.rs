@@ -57,7 +57,7 @@ pub fn kind(path: &Path) -> Option<Kind> {
 /// 利用者には「書庫に見えるのに開かない」になる。`.tar.gz` は最後の拡張子が
 /// `gz` なので、この一覧ではなく `is_archive()` が名前で判定する。
 ///
-/// ウィンドウ版も同じ一覧を持つ（`gui/renderer.js` の `ARCHIVE_EXTS`）。
+/// ウィンドウ版も同じ一覧を持つ（`gui/renderer/look.js` の `ARCHIVE_EXTS`）。
 /// ずれたら `the_archive_look_matches_what_can_be_opened` が落ちる。
 pub const ICON_EXTS: &[&str] = &["zip", "jar", "xpi", "whl", "epub", "tar", "tgz"];
 
@@ -1241,14 +1241,12 @@ mod tests {
 
         // ④ ウィンドウ版の一覧が同じであること。
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../gui/renderer.js");
-        if !path.exists() {
-            eprintln!("gui/renderer.js not found at {}; skipping", path.display());
-            return;
-        }
-        let src = std::fs::read_to_string(&path).unwrap();
+            .join("../../gui/renderer/look.js");
+        // ファイルが無い場合は失敗させる。飛ばすと、ファイルを移したときに比べる相手を失ったまま通るためである。
+        let src = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("{} が読めない: {e}", path.display()));
         let head = "const ARCHIVE_EXTS = [";
-        let at = src.find(head).expect("renderer.js に ARCHIVE_EXTS が無い");
+        let at = src.find(head).expect("gui/renderer/look.js に ARCHIVE_EXTS が無い");
         let rest = &src[at + head.len()..];
         let end = rest.find(']').expect("閉じ括弧が無い");
         let mut theirs: Vec<String> = rest[..end]
