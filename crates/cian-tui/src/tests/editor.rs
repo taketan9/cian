@@ -1092,6 +1092,71 @@ use super::*;
         assert_eq!(shown(&app), "BBB", "and is still reachable");
     }
 
+    /// a.txt（AAA）と b.txt（BBB）をタブで開き、AAA を左か上、BBB を右か下に出して分割する。
+    fn split_two_files(split_key: u8) -> (tempfile::TempDir, App) {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("a.txt"), "AAA\n").unwrap();
+        std::fs::write(d.path().join("b.txt"), "BBB\n").unwrap();
+        let p = d.path().to_path_buf();
+        let mut app = App::new(p.clone(), p.clone(), en_config()).unwrap();
+        app.open_viewer_tabs(&[p.join("a.txt"), p.join("b.txt")]);
+        app.handle_key(KeyEvent::new(KeyCode::F(split_key), KeyModifiers::SHIFT)).unwrap();
+        assert!(app.viewer_split.is_some(), "split");
+        assert_eq!(app.viewer_split_lr, split_key == 8, "the direction asked for");
+        (d, app)
+    }
+
+    /// 分割の `reading_second` の側を読んでいるときに Shift+F10 を押下し、読んでいる側が残ることを確かめる。
+    /// もう片方には未保存の編集を入れておき、タブに戻した後も残っていることを確かめる。
+    fn assert_close_keeps_reading(split_key: u8, reading_second: bool) {
+        let (_d, mut app) = split_two_files(split_key);
+        let (read, closed) = if reading_second { ("BBB", "AAA") } else { ("AAA", "BBB") };
+        // `L` は右か下、`H` は左か上へ移るキーである。
+        let (to_read, to_closed) = if reading_second { ('L', 'H') } else { ('H', 'L') };
+
+        // 閉じる側の先頭の1文字を `x` で消し、保存しないまま読む側へ移る。
+        app.handle_key(KeyEvent::new(KeyCode::Char(to_closed), KeyModifiers::SHIFT)).unwrap();
+        app.handle_key(key('x')).unwrap();
+        app.handle_key(KeyEvent::new(KeyCode::Char(to_read), KeyModifiers::SHIFT)).unwrap();
+        assert_eq!(viewer_lines(&app).join("\n"), read, "reading this half");
+
+        app.handle_key(KeyEvent::new(KeyCode::F(10), KeyModifiers::SHIFT)).unwrap();
+        assert!(app.viewer_split.is_none(), "one file again");
+        assert_eq!(viewer_lines(&app).join("\n"), read, "the half being read stayed");
+        assert!(matches!(app.popup, Popup::Viewer { dirty: false, .. }), "and is untouched");
+        assert_eq!(app.viewer_tab_count(), 2, "the other went back to the tabs");
+        // タブの並びは分割する前と同じで、a.txt が1番目、b.txt が2番目である。
+        assert_eq!(app.viewer_tab_idx, usize::from(reading_second), "the tab order is unchanged");
+
+        app.handle_key(code(KeyCode::F(2))).unwrap();
+        assert_eq!(viewer_lines(&app).join("\n"), closed[1..], "the edit survived");
+        assert!(matches!(app.popup, Popup::Viewer { dirty: true, .. }), "and is still unsaved");
+    }
+
+    /// 左右の分割で左を読んでいる場合に、左が残ることを確かめる。
+    #[test]
+    fn closing_the_split_keeps_the_left_half() {
+        assert_close_keeps_reading(8, false);
+    }
+
+    /// 左右の分割で右を読んでいる場合に、右が残ることを確かめる。
+    #[test]
+    fn closing_the_split_keeps_the_right_half() {
+        assert_close_keeps_reading(8, true);
+    }
+
+    /// 上下の分割で上を読んでいる場合に、上が残ることを確かめる。
+    #[test]
+    fn closing_the_split_keeps_the_top_half() {
+        assert_close_keeps_reading(9, false);
+    }
+
+    /// 上下の分割で下を読んでいる場合に、下が残ることを確かめる。
+    #[test]
+    fn closing_the_split_keeps_the_bottom_half() {
+        assert_close_keeps_reading(9, true);
+    }
+
     /// 端末からの貼り付けが、1回の編集としてファイルに入り、1回の `u` で戻ることを確かめる。
     /// 失敗すると、貼り付けた文字がどこにも入らないか、1文字ずつの編集になる。
     #[test]

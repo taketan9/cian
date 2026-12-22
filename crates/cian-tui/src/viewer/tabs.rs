@@ -72,19 +72,14 @@ impl App {
             "分割しました。Shift+H/L で行き来、Shift+F10 で解除します").into());
     }
 
-    /// Shift+F10 で分割をやめ、左か上に出ていたファイルだけを表示する。
+    /// Shift+F10 で分割をやめ、キー入力を受けている側のファイルだけを表示する。
     pub(crate) fn close_viewer_split(&mut self) {
         let Some(other) = self.viewer_split.take() else { return };
         // 表示しない側は、未保存の編集がある場合があるため、閉じずにタブの一覧へ戻す。
-        let keep_other = self.viewer_split_focus;
-        let (shown, stashed) = if keep_other {
-            (*other, std::mem::replace(&mut self.popup, Popup::None))
-        } else {
-            (std::mem::replace(&mut self.popup, Popup::None), *other)
-        };
-        self.popup = shown;
         let at = self.viewer_tab_idx.min(self.viewer_tabs.len());
-        self.viewer_tabs.insert(at, stashed);
+        self.viewer_tabs.insert(at, *other);
+        // 右か下を残す場合は、左か上のファイルが1つ前のタブになる。並び順を分割の前と同じにするためである。
+        self.viewer_tab_idx = at + usize::from(self.viewer_split_focus);
         self.viewer_split_focus = false;
         self.full_clear = true;
         self.message = Some(tr(self.lang, "one file again", "分割を解除しました").into());

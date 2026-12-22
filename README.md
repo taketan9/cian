@@ -142,7 +142,7 @@ Vim-flavoured: `h j k l`, `w b`, `0 $`, `gg G`, `Ctrl-D/U`, `Ctrl-F/B`, `{` `}`,
 | Key | Does |
 |---|---|
 | `F2` / `Shift+F2` | next / previous open file (mark several, press `F3`, they all open) |
-| `Shift+F8` / `Shift+F9` | split left-right / top-bottom; `Shift+F10` closes the split |
+| `Shift+F8` / `Shift+F9` | split left-right / top-bottom; `Shift+F10` closes the split and keeps the side you are reading |
 | `Shift+H` / `Shift+L` | cross to the other half (or click it) |
 | `=` | mark what differs between the two halves — live, while you edit both |
 | `]c` / `[c` | step through those differences |
