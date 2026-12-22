@@ -2,11 +2,8 @@
 
 use super::*;
 
-/// A prompt line with a right-aligned hint, used by filter mode.
-/// The one style a typed prompt wears, wherever it is typed: a dark bar with
-/// white on it. The file panes' `:` and `/` have always looked like this, and
-/// the viewer's now do too — a prompt that changed colour depending on which
-/// half of cian raised it was the same prompt pretending to be two.
+/// 入力の行の見た目である。ファイルのペインとビューアの `:` と `/` で共用する。
+/// 場所ごとに色が違うと、同じ入力欄が別の機能に見えるためである。
 pub(crate) fn prompt_style() -> Style {
     Style::default()
         .bg(theme().popup_bg)
@@ -31,11 +28,8 @@ pub(super) fn draw_prompt_line(f: &mut Frame, area: Rect, left: &str, right: &st
     }
 }
 
-/// The `:` line, with the caret where the next character will land.
-///
-/// **It had no caret because it had no cursor**: the line only ever grew and
-/// shrank at the end, so there was nothing to draw. Now that Left, Right,
-/// Home and End work, the caret is the only thing that says where they went.
+/// `:` の行を、次の文字が入る位置のカーソルとともに描く。
+/// 左右の矢印・Home・End で動かした位置を、利用者が確かめるための表示である。
 pub(super) fn draw_command_line(f: &mut Frame, area: Rect, buf: &str, cursor: usize) {
     let chars: Vec<char> = buf.chars().collect();
     let at = cursor.min(chars.len());
@@ -52,18 +46,15 @@ pub(super) fn draw_command_line(f: &mut Frame, area: Rect, buf: &str, cursor: us
     f.render_widget(p, area);
 }
 
-/// Blend `c` toward white by `t` (0 = unchanged, 1 = fully lit). Used for the
-/// operation flash, which fades a border back to its resting color.
-/// The recording-border color at time `elapsed`: carmine that pulses between a
-/// deep and a bright shade on a ~10-second cycle, so a logging pane reads as
-/// "● recording" without ever disappearing.
+/// 記録中のペインの枠線の色を、経過時間 `elapsed` から求める。
+/// 暗い赤と明るい赤の間を10秒の周期で変え、消える瞬間を作らずに記録中であることを示す。
 pub(super) fn recording_pulse(elapsed: std::time::Duration) -> Color {
     let period = 10.0_f32;
     let phase = (elapsed.as_secs_f32() % period) / period;
-    // Smooth 0→1→0 over the cycle (cosine), never reaching either extreme.
+    // 明るさを周期の中で 0→1→0 と滑らかに変える。
     let level = 0.5 - 0.5 * (2.0 * std::f32::consts::PI * phase).cos();
     let lerp = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * level) as u8;
-    // Deep carmine → bright carmine.
+    // 暗い赤から明るい赤までの色を求める。
     Color::Rgb(lerp(120, 214), lerp(0, 45), lerp(20, 70))
 }
 
@@ -71,18 +62,15 @@ pub(super) fn fade(c: Color, t: f32) -> Color {
     let t = t.clamp(0.0, 1.0);
     let (r, g, b) = match c {
         Color::Rgb(r, g, b) => (r, g, b),
-        // Named colors have no components to blend; approximate with a light
-        // neutral so the flash still reads.
+        // 名前で指定した色は混ぜる成分を持たないため、明るい灰色で代用し、強調が見えるようにする。
         _ => (200, 220, 255),
     };
     let mix = |v: u8| (v as f32 + (255.0 - v as f32) * t) as u8;
     Color::Rgb(mix(r), mix(g), mix(b))
 }
 
-/// Colour a status message by what kind of news it carries, so a failure never
-/// wears the same clothes as a success. Classified from the text itself —
-/// messages come from a hundred call sites and most already start with a glyph
-/// (✔/⚠) or contain an unambiguous failure word; the rest stay accent-neutral.
+/// ステータス行のメッセージの色を、成功・注意・失敗の種類で変える。
+/// 多くの箇所が文だけを渡すため、先頭の記号（✔・⚠）と失敗を表す語から種類を判断する。
 pub(crate) fn message_color(msg: &str) -> Color {
     const GOOD: Color = Color::Rgb(110, 200, 130);
     const WARN: Color = Color::Rgb(235, 200, 100);
@@ -114,12 +102,8 @@ pub(super) fn focus_badge_color(mode: Mode) -> Color {
         Mode::Search => Color::Rgb(80, 200, 120),
         Mode::Command => Color::Rgb(200, 100, 200),
         Mode::Filter => Color::Rgb(80, 200, 120),
-        // **The shell is a surface too.** It used to be gold; his call:
-        // 「シェルパネルに焦点があたったときは、金じゃなくシアンにして
-        // ほしい。アクティブパネルはシアンにしたい」。The frame answers
-        // "which surface has the keys", and an answer that changes colour
-        // depending on *which* surface is one more thing to learn. Green and
-        // purple stay: those say what you are *doing*, not where you are.
+        // シェルも、フォーカスがある場合はファイルのペインと同じシアンにする。
+        // 場所ごとに色を変えると、どこにフォーカスがあるかを色から読み取りにくくなる。緑や紫は操作の種類を表す。
         Mode::Shell => CIAN,
     }
 }
@@ -127,11 +111,8 @@ pub(super) fn focus_badge_color(mode: Mode) -> Color {
 /// 英語と日本語のどちらかの説明を選ぶ関数の型である。キーの列は言語によらず同じである。
 type Pick<'a> = &'a dyn Fn(&'static str, &'static str) -> &'static str;
 
-/// The keys worth advertising in the current context.
-///
-/// Deliberately short and mode-specific: a bar listing everything is wallpaper
-/// that stops being read. `?` is always last so the full manual is reachable
-/// from whatever state the user is stuck in.
+/// 今の状態で案内するキーの一覧を返す。多く並べると読まれないため、状態ごとに絞る。
+/// `?` を最後に置き、どの状態からもマニュアルを開けるようにする。
 pub(crate) fn key_hints(app: &App) -> Vec<(&'static str, &'static str)> {
     let ja = app.lang == Lang::Ja;
     let d = move |en: &'static str, jp: &'static str| -> &'static str {
@@ -306,24 +287,20 @@ fn listing_hints(d: Pick) -> Vec<(&'static str, &'static str)> {
 
 pub(super) fn draw_key_hints(f: &mut Frame, area: Rect, app: &App) {
     let key_style = Style::default()
-        // The accent, fitted to the bar: on a light theme the accent and the
-        // status bar are two shades of the same idea.
+        // キーの文字の色を、案内の行の背景に合わせて調整する。明るい配色では、2つの色が近く読みにくいためである。
         .fg(text_tone(theme().accent, theme().status_bg))
         .bg(theme().status_bg)
         .add_modifier(Modifier::BOLD);
-    // The description is quieter than its key, on whatever the status bar is
-    // painted — the fixed grey it used to be was picked against a dark bar.
+    // 説明はキーより控えめな色にする。色を固定すると明るい背景で読めなくなるため、案内の行の背景から求める。
     let desc_style = Style::default().fg(muted_on(theme().status_bg)).bg(theme().status_bg);
     let gap = Span::styled("   ", desc_style);
 
     let hints = key_hints(app);
-    // +4 for the space between key and label plus the trailing gap. Display
-    // width, not char count, so wide (CJK) labels don't overflow the row.
+    // キーと説明の間の空白と末尾の空白の分として4を足す。文字数で測ると日本語の説明が行からはみ出すため、桁の幅で測る。
     let width_of = |(k, d): &(&str, &str)| width(k) as u16 + width(d) as u16 + 4;
 
-    // The last hint is always `? help`. It is the way out of not knowing any
-    // of the others, so it must never be the entry that a narrow window drops
-    // — reserve its width and truncate the middle instead.
+    // 最後の案内は `? help` で、ほかのキーを知らない利用者がマニュアルを開く手段である。
+    // 幅が狭くても消えないように、先に幅を確保し、途中の案内を省く。
     let (body, tail) = hints.split_at(hints.len().saturating_sub(1));
     let reserved: u16 = tail.iter().map(width_of).sum();
 
@@ -606,14 +583,14 @@ pub(super) fn draw_status(f: &mut Frame, area: Rect, app: &App) {
     }
 }
 
-/// A progress bar for the running file operation, and the way to stop it.
+/// 実行中のファイル操作の進み具合と、中止する方法を描く。
 pub(super) fn draw_op_progress(f: &mut Frame, area: Rect, app: &App) {
     let Some(job) = &app.op_job else { return };
     draw_progress_bar(f, area, job.label, &job.latest, job.started, app.lang);
 }
 
-/// A centered progress dialog: label, current item, a bar, counts and elapsed.
-/// Shared by file operations and the directory comparison.
+/// 進み具合のダイアログを画面の中央に描く。操作名・処理中の項目・進捗バー・件数・経過時間を出す。
+/// ファイル操作とフォルダの比較で共用する。
 pub(super) fn draw_progress_bar(
     f: &mut Frame,
     area: Rect,
@@ -633,8 +610,7 @@ pub(super) fn draw_progress_bar(
     let inner = rect.inner(Margin { vertical: 1, horizontal: 2 });
     f.render_widget(block, rect);
 
-    // Which entry, shortened from the middle so the directory and the filename
-    // both stay legible.
+    // 処理中の項目のパスは中央を省略し、フォルダ名とファイル名の両方を読めるようにする。
     f.render_widget(
         Paragraph::new(truncate_middle(&p.current, inner.width as usize))
             .style(Style::default().fg(Color::Rgb(190, 190, 210))),
@@ -666,7 +642,7 @@ pub(super) fn draw_progress_bar(
     } else {
         format!("{} of {} files", p.files_done, p.files_total)
     };
-    // Elapsed time, so a slow volume looks slow rather than stuck.
+    // 経過時間を表示し、遅いドライブの処理を停止と見分けられるようにする。
     let secs = started.elapsed().as_secs();
     let elapsed = if secs >= 60 {
         format!("{}m{:02}s", secs / 60, secs % 60)
@@ -686,8 +662,7 @@ pub(super) fn draw_progress_bar(
 }
 
 #[allow(clippy::type_complexity)]
-/// Register one clickable row spanning `inner`'s width at `y`, standing in for
-/// selecting list index `idx`.
+/// `inner` の幅の行 `y` を、一覧の `idx` 番目を選ぶクリックの範囲として登録する。
 pub(super) fn push_row_zone(zones: &mut Vec<PopupZone>, inner: Rect, y: u16, idx: usize) {
     zones.push(PopupZone {
         rect: Rect::new(inner.x, y, inner.width, 1),

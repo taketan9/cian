@@ -2,31 +2,24 @@
 
 use super::*;
 
-/// The manual is taller than any terminal, so it renders as a scrolling
-/// viewport rather than the fixed block the other popups use.
+/// キー一覧を描く。端末の高さに収まらないため、上下に送れる表示にする。
 pub(super) fn draw_manual(f: &mut Frame, area: Rect, popup: &mut Popup, lang: Lang) {
     let Popup::Manual { lines, scroll } = popup else { return };
-    // 70 cut a third of the entries in half: the widest is 122 cells, and the
-    // Japanese descriptions are two cells a character. Wide enough for almost
-    // all of them, and the rest wrap.
+    // 幅は最大 104 桁とする。説明の多くが1行に収まり、収まらない行は折り返す。
+    // 日本語は1字が2桁を占めるため、狭くすると多くの行が折れる。
     draw_scrolling_text(f, area, lines, scroll, tr(lang, " manual ", " キー一覧 "), 104, lang);
 }
 
-/// A read-only report — the manual's viewport with its own title. (It was
-/// built for `:ragdebug`, which left with the crmaine bridge; the viewer's
-/// own reports use it now.)
+/// 読むだけの報告を、キー一覧と同じ送れる表示で描く。題は報告ごとに変わる。
 pub(super) fn draw_report(f: &mut Frame, area: Rect, popup: &mut Popup, lang: Lang) {
     let Popup::Report { title, lines, scroll, .. } = popup else { return };
     let title = title.clone();
-    // Wider than the manual: a report is a table of keys, and a truncated row
-    // is a row that has to be guessed at.
+    // 項目と値の表のため、幅は最大 92 桁とする。
     draw_scrolling_text(f, area, lines, scroll, &title, 92, lang);
 }
 
-/// The scrolling viewport both of the above share: a bordered block whose body
-/// is `lines` from `scroll`, with a percentage in the frame and the scroll keys
-/// along the bottom. `scroll` is clamped here, which also normalises an
-/// over-scrolled offset from the key handler.
+/// キー一覧と報告が共用する、上下に送れる表示を描く。`lines` の `scroll` 行目から枠の中に出し、
+/// 位置を百分率で示す。`scroll` が行の終わりを越えていれば、範囲に収める。
 pub(super) fn draw_scrolling_text(
     f: &mut Frame,
     area: Rect,
@@ -42,16 +35,12 @@ pub(super) fn draw_scrolling_text(
     let inner = rect.inner(Margin { vertical: 1, horizontal: 2 });
     let view_h = inner.height.saturating_sub(1) as usize;
 
-    // Wrapped, not cut. This viewport used to truncate every line that reached
-    // the edge, which in a narrow terminal is most of the manual — and a key
-    // list whose descriptions end in `…` is a key list you have to guess at.
-    // The continuations line up under the description so an entry that took
-    // two rows still reads as one entry.
+    // 端に届いた行は切らずに折り返す。切ると、狭い端末でキーの説明が読めなくなるためである。
+    // 続きの行は説明の位置に字下げし、1つの項目と分かるようにする。
     let lines: Vec<String> =
         lines.iter().flat_map(|l| crate::util::wrap_hanging(l, inner.width as usize)).collect();
 
-    // Clamp so the last page sits flush with the bottom; this also
-    // normalises an over-scrolled offset from the key handler.
+    // 最後のページが下端にそろうように、送る位置を範囲に収める。
     let max_scroll = lines.len().saturating_sub(view_h);
     *scroll = (*scroll).min(max_scroll);
     let offset = *scroll;
@@ -59,13 +48,11 @@ pub(super) fn draw_scrolling_text(
     clear_popup(f, rect);
     let pos = match (offset * 100).checked_div(max_scroll) {
         Some(pct) => format!(" {}% ", pct),
-        // Everything fits; there is nothing to scroll.
+        // すべての行が収まり、送る必要が無い。
         None => " all ".to_string(),
     };
-    // The dialog's own surface. Without this the manual and the reports were
-    // the one thing on screen the theme did not reach: `Clear` leaves the
-    // cells at the terminal's own colours, which is a dark box on a light
-    // theme and a stranger's colours on any of them.
+    // ダイアログの背景色を指定する。
+    // `Clear` だけでは端末の背景色が見え、明るいテーマで暗い枠になるためである。
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(border_type())
@@ -75,10 +62,8 @@ pub(super) fn draw_scrolling_text(
         .title_bottom(pos);
     f.render_widget(block, rect);
 
-    // Every row already fits, so nothing here can cut a 全角 character in half
-    // — which used to leave the second cell as one nobody wrote, drawn as a
-    // stray reversed block at the end of exactly the lines long enough to
-    // reach the edge.
+    // 行は折り返しで幅に収まっているため、描くときに切らない。
+    // 全角の字を途中で切ると、行の端に余分な色のセルが残る。
     let body: Vec<Line> = lines
         .iter()
         .skip(offset)
@@ -104,19 +89,16 @@ pub(super) fn draw_scrolling_text(
     f.render_widget(footer, footer_area);
 }
 
-/// The context menu is anchored at the pointer rather than centred, so it
-/// sizes and positions itself.
+/// 右クリックのメニューを描く。中央ではなくポインタの位置に出すため、位置と大きさを自分で決める。
 pub(super) fn draw_context_menu(f: &mut Frame, area: Rect, popup: &mut Popup, menu_lang: Lang) {
     let Popup::ContextMenu { items, cursor, at } = popup else { return };
-    // The context menu follows `menu_lang` (which may differ from the rest
-    // of the UI) so it can be pinned to Japanese on an English interface.
+    // メニューの言葉は、画面の言葉と別に設定できる `menu_lang` に従う。
     let lang = menu_lang;
     let (name_w, hint_w) = menu_dims(items, lang);
     let rect = context_menu_rect(items, *at, area, lang);
 
     clear_popup(f, rect);
-    // Follow the theme's own surface (light on a light theme) with readable
-    // text, rather than the always-dark popup background.
+    // 背景はテーマの色を使い、文字は背景に対して読める色にする。
     let surf = surface();
     let block = Block::default()
         .borders(Borders::ALL)
@@ -136,8 +118,7 @@ pub(super) fn draw_context_menu(f: &mut Frame, area: Rect, popup: &mut Popup, me
             } else {
                 Style::default().bg(surf).fg(readable_on(surf))
             };
-            // "▸ name … (hint)": name left-aligned, hint right-aligned in a
-            // shared column, with even 2-cell gutters on both sides.
+            // 名前を左に、キーの説明を右の列にそろえる。両端に2桁ずつの余白を置く。
             let (name, hint) = menu_label_parts(item.label(lang));
             let marker = if sel { "▸ " } else { "  " };
             let body = if hint_w > 0 {
@@ -151,20 +132,18 @@ pub(super) fn draw_context_menu(f: &mut Frame, area: Rect, popup: &mut Popup, me
     f.render_widget(Paragraph::new(rows), inner);
 }
 
-/// The two lines every filterable list opens with: what has been typed, and
-/// "(no match)" when it has ruled everything out.
-/// Everything inside a popup's frame except the footer row.
+/// ダイアログの枠の中から、下端の説明の行を除いた範囲を返す。
 pub(super) fn body_rows(inner: Rect) -> Rect {
     Rect::new(inner.x, inner.y, inner.width, inner.height.saturating_sub(1))
 }
 
-/// The last row inside a popup's frame — where its key hints go. Written out
-/// twenty-two times, and off by one in the twenty-third is a footer drawn over
-/// the last line of the body.
+/// ダイアログの枠の中の、キーの説明を出す最後の行を返す。
+/// 計算を1か所に置き、位置のずれで本文の最後の行に重なるのを防ぐ。
 pub(super) fn footer_row(inner: Rect) -> Rect {
     Rect::new(inner.x, inner.y + inner.height.saturating_sub(1), inner.width, 1)
 }
 
+/// 絞り込みのできる一覧の先頭の行を返す。入力した文字と、一致が無い場合の「(no match)」である。
 pub(super) fn filter_head(filter: &str, empty: bool) -> Vec<Line<'static>> {
     let mut lines = vec![Line::from(Span::styled(format!("/{filter}_"), accent_on_popup()))];
     if empty {
@@ -176,8 +155,7 @@ pub(super) fn filter_head(filter: &str, empty: bool) -> Vec<Line<'static>> {
     lines
 }
 
-/// One row of such a list: the accent when the cursor is on it, plain text
-/// otherwise.
+/// 一覧の1行の色を返す。カーソルのある行は強調色、ほかは通常の文字色である。
 pub(super) fn row_style(selected: bool) -> Style {
     if selected {
         accent_on_popup()
@@ -225,7 +203,7 @@ pub(super) fn draw_ssh_hosts(
                 Style::default().fg(muted_on(theme().popup_bg)),
             ),
         ]));
-        // Row 0 is the filter line, so host `i` sits one below it.
+        // 先頭の行は絞り込みの入力のため、`i` 番目のホストは1行下にある。
         push_row_zone(zones, inner, inner.y + 1 + i as u16, i);
     }
     let body_area = body_rows(inner);
@@ -266,7 +244,7 @@ pub(super) fn draw_snippets(
     for (i, s) in matches.iter().enumerate() {
         let sel = i == *cursor;
         let style = row_style(sel);
-        // A tag shows what will happen: run, type-only, or confirm-first.
+        // 記号で動作を示す。`?` は確認してから送信、`↵` は実行、`…` は入力だけである。
         let tag = if s.confirm { "?" } else if s.enter { "↵" } else { "…" };
         lines.push(Line::from(vec![
             Span::styled(format!("{}{} ", if sel { "▸ " } else { "  " }, tag), style),
@@ -336,21 +314,14 @@ pub(super) fn draw_remote_browser(
         );
         return;
     }
-    // The window follows the cursor, and the arithmetic has to say so: this
-    // took the *smaller* of where it was and where the cursor needs it, which
-    // for a cursor walking downwards is always where it already was. So the
-    // listing never scrolled: everything past the first screenful of a server
-    // directory could be walked onto and not seen. The panes have had the right
-    // version of this all along — one line, and now one owner.
+    // カーソルが画面の外へ出ないように、送る位置を `clamp_list_scroll` で決める。ペインの一覧と同じ計算である。
+    // 計算を誤ると、2画面目からの項目が見えないまま選ばれる。
     *scroll = clamp_list_scroll(*scroll, *cursor, view_h, entries.len());
     let mut lines: Vec<Line> = Vec::new();
     if entries.is_empty() {
         lines.push(Line::from(Span::styled("  (empty)", Style::default().fg(muted_on(theme().popup_bg)))));
     }
-    // How much listing there is, and where in it this screen sits. A server
-    // directory is the one listing whose length is a surprise — you cannot see
-    // the folder to guess — so it says so rather than leaving the reader to
-    // find out by walking off the end.
+    // 項目が画面に収まらない場合は、スクロールバーで全体の量と今の位置を示す。
     if entries.len() > view_h {
         draw_popup_scrollbar(f, inner, entries.len().saturating_sub(view_h), *scroll);
     }
@@ -364,8 +335,7 @@ pub(super) fn draw_remote_browser(
             ("  ", th.file.plain)
         };
         let size = if e.is_dir { String::new() } else { cian_core::disk::human_size(e.size) };
-        // Base fg per row; the selected row also gets a full-width background
-        // below so it reads as the focused row, like the file panes.
+        // 行の文字色を決める。選択行の背景は後で全幅に塗り、ペインの選択行と同じ見え方にする。
         let base = if sel {
             Style::default().fg(th.accent).add_modifier(Modifier::BOLD)
         } else if checked {
@@ -384,8 +354,7 @@ pub(super) fn draw_remote_browser(
         lines.push(line);
         push_row_zone(zones, inner, inner.y + (i - *scroll) as u16, i);
     }
-    // Paint the selected row's background across the full inner width first,
-    // then the text on top (the spans carry no bg, so it shows through).
+    // 選択行の背景を先に全幅で塗り、文字を上に描く。文字には背景色が無いため、塗った色が見える。
     if !entries.is_empty() && *cursor >= *scroll {
         let sel_y = inner.y + (*cursor - *scroll) as u16;
         if sel_y < inner.y + inner.height {
@@ -410,7 +379,7 @@ pub(super) fn draw_local_dest(
     let w = 56u16.min(area.width);
     let h = (opts_len as u16 + 4).min(area.height);
     let inner = popup_frame(f, area, w, h, format!(" download {} file(s) to… ", files.len()), "");
-    // Labels only; the actual dirs are resolved when a row is chosen.
+    // 名前だけを並べる。保存先のディレクトリは、行を選んだときに決める。
     let labels = [
         tr(lang, "Left pane", "左ペイン"),
         tr(lang, "Right pane", "右ペイン"),
@@ -459,7 +428,7 @@ pub(super) fn draw_ssh_users(
             } else {
                 Style::default().fg(readable_on(theme().popup_bg))
             };
-            // A key marks logins that will authenticate without typing.
+            // パスワードなどを設定済みで、入力せずにログインできる利用者に印を付ける。
             let mark = if u.has_secret() { "  ◆" } else { "" };
             Line::from(Span::styled(
                 format!("{}{}@{}{}", if sel { "▸ " } else { "  " }, u.name, hst.host, mark),
@@ -590,9 +559,8 @@ fn shortcut_crumb(entries: &[Shortcut], path: &[usize]) -> String {
     crumb
 }
 
-/// The grep-replace preview: every line that would change, before / after,
-/// with a checkbox. Unchecked rows are dimmed rather than hidden — the point
-/// of the list is to see what you decided *not* to do as well as what you did.
+/// grep の置換の確認を描く。変わる行の前と後を、チェックボックスを付けて並べる。
+/// チェックを外した行も、置換しないと決めた行が分かるように、消さずに薄く表示する。
 pub(super) fn draw_grep_replace(
     f: &mut Frame,
     area: Rect,
@@ -622,10 +590,8 @@ pub(super) fn draw_grep_replace(
     );
     let inner = popup_frame(f, area, w, h, truncate_middle(&title, w.saturating_sub(4) as usize), "");
 
-    // Bottom-up: the hint bar, the "before" text of the line under the cursor,
-    // and — when there is one — a note about files that could not be read,
-    // because a silently ignored file is the thing most likely to be mistaken
-    // for "already correct".
+    // 下から順に、キーの説明、カーソルの行の変更前の文字、読めなかったファイルの注記を置く。
+    // 注記が無いと、読めなかったファイルが変更の要らないファイルに見えるためである。
     let note = (!plan.skipped.is_empty()) as u16;
     let body_h = inner.height.saturating_sub(2 + note) as usize;
     if plan.cursor < plan.scroll {
@@ -642,9 +608,7 @@ pub(super) fn draw_grep_replace(
     for (row, (i, c)) in plan.changes.iter().enumerate().skip(plan.scroll).take(body_h).enumerate() {
         let sel = i == plan.cursor;
         let (line_area, base) = list_row(f, zones, inner, row, i, sel);
-        // The file name is printed once per run of lines from that file: with
-        // twenty hits in one file, repeating the path twenty times crowds out
-        // the text that is actually being decided on.
+        // ファイル名は、同じファイルの行が続く間は最初の1回だけ出す。繰り返すと、変わる文字を出す幅が減るためである。
         let same_file = last_file == Some(c.path.as_path());
         last_file = Some(c.path.as_path());
         let loc = if same_file {
@@ -707,7 +671,7 @@ pub(super) fn draw_find_results(
     );
 
     let body_h = inner.height.saturating_sub(1) as usize;
-    // Keep the cursor on screen as results stream in beneath it.
+    // 結果が増えていく間も、カーソルの行を画面の中に収める。
     keep_in_view(*cursor, scroll, body_h);
 
     if hits.is_empty() {
@@ -719,7 +683,7 @@ pub(super) fn draw_find_results(
     for (row, (i, hit)) in hits.iter().enumerate().skip(*scroll).take(body_h).enumerate() {
         let sel = i == *cursor;
         let (line_area, base) = list_row(f, zones, inner, row, i, sel);
-        // The directory part is context; the name is the answer.
+        // 見分ける手がかりは名前のため、ディレクトリの部分を薄く表示する。
         let rel = hit.rel.display().to_string();
         let (dir, name) = match rel.rfind(std::path::MAIN_SEPARATOR) {
             Some(i) => (rel[..=i].to_string(), rel[i + 1..].to_string()),
@@ -728,8 +692,7 @@ pub(super) fn draw_find_results(
         let avail = inner.width.saturating_sub(4) as usize;
         let mut spans = vec![Span::styled(if sel { " ▸ " } else { "   " }, base)];
         match &hit.line {
-            // A content match: the location is a prefix, the matched text
-            // is the answer, so give the text the room and the emphasis.
+            // 中身の一致では、場所を先頭に短く出し、一致した文字に幅と強調を割り当てる。
             Some((n, text)) => {
                 let loc = format!("{}:{}  ", rel, n);
                 let loc_w = width(&loc).min(avail / 2);
@@ -776,8 +739,7 @@ pub(super) fn draw_shortcuts(
 ) {
     let Popup::Shortcuts { entries, cursor, path } = popup else { return };
     let level = sc_level(entries, path);
-    // Wide, because these are paths and URLs; the generic 70-column popup
-    // wrapped them across lines, which made the list unreadable.
+    // パスと URL を並べるため、幅を最大 96 桁に広げる。狭いと行が折れて一覧として読みにくい。
     let w = 96u16.min(area.width.saturating_sub(2));
     let h = (level.len() as u16 + 5).max(8).min(area.height.saturating_sub(2));
     let title = format!("{}{} ", tr(lang, " shortcuts", " ショートカット"), shortcut_crumb(entries, path));
@@ -801,8 +763,7 @@ pub(super) fn draw_shortcuts(
             Rect::new(inner.x, inner.y, inner.width, body_h),
         );
     } else {
-        // Name column sized to the longest name, within reason, so the
-        // targets line up in a column of their own.
+        // 名前の列をいちばん長い名前に合わせ（8 から 24 桁）、行き先の列をそろえる。
         let name_w = level
             .iter()
             .map(|s| width(&s.name))
@@ -811,7 +772,7 @@ pub(super) fn draw_shortcuts(
             .clamp(8, 24);
         let target_w = (inner.width as usize).saturating_sub(name_w + 8);
 
-        // Keep the selected row visible once the list outgrows the popup.
+        // 項目が画面に収まらない場合も、選択行を表示する。
         let view = body_h as usize;
         let first = cursor.saturating_sub(view.saturating_sub(1));
         for (row, (i, sc)) in level.iter().enumerate().skip(first).take(view).enumerate() {
@@ -822,10 +783,9 @@ pub(super) fn draw_shortcuts(
             } else {
                 base.fg(readable_on(row_bg(sel))).add_modifier(Modifier::BOLD)
             };
-            // The target is reference material: same row, quieter, so the
-            // name is what the eye lands on.
+            // 行き先は参考の情報のため、名前より薄い色にする。
             let target_style = base.fg(muted_on(row_bg(sel)));
-            // A folder shows a ▸ and its child count instead of a target.
+            // フォルダには、行き先の代わりに `▸` と中の件数を出す。
             let (icon, tail) = if sc.is_group() {
                 ("▸".to_string(), format!("{} items", sc.children.as_ref().map(|c| c.len()).unwrap_or(0)))
             } else {
@@ -865,8 +825,7 @@ pub(super) fn draw_history(
     lang: Lang,
 ) {
     let Popup::History { entries, cursor } = popup else { return };
-    // Its own renderer rather than the plain-text popup, so the selected
-    // row gets the same highlight bar the shortcuts list has.
+    // 選択行の背景に色を付けるため、文字だけのダイアログではなく専用の描き方をする。
     let w = 96u16.min(area.width.saturating_sub(2));
     let h = (entries.len() as u16 + 5).max(6).min(area.height.saturating_sub(2));
     let inner = popup_frame(f, area, w, h, format!(" {} ({}) ", tr(lang, "history", "履歴"), entries.len()), "");
@@ -969,11 +928,8 @@ pub(super) fn draw_dest_picker(
     );
 }
 
-/// The outline column down the left of the viewer.
-///
-/// The highlighted entry is the one the cursor is *inside*, not the one it is
-/// on: scrolling through a function body should keep saying which function
-/// that is, which is the whole reason to give up the screen width.
+/// ビューアの左に、見出しと関数の一覧の列を描く。
+/// 関数の途中でも名前が分かるように、カーソルを含む項目を強調する。
 pub(super) fn draw_outline_column(
     f: &mut Frame,
     area: Rect,
@@ -984,20 +940,16 @@ pub(super) fn draw_outline_column(
     if area.width == 0 || area.height == 0 {
         return;
     }
-    // Paint the column's own background first. A `Paragraph` writes only the
-    // characters it has, so a row that is now short — or empty — would keep
-    // whatever the last frame left in the cells beyond it.
+    // 列の背景を先に塗る。`Paragraph` は文字のあるセルだけを書くため、短くなった行に前の画面の文字が残る。
     f.render_widget(Block::default().style(Style::default().bg(surface())), area);
     let here = items.iter().rposition(|i| i.line <= line);
-    // Scroll the list so the current entry stays visible in a long file.
+    // 長いファイルでも、強調した項目が見える位置まで一覧を送る。
     let h = area.height as usize;
     let top = outline_top(items, line, h);
     for (row, (i, item)) in items.iter().enumerate().skip(top).take(h).enumerate() {
         let y = area.y + row as u16;
         let cur = here == Some(i);
-        // Four colours that say what a thing is, each pulled onto the page
-        // it is written on — they were picked against a dark ground, where a
-        // pale blue heading reads and on cream is barely there.
+        // 種類ごとの4色を、背景に対して読める濃さに直して使う。元の色は暗い背景向けで、明るいテーマでは薄い。
         let colour = text_tone(
             match item.kind {
                 Kind::Heading => Color::Rgb(150, 190, 250),

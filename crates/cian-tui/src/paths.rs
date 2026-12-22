@@ -52,7 +52,7 @@ pub(super) fn expand_path(input: &str) -> PathBuf {
             }
         }
     }
-    // Quotes survive copy-paste from shells and Explorer; strip a matched pair.
+    // シェルやエクスプローラーからコピーしたパスには引用符が付くため、両端の1組を外す。
     let t = out.trim();
     let unquoted = |q: char| t.strip_prefix(q).and_then(|x| x.strip_suffix(q));
     let t = unquoted('"').or_else(|| unquoted('\'')).unwrap_or(t);

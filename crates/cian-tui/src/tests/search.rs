@@ -2,8 +2,8 @@
 
 use super::*;
 
-    /// Backspace in a search listing means the same as Esc. A set of results
-    /// has no parent directory to climb to, so climbing to one is a surprise.
+    /// 検索結果の一覧で Backspace を押すと、元のフォルダに戻ることを確かめる。
+    /// 検索結果には親フォルダが無く、上へ移ると利用者は無関係な場所に出てしまうためである。
     #[test]
     fn backspace_leaves_a_search_listing_rather_than_wandering_off() {
         let d = tempfile::tempdir().unwrap();
@@ -15,7 +15,7 @@ use super::*;
 
         app.start_find("hit", cian_core::search::Mode::Name);
         drain_find(&mut app);
-        app.handle_key(key('p')).unwrap(); // panelize
+        app.handle_key(key('p')).unwrap(); // 結果をペインに一覧として表示する
         assert!(app.active_pane().unwrap().is_flat(), "the pane is a result listing");
 
         app.handle_key(code(KeyCode::Backspace)).unwrap();
@@ -27,9 +27,8 @@ use super::*;
         );
     }
 
-    /// A walk stopped by the cap used to say nothing, so a file that was
-    /// really there simply was not in the list — the finder looked wrong
-    /// rather than full.
+    /// ファイルを探す処理が件数の上限で止まった場合に、上限で止まったことを表示するのを確かめる。
+    /// 表示が無いと、実在するファイルが一覧に無い理由が利用者に分からない。
     #[test]
     fn a_finder_that_gave_up_early_says_so() {
         let (d, mut app) = app_with(&["a.txt"]);
@@ -47,7 +46,7 @@ use super::*;
     #[test]
     fn slash_filters_the_listing_incrementally() {
         let (_d, mut app) = app_with(&["alpha.rs", "beta.rs", "gamma.txt"]);
-        // Counts include the synthetic `..` row, so a 3-file dir lists 4.
+        // 件数は `..` の行を含むため、3つのファイルがあるフォルダでは4件になる。
         assert_eq!(app.active_pane().unwrap().entries.len(), 4);
 
         app.handle_key(key('/')).unwrap();
@@ -57,11 +56,11 @@ use super::*;
         app.handle_key(key('s')).unwrap();
         assert_eq!(app.active_pane().unwrap().entries.len(), 3);
 
-        // Backspace widens the match: "r" still excludes gamma.txt.
+        // Backspace で条件が緩む。「r」だけでも gamma.txt は含まれない。
         app.handle_key(code(KeyCode::Backspace)).unwrap();
         assert_eq!(app.active_pane().unwrap().entries.len(), 3);
 
-        // Emptying the buffer restores the full listing.
+        // 入力欄が空になると、全部の行に戻る。
         app.handle_key(code(KeyCode::Backspace)).unwrap();
         assert_eq!(app.filter_buffer, "");
         assert_eq!(app.active_pane().unwrap().entries.len(), 4);
@@ -75,10 +74,10 @@ use super::*;
         app.handle_key(key('m')).unwrap();
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert_eq!(app.mode, Mode::Normal);
-        // `..` plus the one match survives the filter.
+        // 絞り込みの後に、`..` と一致した1件が残る。
         assert_eq!(app.active_pane().unwrap().entries.len(), 2, "filter should survive Enter");
 
-        // Esc in normal mode drops the narrowing.
+        // 通常モードの Esc で絞り込みを解除する。
         app.handle_key(code(KeyCode::Esc)).unwrap();
         assert_eq!(app.active_pane().unwrap().entries.len(), 3);
     }
@@ -104,9 +103,9 @@ use super::*;
 
         let target = dir.path().join("sub");
         app.finish_jump_path(&target.display().to_string()).unwrap();
-        // jump_to canonicalises, so compare on the final component.
+        // jump_to はパスを正規の形に直すため、最後の名前だけを比べる。
         assert_eq!(app.active_pane().unwrap().cwd.file_name().unwrap(), "sub");
-        // entries[0] is the `..` row; the first real entry follows it.
+        // entries[0] は `..` の行で、実際のファイルは次の行から始まる。
         assert_eq!(app.active_pane().unwrap().entries[1].name, "inner.txt");
     }
 
@@ -119,8 +118,8 @@ use super::*;
         assert!(app.message.as_deref().unwrap_or("").contains("no such path"));
     }
 
-    /// Paths get typed after copying them out of a shell or an address bar,
-    /// which is where these forms come from.
+    /// 環境変数・`~`・引用符を含むパスを展開することを確かめる。
+    /// シェルやアドレスバーからコピーしたパスを、利用者がそのまま貼り付けられるようにするためである。
     #[test]
     fn typed_paths_expand_env_vars_tildes_and_quotes() {
         let dir = tempfile::tempdir().unwrap();
@@ -135,11 +134,11 @@ use super::*;
         ] {
             assert_eq!(expand_path(form), sub, "failed to expand {:?}", form);
         }
-        // Surrounding quotes, as pasted from a shell.
+        // シェルからコピーした場合のように、前後に引用符が付いた形である。
         let quoted = format!("\"{}\"", sub.display());
         assert_eq!(expand_path(&quoted), sub);
 
-        // An unset variable is left alone rather than silently becoming empty.
+        // 設定されていない変数は、空にせず元の字のまま残す。空にすると、別の場所を指すパスになるためである。
         assert_eq!(expand_path("$CIAN_NOT_SET_ANYWHERE"), PathBuf::from("$CIAN_NOT_SET_ANYWHERE"));
         std::env::remove_var("CIAN_TEST_BASE");
     }
@@ -148,8 +147,8 @@ use super::*;
     fn ctrl_digit_no_longer_jumps_file_tabs() {
         let (_d, mut app) = app_with(&["a.txt"]);
         app.focus(FocusedPane::Left);
-        app.left.add_clone().unwrap(); // now 2 tabs, active 1
-        // Ctrl+1 used to select tab 0; it must not any more.
+        app.left.add_clone().unwrap(); // タブが2つになり、今のタブは 1 である
+        // Ctrl+1 は、ファイルのタブを切り替えない。
         app.handle_key(KeyEvent::new(KeyCode::Char('1'), KeyModifiers::CONTROL)).unwrap();
         assert_eq!(app.left.active, 1, "Ctrl+1 is no longer a tab jump");
     }
@@ -157,9 +156,9 @@ use super::*;
     #[test]
     fn search_arrows_step_through_the_matches() {
         let (_d, mut app) = app_with(&["a1.txt", "a2.txt", "zzz.txt"]);
-        // Sorted: a1, a2, zzz.
-        app.handle_key(code(KeyCode::Char('f'))).unwrap(); // search
-        app.handle_key(code(KeyCode::Char('a'))).unwrap(); // matches a1, a2
+        // 並びは a1・a2・zzz の順である。
+        app.handle_key(code(KeyCode::Char('f'))).unwrap(); // 検索を始める
+        app.handle_key(code(KeyCode::Char('a'))).unwrap(); // a1 と a2 に一致する
         app.handle_key(code(KeyCode::Down)).unwrap();
         let first = app.active_pane().unwrap().cursor;
         assert!(app.active_pane().unwrap().entries[first].name.contains('a'));
@@ -169,17 +168,16 @@ use super::*;
         assert!(app.active_pane().unwrap().entries[second].name.contains('a'));
     }
 
-/// With the listing narrowed, Backspace un-narrows it rather than walking off.
+/// 一覧を絞り込んでいる間の Backspace は、上のフォルダへ移らずに絞り込みを解除する。
 mod backspace_undoes_the_filter_first {
     use super::*;
 
-    /// A directory with a `sub/` to climb down from, and files to filter.
+    /// 下りられる `sub/` と、絞り込みに使うファイルを持つフォルダを作る。
     fn filtered() -> (tempfile::TempDir, App) {
         let (d, mut app) = app_with(&["sample-a.txt", "sample-b.txt", "other.txt"]);
         std::fs::create_dir(d.path().join("sub")).unwrap();
         app.reload_both();
-        // `/sample` then Enter: the pane keeps the narrowing and the keys go
-        // back to normal, which is the state this is about.
+        // `/sample` の後に Enter を押し、絞り込みを残したまま通常モードに戻した状態にする。
         app.handle_key(key('/')).unwrap();
         for c in "sample".chars() {
             app.handle_key(key(c)).unwrap();
@@ -231,9 +229,8 @@ mod backspace_undoes_the_filter_first {
         drop(d);
     }
 
-    /// The `parent` action means "up" and nothing else, and still does — it is
-    /// what the ↑ button presses and what `cian.set_keymap("-", "parent")`
-    /// binds. Only the key shaped like "back" learned to peel.
+    /// `parent` の操作は、絞り込みの有無に関わらず上のフォルダへ移ることを確かめる。
+    /// 「↑」のボタンと `cian.set_keymap("-", "parent")` も使う操作で、絞り込みを解除するのは Backspace だけである。
     #[test]
     fn the_parent_action_still_goes_straight_up() {
         let (d, mut app) = filtered();
@@ -243,8 +240,7 @@ mod backspace_undoes_the_filter_first {
         drop(d);
     }
 
-    /// The typed filter is forgotten too, so `/` starts a fresh word rather
-    /// than resuming the one that was just abandoned.
+    /// 絞り込みの入力欄も空になることを確かめる。残ると、次の `/` が前の語の続きから始まる。
     #[test]
     fn the_typed_word_is_forgotten_with_it() {
         let (_d, mut app) = filtered();

@@ -1,26 +1,11 @@
-//! Pure, self-contained helpers shared across the TUI: display wrapping and
-//! padding, and the F3 viewer's cursor/selection geometry. Nothing here touches
-//! `App` state, so it lives apart from the main file for readability.
+//! 端末版の全体で使う補助の関数を置く。文字列の折り返しと桁揃え、F3 ビューアのカーソルと選択範囲の計算である。
+//! どの関数も `App` の状態に触れない。
 
 use unicode_width::UnicodeWidthStr;
 use ratatui::layout::{Position, Rect};
 
-/// An error, as a person needs to read it: **the reason on its own line**.
-///
-/// `anyhow::Error`'s `Display` prints only the outermost context. So
-/// `rename_in_place`, which wraps the OS error in `rename {src} -> {dest}`,
-/// reached the 「メッセージ」 dialog as `rename /長い/パス/a.txt -> /長い/パス/a.txtx`
-/// and nothing else. **Two paths and no verb of failure** — it reads like a
-/// report that the rename happened. The reason (`Permission denied`) was in
-/// the chain the whole time and never left it. Found, driving
-/// the terminal build at a directory with the write bit off; the person on the
-/// other side of that dialog is being told a file operation failed and not
-/// told why, which on a managed Windows machine is the difference between
-/// "cian is broken" and "this needs administrator rights".
-///
-/// The links come back as separate lines rather than `{e:#}`'s single
-/// `outer: inner: innermost`, because the dialog wraps at its own width and a
-/// path in the first link would push the reason off the visible rows.
+/// エラーの文と原因を、1行ずつに分けて返す。`Display` は最も外側の文だけを出し、権限不足などの原因が落ちる。
+/// `{e:#}` で1行にまとめると、長いパスが原因の文をダイアログの表示範囲の外へ押し出す。
 pub(crate) fn why(e: &anyhow::Error) -> Vec<String> {
     let mut out: Vec<String> = e.chain().map(|c| c.to_string()).collect();
     out.dedup();
@@ -30,18 +15,13 @@ pub(crate) fn why(e: &anyhow::Error) -> Vec<String> {
     out
 }
 
-/// Is the pointer inside this rectangle? Ratatui's own containment test, named
-/// for how the mouse code reads. It was written out by hand in twenty places,
-/// each spelling the same four comparisons; several also guarded on a non-zero
-/// width first, which this needs no help with — a rectangle of no size holds
-/// no point, so a widget that has not been laid out yet answers false.
+/// ポインタが矩形の中にあるかを返す。大きさが 0 の矩形は点を含まないため、配置前の部品には当たらない。
 pub(crate) fn hit_rect(r: Rect, col: u16, row: u16) -> bool {
     r.contains(Position::new(col, row))
 }
 
-/// Break `s` into chunks no wider than `width` display columns, on the char
-/// boundary (no hyphenation). A blank string yields one empty chunk so the line
-/// still takes a row.
+/// `s` を表示幅 `width` 桁以内に、文字の境目で分ける。ハイフンは入れない。
+/// 空の文字列も1行分の場所を取るように、空の要素を1つ返す。
 pub(crate) fn wrap_str(s: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
     if s.is_empty() {
@@ -65,17 +45,10 @@ pub(crate) fn wrap_str(s: &str, width: usize) -> Vec<String> {
     out
 }
 
-/// The ASCII key a Japanese IME sends in place of `c`, if any.
-///
-/// With the IME on, a letter never reaches cian at all — it is held in the
-/// terminal's own composition until it is committed, which is why single-key
-/// commands go dead. Punctuation is different: it commits as it is typed, and
-/// arrives as its full-width or kana form. `：` *is* the colon key being
-/// pressed, so where a keystroke is a command rather than text, it is read as
-/// one. Text fields never go through this — a file may legitimately be named
-/// with a full-width colon, and on Windows it must be.
+/// 日本語入力がオンのときに `c` の代わりに届く記号を、ASCII のキーに直す。`：` はコロンのキーとして扱う。
+/// コマンドのキーにだけ使う。ファイル名には全角のコロンを使えるため、入力欄の文字は変換しない。
 pub(crate) fn fold_ime_key(c: char) -> Option<char> {
-    // The full-width block sits exactly 0xFEE0 above its ASCII twin.
+    // 全角の記号は、同じ形の ASCII より 0xFEE0 だけ大きい位置に並ぶ。
     if ('！'..='～').contains(&c) {
         return char::from_u32(c as u32 - 0xFEE0);
     }
@@ -83,9 +56,7 @@ pub(crate) fn fold_ime_key(c: char) -> Option<char> {
         '　' => ' ',
         '。' => '.',
         '、' => ',',
-        // The kana layout's own punctuation: these keys carry no other
-        // meaning in a command context, so reading them as the key that was
-        // pressed costs nothing.
+        // かな配列の記号である。コマンドの入力では別の意味を持たないため、押したキーとして読んでよい。
         '・' => '/',
         '「' => '[',
         '」' => ']',
@@ -94,22 +65,20 @@ pub(crate) fn fold_ime_key(c: char) -> Option<char> {
     })
 }
 
-/// Fold a whole word to ASCII the same way. For the `:` command line's verb,
-/// which is ASCII by definition — its arguments are left exactly as typed.
+/// 1語を同じ規則で ASCII に直す。`:` のコマンド名にだけ使い、引数は入力された字のまま残す。
 pub(crate) fn fold_ime_word(s: &str) -> String {
     s.chars().map(|c| fold_ime_key(c).unwrap_or(c)).collect()
 }
 
-/// The word under `col` in `line`, as `*` and `#` take it: a run of letters,
-/// digits and underscores. `None` when the cursor is not on one — searching
-/// for the space you are standing in has no meaning.
+/// `line` の `col` にある単語を返す。`*` と `#` の検索に使い、文字・数字・下線の連なりを単語とする。
+/// カーソルより後ろに単語が無い場合は `None` を返す。
 pub(crate) fn word_under_cursor(line: &str, col: usize) -> Option<String> {
     let chars: Vec<char> = line.chars().collect();
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
     if chars.is_empty() {
         return None;
     }
-    // On a non-word character, vi looks forward to the next word on the line.
+    // 単語でない文字の上では、vi と同じく行の中の次の単語を探す。
     let mut i = col.min(chars.len() - 1);
     while i < chars.len() && !is_word(chars[i]) {
         i += 1;
@@ -128,19 +97,13 @@ pub(crate) fn word_under_cursor(line: &str, col: usize) -> Option<String> {
     Some(chars[s..=e].iter().collect())
 }
 
-/// The length in characters of viewer line `l` (0 if out of range).
+/// ビューアの `l` 行目の文字数を返す。範囲の外は 0 を返す。
 pub(crate) fn vlen(view: &cian_core::viewer::View, l: usize) -> usize {
     view.lines.get(l).map(|s| s.chars().count()).unwrap_or(0)
 }
 
-/// `w` / `b` over a plain buffer, for [`crate::vim`], which works on the
-/// lines rather than on a `View`.
-/// What counts as "the same kind of character" for a word motion.
-///
-/// vi has two: a *word* stops at punctuation (`foo.bar` is three of them) and
-/// a *WORD* runs to the next space (`foo.bar` is one). Every motion below
-/// takes the flag rather than duplicating itself, which is also how `w` and
-/// `W` stay in step when one of them is fixed.
+/// 単語の移動で、2つの文字を同じ種類とみなすかを返す。word は記号で切れ、WORD（`big`）は空白まで続く。
+/// `w` と `W` の動きがずれないように、下の移動の関数はどれも `big` を受け取って1つで両方を扱う。
 pub(crate) fn same_class(a: char, b: char, big: bool) -> bool {
     if big {
         a.is_whitespace() == b.is_whitespace()
@@ -163,8 +126,7 @@ pub(crate) fn viewer_word_forward_big(
 ) -> (usize, usize) {
     let chars: Vec<char> = lines.get(line).map(|s| s.chars().collect()).unwrap_or_default();
     let mut i = col;
-    // Off the run the cursor is standing in — one run of word characters, or
-    // one run of punctuation, unless this is a WORD.
+    // カーソルのある連なりを抜ける。word では単語の字か記号の連なり、WORD では空白までの連なりである。
     if let Some(&here) = chars.get(i) {
         while i < chars.len() && !chars[i].is_whitespace() && same_class(chars[i], here, big) {
             i += 1;
@@ -188,7 +150,7 @@ pub(crate) fn viewer_word_forward_big(
     (line, chars.len())
 }
 
-/// `b` / `B`: the start of this word, or of the one before it.
+/// `b` / `B`：カーソルのある単語の先頭へ移る。先頭にいる場合は1つ前の単語の先頭へ移る。
 pub(crate) fn viewer_word_back_big(
     lines: &[String],
     line: usize,
@@ -226,7 +188,7 @@ pub(crate) fn viewer_word_back_big(
     (line, i)
 }
 
-/// `e` / `E`: the end of this word, or of the next one when already on it.
+/// `e` / `E`：カーソルのある単語の末尾へ移る。末尾にいる場合は次の単語の末尾へ移る。
 pub(crate) fn viewer_word_end_big(
     lines: &[String],
     line: usize,
@@ -246,9 +208,8 @@ pub(crate) fn viewer_word_end_big(
     (line, i.min(chars.len().saturating_sub(1)))
 }
 
-/// `%`: from the bracket at or after the cursor on its line, the matching
-/// bracket, scanning across lines and honouring nesting. `None` if there is no
-/// bracket to jump from or its pair is unbalanced.
+/// `%`：カーソルの位置か後ろにある括弧から、対になる括弧の位置を返す。行をまたぎ、入れ子も数える。
+/// 行に括弧が無い場合と、対が見つからない場合は `None` を返す。
 pub(crate) fn viewer_match_bracket(
     view: &cian_core::viewer::View,
     line: usize,
@@ -259,8 +220,7 @@ pub(crate) fn viewer_match_bracket(
     let closer = |c: char| PAIRS.iter().find(|(_, cl)| *cl == c).map(|(o, _)| *o);
 
     let chars: Vec<char> = view.lines.get(line)?.chars().collect();
-    // Find the bracket to jump from: the one under the cursor, else the next on
-    // the line.
+    // 移動の起点にする括弧を探す。カーソルの位置に無ければ、行の中の次の括弧を使う。
     let mut start = col;
     while start < chars.len() && opener(chars[start]).is_none() && closer(chars[start]).is_none() {
         start += 1;
@@ -268,7 +228,7 @@ pub(crate) fn viewer_match_bracket(
     let br = *chars.get(start)?;
 
     if let Some(want_close) = opener(br) {
-        // Scan forward for the matching closer.
+        // 対になる閉じ括弧を、後ろへ向かって探す。
         let mut depth = 0i32;
         let mut l = line;
         let mut c = start;
@@ -292,7 +252,7 @@ pub(crate) fn viewer_match_bracket(
             }
         }
     } else if let Some(want_open) = closer(br) {
-        // Scan backward for the matching opener.
+        // 対になる開き括弧を、前へ向かって探す。
         let mut depth = 0i32;
         let mut l = line as isize;
         let mut c = start as isize;
@@ -321,7 +281,7 @@ pub(crate) fn viewer_match_bracket(
     }
 }
 
-/// `{` / `}`: the previous/next blank line (paragraph boundary).
+/// `{` / `}`：前または次の空行（段落の境目）の行番号を返す。
 pub(crate) fn viewer_paragraph(view: &cian_core::viewer::View, line: usize, forward: bool) -> usize {
     let blank = |l: usize| view.lines.get(l).map(|s| s.trim().is_empty()).unwrap_or(true);
     let last = view.lines.len().saturating_sub(1);
@@ -343,8 +303,8 @@ pub(crate) fn viewer_paragraph(view: &cian_core::viewer::View, line: usize, forw
     }
 }
 
-/// The next/previous match of `query` (case-insensitive substring) from `from`,
-/// wrapping around the file. Returns the match's start `(line, col)`.
+/// `from` から見て次または前の `query` の一致を探し、一致の先頭の `(行, 桁)` を返す。
+/// ファイルの端まで来たら反対の端から続ける。
 pub(crate) fn viewer_find(
     view: &cian_core::viewer::View,
     from: (usize, usize),
@@ -354,14 +314,13 @@ pub(crate) fn viewer_find(
     if query.is_empty() || view.lines.is_empty() {
         return None;
     }
-    // Same pattern language as `:find`/`:grep`: `/re/` is a regex, anything
-    // else a case-insensitive substring. A pattern that no longer parses
-    // (should not happen — the prompt rejects it) simply matches nothing.
+    // 書き方は `:find` / `:grep` と同じである。`/re/` は正規表現、ほかは大文字と小文字を区別しない部分一致になる。
+    // 読めない式は入力の時点で断るため、読めなかった場合は一致なしとして扱う。
     let matcher = cian_core::search::Matcher::parse(query).ok()?;
     let n = view.lines.len();
 
     if forward {
-        // Current line after the cursor, then following lines, then wrap.
+        // カーソルの行の後ろ、続く行、先頭へ戻った行の順に探す。
         for step in 0..=n {
             let l = (from.0 + step) % n;
             let first = if step == 0 { from.1 + 1 } else { 0 };
@@ -374,7 +333,7 @@ pub(crate) fn viewer_find(
     } else {
         for step in 0..=n {
             let l = (from.0 + n - (step % n)) % n;
-            // On the cursor line, only matches strictly before the cursor.
+            // カーソルの行では、カーソルより前にある一致だけを使う。
             let limit = if step == 0 { from.1 } else { usize::MAX };
             if let Some((s, _)) = matcher
                 .find_ranges(&view.lines[l])
@@ -389,7 +348,7 @@ pub(crate) fn viewer_find(
     None
 }
 
-/// Order two `(line, col)` positions so the earlier one comes first.
+/// 2つの `(行, 桁)` を、前にある方が先になるように並べる。
 pub(crate) fn order_pos(a: (usize, usize), b: (usize, usize)) -> ((usize, usize), (usize, usize)) {
     if a <= b {
         (a, b)
@@ -398,18 +357,8 @@ pub(crate) fn order_pos(a: (usize, usize), b: (usize, usize)) -> ((usize, usize)
     }
 }
 
-/// Turn a notepad-style end position into a vi-style one: the character before
-/// it, across a line break if it sits at the start of a line.
-///
-/// The two grammars disagree about where a selection stops. A notepad caret
-/// sits *between* two characters and the selection ends in front of the one it
-/// is on; vi's caret sits *on* a character and the selection includes it. So
-/// everything that reads a selection — the highlight, the copy, the delete —
-/// needs the far end stepped back one before it can use vi's reckoning.
-///
-/// `None` when there is nothing between `s` and `e`: an empty selection, which
-/// vi has no way to express and notepad makes every time the caret moves back
-/// onto its own anchor.
+/// メモ帳式の選択の終わりを1文字戻し、終わりの文字を含む vi 式の位置にする。行頭では前の行の末尾に戻す。
+/// 選択が空の場合は `None` を返す。vi 式は1文字以上を選ぶため、空の選択を表せない。
 pub(crate) fn back_one_char(
     lines: &[String],
     s: (usize, usize),
@@ -425,7 +374,7 @@ pub(crate) fn back_one_char(
     }
 }
 
-/// Char-wise text between two ordered positions, end-inclusive (vim `v` yank).
+/// 並べ替え済みの2つの位置の間の文字列を返す。vim の `v` のヤンクと同じく、終わりの文字を含む。
 pub(crate) fn viewer_charwise(lines: &[String], s: (usize, usize), e: (usize, usize)) -> String {
     let take = |l: usize, from: usize, to_incl: Option<usize>| -> String {
         let chars: Vec<char> = lines.get(l).map(|x| x.chars().collect()).unwrap_or_default();
@@ -447,11 +396,8 @@ pub(crate) fn viewer_charwise(lines: &[String], s: (usize, usize), e: (usize, us
     out.join("\n")
 }
 
-/// Shorten to `max` display cells, ending with `…` if anything was cut.
-///
-/// Cells, not characters, for the reason [`width`] gives: a 28-character
-/// Japanese name is 56 columns wide, so cutting by `chars().count()` leaves
-/// whatever follows it in the row misaligned and pushed off the right edge.
+/// 表示幅 `max` 桁に縮める。切った場合は末尾を `…` にする。
+/// 日本語は1文字が2桁のため、文字数で切ると後ろの列がずれて右端から出る。
 pub(crate) fn truncate(s: &str, max: usize) -> String {
     if width(s) <= max {
         return s.to_string();
@@ -459,7 +405,7 @@ pub(crate) fn truncate(s: &str, max: usize) -> String {
     if max == 0 {
         return String::new();
     }
-    // One cell goes to the ellipsis.
+    // 1桁は `…` のために空ける。
     let (mut out, mut used) = (String::new(), 0usize);
     for c in s.chars() {
         let cw = width(c.to_string().as_str());
@@ -473,27 +419,14 @@ pub(crate) fn truncate(s: &str, max: usize) -> String {
     out
 }
 
-/// Truncate to `w` display cells and pad back out to exactly `w`.
-///
-/// The column idiom. `format!("{:<w$}", …)` pads by character count, so pairing
-/// it with a width-aware truncate still misaligns wide text — the two halves
-/// must agree on the unit, and this keeps them together.
+/// 表示幅 `w` 桁に切り、足りない分を空白で埋めて `w` 桁に揃える。
+/// 切る処理と埋める処理の片方だけが文字数で数えると列がずれるため、両方を1つの関数で行う。
 pub(crate) fn fit(s: &str, w: usize) -> String {
     pad_to(&truncate(s, w), w)
 }
 
-/// Display width of a string in terminal cells.
-///
-/// Not `chars().count()`: CJK characters occupy two cells, so a Japanese
-/// shortcut name padded by character count pushes everything after it out of
-/// alignment and off the right edge.
-/// Make a line of a file safe to draw somewhere that is not the viewer.
-///
-/// A tab written into a cell is sent to the terminal as a tab: the cursor
-/// jumps and the cells it skipped keep whatever was in them, which is how the
-/// tail of a Makefile stayed on screen underneath the next file previewed.
-/// Only the viewer expands tabs properly, against its own column arithmetic;
-/// everywhere else — previews, result lists, diff rows — wants this.
+/// ファイルの1行を、ビューア以外の場所（プレビュー・検索結果・差分の行）に描ける形へ直す。
+/// タブを端末へそのまま送るとカーソルが飛び、飛ばした桁に前の表示の文字が残る。
 pub(crate) fn plain(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -503,8 +436,7 @@ pub(crate) fn plain(s: &str) -> String {
                 let stop = cian_core::viewer::tab_width();
                 out.push_str(&" ".repeat(stop - (at % stop)));
             }
-            // Any other control character would move the cursor or change the
-            // colours; a visible stand-in says something is there.
+            // ほかの制御文字はカーソルや色を動かすため、文字があることを示す `·` に置き換える。
             c if c.is_control() => out.push('·'),
             c => out.push(c),
         }
@@ -516,13 +448,8 @@ pub(crate) fn width(s: &str) -> usize {
     UnicodeWidthStr::width(s)
 }
 
-/// Wrap by display width, breaking at a space when there is one to hand.
-///
-/// Japanese has no spaces between words and breaks anywhere, which is what
-/// [`wrap_str`] does and what Japanese wants. English in the same paragraph
-/// would come out cut through the middle of a word, so a break is pulled back
-/// to the last space when that space is in the second half of the row —
-/// far enough along that the row is still mostly full.
+/// 表示幅で折り返す。行の後ろ半分に空白があれば最後の空白で切り、英単語の途中で切らない。
+/// 空白が無い日本語は、[`wrap_str`] と同じくどの文字の間でも切る。
 pub(crate) fn wrap_words(s: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
     if s.is_empty() {
@@ -531,16 +458,14 @@ pub(crate) fn wrap_words(s: &str, width: usize) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut row = String::new();
     let mut w = 0usize;
-    // Where the last space sits in `row`, and how wide the row was before it.
+    // `row` の中の最後の空白の位置と、空白の手前までの表示幅を持つ。
     let mut space: Option<(usize, usize)> = None;
     for ch in s.chars() {
         let cw = UnicodeWidthStr::width(ch.to_string().as_str()).max(1);
         if w + cw > width && !row.is_empty() {
             match space {
                 Some((at, upto)) if upto * 2 >= width => {
-                    // The space stays on the row it ended. Invisible against
-                    // the edge, and it means the rows put back together are
-                    // the text that went in — which a manual entry needs.
+                    // 空白は切った行の末尾に残す。行をつなげたときに、マニュアルの項目が元の文に戻るためである。
                     let tail = row[at + 1..].to_string();
                     row.truncate(at + 1);
                     out.push(std::mem::take(&mut row));
@@ -566,12 +491,8 @@ pub(crate) fn wrap_words(s: &str, width: usize) -> Vec<String> {
     out
 }
 
-/// Wrap a two-column line — a key and what it does — so that nothing is lost
-/// to the edge, with the continuations lined up under the description instead
-/// of back at the margin. A wrapped entry has to still read as one entry.
-///
-/// The description starts after the run of spaces that separates the columns;
-/// a line with no such run (a heading, a paragraph) hangs at its own indent.
+/// キーと説明の2列の行を折り返し、続きの行を説明の列に揃える。1つの項目として読めるようにするためである。
+/// 2つ以上の空白の区切りが無い行（見出しや段落）は、続きの行を左端から始める。
 pub(crate) fn wrap_hanging(line: &str, width: usize) -> Vec<String> {
     if width == 0 || UnicodeWidthStr::width(line) <= width {
         return vec![line.to_string()];
@@ -587,12 +508,11 @@ pub(crate) fn wrap_hanging(line: &str, width: usize) -> Vec<String> {
     out
 }
 
-/// The byte index and display column where the second column starts: past the
-/// indent, past the first word, past the run of two or more spaces after it.
+/// 2列目が始まるバイト位置と表示桁を返す。字下げと最初の語の後にある、2つ以上の空白の次を2列目とする。
 pub(crate) fn column_gap(line: &str) -> Option<(usize, usize)> {
     let mut col = 0usize;
     let mut seen_text = false;
-    let mut run: Option<(usize, usize)> = None; // start byte, start column
+    let mut run: Option<(usize, usize)> = None; // 空白が始まったバイト位置と桁
     for (i, ch) in line.char_indices() {
         if ch == ' ' {
             if seen_text && run.is_none() {
@@ -600,7 +520,7 @@ pub(crate) fn column_gap(line: &str) -> Option<(usize, usize)> {
             }
         } else {
             if let Some((start, start_col)) = run {
-                // Two or more spaces after some text: the columns part here.
+                // 文字の後に空白が2つ以上続いたところを、列の境目とする。
                 if col - start_col >= 2 {
                     return Some((i, col));
                 }
@@ -614,20 +534,8 @@ pub(crate) fn column_gap(line: &str) -> Option<(usize, usize)> {
     None
 }
 
-/// Pad to `w` display cells, accounting for wide characters.
-///
-/// **`format!("{:<9}", s)` is not this.** That pads to nine *characters*, and
-/// the two numbers are the same only in English: `行` is one character and two
-/// cells, `ファイル` is four and eight. A column of Japanese labels padded that
-/// way puts the next field somewhere different on every row — which is the
-/// whole of what "the menu is ragged" means, and **it cannot be seen in an
-/// English screenshot**. That is how fourteen call sites went around this
-/// function without anyone noticing; `scripts/widths.py` now
-/// counts them.
-///
-/// Something already wider than `w` is returned unchanged rather than cut: a
-/// name shortened to keep a column answers a question nobody asked. Cut it
-/// first with [`truncate`] if the column has to hold.
+/// 表示幅 `w` 桁まで空白で埋める。`format!("{:<9}")` は文字数で埋めるため、日本語の列がずれる。
+/// `w` より長い文字列は切らずに返す。列の幅を守る場合は、先に [`truncate`] で切る。
 pub(crate) fn pad_to(s: &str, w: usize) -> String {
     let mut out = s.to_string();
     for _ in width(s)..w {
@@ -636,16 +544,13 @@ pub(crate) fn pad_to(s: &str, w: usize) -> String {
     out
 }
 
-/// Right-align within `w` display cells (pad on the left).
+/// 表示幅 `w` 桁の中で右に寄せる（左を空白で埋める）。
 pub(crate) fn pad_left(s: &str, w: usize) -> String {
     format!("{}{}", " ".repeat(w.saturating_sub(width(s))), s)
 }
 
-/// Shorten from the middle, keeping both ends.
-///
-/// Paths and URLs carry their meaning at opposite ends — the final directory
-/// of one, the host of the other — so cutting either end loses what identifies
-/// it. Removing the middle keeps both.
+/// 両端を残して中央を縮める。
+/// パスは末尾のフォルダ名、URL は先頭のホスト名で見分けるため、片端を切ると区別できなくなる。
 pub(crate) fn truncate_middle(s: &str, max: usize) -> String {
     if width(s) <= max {
         return s.to_string();
@@ -653,7 +558,7 @@ pub(crate) fn truncate_middle(s: &str, max: usize) -> String {
     if max <= 3 {
         return truncate(s, max);
     }
-    // Budget in display cells from each end, so wide characters cost two.
+    // 両端に残す幅を桁で数える。全角の文字は2桁を使う。
     let keep = max - 1;
     let (head_budget, tail_budget) = (keep.div_ceil(2), keep / 2);
     let take_from = |it: &mut dyn Iterator<Item = char>, budget: usize| -> String {
@@ -681,8 +586,8 @@ pub(crate) fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
     Rect::new(x, y, w, h)
 }
 
-/// The smallest rect containing both. Zero-sized inputs are ignored so an
-/// absent surface (e.g. while zoomed) does not drag the union to the origin.
+/// 2つの矩形を両方含む最小の矩形を返す。
+/// 大きさ 0 の矩形（ズーム中に隠れた部分など）は除く。含めると結果が画面の左上まで広がるためである。
 pub(crate) fn union_rect(a: Rect, b: Rect) -> Rect {
     if a.width == 0 || a.height == 0 {
         return b;

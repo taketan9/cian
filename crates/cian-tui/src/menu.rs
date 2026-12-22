@@ -1,26 +1,21 @@
-//! The right-click / `M` context menu and clipboard paste: building the menu
-//! for the focused surface, drilling into submenus, and running an item — plus
-//! clip_targets/paste_clip/reload_both. Split out of lib.rs.
+//! 右クリックと `M` のメニューを、操作している場所に合わせて組み立て、選ばれた項目を実行する。
+//! ファイルのクリップボードの操作（`clip_targets`・`paste_clip`）と `reload_both` も持つ。
 use super::*;
 
 impl App {
-    /// The menu for a file open in the viewer: ask the AI about what is
-    /// selected, or change the theme. Deliberately short — it is a reading
-    /// window, not the file manager.
+    /// ビューアで開いているファイルのメニューを開く。ビューアを操作していない場合は何もしない。
     pub(crate) fn open_viewer_menu(&mut self, col: u16, row: u16) {
         if !matches!(self.popup, Popup::Viewer { .. }) {
             return;
         }
         let mut items = Vec::new();
-        // The AI actions live under their own heading, as they do in the file
-        // panes: three of them at the top level would be most of the menu.
+        // AI の項目は1つの見出しにまとめる。3つを並べると、メニューの大半を占めるためである。
         if self.ai.is_some() && self.ai_ready() {
             items.push(MenuItem::AiMenu);
         }
         items.push(MenuItem::Copy);
-        // The viewer's own actions. They used to be single letters — `S`, `A`,
-        // `B`, `e`, `E`, `m` — which are vi's, and vi's keys belong to vi in a
-        // window that behaves like vi. Each still has a `:` command.
+        // ビューアの操作は1字のキーに割り当てず、メニューと `:` のコマンドから呼ぶ。
+        // 1字のキーに割り当てると、vi の `S`・`A`・`B`・`e` などの動作と重なるためである。
         if self.ai.is_some() && self.ai_ready() {
             items.push(MenuItem::ViewerSummary);
         }
@@ -29,78 +24,39 @@ impl App {
         items.push(MenuItem::ViewerEncoding);
         items.push(MenuItem::ViewerBlame);
         items.push(MenuItem::ViewerMermaid);
-        // The `:` family, behind one heading. There is no command line in
-        // notepad style, so this is the only road to them from that grammar —
-        // and the shorter road from either.
+        // 行の変換の項目を1つの見出しにまとめる。notepad のキー操作には `:` のコマンド行が無く、
+        // メニューが唯一の呼び出し方になるためである。
         items.push(MenuItem::ViewerLineMenu);
-        // Where the file lives, for when reading it raises a question about
-        // the folder it is in. This used to be Shift+Enter's whole job.
+        // ファイルのあるディレクトリをペインに表示する項目である。
         items.push(MenuItem::RevealInPane);
         items.push(MenuItem::ViewerEditStyle);
         items.push(MenuItem::ThemePick);
-        // Last, and on its own: it is the one item here that loses work.
+        // 未保存の変更を失う項目のため、最後に置く。
         items.push(MenuItem::ViewerCloseDiscard);
-        // The viewer steps aside rather than closing: the question is about
-        // the file, and the file may have unsaved edits in it. `open_popup`
-        // does that for every popup now; this line was the original, written
-        // out by hand before there was a door to walk through.
+        // `open_popup` が、ビューアを閉じずに退避させる。未保存の変更があるファイルを残すためである。
         self.open_popup(Popup::ContextMenu { items, cursor: 0, at: (col, row) });
     }
 
-    /// Put a live panel aside before something else takes the popup slot.
-    ///
-    /// `self.popup` holds one thing at a time, and a docked panel is in it —
-    /// while the listing beside it still answers its own keys, by design. So
-    /// anything the listing opened *wrote over the open file*, unsaved edits
-    /// and all: `?` for the manual, `M` for the menu, a right-click on the
-    /// neighbouring pane. Meanwhile the ✕ and `:q` both refuse to close a dirty
-    /// panel — the same loss was forbidden through two doors and silent through
-    /// a third.
-    ///
-    /// Nothing is asked of the user, because nothing is lost: what goes aside
-    /// is drawn behind whatever took its place and comes back when that closes.
-    /// A no-op unless a viewer is what is being displaced.
+    /// 別のものが `self.popup` を使う前に、ビューアを `viewer_return` へ退避させる。ビューア以外では何もしない。
+    /// `self.popup` は1つしか持てず、退避させずに代入すると、開いているファイルが未保存の変更ごと消える。
     pub(crate) fn stash_viewer(&mut self) {
         if matches!(self.popup, Popup::Viewer { .. }) {
             self.viewer_return = Some(Box::new(std::mem::replace(&mut self.popup, Popup::None)));
         }
     }
 
-    /// Put the viewer back after a menu (or what the menu opened) is done.
-    /// A no-op when nothing was put aside.
-    /// Put a popup on screen, standing a live panel aside first.
-    ///
-    /// `self.popup` holds one thing, and a docked editor panel lives in it
-    /// while the listing beside it still answers its own keys — so anything
-    /// the listing opened used to write straight over the open file, unsaved
-    /// edits and all. That was found and patched four separate times before
-    /// anyone counted: the manual, the context menu, the switches, the
-    /// operation queue. Four patches is three chances to forget, and there are
-    /// ninety-odd places that raise a popup.
-    ///
-    /// So it is one door. `stash_viewer` does nothing unless a viewer is what
-    /// is being displaced, which makes this safe everywhere and needed at only
-    /// a handful of the sites that now use it.
-    ///
-    /// Not for a viewer itself: opening a second file *replaces* the first,
-    /// which is long-standing and pinned by a test, and `viewer_return` holds
-    /// one panel — for a menu raised over one, not for the file before last.
+    /// `popup` を表示する。`self.popup` へ直接代入すると開いているファイルが消えるため、先にビューアを退避させる。
+    /// ビューアで別のファイルを開く場合は使わない。`viewer_return` は1つしか持てず、前のファイルと置き換える。
     pub(crate) fn open_popup(&mut self, popup: Popup) {
         self.stash_viewer();
         self.popup = popup;
     }
 
-    /// Dismiss whatever is on screen: back to the panel it was raised over, or
-    /// to nothing when it was not raised over one.
-    ///
-    /// What every way out of a dialog, menu, manual or switch list does, in one
-    /// place. Four of them had written it out, which is three chances for the
-    /// next one to forget — and forgetting it is how an open file gets left
-    /// stranded behind a popup that has already closed.
+    /// 表示中のものを閉じる。ビューアの上に開いていた場合はビューアへ戻り、無ければ何も表示しない。
+    /// ダイアログやメニューは、閉じるときに `dismiss_to_viewer` を呼ぶ。呼ばないとビューアが退避したまま戻らない。
     pub(crate) fn dismiss_to_viewer(&mut self) {
- // **比べるために落とした複製は、閉じたら消す**。
-        // 大きさに関係なく残さない。サーバの中身のコピーを一時ディレクトリに
-        // 溜めない、という約束のほうが、取り直す手間より大事だ。
+        // 比較のために取得した一時ファイルを、比較の画面を閉じるときに削除する。
+        // サーバーのファイルの中身を、一時ディレクトリに残さないためである。
         if matches!(self.popup, Popup::Diff { .. }) {
             for at in std::mem::take(&mut self.diff_temps) {
                 let _ = std::fs::remove_file(at);
@@ -111,6 +67,7 @@ impl App {
         }
     }
 
+    /// 退避させたビューアを画面に戻す。退避したものが無い場合は何もせず、false を返す。
     pub(crate) fn restore_viewer(&mut self) -> bool {
         match self.viewer_return.take() {
             Some(v) => {
@@ -122,13 +79,10 @@ impl App {
     }
 
     pub(crate) fn open_context_menu(&mut self, col: u16, row: u16) {
-        // Whether the AI helper is usable, checked (and cached) up front so the
-        // AI entries only appear when they will work.
+        // AI を使えるかを先に確かめる。使えない場合は AI の項目を出さない。結果は保存して使い回す。
         let ai = self.ai.is_some() && self.ai_ready();
         let mut items = Vec::new();
-        // Launchers lead both menus: "AI - simple ▸" (when the local model is
-        // on), then snippets, macros. Each appears only when it has something
-        // to offer.
+        // AI・スニペット・マクロを、どちらのメニューでも先頭に置く。使える中身がある場合だけ出す。
         if ai {
             items.push(MenuItem::AiMenu);
         }
@@ -139,44 +93,42 @@ impl App {
             items.push(MenuItem::Macros);
         }
         let has_hosts = !self.config.ssh_hosts.is_empty();
-        // Both menus follow the same zones so common items line up: launchers,
-        // pane-specific actions, pane-specific groups, then the shared blocks
-        // (connect/transfer, appearance, footer).
+        // どちらのメニューも、先頭の項目・ペインごとの操作・ペインごとのグループ・共通の項目の順に並べる。
+        // 順序をそろえて、同じ項目が同じ位置に出るようにする。
         if self.focused == FocusedPane::Shell {
-            // The shell can't type `:`, so offer the command line explicitly.
+            // シェルでは `:` がシェルへ渡るため、コマンド行を開く項目を置く。
             items.push(MenuItem::CommandInput);
-            // Pane action: only "paste" (send to the PTY) makes sense here.
+            // シェルのペインの操作は、文字を PTY へ送る貼り付けだけである。
             items.push(MenuItem::Paste);
-            // Shell-specific groups.
-            items.push(MenuItem::SessionMenu); // log ▸ / encoding
+            // シェルだけにあるグループである。
+            items.push(MenuItem::SessionMenu); // 記録と文字コード
             items.push(MenuItem::WindowMenu);
-            // Synchronize input — only when there's more than one pane.
+            // キー入力を同時に送る項目は、ペインが2つ以上ある場合だけ置く。
             if self.shell.active_pane_count() > 1 {
                 if self.shell.is_broadcasting() {
                     items.push(MenuItem::SyncStop);
-                    // Narrow (or widen) the group to just the chosen panes.
+                    // 入力を送る対象のペインを増減する項目である。
                     items.push(MenuItem::SyncMember);
                 } else {
                     items.push(MenuItem::SyncStart);
                 }
             }
         } else {
-            // Shortcuts is a bookmark launcher, so it joins the launcher cluster
-            // at the top rather than sitting among the connect/transfer items.
+            // ショートカットは場所を選んで移る項目のため、接続や転送ではなく先頭のまとまりに置く。
             items.push(MenuItem::Shortcuts);
-            // Frequent file ops at the top level; the rest fold into groups.
+            // よく使うファイルの操作は直接置き、残りはグループにまとめる。
             items.push(MenuItem::Copy);
-            items.push(MenuItem::CopyPathText); // directly under Copy
-            // The way out of cian into Finder/Explorer: a terminal program
-            // cannot be an OS drag source, so the clipboard is the bridge.
+            items.push(MenuItem::CopyPathText); // 「コピー」のすぐ下に置く。
+            // ファイルを Finder やエクスプローラーへ渡す項目である。
+            // 端末のプログラムは OS のドラッグの起点になれないため、クリップボードで渡す。
             items.push(MenuItem::CopyFileRef);
             items.push(MenuItem::Cut);
-            items.push(MenuItem::PasteHere); // file clipboard paste (Ctrl+V)
+            items.push(MenuItem::PasteHere); // ファイルのクリップボードの貼り付け（Ctrl+V）
             items.push(MenuItem::Rename);
             items.push(MenuItem::Delete);
-            items.push(MenuItem::EditTab); // open in the editor in a new shell tab
-            items.push(MenuItem::FileMenu); // to-other / copy-to / bulk rename
-            // Archive ▸ when there is something to pack, or the cursor is on one.
+            items.push(MenuItem::EditTab); // 新しいシェルのタブのエディタで開く。
+            items.push(MenuItem::FileMenu); // 反対のペインや指定先へのコピーと移動・まとめてのリネーム
+            // 書庫のグループは、圧縮する対象があるか、カーソルが書庫にある場合だけ置く。
             let has_targets = self.active_pane().map(|p| !p.target_paths().is_empty()).unwrap_or(false);
             let on_archive = self
                 .active_pane()
@@ -186,41 +138,39 @@ impl App {
             if has_targets || on_archive {
                 items.push(MenuItem::ArchiveMenu);
             }
-            items.push(MenuItem::InspectMenu); // attributes / hash / compare / count / dupes
+            items.push(MenuItem::InspectMenu); // 属性・チェックサム・比較・計数・重複の検出
             match self.vcs_kind() {
                 Some(Vcs::Git) => items.push(MenuItem::GitMenu),
                 Some(Vcs::Svn) => items.push(MenuItem::SvnMenu),
                 None => {}
             }
         }
-        // Shared: connect / transfer
+        // 共通の項目のうち、接続と転送である。
         items.push(MenuItem::Ssh);
-        items.push(MenuItem::RemotePane); // browse a server in this pane (:sftp)
+        items.push(MenuItem::RemotePane); // サーバーを操作中のペインで開く（`:sftp`）。
         if has_hosts {
-            items.push(MenuItem::SendMenu); // Transfer ▸
+            items.push(MenuItem::SendMenu); // 転送のグループ
         }
-        // Shared: appearance
+        // 共通の項目のうち、見た目である。
         items.push(MenuItem::Background);
         items.push(MenuItem::ThemePick);
         items.push(MenuItem::Lang);
         if self.focused != FocusedPane::Shell {
-            items.push(MenuItem::ViewMenu); // show hidden / pane theme
-            // The OS-native group sits last, just above Quit / the manual.
-            items.push(MenuItem::OsMenu); // open / open-with / reveal / properties
+            items.push(MenuItem::ViewMenu); // 隠しファイルの表示とペインの配色
+            // OS の機能のグループは、終了と説明書のすぐ上に置く。
+            items.push(MenuItem::OsMenu); // 既定のアプリで開く・アプリを選ぶ・場所を表示する・プロパティ
         }
-        // Quit and the manual close every menu — reachable by mouse alone
-        // (quitting otherwise needs `q`, which the shell eats).
+        // 終了と説明書を、どのメニューでも最後に置く。シェルでは `q` がシェルへ渡るため、
+        // マウスだけで終了できるようにする。
         items.push(MenuItem::Quit);
         items.push(MenuItem::Manual);
         self.menu_stack.clear();
-        // A panel open beside the listing steps aside rather than being
-        // overwritten — the same courtesy `open_viewer_menu` above already
-        // extends, and for the same reason.
+        // 一覧の横に開いたパネルを上書きしないように、`open_popup` で退避させてから開く。
         self.open_popup(Popup::ContextMenu { items, cursor: 0, at: (col, row) });
     }
 
-    /// The children a group item drills into (context-dependent). `None` for a
-    /// leaf item.
+    /// グループの項目を選んだときに開く、子のメニューの項目を返す。操作している場所によって中身が変わる。
+    /// グループでない項目には None を返す。
     pub(crate) fn submenu_children(&self, item: MenuItem) -> Option<Vec<MenuItem>> {
         match item {
             MenuItem::ViewerLineMenu => Some(vec![
@@ -376,7 +326,7 @@ impl App {
         }
     }
 
-    /// Open a submenu, stashing the current menu so `Back`/Esc returns to it.
+    /// 子のメニューを開く。「戻る」と Esc で戻れるように、現在のメニューを `menu_stack` に積む。
     pub(crate) fn open_submenu(&mut self, items: Vec<MenuItem>) {
         let at = match &self.popup {
             Popup::ContextMenu { at, .. } => *at,
@@ -389,17 +339,16 @@ impl App {
         self.open_popup(Popup::ContextMenu { items, cursor: 0, at });
     }
 
-    /// Go back up one menu level, or close the menu when at the top.
+    /// 親のメニューへ1段戻る。最上位のメニューの場合は閉じる。
     pub(crate) fn menu_back(&mut self) {
         match self.menu_stack.pop() {
             Some(parent) => self.popup = parent,
-            // Closing the top of the menu goes back to whatever it was opened
-            // over — the viewer, when it was opened over one.
+            // 最上位のメニューを閉じると、ビューアの上で開いていた場合はビューアへ戻る。
             None => self.dismiss_to_viewer(),
         }
     }
 
-    /// Put the pane's targets into the file clipboard.
+    /// ペインの対象の項目を、ファイルのクリップボードに入れる。
     pub(crate) fn clip_targets(&mut self, op: ClipOp) {
         let paths = self.target_paths();
         if paths.is_empty() {
@@ -414,11 +363,10 @@ impl App {
         self.file_clip = Some(FileClipboard { paths, op });
     }
 
-    /// Paste the file clipboard into the focused pane's directory.
+    /// ファイルのクリップボードの中身を、操作中のペインのディレクトリに貼り付ける。
     pub(crate) fn paste_clip(&mut self) -> Result<()> {
-        // cian's own register wins when set — it was filled deliberately, from
-        // here. Otherwise fall back to the OS clipboard, so a file copied in
-        // Explorer or Finder pastes as you would expect.
+        // cian の中でコピーした項目があれば優先し、無ければ OS のクリップボードを使う。
+        // エクスプローラーや Finder でコピーしたファイルも貼り付けられるようにするためである。
         let dest = match self.focused {
             FocusedPane::Shell => self.shell_cwd(),
             _ => match self.active_pane() {
@@ -448,8 +396,7 @@ impl App {
         self.reload_both();
         self.flash(self.focused);
         if from_os && report.errors.is_empty() {
-            // Say where they came from, so "paste" is never ambiguous about
-            // which of the two clipboards it just used.
+            // OS のクリップボードから貼り付けたことを伝える。cian の中の項目と区別するためである。
             self.message =
                 Some(if self.lang == Lang::Ja {
                     format!("クリップボードから {} 件を貼り付けました", report.ok)
@@ -462,16 +409,16 @@ impl App {
         Ok(())
     }
 
-    /// Reload both file panes; a paste can change either of them.
+    /// 両方のペインを読み直す。貼り付けでは、移動元のペインの中身も変わる場合があるためである。
     pub(crate) fn reload_both(&mut self) {
         let _ = self.left.active_mut().reload();
         let _ = self.right.active_mut().reload();
-        // A file op or refresh may have changed the working tree.
+        // ファイルの操作で作業ツリーが変わるため、git の状態も取り直す。
         self.invalidate_git();
     }
 
     pub(crate) fn run_menu_item(&mut self, item: MenuItem) -> Result<()> {
-        // A group drills into its submenu; Back climbs out — neither acts.
+        // グループの項目は子のメニューを開き、「戻る」は親へ戻る。どちらもメニューを閉じない。
         if let Some(children) = self.submenu_children(item) {
             self.open_submenu(children);
             return Ok(());
@@ -480,7 +427,7 @@ impl App {
             self.menu_back();
             return Ok(());
         }
-        // A leaf action closes the whole (possibly nested) menu.
+        // 処理を実行する項目は、重なったメニューをすべて閉じてから実行する。
         self.menu_stack.clear();
         self.popup = Popup::None;
         if self.shell_menu_item(item) || self.viewer_menu_item(item) || self.setting_menu_item(item) {

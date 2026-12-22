@@ -2,9 +2,8 @@
 
 use super::*;
 
-    /// `:tar` and `:targz` write archives and had no test at all. The parts
-    /// worth pinning are the ones the TUI owns: the extension it appends, the
-    /// one it leaves alone, and the refusal to write over something.
+    /// `:tar` と `:targz` が付ける拡張子と、既にあるファイルに上書きしないことを確かめる。
+    /// 上書きすると、利用者の書庫が失われる。
     #[test]
     fn tar_names_its_own_output_and_will_not_overwrite() {
         let (d, mut app) = app_with(&["one.txt", "two.txt"]);
@@ -15,7 +14,7 @@ use super::*;
             pane.set_mark_at(i);
         }
 
-        // The write runs on a worker, as zip's does, so each one is drained.
+        // 書庫の作成は別のスレッドで動くため、1つずつ終わるまで待つ。
         run_cmd(&mut app, "tar bundle");
         drain_op(&mut app);
         assert!(d.path().join("bundle.tar").is_file(), "the extension was appended");
@@ -24,14 +23,12 @@ use super::*;
         drain_op(&mut app);
         assert!(d.path().join("zipped.tar.gz").is_file(), "and the gz one");
 
-        // A name that already carries a gz extension is left as it is — which
-        // is the only way to ask for a `.tgz`, `:tgz` having been the verb that
-        // did not give you one.
+        // 名前に `.tgz` が既に付いている場合は、名前を変えない。`.tgz` の書庫を作る手段は名前の指定だけのためである。
         run_cmd(&mut app, "targz short.tgz");
         drain_op(&mut app);
         assert!(d.path().join("short.tgz").is_file(), "the given name was kept");
 
-        // And it refuses rather than writing over what is there.
+        // 同じ名前のファイルが既にある場合は、上書きせずに断る。
         let before = std::fs::metadata(d.path().join("bundle.tar")).unwrap().len();
         run_cmd(&mut app, "tar bundle");
         let said = app.message.clone().unwrap_or_default();
@@ -46,8 +43,8 @@ use super::*;
         );
     }
 
-    /// Input sync refuses with fewer than two shell panes — and says so, rather
-    /// than staying off and looking broken.
+    /// シェルのペインが2つ未満の場合、入力の同期は始まらず、足りないものを表示することを確かめる。
+    /// 表示が無いと、切り替えても変わらない理由が利用者に分からない。
     #[test]
     fn input_sync_says_why_it_refused() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -70,7 +67,7 @@ use super::*;
     #[test]
     fn unzip_extracts_into_a_named_subfolder() {
         let (d, mut app) = app_with(&[]);
-        // Build a real zip in the pane's directory.
+        // ペインのフォルダに、本物の zip を作る。
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let mut prog = |_: &cian_core::progress::Progress| {};
         let mut ctl = cian_core::progress::Ctl { cancel: &cancel, on_progress: &mut prog };
@@ -84,7 +81,7 @@ use super::*;
         app.extract_selected();
         drain_op_job(&mut app);
 
-        // Extracted into ./bundle/ next to the archive.
+        // 書庫の隣の ./bundle/ に展開される。
         let extracted = d.path().join("bundle").join("payload.txt");
         assert!(extracted.is_file(), "payload extracted: {:?}", extracted);
         assert_eq!(std::fs::read_to_string(extracted).unwrap(), "inside the zip");
@@ -93,7 +90,7 @@ use super::*;
     #[test]
     fn encrypted_zip_lists_on_f3_and_extracts_after_a_password() {
         let (d, mut app) = app_with(&[]);
-        // Build an AES zip in the pane's directory.
+        // ペインのフォルダに、AES で暗号化した zip を作る。
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let mut prog = |_: &cian_core::progress::Progress| {};
         let mut ctl = cian_core::progress::Ctl { cancel: &cancel, on_progress: &mut prog };
@@ -105,18 +102,18 @@ use super::*;
         app.active_pane_mut().unwrap().cursor =
             app.active_pane().unwrap().entries.iter().position(|e| e.name == "locked.zip").unwrap();
 
-        // F3 lists the members (no more garbled hex dump).
+        // F3 で、中身の16進表示ではなくファイルの一覧が出る。
         app.handle_key(code(KeyCode::F(3))).unwrap();
         assert!(matches!(app.popup, Popup::Archive { .. }), "F3 shows the archive listing, got {:?}", app.popup);
         app.handle_key(code(KeyCode::Esc)).unwrap();
 
-        // Extract asks for the password first.
+        // 展開を始めると、先にパスワードを尋ねる。
         app.extract_selected();
         assert!(
             matches!(&app.popup, Popup::TextInput { kind: InputKind::ExtractPassword { .. }, .. }),
             "encrypted extract prompts for a password"
         );
-        // The wrong password extracts nothing; the right one yields the file.
+        // 合っているパスワードを入力すると、ファイルが展開される。
         if let Popup::TextInput { buffer, .. } = &mut app.popup {
             buffer.push_str("hunter2");
         }
@@ -130,7 +127,7 @@ use super::*;
     #[test]
     fn compress_menu_builds_a_zip() {
         let (d, mut app) = app_with(&["a.rs", "b.rs"]);
-        // Mark both files, then run the Compress ▸ .zip flow.
+        // 2つのファイルに印を付け、メニューの「圧縮 ▸ .zip」と同じ処理を呼ぶ。
         {
             let p = app.active_pane_mut().unwrap();
             for i in 0..p.entries.len() {
@@ -140,7 +137,7 @@ use super::*;
             }
         }
         app.prompt_compress(CompressKind::Zip);
-        // Type the archive name and submit.
+        // 書庫の名前を入力して確定する。
         if let Popup::TextInput { buffer, .. } = &mut app.popup {
             buffer.clear();
             buffer.push_str("out");
@@ -157,7 +154,7 @@ use super::*;
         let (d, mut app) = app_with(&["a.rs"]);
         app.active_pane_mut().unwrap().cursor =
             app.active_pane().unwrap().entries.iter().position(|e| e.name == "a.rs").unwrap();
-        // Encrypted-zip flow: name prompt → password prompt → build.
+        // 暗号化する zip は、名前の入力・パスワードの入力・作成の順に進む。
         app.prompt_compress(CompressKind::ZipEnc);
         if let Popup::TextInput { buffer, .. } = &mut app.popup {
             buffer.clear();
@@ -183,13 +180,13 @@ use super::*;
     #[test]
     fn count_targets_the_cursor_not_the_whole_directory() {
         let (d, mut app) = app_with(&[]);
-        // A subdirectory with one file, plus a sibling file that must NOT count.
+        // ファイルが1つあるフォルダと、数えてはいけない隣のファイルを作る。
         std::fs::create_dir(d.path().join("sub")).unwrap();
         std::fs::write(d.path().join("sub/inner.rs"), "let a = 1;\nlet b = 2;\n").unwrap();
         std::fs::write(d.path().join("outside.rs"), "let c = 3;\n").unwrap();
         app.count_opts = cian_core::count::Options { extensions: vec!["rs".into()], ..Default::default() };
         app.reload_both();
-        // Cursor on the `sub` folder (nothing marked) → count walks just it.
+        // 印を付けずに `sub` フォルダにカーソルを置くと、`sub` の中だけを数える。
         app.active_pane_mut().unwrap().cursor =
             app.active_pane().unwrap().entries.iter().position(|e| e.name == "sub").unwrap();
         app.start_count();
@@ -201,7 +198,7 @@ use super::*;
         }
         if let Popup::Notice { lines } = &app.popup {
             let text = lines.join("\n");
-            // 1 file, 2 code lines from sub/inner.rs; outside.rs excluded.
+            // sub/inner.rs の1ファイル・コード2行だけを数え、outside.rs は含めない。
             assert!(text.contains("2") && !text.contains('3'), "counted only the cursor's dir: {text}");
         } else {
             panic!("no count notice");
@@ -210,7 +207,7 @@ use super::*;
 
     #[test]
     fn a_macro_can_be_started_by_name() {
-        // Backs the `--macro-name` startup option.
+        // 起動の引数 `--macro-name` が使う処理である。
         let (_d, mut app) = app_with(&["a.txt"]);
         app.macros = cian_lua::macros::parse(
             r#"return { { name = "Deploy", panes = { { cmd = "echo go" } } } }"#,
@@ -235,23 +232,11 @@ use super::*;
         assert!(glob_match("a*b*c", "axxbyyc"));
     }
 
-    /// **説明が、どの行でも同じ桁から始まること。**
-    ///
-    /// 鍵の欄は `{:<19}` / `{:<17}` で詰められていた。あれは19**字**であって
-    /// 19**桁**ではない。`Alt+← / Alt+h` の `←` は2桁を取る字で、その行だけ
-    /// 説明がずれる。`drag in from Finder` や、字下げの付いた入れ子の行
-    /// （`    :sort :rsort :uniq`）は字数の上限を超えるので詰め物が消え、説明が
-    /// 鍵にくっつく。**英語の画面ではどちらも起きない**（字数と桁数が同じなので）、
-    /// だから目でも `cargo test` でも通っていた。
-    ///
-    /// 見るのは出来上がった行そのものである。許すのは2つの形だけ:
-    ///
-    ///   桁 21 が空白・桁 22 が字     ふつうの行
-    ///   桁 21 に鍵の字が来ている     溢れた鍵である。次の行が桁 22 から始まる説明
+    /// マニュアルの説明が、どの行でも同じ桁から始まることを確かめる。キーの欄が長い行では、説明は次の行に続く。
+    /// 文字数で詰めると、全角の字がある行だけ説明がずれる。英語の画面では字数と桁数が同じで、ずれは出ない。
     #[test]
     fn manual_descriptions_all_start_in_the_same_column() {
-        /// `line` の表示桁 `col` を占めている文字である。全角ならその後半に当たった
-        /// ときも同じ文字を返す。行が短ければ `None`。
+        /// `line` の表示桁 `col` にある文字を返す。全角の字は、後半の桁でも同じ文字を返す。行が短い場合は `None` を返す。
         fn char_at_column(line: &str, col: usize) -> Option<char> {
             let mut at = 0usize;
             for ch in line.chars() {
@@ -263,7 +248,7 @@ use super::*;
             }
             None
         }
-        let sep = crate::MANUAL_KEY_COLS + 2; // 区切りの空白が居る桁
+        let sep = crate::MANUAL_KEY_COLS + 2; // 区切りの空白がある桁である
         let desc = sep + 1; // 説明が始まる桁
 
         let empty = HashMap::new();
@@ -289,7 +274,7 @@ use super::*;
                         );
                         continue;
                     }
-                    // 溢れた鍵。説明は次の行に、同じ桁から。
+                    // キーの欄が長い行である。説明は、次の行の同じ桁から始まる。
                     wrapped += 1;
                     let follow = lines
                         .get(i)
@@ -308,29 +293,29 @@ use super::*;
                         "{which}／{lang:?}: 続きの行の説明が桁 {desc} から始まっていない\n  {follow}",
                     );
                 }
-                // 数えるものには下限を書く。拾えなくなったときに取りこぼしを報告するように。
+                // 調べた行の数に下限を置く。行を拾えなくなった場合に、何も調べないまま試験が通るのを防ぐ。
                 assert!(normal > 80, "{which}／{lang:?}: ふつうの行が {normal} 行しか無い");
                 assert!(wrapped > 0, "{which}／{lang:?}: 溢れた鍵が1行も無い。形が変わったか、数え損ねている");
             }
         }
     }
 
-    /// `o` pulls the other pane's directory into the active one; `O` pushes the
-    /// active pane's directory onto the other. Focus never moves.
+    /// `o` が反対側のフォルダを今のペインに開き、`O` が今のフォルダを反対側に開くことを確かめる。
+    /// どちらの場合もフォーカスは動かない。
     #[test]
     fn o_and_shift_o_sync_the_two_panes_directories() {
         let (l, r, mut app) = app_two_dirs(&["a.txt"], &["b.txt"]);
         let (ldir, rdir) = (l.path().to_path_buf(), r.path().to_path_buf());
         assert_ne!(app.left.active_ref().cwd, app.right.active_ref().cwd);
 
-        // On the right pane, `o` makes the right pane show the left's directory.
+        // 右のペインで `o` を押すと、右のペインに左のフォルダが開く。
         app.focus(FocusedPane::Right);
         app.handle_key(key('o')).unwrap();
         assert!(app.right.active_ref().cwd.ends_with(ldir.file_name().unwrap()),
             "right pulled the left's dir");
         assert_eq!(app.focused, FocusedPane::Right, "focus stays put");
 
-        // Reset the right pane, then `O` pushes the right's dir onto the left.
+        // 右のペインを元に戻し、`O` で右のフォルダを左のペインに開く。
         app.right.active_mut().jump_to(rdir.clone()).unwrap();
         app.handle_key(KeyEvent::new(KeyCode::Char('O'), KeyModifiers::SHIFT)).unwrap();
         assert!(app.left.active_ref().cwd.ends_with(rdir.file_name().unwrap()),
@@ -345,10 +330,8 @@ use super::*;
         assert!(app.message.as_deref().unwrap().contains("not a directory"));
     }
 
-    /// The exact split sequence a 2×2 grid macro issues (Cgrid4: pane2 splits
-    /// pane1 right, pane3 splits pane1 down, pane4 splits pane2 down) must build
-    /// a real grid — a left/right split whose two columns are each split into
-    /// rows — not four side-by-side columns.
+    /// 2×2 に分けるマクロの分割の順（1を右へ・1を下へ・2を下へ）で、左右の2列がそれぞれ上下に分かれることを確かめる。
+    /// 分割元の指定が使われないと、4つのペインが横に並んでしまう。
     #[test]
     fn macro_grid_from_targets_build_a_2x2() {
         let dir = tempfile::tempdir().unwrap();
@@ -356,12 +339,12 @@ use super::*;
         let mk = || cian_pty::PtySession::new(dir.path(), &sh, 24, 80).unwrap();
 
         let mut tab = ShellTab::new(mk());
-        let mut leaf_ids = vec![tab.active]; // pane 1
-        tab.split_from(leaf_ids[0], SplitDir::LeftRight, 50, mk()); // pane2 from=1 right
+        let mut leaf_ids = vec![tab.active]; // ペイン1
+        tab.split_from(leaf_ids[0], SplitDir::LeftRight, 50, mk()); // ペイン2は、ペイン1の右に作る
         leaf_ids.push(tab.active);
-        tab.split_from(leaf_ids[0], SplitDir::TopBottom, 50, mk()); // pane3 from=1 down
+        tab.split_from(leaf_ids[0], SplitDir::TopBottom, 50, mk()); // ペイン3は、ペイン1の下に作る
         leaf_ids.push(tab.active);
-        tab.split_from(leaf_ids[1], SplitDir::TopBottom, 50, mk()); // pane4 from=2 down
+        tab.split_from(leaf_ids[1], SplitDir::TopBottom, 50, mk()); // ペイン4は、ペイン2の下に作る
         leaf_ids.push(tab.active);
 
         assert_eq!(tab.leaves().len(), 4, "four panes");
@@ -380,8 +363,8 @@ use super::*;
         }
     }
 
-    /// A new shortcut is nearly always for the thing under the cursor, so the
-    /// target starts filled in rather than blank.
+    /// 新しいショートカットの対象に、カーソルの行のパスが初めから入っていることを確かめる。
+    /// 空の欄では、目の前のファイルのパスを利用者が打つ手間が生じる。
     #[test]
     fn a_new_shortcut_defaults_its_target_to_the_current_entry() {
         let (_d, mut app) = app_with(&["a.txt", "b.txt"]);
@@ -420,17 +403,16 @@ use super::*;
         app.handle_key(code(KeyCode::Char('='))).unwrap();
         assert!(matches!(app.popup, Popup::Diff { .. }));
 
-        // c copies a unified-style text with the changed lines. (On a headless
-        // CI box there is no system clipboard, so accept that outcome too.)
+        // c で、変わった行を含む差分の文をコピーする。
+        // 画面の無い CI にはクリップボードが無いため、使えないという表示も合格にする。
         app.handle_key(code(KeyCode::Char('c'))).unwrap();
         let msg = app.message.as_deref().unwrap_or("");
         assert!(msg.contains("diff copied") || msg.contains("clipboard unavailable"), "got {msg:?}");
 
-        // w prompts for a filename; saving writes it into the active pane's dir
-        // (the left pane, which is focused by default).
+        // w でファイル名を尋ね、フォーカスのあるペイン（初めは左）のフォルダに保存する。
         app.handle_key(code(KeyCode::Char('w'))).unwrap();
         assert!(matches!(&app.popup, Popup::TextInput { kind: InputKind::DiffSaveAs { .. }, .. }));
-        // Clear the default and type a name.
+        // 初めから入っている名前を消し、別の名前を入力する。
         app.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL)).unwrap();
         for c in "out.diff".chars() { app.handle_key(key(c)).unwrap(); }
         app.handle_key(code(KeyCode::Enter)).unwrap();
@@ -440,16 +422,16 @@ use super::*;
 
     #[test]
     fn the_diff_can_be_searched() {
-        // Put a distinctive word far down so a search has to move the view.
+        // 検索で画面が動くように、目印の語を離れた下の行に置く。
         let mut a: Vec<String> = (0..30).map(|i| format!("line {}", i)).collect();
         let b = a.clone();
         a[25] = "NEEDLE here".into();
         let (_l, _r, mut app) = two_panes_with(&(a.join("\n") + "\n"), &(b.join("\n") + "\n"));
         app.handle_key(code(KeyCode::Char('='))).unwrap();
-        // Unfold so every row is present and the index is predictable.
+        // 省いた行を全部表示し、行の番号が元のファイルと一致する状態にする。
         app.handle_key(code(KeyCode::Char('f'))).unwrap();
 
-        // /NEEDLE<CR> jumps the view to the matching row and remembers the query.
+        // /needle を確定すると、一致した行へ移り、検索した語が残る。
         app.handle_key(code(KeyCode::Char('/'))).unwrap();
         for c in "needle".chars() { app.handle_key(key(c)).unwrap(); }
         app.handle_key(code(KeyCode::Enter)).unwrap();
@@ -457,7 +439,7 @@ use super::*;
         assert_eq!(find.as_deref(), Some("needle"), "query kept");
         assert_eq!(*scroll, 25, "jumped to the matching row");
 
-        // Esc clears the search but keeps the diff open.
+        // Esc で検索だけを解除し、差分は開いたままにする。
         app.handle_key(code(KeyCode::Esc)).unwrap();
         assert!(matches!(&app.popup, Popup::Diff { find: None, .. }));
     }
@@ -470,7 +452,7 @@ use super::*;
         std::fs::create_dir(r.path().join("proj")).unwrap();
         std::fs::write(l.path().join("proj/same.txt"), b"xy").unwrap();
         std::fs::write(r.path().join("proj/same.txt"), b"xy").unwrap();
-        // Equal size AND mtime, so the quick compare treats them as identical.
+        // 大きさと更新日時を同じにする。中身を読まない比較では、同じファイルと判定される。
         let t = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
         cian_core::dirdiff::set_mtime(&l.path().join("proj/same.txt"), t).unwrap();
         cian_core::dirdiff::set_mtime(&r.path().join("proj/same.txt"), t).unwrap();
@@ -480,13 +462,13 @@ use super::*;
         let mut app =
             App::new(l.path().to_path_buf(), r.path().to_path_buf(), en_config())
                 .unwrap();
-        // Cursor on "proj" in each pane (index 0 is the `..` row).
+        // 左右のペインで「proj」にカーソルを置く。0番目は `..` の行である。
         app.left.active_mut().cursor = 1;
         app.right.active_mut().cursor = 1;
 
         app.handle_key(code(KeyCode::Char('='))).unwrap();
         assert!(app.diff_job.is_some(), "comparison started on a worker");
-        // Drain the worker.
+        // 別のスレッドの比較が終わるまで待つ。
         for _ in 0..200 {
             if app.diff_job.is_none() { break; }
             app.poll_diff_job();
@@ -497,7 +479,7 @@ use super::*;
         };
         let paths: Vec<String> =
             entries.iter().map(|e| e.rel.display().to_string().replace('\\', "/")).collect();
-        // Paths are relative to the compared folders (proj), not the roots.
+        // パスは、左右のペインのフォルダではなく、比べたフォルダ（proj）を起点に表す。
         assert!(paths.contains(&"only_left.txt".to_string()), "{:?}", paths);
         assert!(paths.contains(&"changed.txt".to_string()), "{:?}", paths);
         assert!(!paths.contains(&"same.txt".to_string()), "identical file omitted: {:?}", paths);
@@ -505,7 +487,7 @@ use super::*;
 
     #[test]
     fn n_jumps_to_the_next_difference_and_f_unfolds() {
-        // Two differences far enough apart that folding hides the gap.
+        // 間の行が省かれるように、2つの違いを離して置く。
         let mut a: Vec<String> = (0..40).map(|i| format!("line {}", i)).collect();
         let b = a.clone();
         a[5] = "first change".into();
@@ -559,8 +541,7 @@ use super::*;
         assert!(wide.contains("two") && wide.contains("TWO"), "both sides shown:\n{}", wide);
         assert!(wide.contains("three"), "the added line too:\n{}", wide);
 
-        // Narrow enough that the column arithmetic would underflow if it were
-        // not saturating.
+        // 列の幅の計算で、引き算の桁あふれが起きるほど狭い画面でも、異常終了しないことを確かめる。
         for (w, h) in [(80u16, 24u16), (24, 8), (10, 5)] {
             render(&mut app, w, h);
         }
@@ -574,11 +555,10 @@ use super::*;
         let mut app =
             App::new(l.path().to_path_buf(), r.path().to_path_buf(), en_config())
                 .unwrap();
-        // The pane canonicalises its cwd (differently per platform), so compare
-        // against the pane's own path rather than the raw tempdir.
+        // ペインが持つパスと比べる。ペインはフォルダを正規の形に直し、直し方が OS によって違うためである。
         let right_cwd = app.right.active_ref().cwd.clone();
         run_cmd(&mut app, "cp");
-        // Opens the confirm-transfer popup aimed at the right pane.
+        // 右のペインを宛先にした、転送の確認のダイアログが開く。
         match &app.popup {
             Popup::ConfirmTransfer { op, dest, targets, .. } => {
                 assert_eq!(*op, PendingOp::Copy);
@@ -593,7 +573,7 @@ use super::*;
     fn zip_bundles_the_selection() {
         let (d, mut app) = app_with(&["one.txt", "two.txt"]);
         std::fs::write(d.path().join("one.txt"), b"1").unwrap();
-        // Mark both so the whole selection is zipped.
+        // 2つとも zip に入るように、両方に印を付ける。
         app.reload_active();
         let paths: Vec<PathBuf> =
             app.active_pane().unwrap().all_entries.iter().map(|e| e.path.clone()).collect();
@@ -614,7 +594,7 @@ use super::*;
     #[test]
     fn zip_dash_e_asks_for_a_password_which_is_masked() {
         let (d, mut app) = app_with(&["secret.txt"]);
-        app.active_pane_mut().unwrap().cursor = 1; // secret.txt (index 0 is `..`)
+        app.active_pane_mut().unwrap().cursor = 1; // secret.txt の行（0番目は `..`）
         run_cmd(&mut app, "zip -e locked");
         match &app.popup {
             Popup::TextInput { kind, .. } => {
@@ -622,7 +602,7 @@ use super::*;
             }
             other => panic!("expected a password prompt, got {:?}", other),
         }
-        // The masked field renders as dots, not the typed text.
+        // パスワードの欄には、入力した字ではなく「•」が表示される。
         app.handle_key(code(KeyCode::Char('p'))).unwrap();
         app.handle_key(code(KeyCode::Char('w'))).unwrap();
         let shown = render(&mut app, 80, 20).join("\n");
@@ -648,7 +628,7 @@ use super::*;
         )
         .unwrap();
 
-        // Build the folder comparison synchronously (skip the async job).
+        // フォルダの比較を、別のスレッドを使わずに直接作る。
         let cancel = Arc::new(AtomicBool::new(false));
         let diff = cian_core::dirdiff::compare(l.path(), r.path(), &cancel, &mut |_| {});
         let find = |app: &App, name: &str| {
@@ -667,15 +647,14 @@ use super::*;
         };
         mk(&mut app, diff.entries.clone());
 
-        // only_left.txt → right: destination absent, so it copies immediately
-        // and the entry drops out (both sides now match).
+        // only_left.txt は右に無いため、確認なしでコピーされる。左右が同じになり、一覧から消える。
         let i = find(&app, "only_left.txt").unwrap();
         set(&mut app, i);
         app.dir_compare_copy(true);
         assert!(r.path().join("only_left.txt").exists(), "created on the right");
         assert!(find(&app, "only_left.txt").is_none(), "entry reconciled");
 
-        // both.txt differs → overwrite needs confirmation.
+        // both.txt は右の中身と違うため、上書きの前に確認する。
         let i = find(&app, "both.txt").unwrap();
         set(&mut app, i);
         app.dir_compare_copy(true);
@@ -683,7 +662,7 @@ use super::*;
         app.confirm_diff_copy();
         assert_eq!(std::fs::read(r.path().join("both.txt")).unwrap(), b"AAA", "overwritten");
 
-        // Cancel path restores the comparison without copying.
+        // 確認を取り消すと、コピーせずに比較の一覧へ戻る。
         mk(&mut app, cian_core::dirdiff::compare(l.path(), r.path(), &cancel, &mut |_| {}).entries);
         std::fs::write(l.path().join("both.txt"), b"CCC").unwrap();
         std::fs::write(r.path().join("both.txt"), b"DDD").unwrap();
@@ -705,7 +684,7 @@ use super::*;
         std::fs::write(l.path().join("both.txt"), b"AAA").unwrap();
         std::fs::write(r.path().join("both.txt"), b"BBB").unwrap();
         std::fs::write(r.path().join("only_right.txt"), b"R").unwrap();
-        // A whole subtree present only on the left copies as one entry.
+        // 左だけにあるフォルダは、中身ごと1件としてコピーされる。
         std::fs::create_dir(l.path().join("newdir")).unwrap();
         std::fs::write(l.path().join("newdir").join("deep.txt"), b"D").unwrap();
 
@@ -724,7 +703,7 @@ use super::*;
             entries: diff.entries, cursor: 0, scroll: 0, truncated: false,
         };
 
-        // Sync left → right: everything the left has, none of it deleted.
+        // 左から右へ同期する。左にあるものを全部コピーし、右のファイルは削除しない。
         app.dir_compare_sync(true);
         let Popup::ConfirmDirSync { ops, extra, to_right, .. } = &app.popup else {
             panic!("expected a sync confirmation, got {:?}", app.popup);
@@ -744,7 +723,7 @@ use super::*;
         assert_eq!(std::fs::read(r.path().join("newdir").join("deep.txt")).unwrap(), b"D", "subtree copied");
         assert!(r.path().join("only_right.txt").exists(), "destination-only kept, never deleted");
 
-        // Running it again finds nothing to do.
+        // もう一度実行しても、同期するものが無い。
         let diff2 = cian_core::dirdiff::compare(l.path(), r.path(), &cancel, &mut |_| {});
         app.popup = Popup::DirCompare {
             left: "L".into(), right: "R".into(),
@@ -755,10 +734,8 @@ use super::*;
         assert!(matches!(app.popup, Popup::DirCompare { .. }), "nothing to sync leaves the compare up");
     }
 
-    /// No keystroke may end the session. `l` inside an archive used to reach
-    /// the local-directory navigation and hand it a member path, whose
-    /// read_dir failure propagated all the way out of the event loop and
-    /// killed cian — with an unsaved-work-shaped hole where a message belonged.
+    /// 書庫の中でどのキーを押しても、cian が終了しないことを確かめる。
+    /// 書庫の中のパスを通常のフォルダとして読むと失敗し、失敗が画面の処理まで伝わると cian が終了する。
     #[test]
     fn keys_inside_an_archive_never_kill_the_session() {
         let d = tempfile::tempdir().unwrap();
@@ -771,14 +748,13 @@ use super::*;
         }
         app.activate_selected().unwrap();
         assert!(app.active_pane().unwrap().archive_view().is_some());
-        // Every plain letter, on every row, including the ones that used to
-        // walk into the filesystem with a path that only exists in the zip.
+        // 全部の行で、a から z と `-` を押す。書庫の中にしか無いパスを、ディスクから読む処理へ渡すキーを探すためである。
         for row in 0..app.active_pane().unwrap().entries.len() {
             app.active_pane_mut().unwrap().cursor = row;
             for c in "abcdefghijklmnopqrstuvwxyz-".chars() {
                 assert!(app.handle_key(key(c)).is_ok(), "key {c:?} on row {row} returned an error");
                 if app.active_pane().map(|p| p.archive_view().is_none()).unwrap_or(true) {
-                    // A key legitimately left the archive; go back in and carry on.
+                    // 書庫を出るキーの後は、書庫に入り直して続ける。
                     app.popup = Popup::None;
                     let pane = app.active_pane_mut().unwrap();
                     if let Some(i) = pane.entries.iter().position(|e| e.name == "bundle.zip") {
@@ -791,9 +767,8 @@ use super::*;
         }
     }
 
-    /// Inside an archive the hint bar names archive keys — and says outright
-    /// when the format is read-only, since the keys that would write are the
-    /// ones a filer user reaches for first.
+    /// 書庫の中では、画面下のキーの案内が書庫用に変わることを確かめる。
+    /// 変わらないと、書庫の中で使えないキーが案内に残る。
     #[test]
     fn the_hint_bar_changes_inside_an_archive() {
         let d = tempfile::tempdir().unwrap();
@@ -810,17 +785,14 @@ use super::*;
         app.activate_selected().unwrap();
         let hints = crate::render::key_hints(&app);
         let keys: Vec<&str> = hints.iter().map(|(k, _)| *k).collect();
-        // Backspace, not `-/h`: `-` is bound to nothing without a keymap and
-        // `h` opens the directory history.
+        // 上へ移るキーは Backspace と案内する。`-` は初期設定では割り当てが無く、`h` はフォルダの履歴を開く。
         assert!(keys.contains(&"Enter/l") && keys.contains(&"Bksp"), "navigation named: {keys:?}");
         assert!(keys.contains(&"F3"), "member viewing named");
-        // `r` renames a member; F2 is the file-tab key and never reached the
-        // archive at all.
+        // 書庫の中の改名は `r` と案内する。F2 はファイルのタブのキーで、書庫の処理には届かない。
         assert!(keys.contains(&"r") && keys.contains(&"d"), "zip is writable, so say so: {keys:?}");
     }
 
-    /// Enter on a zip browses into it like a folder: members list, subdirs
-    /// descend, `..` climbs, and past the root you are back on the archive.
+    /// zip で Enter を押すとフォルダのように中へ入り、`..` で上へ移り、最上位からは書庫のファイルに戻ることを確かめる。
     #[test]
     fn enter_browses_into_an_archive_and_out_again() {
         let d = tempfile::tempdir().unwrap();
@@ -838,7 +810,7 @@ use super::*;
             let names: Vec<&str> = pane.entries.iter().map(|e| e.name.as_str()).collect();
             assert_eq!(names, vec!["..", "docs", "top.txt"], "root listing");
         }
-        // Descend into docs/, then docs/deep/.
+        // docs/ に入る。
         {
             let pane = app.active_pane_mut().unwrap();
             pane.cursor = pane.entries.iter().position(|e| e.name == "docs").unwrap();
@@ -850,7 +822,7 @@ use super::*;
             let names: Vec<&str> = pane.entries.iter().map(|e| e.name.as_str()).collect();
             assert_eq!(names, vec!["..", "deep", "readme.md"]);
         }
-        // `..` climbs back to the root; cursor lands on the dir we left.
+        // `..` で最上位に戻り、出てきたフォルダにカーソルが移る。
         {
             let pane = app.active_pane_mut().unwrap();
             pane.cursor = 0;
@@ -861,7 +833,7 @@ use super::*;
             assert_eq!(pane.archive_view().unwrap().1, "");
             assert_eq!(pane.selected().unwrap().name, "docs", "cursor on the dir we left");
         }
-        // `..` at the root leaves the archive, cursor on the zip itself.
+        // 最上位の `..` で書庫を出て、zip のファイルにカーソルが移る。
         {
             let pane = app.active_pane_mut().unwrap();
             pane.cursor = 0;
@@ -874,8 +846,7 @@ use super::*;
         }
     }
 
-    /// Copying from inside an archive extracts to the other pane, relative to
-    /// the directory being browsed.
+    /// 書庫の中からのコピーが、表示しているフォルダを起点に、反対側のペインへ取り出されることを確かめる。
     #[test]
     fn copy_out_of_an_archive_extracts_to_the_other_pane() {
         let (l, r, mut app) = app_two_dirs(&[], &[]);
@@ -886,7 +857,7 @@ use super::*;
             pane.cursor = pane.entries.iter().position(|e| e.name == "bundle.zip").unwrap();
         }
         app.activate_selected().unwrap();
-        // Into docs/, then copy readme.md across.
+        // docs/ に入り、readme.md を反対側へコピーする。
         {
             let pane = app.active_pane_mut().unwrap();
             pane.cursor = pane.entries.iter().position(|e| e.name == "docs").unwrap();
@@ -904,10 +875,10 @@ use super::*;
         );
         assert!(!r.path().join("docs").exists(), "no rebuilt docs/ directory");
 
-        // A directory row extracts everything under it, keeping its own name.
+        // フォルダの行は、フォルダの名前を残して中身を全部取り出す。
         {
             let pane = app.active_pane_mut().unwrap();
-            pane.cursor = 0; // `..` → back to root
+            pane.cursor = 0; // `..` で最上位へ戻る
         }
         app.activate_selected().unwrap();
         {
@@ -918,9 +889,7 @@ use super::*;
         drain_op_job(&mut app);
         assert!(r.path().join("docs/deep/note.txt").exists(), "subtree extracted");
 
-        // Move out is refused: it would mean deleting members, which the write
-        // side does not do yet. Said as a fact about the tool rather than as
-        // "for now" — a limit is not an apology.
+        // 書庫からの移動は断る。移動には書庫の中の削除も要るためである。断る文が、できないことを言い切るのも確かめる。
         app.start_transfer(PendingOp::Move);
         let msg = app.message.clone().unwrap_or_default();
         assert!(
@@ -929,15 +898,14 @@ use super::*;
         );
     }
 
-    /// The write side, end to end: copy INTO the zip from the other pane,
-    /// rename a member, delete a member — each confirmed, run on the worker,
-    /// and reflected in the refreshed listing.
+    /// 反対側のペインから zip への追加・中の改名・中の削除が、zip と一覧の両方に反映されることを確かめる。
+    /// 追加と削除は、書き換える前に確認する。
     #[test]
     fn zip_add_rename_delete_from_the_panes() {
         let (l, r, mut app) = app_two_dirs(&[], &["fresh.txt"]);
         let zip = make_browse_zip(l.path());
         std::fs::write(r.path().join("fresh.txt"), "fresh body").unwrap();
-        // Left pane: into the zip's docs/ directory.
+        // 左のペインで、zip の中の docs/ を開く。
         if let Some(pane) = app.active_pane_mut() {
             let _ = pane.reload();
             pane.cursor = pane.entries.iter().position(|e| e.name == "bundle.zip").unwrap();
@@ -949,7 +917,7 @@ use super::*;
         }
         app.activate_selected().unwrap();
 
-        // Right pane copies fresh.txt toward the left → confirm → into docs/.
+        // 右のペインの fresh.txt を左へコピーし、確認の後に docs/ に入ることを確かめる。
         app.focus(FocusedPane::Right);
         if let Some(pane) = app.active_pane_mut() {
             let _ = pane.reload();
@@ -970,13 +938,13 @@ use super::*;
             .collect();
         assert!(names.contains(&"docs/fresh.txt".to_string()), "added under docs/: {names:?}");
 
-        // The left pane (still inside docs/) sees the new member.
+        // docs/ を開いたままの左のペインに、追加したファイルが出る。
         app.focus(FocusedPane::Left);
         let listed: Vec<String> =
             app.active_pane().unwrap().entries.iter().map(|e| e.name.clone()).collect();
         assert!(listed.contains(&"fresh.txt".to_string()), "listing refreshed: {listed:?}");
 
-        // Rename it (F2 path) …
+        // 追加したファイルを改名する。
         {
             let pane = app.active_pane_mut().unwrap();
             pane.cursor = pane.entries.iter().position(|e| e.name == "fresh.txt").unwrap();
@@ -987,7 +955,7 @@ use super::*;
             "member rename prompt: {:?}",
             app.popup
         );
-        // Clear the seeded name, type the new one, Enter.
+        // 初めから入っている名前を消し、新しい名前を入力して確定する。
         app.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL)).unwrap();
         for c in "renamed.txt".chars() {
             app.handle_key(key(c)).unwrap();
@@ -999,7 +967,7 @@ use super::*;
         assert!(names.contains(&"docs/renamed.txt".to_string()), "renamed: {names:?}");
         assert!(!names.contains(&"docs/fresh.txt".to_string()));
 
-        // …and delete it.
+        // 改名したファイルを削除する。
         {
             let pane = app.active_pane_mut().unwrap();
             pane.cursor = pane.entries.iter().position(|e| e.name == "renamed.txt").unwrap();
@@ -1011,7 +979,7 @@ use super::*;
         let names: Vec<String> =
             cian_core::archive::list(&zip).unwrap().into_iter().map(|m| m.name).collect();
         assert!(!names.contains(&"docs/renamed.txt".to_string()), "deleted: {names:?}");
-        // Untouched members survived all three rewrites.
+        // 触っていないファイルは、3回の書き換えの後も残る。
         assert!(names.contains(&"docs/deep/note.txt".to_string()));
         assert!(names.contains(&"top.txt".to_string()));
     }
@@ -1069,25 +1037,19 @@ use super::*;
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(std::fs::read_to_string(out.path().join("inside.txt")).unwrap(), "hi");
-        // The destination is worth remembering like any other transfer target.
+        // 取り出した先も、ほかの転送と同じく宛先の履歴に残る。
         assert!(app.dest_history.iter().any(|p| p.file_name() == out.path().file_name()));
     }
 
-/// **書庫の見た目は、中に入れるものだけに付く。**
-///
-/// `.7z` や `.rar` に書庫のアイコンと色を付けていた。cian はそれを開けないので、
-/// 利用者には「書庫に見えるのに `Enter` で入れない」になる。判定は
-/// `cian_core::archive::is_archive` ひとつに任せ、拡張子の一覧をここに
-/// 書き写さない。並びがウィンドウ版とずれた場合は cian-core の
-/// `the_archive_look_matches_what_can_be_opened` が落ちる。
+/// cian が開ける書庫だけに、書庫のアイコンと色が付くことを確かめる。開けない `.7z` に付くと、利用者が開けると誤解する。
+/// 並びがウィンドウ版と違う場合は、cian-core の `the_archive_look_matches_what_can_be_opened` が失敗する。
 #[test]
 fn only_archives_cian_can_open_look_like_archives() {
     fn entry(name: &str) -> cian_core::Entry {
-        // 名前だけで決まる判定なので、存在しないパスでよい。
+        // 名前だけで判定するため、ファイルが無くてもよい。
         cian_core::Entry::remote(name, name, false, 0, false)
     }
-    // **アイコンは Nerd Font を入れている人にだけ出る。** 入れていない機械では
-    // `icon_for` が空を返すので、その場合は色だけを見る（色は常に出る）。
+    // アイコンは Nerd Font がある場合だけ調べる。無い場合は `icon_for` が空を返し、色だけが出るためである。
     const ARCHIVE_ICON: &str = "\u{f1c6}";
     let icons = crate::theme::nerd_fonts();
     for name in ["a.zip", "a.jar", "a.xpi", "a.whl", "a.epub", "a.tar", "a.tgz", "a.tar.gz"] {

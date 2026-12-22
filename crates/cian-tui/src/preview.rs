@@ -1,45 +1,31 @@
-//! Cursor-follow preview (`:preview`): while it is on and a file pane has
-//! focus, the shell panel's area shows what the cursor is on — text with
-//! syntax colour, images (real pixels where the terminal can), directory and
-//! archive listings, Office/PDF text. Focusing the shell (Shift+J / click)
-//! shows the real shell again; the PTY runs underneath the whole time, only
-//! the pixels are borrowed.
-//!
-//! Loading is synchronous but bounded (the viewer's own 4MB cap, listing
-//! caps below) and cached by path, so holding `j` costs one load per file,
-//! not one per frame.
+//! カーソルの行の中身を、シェルのパネルの場所に表示する（`:preview`）。シェルにフォーカスを移すとシェルの表示に戻る。
+//! 読み込みは描画と同じスレッドで行うため、量に上限を設け、パスごとに結果を保持して1ファイル1回にする。
 
 use std::path::{Path, PathBuf};
 
 use crate::{tr, App, FocusedPane};
 
-/// How many rows a directory / archive listing shows at most. A preview is a
-/// glance, not a browser — entering it is one keypress away.
+/// フォルダと書庫の一覧に表示する行数の上限である。全部を見る場合は、フォルダや書庫を開けば足りる。
 const LIST_CAP: usize = 500;
 
-/// What the preview pane is showing for [`PreviewState::path`].
+/// [`PreviewState::path`] について、プレビューに表示する中身である。
 pub(crate) enum PreviewBody {
-    /// Text lines with per-char highlight categories (empty when plain).
+    /// 文字の行と、1文字ごとの色分けの種類を持つ。色分けをしない場合、`hl` は空である。
     Text { lines: Vec<String>, hl: Vec<Vec<cian_core::highlight::Category>> },
-    /// A directory or archive listing, pre-rendered as rows.
+    /// フォルダか書庫の一覧を、表示する行の形で持つ。
     List { rows: Vec<String>, truncated: bool },
-    /// An image; pixels are rendered at draw time (protocol or half-blocks).
+    /// 画像である。画素は描画の時に、端末の画像の方式か半角ブロックで描く。
     Image,
-    /// A one-line explanation instead of content.
+    /// 中身の代わりに表示する説明の文である。
     Note(String),
 }
 
-/// How long the cursor rests on a heavy file before it is read.
-///
-/// Short enough not to be felt when landing on one deliberately, long enough
-/// that holding a key down a folder never reads any of them.
+/// 重いファイルを読み始めるまでに、カーソルが止まっている時間である。
+/// キーを押し続けてフォルダの中を移動する間は、重いファイルを1つも読まない長さにする。
 const PREVIEW_SETTLE: std::time::Duration = std::time::Duration::from_millis(140);
 
-/// Is reading this worth waiting for the cursor to settle?
-///
-/// By what it costs, not what it is: a picture is decoded whole before a
-/// thumbnail of it exists, and anything of a few megabytes is read the same
-/// way. A small text file is neither.
+/// カーソルが止まるのを待ってから読むファイルかを返す。種類ではなく、読む時間の長さで決める。
+/// 1MB 以上のファイルと画像が当たる。画像は、縮小した絵を作る前に全体を展開するためである。
 fn heavy(path: &Path) -> bool {
     const BIG: u64 = 1 << 20;
     let big = std::fs::metadata(path).map(|m| m.len() >= BIG).unwrap_or(false);
@@ -49,20 +35,17 @@ fn heavy(path: &Path) -> bool {
 pub(crate) struct PreviewState {
     pub path: PathBuf,
     pub body: PreviewBody,
-    /// Half-block fallback thumbnail, cached by the box it was rendered for.
+    /// 半角ブロックで描く縮小した絵を、描いた枠の大きさと組で保持する。
     pub thumb: Option<(u16, u16, cian_core::image::Thumb)>,
-    /// The decoded picture, kept so a resize scales rather than decodes.
+    /// 展開した画像を保持する。枠の大きさが変わったときに、展開をやり直さず拡大・縮小だけで済ませるためである。
     pub decoded: Option<image::DynamicImage>,
 }
 
 impl App {
-    /// The picture for `path` if the decoder thread has finished with it —
-    /// and, if nothing is decoding it yet, start.
-    ///
-    /// Returns `None` while it is still going, which is a frame that draws
-    /// "reading…" rather than a frame that waits.
+    /// `path` の画像の展開が終わっていれば返す。始まっていなければ、別のスレッドで始める。
+    /// 展開の途中は `None` を返し、画面は待たずに「読み込み中」を描く。
     pub(crate) fn take_decoded(&mut self, path: &Path) -> Option<image::DynamicImage> {
-        // A job for some other file is stale the moment the cursor moves on.
+        // カーソルが別のファイルへ移った場合、前のファイルの展開の結果は使わない。
         if self.preview_decode.as_ref().is_some_and(|(p, _)| p != path) {
             self.preview_decode = None;
         }
@@ -72,7 +55,7 @@ impl App {
                     self.preview_decode = None;
                     return img;
                 }
-                // Still working; the sender is alive because the thread is.
+                // 展開は続いている。スレッドが動いている間は、送信側が閉じないためである。
                 Err(std::sync::mpsc::TryRecvError::Empty) => return None,
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.preview_decode = None;
@@ -80,7 +63,7 @@ impl App {
                 }
             }
         }
-        // Already have it, in one form or the other.
+        // 展開した結果を既に持っている場合は、何もしない。
         if self.preview_gfx.as_ref().is_some_and(|(p, _)| p == path)
             || self.preview.as_ref().is_some_and(|s| s.path == *path && s.decoded.is_some())
         {
@@ -98,12 +81,8 @@ impl App {
         None
     }
 
-    /// Does a picture drawn by the current protocol survive the cells under
-    /// it being redrawn?
-    ///
-    /// Kitty places graphics over the grid and keeps them until told
-    /// otherwise; iTerm2 writes them as cell content, and half-blocks *are*
-    /// cells. Only the first needs the screen wiped when a picture goes away.
+    /// 画像を消すときに画面全体の消去が要る方式かを返す。Kitty と Sixel が当たる。
+    /// iTerm2 の画像と半角ブロックはセルの中身として描かれ、セルを描き直せば消える。
     pub(crate) fn needs_clear_after_image(&self) -> bool {
         use ratatui_image::picker::ProtocolType as P;
         self.gfx_picker
@@ -111,7 +90,7 @@ impl App {
             .is_some_and(|p| matches!(p.protocol_type(), P::Kitty | P::Sixel))
     }
 
-    /// `:preview` — flip the cursor-follow preview.
+    /// `:preview` で、カーソルに追従するプレビューの ON と OFF を切り替える。
     pub(crate) fn toggle_preview(&mut self) {
         self.preview_on = !self.preview_on;
         if !self.preview_on {
@@ -133,21 +112,15 @@ impl App {
         });
     }
 
-    /// Make sure the cached preview matches `path`, loading it if not.
-    /// Called from the render pass, so it must stay cheap on the cached path.
+    /// 保持しているプレビューが `path` のものでなければ読み込む。
+    /// 描画のたびに呼ばれるため、読み込み済みの場合はパスの比較だけで戻る。
     pub(crate) fn ensure_preview(&mut self, path: &Path) {
         if self.preview.as_ref().map(|p| p.path == *path).unwrap_or(false) {
             self.preview_wanted = None;
             return;
         }
-        // Reading it happens here, in the middle of drawing a frame — so a
-        // file that takes a moment to decode takes that moment out of the
-        // interface. Holding an arrow key down a folder of photographs meant
-        // decoding every one of them on the way past.
-        //
-        // Only the heavy ones wait: an ordinary file is read and shown at
-        // once, as it always was, and something big enough to be felt is read
-        // when the cursor has stopped on it.
+        // 重いファイルは、カーソルが止まってから読む。読み込みは描画の途中で行い、終わるまで画面が止まるためである。
+        // 待たずに読むと、写真のフォルダで矢印キーを押し続けたときに、通り過ぎる写真を全部展開する。
         if heavy(path) {
             let now = std::time::Instant::now();
             match &self.preview_wanted {
@@ -163,26 +136,14 @@ impl App {
             }
         }
         self.preview_wanted = None;
-        // Moving off an image leaves its pixels stuck on screen unless the
-        // terminal is wiped: the graphics layer is not part of the cell buffer
-        // ratatui diffs against. This is why the file *after* a picture looked
-        // like it had no preview at all.
-        //
-        // Only when the protocol in use actually leaves something behind.
-        // Half-blocks are ordinary cells, and iTerm2's inline images are cell
-        // content too — both are cleared by redrawing those cells, which
-        // ratatui's diff already does. Kitty's are placed *over* the grid and
-        // stay until they are deleted, so those need the wipe.
-        //
-        // Wiping regardless cost a full repaint of the whole window on every
-        // step through a folder of images: the black flash, and most of the
-        // wait before the next picture appeared.
+        // 画像が画面に残る方式だけ、画面全体を消去する。残った画像が、次のファイルのプレビューを隠すためである。
+        // ほかの方式でも消去すると、画像のフォルダを移動するたびに画面全体を描き直し、黒く点滅する。
         if self.needs_clear_after_image()
             && matches!(self.preview.as_ref().map(|p| &p.body), Some(PreviewBody::Image))
         {
             self.full_clear = true;
         }
-        // A different image invalidates the protocol state too.
+        // 端末の画像の方式で描く準備も、別の画像のものであれば破棄する。
         if self.preview_gfx.as_ref().map(|(p, _)| p != path).unwrap_or(false) {
             self.preview_gfx = None;
         }
@@ -192,7 +153,7 @@ impl App {
     }
 }
 
-/// Classify and load, with the same dispatch order as F3 (`look_inside`).
+/// `path` の種類を判定して読み込む。判定の順は F3（`look_inside`）と同じである。
 fn load_preview(path: &Path, lang: crate::Lang) -> PreviewBody {
     if path.is_dir() {
         return match std::fs::read_dir(path) {
@@ -252,8 +213,7 @@ fn load_preview(path: &Path, lang: crate::Lang) -> PreviewBody {
     }
     match cian_core::viewer::view_file(path) {
         Ok(mut view) => {
-            // Draw-safe first, highlight second, so the per-character colours
-            // stay parallel to the characters actually drawn.
+            // 描ける文字に直してから色分けする。逆の順にすると、1文字ごとの色が描く文字とずれるためである。
             for l in &mut view.lines {
                 *l = crate::util::plain(l);
             }
@@ -272,39 +232,24 @@ fn load_preview(path: &Path, lang: crate::Lang) -> PreviewBody {
     }
 }
 
-/// The path the preview should follow: the cursor entry of the focused file
-/// pane — unless there is a reason not to look (remote pane: reading a file
-/// would download it; nothing selected). `Err` carries the note to show.
-/// Kinds the preview never opens by itself, whatever the config says.
-///
-/// All of these are containers or images that would have to be unpacked or
-/// scanned to show anything, and what is inside is not what anyone is looking
-/// at the folder for. A `.vsix` is an editor extension, a `.whl` is a Python
-/// package, an `.iso` is a disc — the panel stalls, and the listing that comes
-/// back answers a question nobody asked. `F3` opens any of them.
-///
-/// Deliberately *not* here: `.zip`, `.tar`, `.7z` and friends. Those are
-/// archives someone is browsing on purpose, and listing one is the point.
+/// 設定に関わらず、プレビューが自動では開かない拡張子である。中を表示するには展開か全体の走査が要り、画面が止まる。
+/// `F3` では開ける。`.zip`・`.tar`・`.7z` は、中の一覧を見る目的で開く書庫のため含めない。
 pub(crate) const PREVIEW_SKIP_DEFAULT: &[&str] = &[
-    // Zip-based packages that are not meant to be browsed as archives.
+    // zip 形式のパッケージで、書庫として中を見る使い方をしないものである。
     "vsix", "jar", "war", "ear", "aar", "whl", "egg", "apk", "aab", "ipa", "nupkg", "crx", "xpi",
-    "appx", "msix", "docm", "xlsm", // macro-bearing Office: opened, not listed
-    // Disc and disk images.
+    "appx", "msix", "docm", "xlsm", // マクロ付きの Office 文書で、一覧ではなく文書として開く
+    // 光学ディスクと仮想ディスクのイメージである。
     "iso", "dmg", "vmdk", "vdi", "vhd", "vhdx", "wim", "img", "qcow2",
-    // Installers and packages.
+    // インストーラーとパッケージである。
     "msi", "pkg", "deb", "rpm", "cab",
-    // A PDF's text is extracted by scanning the whole file, and what comes
-    // back is not the page anyone is looking at. `F3` still opens it.
+    // PDF は本文を取り出すのにファイル全体の走査が要り、結果もページの見た目と違う。`F3` では開ける。
     "pdf",
-    // Databases and their logs: large, and meaningless as text.
+    // データベースと記録ファイルである。大きく、文字として読んでも意味が取れない。
     "mdf", "ldf", "ndf", "sqlite", "db3", "pdb", "ost", "pst",
 ];
 
-/// Is this one of the extensions `preview_skip` names?
-///
-/// Compared lowercased and without the dot, so the config can say `vsix`,
-/// `.vsix` or `VSIX` and mean the same thing. The config *adds* to
-/// [`PREVIEW_SKIP_DEFAULT`] rather than replacing it.
+/// プレビューを自動で開かない拡張子かを返す。
+/// 設定の `preview_skip` は [`PREVIEW_SKIP_DEFAULT`] に追加する指定で、置き換えない。
 pub(crate) fn skip_preview(app: &App, path: &std::path::Path) -> bool {
     let Some(ext) = path.extension().map(|e| e.to_string_lossy().to_lowercase()) else {
         return false;
@@ -312,9 +257,7 @@ pub(crate) fn skip_preview(app: &App, path: &std::path::Path) -> bool {
     if PREVIEW_SKIP_DEFAULT.contains(&ext.as_str()) {
         return true;
     }
-    // Normalised here rather than only where it was read, so it does not
-    // matter how the value arrived: `vsix`, `.vsix` and `VSIX` are the same
-    // answer to the same question.
+    // 比べる直前に、空白・先頭の点・大文字と小文字の違いを無くす。`vsix`・`.vsix`・`VSIX` を同じ指定にするためである。
     app.config
         .options
         .preview_skip
@@ -322,11 +265,13 @@ pub(crate) fn skip_preview(app: &App, path: &std::path::Path) -> bool {
         .any(|s| s.trim().trim_start_matches('.').eq_ignore_ascii_case(&ext))
 }
 
+/// プレビューに表示するパスとして、フォーカスのあるファイルペインのカーソルの行を返す。
+/// 読まない場合（書庫の中・リモート・空のフォルダなど）は、表示する説明を `Err` で返す。
 pub(crate) fn preview_target(app: &App) -> Result<PathBuf, String> {
     let pane = match app.focused {
         FocusedPane::Left => app.left.active_ref(),
         FocusedPane::Right => app.right.active_ref(),
-        FocusedPane::Shell => return Err(String::new()), // caller never asks
+        FocusedPane::Shell => return Err(String::new()), // 呼び出し側は、シェルにフォーカスがある間は呼ばない
     };
     if pane.archive_view().is_some() {
         return Err(tr(
@@ -345,18 +290,15 @@ pub(crate) fn preview_target(app: &App) -> Result<PathBuf, String> {
         .into());
     }
     match pane.selected() {
-        Some(e) if e.is_parent => Ok(e.path.clone()), // `..` previews the parent dir
-        // A placeholder would be downloaded just by the cursor resting on it —
-        // the one case where following the cursor is actively expensive.
+        Some(e) if e.is_parent => Ok(e.path.clone()), // `..` の行では親フォルダを表示する
+        // クラウド上にだけあるファイルは読まない。カーソルを置くだけでダウンロードが始まるためである。
         Some(e) if e.cloud && !cian_core::cloud::include() => Err(tr(
             app.lang,
             "☁ This file has not been downloaded yet.\n\n             Showing it here would fetch it over the network, and holding a\n             cursor down a folder would fetch every file in it.\n\n             F3 opens this one (and downloads it).\n             T → \"Read ☁ cloud-only files\" previews them from now on",
             "☁ このファイルはまだダウンロードされていません。\n\n             ここに表示するとネットワーク越しに取得することになり、\n             カーソルを押しっぱなしにするとディレクトリ内が全部落ちてきます。\n\n             F3 でこの1つを開けます（ダウンロードされます）。\n             T →「☁ クラウド上のファイルも読む」で以後プレビューします",
         )
         .into()),
-        // Kinds the config says not to open unasked. A `.vsix` is a zip of an
-        // editor extension: listing one means unpacking it, which stalls the
-        // panel for a file nobody wanted to look inside.
+        // 自動では開かない拡張子である。`.vsix` のような zip は展開に時間がかかり、画面が止まるためである。
         Some(e) if skip_preview(app, &e.path) => Err(tr(
             app.lang,
             "preview off for this kind (preview_skip). F3 opens it",

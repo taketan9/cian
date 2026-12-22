@@ -1,35 +1,18 @@
-//! Keyboard handling: the top-level key router, popup and shell key handling,
-//! the remappable-action dispatch, and split-resize. Split out of lib.rs as an
-//! `impl App` block.
+//! キーの入力を処理する。キーを画面ごとの処理へ振り分け、割り当てを変えられる操作の実行と、分割の大きさの変更も行う。
 use super::*;
 
 impl App {
-    /// Grow or shrink a pane from the keyboard, moving the relevant divider in
-    /// the arrow's direction (Right pushes the divider right, so the pane on
-    /// its left grows, and so on). Which divider depends on where the focus is:
-    ///
-    /// - a file pane: Left/Right move the left|right split, Up/Down the
-    ///   files|shell split;
-    /// - the shell: the nearest split along that axis, and **the outer
-    ///   divider along the same axis when the shell has none** — Up/Down the
-    ///   files|shell split, Left/Right the left|right one.
-    ///
-    /// The fallback is one rule, not two. It used to exist for Up/Down only,
-    /// so in a shell with no split half the key did nothing — and "nothing"
-    /// from inside a panel reads as "this key is not for here", which is the
-    /// wrong lesson: the key is about the window's layout wherever it is
- /// pressed. 「シェルパネルで Meta+Shift+矢印でウィンドウのサイズ変更が
-    /// できなかった。ファイラパネルでは変更できるぞ」
+    /// 矢印の向きに境界を動かし、ペインの大きさを変える。ファイルのペインでは、左右の境界と、下のシェルパネルとの境界を動かす。
+    /// シェルパネルでは中の分割を動かし、同じ向きの分割が無ければ外側の境界を動かす。
     pub(crate) fn resize_split(&mut self, dir: KeyCode) {
         const STEP: i16 = 4;
         let clamp = |v: i16| v.clamp(MIN_SPLIT_PCT as i16, 100 - MIN_SPLIT_PCT as i16) as u16;
-        // The files|shell divider is `main_pct` = height given to the files;
-        // Down grows the files, Up grows the shell.
+        // `main_pct` はファイルのペインの高さの割合である。下でファイルの側が広がり、上でシェルの側が広がる。
         let main = |s: &mut Self, delta: i16| s.main_pct = clamp(s.main_pct as i16 + delta);
 
         match self.focused {
             FocusedPane::Left | FocusedPane::Right => match dir {
-                // `panes_pct` is the left pane's width: Right grows the left.
+                // `panes_pct` は左のペインの幅の割合である。右で左のペインが広がる。
                 KeyCode::Right => self.panes_pct = clamp(self.panes_pct as i16 + STEP),
                 KeyCode::Left => self.panes_pct = clamp(self.panes_pct as i16 - STEP),
                 KeyCode::Down => main(self, STEP),
@@ -38,8 +21,7 @@ impl App {
             },
             FocusedPane::Shell => {
                 let active = self.shell.active;
-                // Resolve which inner split (if any) the key targets before any
-                // mutable borrow, so the fallback can touch `self.main_pct`.
+                // 動かす分割を先に決める。可変の借用の前に決めないと、分割が無い場合に `self.main_pct` を変えられない。
                 let want = match dir {
                     KeyCode::Left | KeyCode::Right => Some(SplitDir::LeftRight),
                     KeyCode::Up | KeyCode::Down => Some(SplitDir::TopBottom),
@@ -59,9 +41,7 @@ impl App {
                             t.nudge_split(n, delta);
                         }
                     }
-                    // No inner split along this axis: the outer divider along
-                    // the same axis moves instead, so the key always means
-                    // "make the thing I am looking at bigger".
+                    // 同じ向きの分割が中に無ければ、外側の境界を動かす。
                     None if matches!(dir, KeyCode::Up | KeyCode::Down) => main(self, delta),
                     None => self.panes_pct = clamp(self.panes_pct as i16 + delta),
                 }
@@ -69,7 +49,7 @@ impl App {
         }
     }
 
-    /// Apply a dragged border's new position to whichever split it divides.
+    /// ドラッグした境界の新しい位置を、境界が分ける分割に反映する。
     pub(crate) fn set_divider_ratio(&mut self, d: Divider, pct: u16) {
         match d.target {
             DividerTarget::Main => self.main_pct = pct,
@@ -84,30 +64,10 @@ impl App {
         }
     }
 
-    // ------- Key dispatch -------
-    /// Handle a key, and — while `:keys` is on — say what the key actually
-    /// was.
-    ///
-    /// A terminal sits between the keyboard and cian and is free to keep,
-    /// rewrite or drop any combination it likes. When a binding "does not
-    /// work", the first question is whether the keystroke arrived at all, and
-    /// there was no way to answer it from inside cian. Reported after the key
-    /// has been handled, so it is the last word rather than the first thing
-    /// overwritten.
-    /// One keystroke.
-    ///
-    /// This used to bracket the body with a before/after reading of the pane's
-    /// directory, so that walking into a folder could go on the undo stack
-    /// beside the file operations. That mixing is gone — `u` is for what
-    /// happened to your files, `Alt+←` for where you have been — and with it
-    /// the bracket.
+    // 1つのキーを処理する。キーを押す前後でペインの場所を比べ、`:mirror` の追従も行う。
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Result<()> {
-        // `:mirror` is measured here rather than at each place that moves a
-        // pane: `jump_to` has a dozen callers (Enter, Backspace, `:cd`, a
-        // bookmark, the jump list, the history, an archive leaving itself…)
-        // and a follower that has to be remembered at each of them is a
-        // follower that will be forgotten at the next one. One door, and it
-        // is the same door the message freshness uses.
+        // `:mirror` の追従は、すべてのキーが通る入口で判定する。
+        // ペインを移動する処理は多く、処理ごとに書くと、書き漏れた処理で反対側のペインが追従しない。
         let was = self.mirror_anchor();
         let r = self.handle_key_body(key);
         self.mirror_follow(was);
@@ -115,18 +75,10 @@ impl App {
     }
 
     fn handle_key_body(&mut self, key: KeyEvent) -> Result<()> {
-        // Whether the message on screen is an answer to *this* keystroke.
-        // Messages have no expiry — they sit there until something replaces
-        // them — so anywhere that gives a message the floor has to know the
-        // difference between news and a leftover, or it keeps the floor
-        // forever. The viewer's footer does exactly that.
-        // Cleared first, so "did this key raise a message" is a question about
-        // whether one was *set* rather than whether the words changed. Pressing
-        // a key that refuses twice has to say so twice; comparing the text made
-        // the second refusal silent.
+        // 前のキーの文を空にしてから処理し、新しい文が出なければ元に戻す。
+        // 空にしないと、文がまだ出ていないかを調べる処理（`commands.rs`）が、古い文を今の結果と取り違える。
         let before = self.message.take();
         let r = self.handle_key_inner(key);
-        self.message_fresh = self.message.is_some();
         if self.message.is_none() {
             self.message = before;
         }
@@ -154,10 +106,7 @@ impl App {
             } else {
                 mods.join("+")
             };
-            // **`:keys` ではない。** 止めるのは `:key`（もう一度）で、
-            // `:keys` は「そんなコマンドはありません」と返る。キーを見に
-            // 来た人に、出口として存在しない名を教えていた。151 個の verb を
- // 一つずつ叩いていて見つけた。
+            // 止めるコマンドは `:key` である。`:keys` というコマンドは無いため、案内に書くと利用者が止められない。
             self.message = Some(format!(
                 "{}: {what}  {mods}   {}",
                 tr(self.lang, "key", "キー"),
@@ -167,12 +116,8 @@ impl App {
         r
     }
 
-    /// Is this keystroke a command rather than text?
-    ///
-    /// Only the file panes in normal mode and the viewer when it is not
-    /// taking input. Everywhere else — the `:` line, a rename, a search box,
-    /// the chat, the shell — what is typed is text and must arrive exactly as
-    /// it was typed, full-width characters included.
+    /// 押したキーが、字の入力ではなくコマンドかを返す。true はファイルのペインの通常の操作と、入力中でないビューアである。
+    /// `:` の行・入力欄・会話・シェルでは、全角の字も含めて入力したまま渡すため false にする。
     fn key_is_a_command(&self) -> bool {
         match &self.popup {
             Popup::None => {
@@ -367,9 +312,7 @@ impl App {
     }
 
     pub(crate) fn handle_popup_key(&mut self, key: KeyEvent) -> Result<()> {
-        // Every popup with a keymap of its own handles the key. The rest — the
-        // confirm and notice dialogs — fall through to the one keymap they
-        // share. Mirrors how `draw_popup` dispatches the same set.
+        // 専用のキー操作を持つ画面は、それぞれの処理へ渡す。残りの確認と通知のダイアログは、共通の処理で扱う。
         match self.popup {
             Popup::Palette { .. } => self.palette_key(key),
             Popup::AiChat { .. } => self.ai_chat_key(key),
@@ -415,8 +358,7 @@ impl App {
         }
     }
 
-    /// The confirm and notice dialogs: they differ only in their wording,
-    /// so they share one y / n / Enter keymap rather than each repeating it.
+    /// 確認と通知のダイアログのキーを処理する。違うのは文だけのため、y・n・Enter の処理を共通にする。
     fn confirm_dialog_key(&mut self, key: KeyEvent) -> Result<()> {
         if matches!(self.popup, Popup::ConfirmQuit) {
             match key.code {
@@ -431,8 +373,7 @@ impl App {
         }
         match key.code {
             KeyCode::Esc | KeyCode::Char('n') => {
-                // A cancelled copy-across restores the comparison it came from;
-                // everything else just closes.
+                // 差分のコピーなどの確認を取り消した場合は、元の比較や一覧の画面へ戻る。ほかは閉じるだけである。
                 if matches!(self.popup, Popup::ConfirmDiffCopy { .. }) {
                     self.cancel_diff_copy();
                 } else if matches!(self.popup, Popup::ConfirmShortcutDelete { .. }) {
@@ -444,9 +385,8 @@ impl App {
                 }
                 Ok(())
             }
-            // Enter is the same as `y` here: the plain "yes" everyone reaches
-            // for. (Overwrite/permanent stays on its own key so it is never
-            // the accidental default.)
+            // Enter は `y` と同じく「はい」である。
+            // 上書きと完全な削除は、Enter で誤って選ばれないように別のキーに分けている。
             KeyCode::Char('y') | KeyCode::Enter => match &self.popup {
                 // 「大きいけど落とすか」に はい。承知を立てて、同じ2つで
                 // やり直す（`start_remote_diff`）。
@@ -482,15 +422,13 @@ impl App {
                 }
                 _ => Ok(()),
             },
-            // `a` is the "I really mean it" variant: overwrite for transfers,
-            // unrecoverable delete instead of a trip through the trash.
+            // `a` は、転送では上書き、削除ではゴミ箱に入れない完全な削除を行う。
             KeyCode::Char('a') => match &self.popup {
                 Popup::ConfirmDelete { .. } => self.finish_delete(DeleteMode::Permanent),
                 Popup::ConfirmTransfer { .. } => self.finish_transfer(Conflict::Overwrite),
                 _ => Ok(()),
             },
-            // A single-item move/copy can be renamed on the way: `r` opens an
-            // editable name seeded with the destination filename.
+            // 1件だけの移動とコピーでは、`r` で行き先の名前を変えられる。入力欄には元の行き先の名前を入れておく。
             KeyCode::Char('r') => {
                 if let Popup::ConfirmTransfer { op, targets, dest, .. } = &self.popup {
                     if targets.len() == 1 {
@@ -617,9 +555,7 @@ impl App {
         self.popup = back;
     }
 
-    /// `Ctrl+C` / `Ctrl+X` in a text field. Copies the selection, or the whole
-    /// line when nothing is selected — an address bar people mean to copy is
-    /// almost never half an address.
+    /// 入力欄の `Ctrl+C` と `Ctrl+X` を処理する。選択した字を、選択が無ければ全体をコピーする。
     fn input_copy(&mut self, cut: bool) -> Result<()> {
         let Popup::TextInput { buffer, cursor, select_all, .. } = &mut self.popup else {
             return Ok(());
@@ -639,11 +575,10 @@ impl App {
         Ok(())
     }
 
-    /// `Ctrl+V`. Replaces the selection, or inserts at the caret.
+    /// 入力欄の `Ctrl+V` を処理する。選択した字を置き換え、選択が無ければカーソルの位置に入れる。
     fn input_paste(&mut self) -> Result<()> {
         let Some(text) = self.clipboard_text() else { return Ok(()) };
-        // One line: a field is one line, and a pasted newline would otherwise
-        // arrive as an invisible character that breaks the path silently.
+        // 入力欄は1行だけを受けるため、先頭の行だけを入れる。改行が残ると、見えない字でパスが壊れる。
         let text: String = text.lines().next().unwrap_or_default().to_string();
         let Popup::TextInput { buffer, cursor, select_all, .. } = &mut self.popup else {
             return Ok(());
@@ -668,9 +603,7 @@ impl App {
                 }
                 KeyCode::Enter => { self.finish_search(); Ok(())}
                 KeyCode::Backspace => { buffer.pop(); Ok(())}
-                // Up/Down walk the matches while the box is still open, so
-                // several files with the same substring can be visited without
-                // closing and reopening the search.
+                // 検索の欄を開いたまま、上下で一致したファイルを順に移動する。
                 KeyCode::Down | KeyCode::Up => {
                     let forward = key.code == KeyCode::Down;
                     let q = buffer.trim().to_string();
@@ -680,17 +613,14 @@ impl App {
                     }
                     Ok(())
                 }
-                // Without this guard every Ctrl+<key> typed its bare letter, so
-                // Ctrl+V put a "v" in the search box. The text-input field has
-                // carried the same guard, and the same comment, for as long.
+                // Ctrl と組み合わせたキーは字として入れない。除かないと、Ctrl+V で「v」が入力される。
                 KeyCode::Char(_) if key.modifiers.contains(KeyModifiers::CONTROL) => Ok(()),
                 KeyCode::Char(c) => { buffer.push(c); Ok(())}
                 _ => Ok(()),
             }
     }
 
-        /// A notice (op results, attributes, checksums, wc…) can be copied
-        /// whole with `y`, so a hash or a path can be lifted out of it.
+    /// 通知のダイアログのキーを処理する。`y` で全文をコピーし、ハッシュやパスを取り出せるようにする。
     fn notice_key(&mut self, key: KeyEvent) -> Result<()> {
         let Popup::Notice { lines } = &self.popup else { return Ok(()) };
             match key.code {
@@ -706,8 +636,7 @@ impl App {
                 }
                 KeyCode::Enter | KeyCode::Esc | KeyCode::Char('n') | KeyCode::Char('q') => {
                     self.popup = Popup::None;
-                    // Back to the file, when the notice was raised over one —
-                    // `?` in the viewer being the case that matters.
+                    // ビューアの上に出した通知を閉じた場合は、ビューアに戻る。
                     self.restore_viewer();
                     Ok(())
                 }
@@ -728,7 +657,7 @@ impl App {
                     Ok(())
                 }
                 KeyCode::Esc | KeyCode::Char('q') => {
-                    // Cancel: restore a stashed viewer unchanged, else just close.
+                    // 取り消した場合は、退避したビューアを元のまま戻す。退避が無ければ閉じるだけである。
                     self.finish_encoding_pick(None);
                     Ok(())
                 }
@@ -754,8 +683,7 @@ impl App {
                     if *cursor > 0 { *cursor -= 1; }
                     Ok(())
                 }
-                // `a` bookmarks the highlighted path as a shortcut: the target
-                // is filled in for you, and you just type a name.
+                // `a` で、カーソルのパスをショートカットに登録する。行き先は入力済みのため、名前だけを入力する。
                 KeyCode::Char('a') => {
                     let target = entries.get(*cursor).map(|p| p.display().to_string());
                     self.popup = Popup::None;
@@ -769,8 +697,7 @@ impl App {
             }
     }
 
-        /// The fuzzy picker (command palette / jump): type to filter, move with
-        /// arrows or Ctrl+n/p, Enter runs/jumps, Esc closes.
+    /// コマンドの一覧と移動先の一覧のキーを処理する。字で絞り込み、矢印か Ctrl+n / Ctrl+p で動き、Enter で決め、Esc で閉じる。
     fn palette_key(&mut self, key: KeyEvent) -> Result<()> {
             let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
             match key.code {
@@ -805,25 +732,20 @@ impl App {
             let shift = key.modifiers.contains(KeyModifiers::SHIFT);
             match key.code {
                 KeyCode::Esc => {
-                    // A streaming answer: first Esc stops it (and leaves the chat
-                    // open); a second Esc then closes. Otherwise close, keeping the
-                    // conversation recoverable from the history picker.
+                    // 答えの受信中は、1回目の Esc で受信を止め、2回目で閉じる。
+                    // 受信中でなければ、会話を履歴に残して閉じる。
                     if !self.cancel_ai_pending() {
                         self.archive_current_ai_chat();
                         self.popup = Popup::None;
-                        // Back to the file the question was about, if it was
-                        // asked from the viewer.
+                        // ビューアから質問した場合は、ビューアに戻る。
                         self.restore_viewer();
                     }
                 }
-                // Ctrl+R opens the conversation history; Ctrl+N starts a fresh
-                // one (tucking the current away first).
+                // Ctrl+R は会話の履歴を開く。Ctrl+N は今の会話を履歴に残し、新しい会話を始める。
                 KeyCode::Char('r') if ctrl => self.open_ai_history(),
                 KeyCode::Char('n') if ctrl => self.new_ai_chat(),
-                // Shift+Enter inserts a newline (multi-line questions); plain
-                // Enter sends. Alt+Enter and Ctrl+J do the same, as fallbacks for
-                // terminals that don't report Shift with Enter (macOS Terminal;
-                // iTerm2 needs the kitty protocol, Windows console reports it).
+                // Shift+Enter は改行し、Enter は送信する。
+                // Shift を付けた Enter を区別しない端末があるため、Alt+Enter と Ctrl+J でも改行できる。
                 KeyCode::Enter if shift || alt => {
                     if let Popup::AiChat { input, sel, .. } = &mut self.popup {
                         input.push('\n');
@@ -852,16 +774,11 @@ impl App {
                         input.clear();
                     }
                 }
-                // Ctrl+V pastes whatever is on the clipboard: a screenshot
-                // becomes an attachment, text becomes text. One key, because
-                // "paste" is one idea — the user should not have to know which
-                // kind of thing they copied.
+                // Ctrl+V は、クリップボードの画像を添付にし、文字列は入力欄に入れる。画像か文字列かで、キーを分けない。
                 KeyCode::Char('v') if ctrl => self.paste_into_chat(),
-                // Alt+V is the same paste, for terminals that swallow Ctrl+V
-                // to do their own (Windows Terminal binds it by default, and
-                // then the key never reaches us).
+                // Alt+V も同じ貼り付けである。Windows Terminal などは Ctrl+V を端末が使うため、cian に届かない。
                 KeyCode::Char('v') if alt => self.paste_into_chat(),
-                // Ctrl+Y copies the current selection, or the last reply if none.
+                // Ctrl+Y は選択した範囲をコピーする。選択が無ければ最後の答えをコピーする。
                 KeyCode::Char('y') if ctrl => self.copy_ai_text(),
                 KeyCode::Char('c') if ctrl => self.copy_ai_text(),
                 KeyCode::Char(_) if ctrl => {}
@@ -900,7 +817,7 @@ impl App {
                 KeyCode::Char('d') | KeyCode::Char('x') => {
                     let i = *cursor;
                     self.delete_ai_conversation(i);
-                    // Keep the cursor in range after a removal.
+                    // 項目が減ってもカーソルが一覧の中に収まるようにする。
                     if let Popup::AiHistory { cursor } = &mut self.popup {
                         let len = self.ai_history.len();
                         *cursor = (*cursor).min(len.saturating_sub(1));
@@ -911,9 +828,8 @@ impl App {
         Ok(())
     }
 
-    /// The `:queue` popup: j/k move, x stops/removes (x again abandons a
-    /// deaf worker), Esc closes. Rows shift under it as ops finish; the
-    /// cursor is clamped at render time by the row count.
+    /// `:queue` の一覧のキーを処理する。j/k で動き、x で中止か取り消し、Esc で閉じる。中止に応じない操作は、もう1度 x で切り離す。
+    /// 操作が終わると行が減るため、カーソルは描くときに行数の中に収める。
     fn op_queue_key(&mut self, key: KeyEvent) -> Result<()> {
         let rows = 1 + self.op_queue.len();
         let Popup::OpQueue { cursor } = &mut self.popup else { return Ok(()) };
@@ -933,12 +849,11 @@ impl App {
     fn toggles_key(&mut self, key: KeyEvent) -> Result<()> {
         let Popup::Toggles { .. } = &self.popup else { return Ok(()) };
             match key.code {
-                // Back to whatever the switches were raised over, the way
-                // the manual and the menu both go back.
+                // 切り替えの一覧を開く前の画面へ戻る。
                 KeyCode::Esc | KeyCode::Char('q') => self.dismiss_to_viewer(),
                 KeyCode::Char('j') | KeyCode::Down => self.toggles_move(1),
                 KeyCode::Char('k') | KeyCode::Up => self.toggles_move(-1),
-                // Enter / Space flip the highlighted switch, keeping the menu up.
+                // Enter と Space は、一覧を開いたまま、カーソルの項目を切り替える。
                 KeyCode::Enter | KeyCode::Char(' ') => self.toggles_apply(),
                 _ => {}
             }
@@ -949,17 +864,17 @@ impl App {
         let Popup::ContextMenu { items, cursor, .. } = &mut self.popup else { return Ok(()) };
             let n = items.len();
             match key.code {
-                // Esc / q / ← climb out of a submenu, or close at the top.
+                // Esc・q・← は1つ上のメニューへ戻る。最上位のメニューでは閉じる。
                 KeyCode::Esc | KeyCode::Char('q') | KeyCode::Left | KeyCode::Char('h') => {
                     self.menu_back()
                 }
                 KeyCode::Char('j') | KeyCode::Down => *cursor = (*cursor + 1) % n,
                 KeyCode::Char('k') | KeyCode::Up => *cursor = (*cursor + n - 1) % n,
-                // → / l drills into a group.
+                // → と l は、グループの中へ入る。
                 KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => {
                     let item = items[*cursor];
                     if key.code != KeyCode::Enter && !item.is_group() {
-                        return Ok(()); // →/l only acts on groups
+                        return Ok(()); // → と l はグループだけに使う
                     }
                     return self.run_menu_item(item);
                 }
@@ -971,16 +886,14 @@ impl App {
     fn ssh_hosts_key(&mut self, key: KeyEvent) -> Result<()> {
         let Popup::SshHosts { cursor, filter } = &mut self.popup else { return Ok(()) };
             match key.code {
-                // Cancelling the picker abandons any transfer being set up, so
-                // a later plain :ssh does not get routed into SFTP.
+                // 接続先の選択をやめた場合は、準備中の転送も取り消す。取り消さないと、次の `:ssh` が転送として扱われる。
                 KeyCode::Esc => {
                     self.popup = Popup::None;
                     self.scp_dir = None;
                 }
                 KeyCode::Down => *cursor += 1,
                 KeyCode::Up => *cursor = cursor.saturating_sub(1),
-                // F2: skip the configured list and type server/user/password by
-                // hand (#2). Works for both a plain login and a transfer.
+                // F2 は、設定済みの一覧を使わずに、サーバー・ユーザー・パスワードを入力する。ログインと転送の両方で使える。
                 KeyCode::F(2) => {
                     self.start_manual_ssh();
                     return Ok(());
@@ -993,7 +906,7 @@ impl App {
                     let (cursor, filter) = (*cursor, filter.clone());
                     let picked = self.ssh_matches(&filter).get(cursor).map(|(i, _)| *i);
                     if let Some(i) = picked {
-                        // A host with one user needs no second stage.
+                        // ユーザーが1人だけの接続先では、ユーザーの選択を省く。
                         let users = self.config.ssh_hosts[i].users.clone();
                         if users.len() == 1 {
                             let only = users[0].name.clone();
@@ -1008,15 +921,14 @@ impl App {
                         }
                     }
                 }
-                // Typing filters; there is no other use for plain characters
-                // here, so no modifier is needed to start searching.
+                // 字の入力は絞り込みに使う。
                 KeyCode::Char(c) => {
                     filter.push(c);
                     *cursor = 0;
                 }
                 _ => {}
             }
-            // Keep the cursor inside the filtered list.
+            // 絞り込んだ一覧の中にカーソルを収める。
             if let Popup::SshHosts { cursor, filter } = &mut self.popup {
                 let n = self.config.ssh_hosts.iter().filter(|h| {
                     let needle = filter.to_lowercase();
@@ -1037,7 +949,7 @@ impl App {
                 return Ok(());
             }
             match key.code {
-                // Esc steps back to the host list rather than closing outright.
+                // Esc は閉じずに、接続先の一覧へ戻る。
                 KeyCode::Esc => self.open_popup(Popup::SshHosts { cursor: 0, filter: String::new() }),
                 KeyCode::Char('j') | KeyCode::Down => *cursor = (*cursor + 1) % n,
                 KeyCode::Char('k') | KeyCode::Up => *cursor = (*cursor + n - 1) % n,
@@ -1066,20 +978,18 @@ impl App {
                 KeyCode::Enter => {
                     let (cursor, filter) = (*cursor, filter.clone());
                     if let Some(i) = self.snippet_matches(&filter).get(cursor).map(|(i, _)| *i) {
-                        // send_snippet either opens a confirm (leave it up) or
-                        // delivers to the shell (the picker has done its job).
+                        // `send_snippet` が確認のダイアログを開いた場合は残し、シェルに送った場合は一覧を閉じる。
                         self.send_snippet(i);
                         if matches!(self.popup, Popup::Snippets { .. }) {
                             self.popup = Popup::None;
                         }
                     }
                 }
-                // Typing filters the list.
+                // 字の入力は一覧の絞り込みに使う。
                 KeyCode::Char(c) => { filter.push(c); *cursor = 0; }
                 _ => {}
             }
-            // Keep the cursor inside the filtered list. Count via `config`
-            // (a disjoint field) so it does not clash with the `popup` borrow.
+            // 絞り込んだ一覧の中にカーソルを収める。`popup` を借りているため、件数は `config` から数える。
             if let Popup::Snippets { cursor, filter } = &mut self.popup {
                 let needle = filter.to_lowercase();
                 let n = self.config.snippets.iter().filter(|s| {
@@ -1107,8 +1017,7 @@ impl App {
                 KeyCode::Char('k') | KeyCode::Up => *cursor = cursor.saturating_sub(1),
                 KeyCode::Char('g') | KeyCode::Home => *cursor = 0,
                 KeyCode::Char('G') | KeyCode::End => *cursor = n.saturating_sub(1),
-                // A server directory can be thousands of names long, and
-                // walking one a line at a time is not walking, it is waiting.
+                // サーバーのフォルダには数千件の名前が並ぶ場合があるため、10行ずつ動けるようにする。
                 KeyCode::PageDown | KeyCode::Char('f') => {
                     if n > 0 {
                         *cursor = (*cursor + 10).min(n - 1);
@@ -1116,12 +1025,12 @@ impl App {
                 }
                 KeyCode::PageUp | KeyCode::Char('b') => *cursor = cursor.saturating_sub(10),
                 KeyCode::Enter | KeyCode::Char('l') | KeyCode::Right => self.remote_browser_enter(),
-                // Space marks a file to fetch — only meaningful when downloading.
+                // Space は、ダウンロードするファイルに印を付ける。アップロードでは使わない。
                 KeyCode::Char(' ') if !uploading => self.remote_browser_mark(),
                 KeyCode::Char('-') | KeyCode::Backspace | KeyCode::Char('h') | KeyCode::Left => {
                     self.remote_browser_parent()
                 }
-                // `d` fetches the marked files; `u` drops the pending uploads here.
+                // `d` は印を付けたファイルをダウンロードし、`u` は表示中のフォルダへアップロードする。
                 KeyCode::Char('d') if !uploading => self.remote_browser_download(),
                 KeyCode::Char('u') if uploading => self.remote_browser_upload_here(),
                 _ => {}
@@ -1146,13 +1055,12 @@ impl App {
 
     fn theme_picker_key(&mut self, key: KeyEvent) -> Result<()> {
             match key.code {
-                // Esc / q restore the theme we opened with; Enter keeps the
-                // previewed one. j/k (and arrows) move and preview live.
+                // Esc と q は開く前の配色に戻し、Enter は選んだ配色に決める。j/k と矢印は、動くたびに配色を画面に反映する。
                 KeyCode::Esc | KeyCode::Char('q') => self.theme_picker_cancel(),
                 KeyCode::Enter | KeyCode::Char('l') => self.theme_picker_commit(),
                 KeyCode::Char('j') | KeyCode::Down => self.theme_picker_move(1),
                 KeyCode::Char('k') | KeyCode::Up => self.theme_picker_move(-1),
-                // Pane-scoped only: drop the override, follow the app theme.
+                // ペインだけの配色を外し、全体の配色に合わせる。ペインの配色を選ぶときだけ使う。
                 KeyCode::Char('x') => self.theme_picker_clear_pane(),
                 _ => {}
             }
@@ -1182,12 +1090,10 @@ impl App {
                 KeyCode::Char('g') | KeyCode::Home => *cursor = 0,
                 KeyCode::Char('G') | KeyCode::End => *cursor = n.saturating_sub(1),
                 KeyCode::Enter => return self.open_find_hit(),
-                // `r` replaces across everything the grep found — the bulk half
-                // of the viewer's `:s`. Only for a content grep: a name search
-                // matched filenames, and rewriting those is what `R` is for.
+                // `r` は、中身の検索で見つかった全部のファイルをまとめて置き換える。
+                // 名前の検索には使えない。ファイル名の変更は `R` で行う。
                 KeyCode::Char('r') => return self.start_grep_replace(),
-                // `p` panelizes: load the matches into the pane as a flat listing
-                // so they can be marked and bulk-operated on, not just jumped to.
+                // `p` は、見つかったファイルをペインに一覧として出す。マークしてまとめて操作できるようにするためである。
                 KeyCode::Char('p') => {
                     let hits = if let Popup::FindResults { hits, .. } = &self.popup {
                         hits.clone()
@@ -1211,9 +1117,8 @@ impl App {
         Ok(())
     }
 
-    /// The grep-replace preview: walk the list, uncheck what the pattern got
-    /// wrong, then Enter to write. Nothing has been written yet at this point,
-    /// so Esc is always free.
+    /// 検索結果の置き換えの確認画面のキーを処理する。不要な項目のチェックを外し、Enter で書き込む。
+    /// Enter までは何も書き込まないため、Esc でそのままやめられる。
     fn grep_replace_key(&mut self, key: KeyEvent) -> Result<()> {
         let Popup::GrepReplace(plan) = &mut self.popup else { return Ok(()) };
         let n = plan.changes.len();
@@ -1244,16 +1149,14 @@ impl App {
                     plan.cursor = (plan.cursor + 1).min(n - 1);
                 }
             }
-            // `a` flips the lot: off when everything is on, on otherwise, so
-            // one key both clears the list and puts it back.
+            // `a` は全部のチェックを切り替える。全部付いていれば外し、1つでも外れていれば全部付ける。
             KeyCode::Char('a') => {
                 let all_on = plan.changes.iter().all(|c| c.picked);
                 for c in &mut plan.changes {
                     c.picked = !all_on;
                 }
             }
-            // `f` unchecks the rest of the file under the cursor — the usual
-            // shape of "not this one, it's generated".
+            // `f` は、カーソルの項目と同じファイルのチェックをまとめて切り替える。自動生成のファイルなどを外すためである。
             KeyCode::Char('f') => {
                 let Some(path) = plan.changes.get(plan.cursor).map(|c| c.path.clone()) else {
                     return Ok(());
@@ -1280,7 +1183,7 @@ impl App {
                     }
                 }
                 KeyCode::Char('k') | KeyCode::Up => *cursor = cursor.saturating_sub(1),
-                // Somewhere not in the list yet.
+                // 一覧に無い行き先を入力する。
                 KeyCode::Char('n') => {
                     let Popup::DestPicker { op, targets, .. } =
                         std::mem::replace(&mut self.popup, Popup::None)
@@ -1313,8 +1216,7 @@ impl App {
         Ok(())
     }
 
-        /// The image preview: Esc/q close, Shift+Enter reveals it in the pane,
-        /// `E` opens it in the external editor.
+    /// 画像の表示のキーを処理する。Esc と q で閉じ、Shift+Enter でペインに表示し、`E` で外部のエディタで開く。
     fn image_view_key(&mut self, key: KeyEvent) -> Result<()> {
         let Popup::ImageView { path, title, .. } = &self.popup else { return Ok(()) };
             let shift = key.modifiers.contains(KeyModifiers::SHIFT);
@@ -1353,15 +1255,15 @@ impl App {
                 KeyCode::Char('u') | KeyCode::PageUp => *cursor = cursor.saturating_sub(20),
                 KeyCode::Char('g') | KeyCode::Home => *cursor = 0,
                 KeyCode::Char('G') | KeyCode::End => *cursor = n.saturating_sub(1),
-                // Jump both panes to the highlighted difference.
+                // 左右のペインを、カーソルの違いがある場所へ移す。
                 KeyCode::Enter => self.dir_compare_goto(),
-                // c/p copy the list; w saves it to the active pane.
+                // c と p は一覧をコピーし、w は操作中のペインのフォルダに保存する。
                 KeyCode::Char('c') | KeyCode::Char('p') => self.copy_diff(),
                 KeyCode::Char('w') => self.start_diff_save_as(),
-                // >/< copy the highlighted entry across to the other tree.
+                // > と < は、カーソルの項目を反対側へコピーする。
                 KeyCode::Char('>') | KeyCode::Char('.') => self.dir_compare_copy(true),
                 KeyCode::Char('<') | KeyCode::Char(',') => self.dir_compare_copy(false),
-                // ]/[ sync the whole tree one way (make the other side match).
+                // ] と [ は、反対側が同じ内容になるように全体をコピーする。
                 KeyCode::Char(']') => self.dir_compare_sync(true),
                 KeyCode::Char('[') => self.dir_compare_sync(false),
                 _ => { let _ = scroll; }
@@ -1371,7 +1273,7 @@ impl App {
 
     fn diff_key(&mut self, key: KeyEvent) -> Result<()> {
         let Popup::Diff { result, folded, fold, scroll, find, find_input, .. } = &mut self.popup else { return Ok(()) };
-            // While typing a `/` search, keys build the query.
+            // `/` の検索を入力している間は、キーを検索の字として扱う。
             if let Some(buf) = find_input {
                 match key.code {
                     KeyCode::Esc => { *find_input = None; }
@@ -1392,7 +1294,7 @@ impl App {
             let searching = find.is_some();
             match key.code {
                 KeyCode::Esc | KeyCode::Char('q') => {
-                    // Esc clears an active search first, then closes.
+                    // Esc は先に検索を解除し、検索が無ければ閉じる。
                     if find.is_some() { *find = None; } else { self.popup = Popup::None; }
                 }
                 KeyCode::Char('j') | KeyCode::Down => *scroll = (*scroll + 1).min(last),
@@ -1401,8 +1303,7 @@ impl App {
                 KeyCode::Char('u') | KeyCode::PageUp => *scroll = scroll.saturating_sub(20),
                 KeyCode::Char('g') | KeyCode::Home => *scroll = 0,
                 KeyCode::Char('G') | KeyCode::End => *scroll = last,
-                // `/` searches the diff text; n/N step matches while a search is
-                // active, otherwise they step between differences (the default).
+                // `/` は差分の中を検索する。n と N は、検索中は一致した箇所を、検索していなければ違いのある箇所を移動する。
                 KeyCode::Char('/') => { *find_input = Some(String::new()); }
                 KeyCode::Char('n') if searching => self.diff_search_jump(true, false),
                 KeyCode::Char('N') if searching => self.diff_search_jump(false, false),
@@ -1420,17 +1321,16 @@ impl App {
                 }
                 KeyCode::Char('f') => {
                     *fold = !*fold;
-                    // The row lists differ in length, so a kept offset would
-                    // land somewhere unrelated.
+                    // 折りたたむと行数が変わり、前の位置が別の箇所を指すため、先頭に戻す。
                     *scroll = 0;
                 }
-                // c/p copy the diff as text; w saves it; e switches encoding.
+                // c と p は差分をコピーし、w は保存し、e は文字コードを選ぶ。
                 KeyCode::Char('c') | KeyCode::Char('p') => self.copy_diff(),
                 KeyCode::Char('w') => self.start_diff_save_as(),
                 KeyCode::Char('e') => self.open_diff_encoding_picker(),
-                // x asks Carmine to explain what changed and why.
+                // x は、変わった内容と理由の説明を AI に頼む。
                 KeyCode::Char('x') => self.explain_diff(),
-                // >/< copy one side's file over the other (confirms).
+                // > と < は、片方のファイルで反対側を上書きする。先に確認のダイアログを出す。
                 KeyCode::Char('>') | KeyCode::Char('.') => self.diff_copy(true),
                 KeyCode::Char('<') | KeyCode::Char(',') => self.diff_copy(false),
                 _ => {}
@@ -1451,7 +1351,7 @@ impl App {
                 KeyCode::Char('u') | KeyCode::PageUp => *cursor = cursor.saturating_sub(15),
                 KeyCode::Char('g') | KeyCode::Home => *cursor = 0,
                 KeyCode::Char('G') | KeyCode::End => *cursor = n.saturating_sub(1),
-                // Enter/l/→ drill into a folder; -/←/Backspace climb up.
+                // Enter・l・→ はフォルダの中へ入り、-・←・Backspace は親へ戻る。
                 KeyCode::Enter | KeyCode::Char('l') | KeyCode::Right => self.du_enter(),
                 KeyCode::Char('-') | KeyCode::Backspace | KeyCode::Left => self.du_parent(),
                 _ => { let _ = scroll; }
@@ -1531,7 +1431,7 @@ impl App {
                     self.popup = Popup::None;
                     self.apply_sort_key(key);
                 }
-                // Direct picks, so the picker is skippable once memorised.
+                // 並べ替えの項目は、一覧で選ばずに1字でも決められる。
                 KeyCode::Char('n') => { self.popup = Popup::None; self.apply_sort_key(SortKey::Name); }
                 KeyCode::Char('s') => { self.popup = Popup::None; self.apply_sort_key(SortKey::Size); }
                 KeyCode::Char('d') => { self.popup = Popup::None; self.apply_sort_key(SortKey::Modified); }
@@ -1552,7 +1452,7 @@ impl App {
                     let (pane, idx) = (*pane, *cursor);
                     let color = pane_bg_presets()[idx].1;
                     match pane {
-                        // Only the split pane that was clicked, not the panel.
+                        // 背景の色は、シェルパネル全体ではなく、操作中の分割だけに付ける。
                         FocusedPane::Shell => self.shell.set_active_pane_bg(color),
                         _ => {
                             if let Some(slot) = Self::bg_slot(pane) {
@@ -1569,17 +1469,11 @@ impl App {
 
     fn manual_key(&mut self, key: KeyEvent) -> Result<()> {
         let Popup::Manual { scroll, .. } = &mut self.popup else { return Ok(()) };
-            // The renderer clamps `scroll` to the last full page each frame, so
-            // overshooting here is safe — and necessary, because the entries
-            // are wrapped to the popup's width and only the renderer knows how
-            // many rows that came to. `G` used to stop at the count of
-            // unwrapped entries, which is short of the end whenever anything
-            // wrapped.
+            // 行の折り返しは画面の幅で変わり、行数を知るのは描く処理だけのため、末尾の位置は上限なしにする。
+            // 描く処理が毎回、最後のページまでに収める。
             let last = usize::MAX;
             match key.code {
-                // Back to whatever the manual was raised over — the panel, when
-                // it was opened beside one. `menu_back` does the same for the
-                // menu; this was the one way out that did not.
+                // マニュアルを開く前の画面へ戻る。
                 KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => self.dismiss_to_viewer(),
                 KeyCode::Char('j') | KeyCode::Down => *scroll = (*scroll + 1).min(last),
                 KeyCode::Char('k') | KeyCode::Up => *scroll = scroll.saturating_sub(1),
@@ -1592,8 +1486,7 @@ impl App {
         Ok(())
     }
 
-    /// A scrolling report reads like the manual, except Esc puts back whatever
-    /// it was raised over (the file being viewed, for the viewer's `?`).
+    /// スクロールする報告のキーを処理する。操作はマニュアルと同じで、Esc では開く前の画面へ戻る。
     fn report_key(&mut self, key: KeyEvent) -> Result<()> {
         if matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
             if let Popup::Report { back, .. } = &mut self.popup {
@@ -1622,7 +1515,7 @@ impl App {
             let n = level.len();
             let cur_is_group = level.get(*cursor).map(|s| s.is_group()).unwrap_or(false);
             match key.code {
-                // Esc / q / ← climb out of a group, or close at the top.
+                // Esc・q・← はグループから出る。最上位のグループでは閉じる。
                 KeyCode::Esc | KeyCode::Char('q') | KeyCode::Left | KeyCode::Char('h') => {
                     if path.pop().is_some() {
                         *cursor = 0;
@@ -1630,7 +1523,7 @@ impl App {
                         self.popup = Popup::None;
                     }
                 }
-                // Enter/→ descend into a group; Enter on a leaf runs it.
+                // Enter と → はグループの中へ入る。Enter は、グループでない項目では実行する。
                 KeyCode::Enter | KeyCode::Right | KeyCode::Char('l') => {
                     if n == 0 {
                         return Ok(());
@@ -1652,9 +1545,8 @@ impl App {
                 KeyCode::Char('k') | KeyCode::Up => {
                     *cursor = cursor.saturating_sub(1);
                 }
-                // `a` adds a shortcut in this group; `A` adds a subfolder. The
-                // uppercase char is the signal — the SHIFT modifier bit is not
-                // reliably reported for letters across terminals.
+                // `a` はショートカットを、`A` は下のフォルダを足す。
+                // Shift の情報を送らない端末があるため、大文字の字で見分ける。
                 KeyCode::Char('a') => {
                     let p = path.clone();
                     self.popup = Popup::None;
@@ -1705,8 +1597,7 @@ impl App {
                     self.popup = Popup::None;
                     self.execute_close(target);
                 }
-                // Backing out goes back to the panel when the dialog was
-                // raised over one, rather than to nothing.
+                // やめた場合は、確認を開く前のパネルへ戻る。
                 KeyCode::Char('n') | KeyCode::Esc => self.dismiss_to_viewer(),
                 _ => {}
             }
@@ -1726,12 +1617,8 @@ impl App {
         Ok(())
     }
 
-    /// One question, one Yes.
-    ///
-    /// Which retry `Enter` runs is decided by the popup, not by which letter
-    /// the hand finds: the first offer is `robocopy /B`, and elevation is only
-    /// ever on screen after that has been tried and refused. A dialog raised
-    /// by a failure should need no vocabulary.
+    /// 失敗した転送をやり直すかの確認のキーを処理する。
+    /// Enter で実行する方法はダイアログの内容で決まる。先に `robocopy /B`、断られた場合だけ管理者への昇格を出す。
     fn confirm_retry_key(&mut self, key: KeyEvent) -> Result<()> {
         let Popup::ConfirmRetry { how, .. } = &self.popup else { return Ok(()) };
         let how = *how;
@@ -1754,9 +1641,7 @@ impl App {
                     self.popup = Popup::None;
                     self.insert_ai_command_at_prompt(&cmd);
                 }
-                // `r` — not right, try again with direction. The third answer
-                // to a proposed command, next to yes and no: the one that was
-                // missing was "close, but".
+                // `r` は、直してほしい点を伝えて、AI にコマンドを作り直させる。
                 KeyCode::Char('r') | KeyCode::Char('R') => self.start_ai_shell_refine_prompt(),
                 KeyCode::Char('n') | KeyCode::Esc => self.popup = Popup::None,
                 _ => {}
@@ -1767,7 +1652,7 @@ impl App {
     fn commit_message_key(&mut self, key: KeyEvent) -> Result<()> {
         let Popup::CommitMessage { buffer, editing, .. } = &mut self.popup else { return Ok(()) };
             if *editing {
-                // Typing mode: edit the message freely; Esc returns to preview.
+                // 編集中は、入力した字をメッセージに入れる。Esc で確認の画面に戻る。
                 match key.code {
                     KeyCode::Esc => *editing = false,
                     KeyCode::Enter => buffer.push('\n'),
@@ -1779,7 +1664,7 @@ impl App {
                 }
                 return Ok(());
             }
-            // Preview mode: commit, edit, or cancel.
+            // 確認の画面では、コミット・編集・取り消しを選ぶ。
             match key.code {
                 KeyCode::Enter | KeyCode::Char('c') => self.commit_with_drafted_message(),
                 KeyCode::Char('e') => {
@@ -1806,7 +1691,7 @@ impl App {
     }
 
     fn rename_review_key(&mut self, key: KeyEvent) -> Result<()> {
-        // Enter/r renames the checked files.
+        // Enter と r は、チェックしたファイルの名前を変える。
         if matches!(key.code, KeyCode::Enter | KeyCode::Char('r')) {
             self.apply_rename_plan();
             return Ok(());
@@ -1818,9 +1703,8 @@ impl App {
         Ok(())
     }
 
-    /// Esc and `q` leave a review list without carrying anything out. Kept
-    /// apart from `review_list_key` because closing needs the whole app, not
-    /// just the rows — a docked panel underneath has to come back.
+    /// 確認の一覧で Esc か `q` を押すと、何も実行せずに閉じ、下にあったパネルへ戻る。
+    /// 閉じる処理には `App` 全体が要るため、行だけを扱う `review_list_key` と分けている。
     fn review_list_exit(&mut self, code: KeyCode) {
         if matches!(code, KeyCode::Esc | KeyCode::Char('q')) {
             self.dismiss_to_viewer();
@@ -1829,8 +1713,7 @@ impl App {
 
     pub(crate) fn handle_command_key(&mut self, key: KeyEvent) -> Result<()> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        // Paths are what get typed here, and they are the thing most worth
-        // pasting rather than retyping. Ctrl+V mirrors the text-input prompt.
+        // Ctrl+V で貼り付ける。パスを入力し直さずに済むようにするためである。
         if ctrl && matches!(key.code, KeyCode::Char('v') | KeyCode::Char('V')) {
             if let Some(t) = self.clipboard_text() {
                 self.insert_into_active_text(&t);
@@ -1853,9 +1736,7 @@ impl App {
             KeyCode::Delete => {
                 crate::delete_at(&mut self.command_buffer, &mut self.command_cursor)
             }
-            // **Where the caret goes.** Before the `:` line could scroll, there was nowhere for
-            // it to go: a path typed with a typo in the middle had to be
-            // backspaced away to reach the mistake.
+            // カーソルを動かす。長いパスの途中の誤りを、後ろを消さずに直せるようにするためである。
             KeyCode::Left => self.command_cursor = self.command_cursor.saturating_sub(1),
             KeyCode::Right => {
                 self.command_cursor =
@@ -1867,17 +1748,17 @@ impl App {
             KeyCode::Char('e') | KeyCode::Char('E') if ctrl => {
                 self.command_cursor = self.command_buffer.chars().count()
             }
-            // The lines already run, newest first — vi's ↑, and every shell's.
+            // ↑ は実行した行を新しい順に戻り、↓ は新しい方へ進む。
             KeyCode::Up => self.walk_command_history(-1),
             KeyCode::Down => self.walk_command_history(1),
-            // Finish the verb, or the path under the caret.
+            // コマンドの名前か、カーソルの位置のパスを補完する。
             KeyCode::Tab => self.complete_command(),
-            // Clear the line, as in any readline prompt.
+            // 行を全部消す。
             KeyCode::Char('u') | KeyCode::Char('U') if ctrl => {
                 self.command_buffer.clear();
                 self.command_cursor = 0;
             }
-            // Otherwise a bare Ctrl+<key> would type its letter into the line.
+            // ほかの Ctrl と組み合わせたキーは、字として入力しない。
             KeyCode::Char(_) if ctrl => {}
             KeyCode::Char(c) => {
                 crate::insert_char_at(&mut self.command_buffer, &mut self.command_cursor, c)
@@ -1887,30 +1768,18 @@ impl App {
         Ok(())
     }
 
-    /// Insert pasted or typed text into whichever text field currently has the
-    /// focus. Used by Ctrl+V and by a terminal bracketed-paste event, so a
-    /// paste lands in the same place a keystroke would.
-    ///
-    /// Newlines are stripped: a path copied from `pwd`, a browser, or another
-    /// pane carries a trailing one, and a bracketed paste of several lines
-    /// would otherwise smuggle an Enter into a single-line prompt.
+    /// 貼り付けた字を、入力を受けている欄に入れる。Ctrl+V と、端末から届く貼り付けの両方で使う。
+    /// 1行の欄では改行を取り除く。コピーしたパスの末尾の改行が、Enter として扱われないようにするためである。
     pub(crate) fn insert_into_active_text(&mut self, text: &str) {
-        // The viewer is the one field where newlines are the point: a paste
-        // into a file is lines. Everywhere else is a one-line field, so they
-        // are stripped below.
+        // ビューアでは、改行を残してファイルに貼り付ける。
         if matches!(self.popup, Popup::Viewer { .. }) {
             if text.is_empty() {
                 return;
             }
-            // …unless a prompt is open over it. Typing a search and pasting
-            // the term is one gesture; it must not land in the file, which is
-            // both a surprise and an edit.
+            // ビューアの上に入力欄が開いていれば、入力欄に入れる。ファイルに入れると、意図しない編集になるためである。
             let one_line: String = text.chars().filter(|c| *c != '\n' && *c != '\r').collect();
             if let Popup::Viewer { find_input, sub_input, block_input, replace, .. } = &mut self.popup {
-                // The replace bar was the prompt this list forgot, and it is
-                // the one people paste into most: pasting the term to search
-                // for went into the *file* instead, as a line-wise `p`. Into
-                // whichever of its two fields the caret is in.
+                // 置換の欄では、置換前と置換後のうち、カーソルのある側に入れる。
                 if let Some(r) = replace.as_mut() {
                     if r.in_with {
                         r.with.push_str(&one_line);
@@ -1932,8 +1801,7 @@ impl App {
                     return;
                 }
             }
-            // Into the editor at the cursor; into a file being read, where `p`
-            // would put it. Either way it is one edit, not one per character.
+            // 編集中はカーソルの位置に、読んでいる間は `p` と同じ位置に入れる。どちらも1回の取り消しで戻る。
             let at_cursor = matches!(self.popup, Popup::Viewer { editing: true, .. });
             self.put_text_in_viewer(text, at_cursor);
             return;
@@ -1969,13 +1837,8 @@ impl App {
                 self.filter_buffer.push_str(&clean);
                 self.apply_filter_buffer();
             }
-            // A paste into the shell belongs to whatever is running there —
-            // the prompt, or a full-screen editor. The original text is sent,
-            // newlines and all, since a multi-line paste into a shell is a
-            // deliberate thing. The raw bytes go through unwrapped: this does
-            // not track whether the child turned on bracketed paste, and a
-            // `\x1b[200~` wrapper sent to a program that did not would show up
-            // as literal garbage.
+            // シェルパネルでは、実行中のプログラムに改行も含めて元の字のまま送る。
+            // 貼り付けの印 `\x1b[200~` は付けない。印を扱わないプログラムでは、印が字として表示されるためである。
             _ if self.focused == FocusedPane::Shell => {
                 if self.shell.is_broadcasting() {
                     self.shell.write_all_panes(text.as_bytes());
@@ -1987,9 +1850,7 @@ impl App {
         }
     }
 
-    /// Does Ctrl+C copy here rather than interrupt? A finished drag-selection
-    /// decides, and nothing else does — a shell you cannot stop is worse than
-    /// one you cannot copy from.
+    /// Ctrl+C がコピーになるかを返す。選択が終わっている場合だけコピーし、ほかは実行中のプログラムを止める。
     pub(crate) fn shell_ctrl_c_copies(&self) -> bool {
         self.shell_ctrl_c_copies_with(self.shell_sel)
     }
@@ -1998,31 +1859,12 @@ impl App {
         sel.is_some_and(|s| s.ready)
     }
 
-    /// `Shift+←` / `Shift+→` in the shell: grow the selection by one cell.
-    ///
-    /// **The shell could only be selected with a mouse.** Dragging is fine when
-    /// the hand is already there and useless when it is not — and the thing
-    /// being selected out of a shell is usually a path or an error message,
-    /// which is to say something you have just been reading with your hands on
-    /// the keys.
-    ///
-    /// It starts where the shell's own cursor is, which is where the eye is,
-    /// and **wraps across rows**: `Shift+←` at column 0 goes to the end of the
-    /// row above. That is what the key does in every editor, and it is what
-    /// makes this reach the output at all — the cursor sits at a prompt on the
-    /// bottom row, so a selection that stopped at the left edge could never
-    /// touch the line you wanted. `Shift+↑` / `Shift+↓` are not available for
-    /// the vertical version: they walk the scrollback, which they have done
-    /// since before this existed.
-    ///
-    /// `Ctrl+C` copies what this builds — the same rule as a drag, since
-    /// [`ShellSel::ready`] is what that key asks about and this sets it.
+    /// シェルの `Shift+←` と `Shift+→` で、選択を1桁広げる。シェルのカーソルから始め、`Ctrl+C` でコピーできる。
+    /// 行の端では上下の行へ続ける。端で止めると、下端の入力行から上の出力を選択できない。
     fn extend_shell_selection(&mut self, forward: bool) {
         let tab = self.shell.active;
         let Some(leaf) = self.shell.active_leaf_id() else { return };
-        // The pane's terminal area on screen, from what the last frame laid
-        // out — the same table a click is resolved against, so keyboard and
-        // mouse selections describe cells the same way.
+        // 操作中の分割の範囲を、最後に描いた配置から取る。クリックと同じ表を使い、桁の数え方をそろえるためである。
         let Some(inner) =
             self.shell_leaves.iter().find(|(t, l, ..)| *t == tab && *l == leaf).map(|(.., i)| *i)
         else {
@@ -2031,11 +1873,9 @@ impl App {
         if inner.width == 0 || inner.height == 0 {
             return;
         }
-        // Where to start when there is nothing to grow: the shell's own
-        // cursor. Read from the live screen, so it is the cell that is
-        // blinking rather than wherever the last click happened to be.
+        // 選択が無ければ、シェルのカーソルの位置から始める。
         let sel = match self.shell_sel {
-            // A different pane's selection is not this one's to extend.
+            // 別の分割の選択は広げない。
             Some(s) if s.tab == tab && s.leaf == leaf => s,
             _ => {
                 let at = self.shell_cursor_cell().unwrap_or((0, 0));
@@ -2043,8 +1883,7 @@ impl App {
                 ShellSel { tab, leaf, inner, anchor: at, end: at, ready: false }
             }
         };
-        // The rect is re-read each time: a split or a resize moves it, and a
-        // highlight drawn against a stale one lands on the wrong cells.
+        // 範囲は毎回取り直す。分割や大きさの変更で動くと、古い範囲では違う桁が選択されて見えるためである。
         let mut sel = ShellSel { inner, ..sel };
         sel.end = next_cell(inner, sel.end, forward);
         sel.ready = true;
@@ -2056,7 +1895,7 @@ impl App {
         ).into());
     }
 
-    /// The live cursor, as a `(row, col)` inside the pane's grid.
+    /// シェルのカーソルの位置を、分割の中の `(行, 桁)` で返す。
     fn shell_cursor_cell(&self) -> Option<(u16, u16)> {
         let session = self.shell.active_session()?;
         let p = session.parser().lock().ok()?;
@@ -2210,7 +2049,7 @@ impl App {
 
     pub(crate) fn handle_visual_key(&mut self, mut key: KeyEvent) -> Result<()> {
         normalize_jp_key(&mut key);
-        // `gg` works here too, so `gg` then visual then `G` selects everything.
+        // `gg` は選択中にも使える。
         if self.pending_g {
             self.pending_g = false;
             if matches!(key.code, KeyCode::Char('g')) {
@@ -2227,7 +2066,7 @@ impl App {
             KeyCode::Char('k') | KeyCode::Up => {
                 if let Some(p) = self.active_pane_mut() { p.move_cursor(-1); }
             }
-            // Stretch the selection over the whole listing in one keystroke.
+            // 一覧の全部を選択する。
             KeyCode::Char('a') => self.visual_select_all(),
             KeyCode::Char('g') => self.pending_g = true,
             KeyCode::Char('G') | KeyCode::End => {
@@ -2249,8 +2088,7 @@ impl App {
         Ok(())
     }
 
-    /// Anchor at the top and put the cursor at the bottom, so the whole
-    /// listing is selected and Enter marks it.
+    /// 選択の始まりを先頭に、カーソルを末尾に置く。一覧の全部が選択され、Enter でマークできる。
     pub(crate) fn visual_select_all(&mut self) {
         let last = match self.active_pane() {
             Some(p) if !p.entries.is_empty() => p.entries.len() - 1,
@@ -2549,9 +2387,8 @@ impl App {
         Ok(())
     }
 
-    /// Run a remappable action (dispatched from a user keymap override). The
-    /// bodies mirror the default key handlers exactly so behaviour is identical
-    /// whether triggered by a default key or a user-bound one.
+    /// 割り当てを変えられる操作を実行する。利用者が割り当てたキーから呼ばれる。
+    /// どのキーでも同じ結果になるように、既定のキーの処理と同じ内容にする。
     pub(crate) fn execute_action(&mut self, action: Action) -> Result<()> {
         match action {
             Action::CursorDown => {
@@ -2581,7 +2418,7 @@ impl App {
             }
             Action::EnterDir => {
                 if self.in_archive() {
-                    // Inside an archive `l` behaves like Enter on directories.
+                    // 書庫の中のフォルダでは、`l` は Enter と同じく中へ入る。
                     let on_dir = self
                         .active_pane()
                         .and_then(|p| p.selected())
@@ -2670,16 +2507,8 @@ impl App {
     }
 }
 
-/// One cell along the grid, in reading order, wrapping at the row ends.
-///
-/// The whole of `Shift+←` / `Shift+→` in the shell that can be wrong: the
-/// wrapping. A version that stopped at column 0 compiles, passes any test that
-/// only walks along one row, and is useless in practice — the shell's cursor
-/// sits at a prompt on the bottom row, so a selection that cannot climb can
-/// never reach the output you wanted to copy.
-///
-/// Clamped at both ends of the grid rather than wrapping around it: running
-/// off the bottom-right and reappearing top-left is not what anybody meant.
+/// 読む順に1桁進めるか戻し、行の端では隣の行へ続ける。続けないと、下端の入力行から上の出力を選択できない。
+/// 左上と右下の端では止まり、反対側の端へは回らない。
 fn next_cell(inner: Rect, at: (u16, u16), forward: bool) -> (u16, u16) {
     let (r, c) = at;
     if forward {
@@ -2713,15 +2542,14 @@ mod shell_selection_steps {
         assert_eq!(next_cell(grid(), (1, 2), false), (1, 1));
     }
 
-    /// The half that matters: the shell's cursor is at a prompt on the bottom
-    /// row, so reaching the output above it means going left past column 0.
+    /// 行の端で隣の行へ続くことを確かめる。続かないと、下端の入力行にいるカーソルから上の出力を選択できない。
     #[test]
     fn it_wraps_between_rows() {
         assert_eq!(next_cell(grid(), (2, 0), false), (1, 7), "left off the row start climbs");
         assert_eq!(next_cell(grid(), (0, 7), true), (1, 0), "right off the row end descends");
     }
 
-    /// And stops at the two ends rather than looping around to the other one.
+    /// 左上と右下の端で止まり、反対側へ回らないことを確かめる。
     #[test]
     fn it_stops_at_the_corners() {
         assert_eq!(next_cell(grid(), (0, 0), false), (0, 0));

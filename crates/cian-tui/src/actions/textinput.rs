@@ -405,11 +405,8 @@ impl App {
         }
     }
 
-    /// Remove the bookmark the confirmation was about, and go back to the list.
-    ///
-    /// The list is restored rather than closed: removing one of several is a
-    /// tidying-up job, and being thrown out of the list after each one would
-    /// make it four keystrokes per bookmark instead of two.
+    /// 確認が取れたお気に入りを削除し、一覧に戻る。
+    /// 一覧を閉じると、続けて削除する利用者が毎回開き直すことになる。
     pub(crate) fn confirm_shortcut_delete(&mut self) {
         let Popup::ConfirmShortcutDelete { path, idx, back, .. } =
             std::mem::replace(&mut self.popup, Popup::None)
@@ -422,14 +419,13 @@ impl App {
             }
         }
         self.save_shortcuts(path, idx, "");
-        // `save_shortcuts` reopens the list at the right place; if it did not,
-        // fall back to whatever was showing before.
+        // `save_shortcuts` が一覧を開き直す。開かなかった場合は、確認の前の画面に戻す。
         if matches!(self.popup, Popup::None) {
             self.popup = *back;
         }
     }
 
-    /// Leave the bookmark alone and go back to the list.
+    /// お気に入りを削除せずに、一覧に戻る。
     pub(crate) fn cancel_shortcut_delete(&mut self) {
         let Popup::ConfirmShortcutDelete { back, .. } =
             std::mem::replace(&mut self.popup, Popup::None)

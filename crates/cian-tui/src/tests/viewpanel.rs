@@ -2,13 +2,8 @@
 
 use super::*;
 
-    /// Every popup goes through one door, and that door stands a live panel
-    /// aside rather than writing over it.
-    ///
-    /// This fault was patched four separate times — the manual, the context
-    /// menu, the switches, the operation queue — before anyone counted the
-    /// places that raise a popup. There are ninety. The test walks a handful
-    /// of the ones a hand can reach while a file is open beside the listing.
+    /// どのポップアップも、開いているビューアを待避させてから開くことを確かめる。一覧から開ける5つを試す。
+    /// 待避しないと、一覧の隣で開いているファイルが、保存していない編集ごと失われる。
     #[test]
     fn a_popup_never_writes_over_an_open_panel() {
         for open in [
@@ -32,8 +27,7 @@ use super::*;
 
             run_cmd(&mut app, verb);
             if matches!(app.popup, Popup::Viewer { .. } | Popup::None) {
-                // The verb refused for a reason of its own (nothing queued,
-                // say). Nothing was displaced, so nothing was lost.
+                // 待ち行列が空などの理由で、ポップアップが開かない場合もある。ビューアは残っているため、次を試す。
                 continue;
             }
             assert!(
@@ -43,9 +37,8 @@ use super::*;
         }
     }
 
-    /// The switches step aside for an open panel rather than over it — `T`
-    /// reaches them from a listing while the panel is still what is in
-    /// `self.popup`, so this ate the open file, unsaved edits and all.
+    /// 一覧で `T` を押して切り替えの一覧を開いても、開いているビューアが失われないことを確かめる。
+    /// ビューアも `self.popup` にあるため、待避しないと、保存していない編集ごと上書きされる。
     #[test]
     fn the_switches_do_not_eat_an_open_panel() {
         let (_d, mut app) = viewer_on("alpha\nbravo\n");
@@ -69,14 +62,8 @@ use super::*;
         }
     }
 
-    /// A file open beside the listing is not thrown away by a question about
-    /// the window.
-    ///
-    /// `self.popup` holds one thing, and a docked panel is in it — while the
-    /// listing beside it still answers its own keys, by design. So `?` and `M`
-    /// wrote straight over the open file, unsaved edits and all, while the ✕
-    /// and `:q` both refused to close a dirty panel. Now the panel steps aside
-    /// and comes back, the way the panel's own menu has always done.
+    /// 一覧で `?` と `M` を押しても、隣で開いているファイルが失われず、閉じるとビューアに戻ることを確かめる。
+    /// 待避しないと、`self.popup` にあるビューアが、保存していない編集ごと上書きされる。
     #[test]
     fn the_manual_and_the_menu_step_aside_rather_than_over_the_panel() {
         for (what, open) in [
@@ -84,15 +71,13 @@ use super::*;
             ("the menu", |a: &mut App| a.handle_key(key('M')).unwrap()),
         ] {
             let (_d, mut app) = viewer_on("alpha\nbravo\n");
-            // Dock it beside the listing, and dirty it, so what is at stake is
-            // the same thing ✕ and `:q` refuse to discard.
+            // 一覧の隣にビューアを置き、✕ と `:q` が閉じるのを断る、保存していない編集のある状態にする。
             app.handle_key(code(KeyCode::F(12))).unwrap();
             app.handle_key(key('x')).unwrap();
             assert!(matches!(app.popup, Popup::Viewer { dirty: true, .. }), "edited: {what}");
             let dock = app.viewer_dock.expect("docked");
             let edited = viewer_lines(&app);
-            // Focus the listing beside it — this is the state where the
-            // listing's own keys run with the panel still in the popup slot.
+            // 隣の一覧にフォーカスを移す。ビューアが `self.popup` に残ったまま、一覧のキーが動作する状態である。
             app.focus(match dock {
                 FocusedPane::Left => FocusedPane::Right,
                 _ => FocusedPane::Left,
@@ -109,7 +94,7 @@ use super::*;
                 "{what} put the panel aside rather than over it",
             );
 
-            // And closing it brings the file back, edits intact.
+            // 閉じると、編集を含めてファイルの表示に戻る。
             app.handle_key(code(KeyCode::Esc)).unwrap();
             match &app.popup {
                 Popup::Viewer { dirty, .. } => assert!(*dirty, "{what}: the edits survived"),
@@ -119,12 +104,8 @@ use super::*;
         }
     }
 
-    /// A right-click inside the open file belongs to the file.
-    ///
-    /// The single-pane block claimed every click in the window — it asked only
-    /// whether a panel was docked, never where the pointer was — and returned
-    /// before the panel's own mouse handling ran. So a right-click in the
-    /// editor opened the *pane's* menu, and took the file with it.
+    /// ビューアの中の右クリックで、ペインのメニューではなくビューアのメニューが開くことを確かめる。
+    /// ポインタの位置を見ずにペインの側で処理すると、開いているファイルがメニューに上書きされる。
     #[test]
     fn a_right_click_in_the_docked_panel_opens_the_panels_own_menu() {
         let (_d, mut app) = viewer_on("alpha\nbravo\ncharlie\n");
@@ -144,8 +125,7 @@ use super::*;
             "a menu opened, got {:?}",
             app.popup,
         );
-        // The panel's menu, not the pane's: the panel's is the one that puts
-        // the file aside rather than over it.
+        // ビューアを待避させて開くのは、ペインではなくビューアのメニューである。
         assert!(
             app.viewer_return.is_some(),
             "it was the panel's own menu — the file is still there behind it",
@@ -154,9 +134,8 @@ use super::*;
         assert!(matches!(app.popup, Popup::Viewer { .. }), "and Esc goes back to the file");
     }
 
-    /// Tab crosses panes — but not out of a prompt, taking what was typed with
-    /// it. The prompt row is only drawn for the pane the panel is docked in, so
-    /// moving the focus made a half-typed search vanish.
+    /// 検索の入力中に Tab を押しても、フォーカスが移らないことを確かめる。
+    /// 入力欄はビューアのあるペインにだけ描くため、フォーカスが移ると、入力の途中の語が画面から消える。
     #[test]
     fn tab_does_not_walk_out_of_a_viewer_prompt() {
         let (_d, mut app) = viewer_on("alpha\nbravo\n");
@@ -173,9 +152,8 @@ use super::*;
         }
     }
 
-    /// The tab strip: every open file named, and the mouse able to reach both
-    /// the arrows and the names. Also that a menu opened from the viewer is
-    /// drawn *over* it rather than instead of it.
+    /// タブの並びに開いているファイルの名前が全部出て、名前と矢印をクリックできることを確かめる。
+    /// ビューアから開いたメニューが、ファイルの表示を残したまま重なって出ることも確かめる。
     #[test]
     fn the_tab_strip_is_visible_and_clickable() {
         let d = tempfile::tempdir().unwrap();
@@ -208,19 +186,19 @@ use super::*;
             });
         };
 
-        // Click the third tab by name.
+        // 3つ目のタブの名前をクリックする。
         let (rect, _) = app.viewer_tab_rects[2];
         click(&mut app, rect.x + 1, rect.y);
         assert_eq!(shown(&app), "gamma.txt", "clicked straight to the third");
 
-        // The arrows step, at their fixed columns.
+        // 決まった桁にある矢印をクリックすると、1つずつ移る。
         let f = app.viewer_frame;
         click(&mut app, f.x + 2, f.y);
         assert_eq!(shown(&app), "beta.txt", "◂ went back one");
         click(&mut app, f.x + 4, f.y);
         assert_eq!(shown(&app), "gamma.txt", "▸ went forward one");
 
-        // A menu opened from the viewer keeps the file on screen behind it.
+        // ビューアから開いたメニューの後ろに、ファイルの表示が残る。
         let _ = render(&mut app, 160, 30);
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT)).unwrap();
         let screen = render(&mut app, 160, 30).join("\n");
@@ -231,9 +209,8 @@ use super::*;
         );
     }
 
-    /// The mouse reaches both halves of a split and both tab arrows. All of
-    /// this is geometry, and the geometry used to be measured against a
-    /// viewer that filled the screen even when it had half of it.
+    /// 分割した両側と、タブの矢印をクリックできることを確かめる。
+    /// 位置をウィンドウ全体で計算すると、ビューアが半分の幅のときに、別の場所のクリックとして扱われる。
     #[test]
     fn the_mouse_reaches_the_other_half_and_the_tab_arrows() {
         let d = tempfile::tempdir().unwrap();
@@ -246,8 +223,7 @@ use super::*;
             let path = app.active_pane().unwrap().entries.iter().find(|e| e.name == n).unwrap().path.clone();
             app.active_pane_mut().unwrap().marks.insert(path);
         }
-        // Marked files open together; F12 gives the panel the window, which
-        // is the geometry a split is measured against here.
+        // 印を付けたファイルをまとめて開き、F12 でビューアをウィンドウ全体に広げる。
         app.handle_key(code(KeyCode::Enter)).unwrap();
         app.handle_key(code(KeyCode::F(12))).unwrap();
         let shown = |app: &App| match &app.popup {
@@ -263,7 +239,7 @@ use super::*;
             });
         };
 
-        // The arrows step through the open files.
+        // 矢印で、開いているファイルを順に移る。
         let _ = render(&mut app, 160, 30);
         let f = app.viewer_frame;
         click(&mut app, f.x + 2, f.y);
@@ -271,13 +247,12 @@ use super::*;
         click(&mut app, f.x + 4, f.y);
         assert_eq!(shown(&app), "AAA", "▸ came round again");
 
-        // Split, then click the half the keyboard is not on.
+        // 分割し、フォーカスの無い側をクリックする。
         app.handle_key(KeyEvent::new(KeyCode::F(8), KeyModifiers::SHIFT)).unwrap();
         let _ = render(&mut app, 160, 30);
         let theirs = app.viewer_half_rects[1];
         assert!(theirs.width > 0, "the other half was measured");
-        // Well inside it: its own left edge is the seam with the first half,
-        // and a click on a seam is a resize.
+        // 左の端から離れた位置をクリックする。左の端は分割の境目で、クリックすると幅の変更になる。
         click(&mut app, theirs.x + 8, theirs.y + 3);
         assert_eq!(
             shown(&app),
@@ -293,10 +268,8 @@ use super::*;
         assert_eq!(shown(&app), "AAA", "and back again");
     }
 
-    /// A split must not draw anything but the viewer. It used to draw every
-    /// popup as though it were one — so the menu, and worse the quit
-    /// confirmation, were on screen and invisible, quietly taking the Enter
-    /// that followed.
+    /// 分割の表示中に開いたメニューとダイアログが、画面に描かれることを確かめる。
+    /// 描かれないと、見えない終了の確認が Enter を受け取り、cian が終了する。
     #[test]
     fn a_split_does_not_swallow_the_dialogs_that_open_over_it() {
         let d = tempfile::tempdir().unwrap();
@@ -312,7 +285,7 @@ use super::*;
         let _ = render(&mut app, 160, 30);
         app.handle_key(KeyEvent::new(KeyCode::F(8), KeyModifiers::SHIFT)).unwrap();
 
-        // Shift+Enter opens the menu, and the menu is drawn.
+        // Shift+Enter で開いたメニューが、画面に出る。
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT)).unwrap();
         assert!(matches!(app.popup, Popup::ContextMenu { .. }), "the menu opened");
         let screen = render(&mut app, 160, 30).join("\n");
@@ -323,8 +296,7 @@ use super::*;
         app.handle_key(code(KeyCode::Esc)).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { .. }), "and the file came back");
 
-        // Closing every file leaves nothing of the split behind, so the next
-        // dialog to open is visible.
+        // 全部のファイルを閉じると分割も終わり、次に開くダイアログが画面に出る。
         quit_viewer(&mut app);
         quit_viewer(&mut app);
         assert!(matches!(app.popup, Popup::None), "viewer gone: {:?}", app.popup);
@@ -338,9 +310,8 @@ use super::*;
         );
     }
 
-    /// `:q` closes the file it was typed into, not the viewer. In a split it
-    /// used to take the other half down with it — two files read together,
-    /// one `:q`, and both were gone.
+    /// 分割した状態の `:q` が、入力した側のファイルだけを閉じることを確かめる。
+    /// 両方を閉じると、並べて読んでいるもう片方のファイルまで画面から消える。
     #[test]
     fn q_in_a_split_closes_only_the_half_it_was_typed_into() {
         let d = tempfile::tempdir().unwrap();
@@ -361,7 +332,7 @@ use super::*;
         };
         assert_eq!(shown(&app), "AAA");
 
-        // `:q` on the half in focus leaves the other one being read.
+        // フォーカスのある側で `:q` を実行すると、反対側のファイルが残る。
         for k in [':', 'q'] {
             app.handle_key(key(k)).unwrap();
         }
@@ -369,7 +340,7 @@ use super::*;
         assert!(app.viewer_split.is_none(), "the split is over");
         assert_eq!(shown(&app), "BBB", "the other half is what's left");
 
-        // The second `:q` has nothing else open, so the viewer closes.
+        // 残りのファイルで `:q` を実行すると、ビューアが閉じる。
         for k in [':', 'q'] {
             app.handle_key(key(k)).unwrap();
         }
@@ -377,13 +348,12 @@ use super::*;
         assert!(matches!(app.popup, Popup::None), "the last file closes the viewer");
     }
 
-    /// The vim keys the viewer was missing: `*` searches the word under the
-    /// cursor, `~` swaps its case, `>>` shifts a line by a tab stop, and `zz`
-    /// puts the cursor's line in the middle of the window without moving it.
+    /// `*` はカーソルの語の検索、`~` は大文字と小文字の切り替え、`>>` は1段の字下げを行うことを確かめる。
+    /// `zz` は、カーソルの行を変えずに、画面の中央に表示する。
     #[test]
     fn star_tilde_shift_and_zz() {
         let (_d, mut app) = viewer_on("alpha beta\ngamma\nbeta again\n");
-        app.handle_key(key('w')).unwrap(); // onto "beta"
+        app.handle_key(key('w')).unwrap(); // 「beta」に移る
         app.handle_key(key('*')).unwrap();
         match &app.popup {
             Popup::Viewer { find_query, line, .. } => {
@@ -424,9 +394,8 @@ use super::*;
         }
     }
 
-    /// `Enter` reads the file where its listing was — the *same* viewer,
-    /// docked in that pane, with everything it can do. `F3` gives the same
-    /// file the whole window; `:q` closes it and the listing is there again.
+    /// `Enter` で、一覧のあったペインにビューアが開くことを確かめる。
+    /// F12 でウィンドウ全体に広がり、`:q` で閉じると一覧に戻る。
     #[test]
     fn enter_docks_the_panel_in_the_pane_and_f12_zooms_it() {
         let d = tempfile::tempdir().unwrap();
@@ -441,15 +410,14 @@ use super::*;
         assert!(matches!(app.popup, Popup::Viewer { .. }), "the viewer opened");
         assert_eq!(app.viewer_dock, Some(FocusedPane::Left), "docked in this pane");
 
-        // It is drawn in the pane, not over the window: the other pane still
-        // lists its files beside it.
+        // ウィンドウ全体ではなくペインの中に描かれ、反対側のペインにはファイルの一覧が残る。
         let rows = render(&mut app, 120, 30);
         let screen = rows.join("\n");
         assert!(screen.contains("line 1"), "the file is in the pane:\n{screen}");
         assert!(screen.contains("a.txt"), "and the other pane still lists files");
         assert!(app.viewer_frame.width < 70, "it takes the pane's width: {:?}", app.viewer_frame);
 
-        // Everything the viewer can do, it can do here — vi motions and all.
+        // ペインの中のビューアでも、vi 式の移動が動作する。
         for k in ['1', '0', '0', 'G'] {
             app.handle_key(key(k)).unwrap();
         }
@@ -458,8 +426,7 @@ use super::*;
             other => panic!("expected the viewer, got {other:?}"),
         }
 
-        // Everything the panel has to say is along the foot of the window: its
-        // keys on the hint bar, its mode and position on the status bar.
+        // キーの案内は画面の下の案内の行に、モードとカーソルの位置は状態行に出る。
         let rows = render(&mut app, 120, 30);
         let bottom = rows[rows.len().saturating_sub(2)].clone();
         let status = rows[rows.len() - 1].clone();
@@ -469,11 +436,11 @@ use super::*;
         );
         assert!(status.contains("READ"), "the mode is on the status bar: {status:?}");
         assert!(status.contains("100:1"), "…and where the cursor is: {status:?}");
-        // Not in the panel's own frame any more.
+        // モードは、ビューアの枠には出ない。
         let framed = rows.iter().take(rows.len() - 3).any(|r| r.contains("READ"));
         assert!(!framed, "the frame gave the badge up:\n{rows:#?}");
 
-        // The `:` line is cian's own, so it has the width of the window.
+        // `:` の入力欄は cian の入力の行に出て、ウィンドウの幅を使える。
         app.handle_key(key(':')).unwrap();
         let rows = render(&mut app, 120, 30);
         let prompt = rows[rows.len().saturating_sub(3)].clone();
@@ -485,7 +452,7 @@ use super::*;
         );
         app.handle_key(code(KeyCode::Esc)).unwrap();
 
-        // Tab crosses to the listing beside it; the file stays.
+        // Tab で隣の一覧に移っても、ファイルは開いたままである。
         app.handle_key(code(KeyCode::Tab)).unwrap();
         assert_eq!(app.focused, FocusedPane::Right);
         assert!(matches!(app.popup, Popup::Viewer { .. }), "the file is still open");
@@ -500,8 +467,8 @@ use super::*;
         app.handle_key(code(KeyCode::Tab)).unwrap();
         assert_eq!(app.focused, FocusedPane::Left, "and back to the file");
 
-        // F12 (and F3, which used to mean this) zooms the pane it is docked
-        // in, so the panel fills the window without being a second mode.
+        // F12 で、ビューアのあるペインを広げる。
+        // ペインの表示のまま広げるため、ビューアの状態は変わらず、もう一度押すと元の幅に戻る。
         app.handle_key(code(KeyCode::F(12))).unwrap();
         assert!(app.zoomed, "the pane zoomed");
         assert_eq!(app.viewer_dock, Some(FocusedPane::Left), "still the same docked panel");
@@ -511,7 +478,7 @@ use super::*;
         app.handle_key(code(KeyCode::F(12))).unwrap();
         assert!(!app.zoomed, "and back to the pane");
 
-        // `:q` closes it and the listing is back.
+        // `:q` で閉じると、一覧に戻る。
         for k in [':', 'q'] {
             app.handle_key(key(k)).unwrap();
         }
@@ -521,10 +488,8 @@ use super::*;
         assert!(back.iter().any(|r| r.contains("b.log")), "the listing is there");
     }
 
-    /// The panel is one surface among the window's, not a dialog over them:
-    /// a click on the listing beside it moves the focus there, `Shift+H` /
-    /// `Shift+L` / `Shift+J` move it while reading, and `F3` reads a file in
-    /// the *other* pane rather than opening a second kind of window.
+    /// ビューアを開いたまま、隣の一覧のクリックと Shift+H・Shift+L・Shift+J でフォーカスを移せることを確かめる。
+    /// `F3` は、反対側のペインにファイルを開く。
     #[test]
     fn the_panel_gives_the_focus_up_to_a_click_and_to_shift_hjl() {
         let d = tempfile::tempdir().unwrap();
@@ -536,7 +501,7 @@ use super::*;
         let _ = render(&mut app, 120, 30);
         assert_eq!(app.viewer_dock, Some(FocusedPane::Left));
 
-        // A click on the listing beside it takes the focus.
+        // 隣の一覧をクリックすると、フォーカスが移る。
         let r = app.layout_rects.right;
         app.handle_mouse(crossterm::event::MouseEvent {
             kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
@@ -547,14 +512,14 @@ use super::*;
         assert_eq!(app.focused, FocusedPane::Right, "the click moved the focus");
         assert!(matches!(app.popup, Popup::Viewer { .. }), "the file is still open");
 
-        // Shift+H comes back to it, Shift+J goes down to the shell.
+        // Shift+H でビューアに戻り、Shift+J でシェルに移る。
         app.handle_key(KeyEvent::new(KeyCode::Char('H'), KeyModifiers::SHIFT)).unwrap();
         assert_eq!(app.focused, FocusedPane::Left);
         app.handle_key(KeyEvent::new(KeyCode::Char('J'), KeyModifiers::SHIFT)).unwrap();
         assert_eq!(app.focused, FocusedPane::Shell, "Shift+J while reading");
         app.handle_key(code(KeyCode::Esc)).unwrap();
 
-        // …but not while editing: there `H` is a character.
+        // 編集中は、Shift を押した文字も本文に入力される。
         app.focus(FocusedPane::Left);
         app.handle_key(key('i')).unwrap();
         app.handle_key(KeyEvent::new(KeyCode::Char('L'), KeyModifiers::SHIFT)).unwrap();
@@ -563,7 +528,7 @@ use super::*;
         app.handle_key(code(KeyCode::Esc)).unwrap();
         quit_viewer_discarding(&mut app);
 
-        // `F3` reads the file under the cursor in the *other* pane.
+        // `F3` で、カーソルのファイルを反対側のペインに開く。
         app.focus(FocusedPane::Left);
         cursor_on(&mut app, "b.txt");
         app.handle_key(code(KeyCode::F(3))).unwrap();
@@ -577,10 +542,8 @@ use super::*;
         );
     }
 
-    /// `F3` into a pane that is already reading something adds a tab there
-    /// rather than replacing what is open — and it used to do nothing at all,
-    /// because a leftover "F3 means full window" branch cleared the dock and
-    /// returned before opening anything.
+    /// ビューアのあるペインに `F3` で別のファイルを開くと、タブが増えることを確かめる。
+    /// 置き換えると、先に開いていたファイルが閉じてしまう。
     #[test]
     fn f3_into_a_busy_pane_opens_another_tab() {
         let d = tempfile::tempdir().unwrap();
@@ -606,14 +569,13 @@ use super::*;
         assert_eq!(app.viewer_tab_count(), 2, "and the first is still open, as a tab");
         assert_eq!(app.viewer_dock, Some(FocusedPane::Right), "in the same pane");
 
-        // Shift+F2 steps back to the one that was there.
+        // Shift+F2 で、先に開いたファイルのタブに戻る。
         app.handle_key(KeyEvent::new(KeyCode::F(2), KeyModifiers::SHIFT)).unwrap();
         assert_eq!(viewer_lines(&app), ["AAA"], "the tab strip has both");
     }
 
-    /// The borders resize while the panel is docked — with the mouse and
-    /// with Ctrl+Shift+arrows. Both belong to the window's layout, so neither
-    /// is the panel's to swallow.
+    /// ビューアを開いたままでも、ペインの境目をマウスと Ctrl+Shift+矢印で動かせることを確かめる。
+    /// ビューアが操作を受け取ると、ファイルを閉じるまで幅を変えられない。
     #[test]
     fn the_panes_still_resize_while_the_panel_is_open() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -622,15 +584,13 @@ use super::*;
         assert!(matches!(app.popup, Popup::Viewer { .. }), "the panel is open");
         let before = app.layout_rects.left.width;
 
-        // Ctrl+Shift+Left narrows the left pane.
+        // Ctrl+Shift+← で、左のペインが狭くなる。
         app.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::CONTROL | KeyModifiers::SHIFT))
             .unwrap();
         let _ = render(&mut app, 120, 30);
         assert!(app.layout_rects.left.width < before, "the keyboard resized it");
 
-        // And the seam between the panes can still be grabbed and dragged.
-        // The seam between the two panes: tall and narrow. (The other one is
-        // the horizontal seam above the shell.)
+        // 左右のペインの境目をつかんでドラッグする。境目は縦に長い範囲で、シェルの上の横長の境目とは形で見分ける。
         let seam = app
             .dividers
             .iter()
@@ -659,11 +619,8 @@ use super::*;
         assert!(app.layout_rects.left.width > narrowed, "and dragging moved it");
     }
 
-    /// Clicking into a line of Japanese lands on the character that was
-    /// clicked. A full-width character is one buffer character but two drawn
-    /// columns; counting every character as one column put the cursor a
-    /// character further left for every wide one before it, so a drag over a
-    /// Japanese line selected somewhere else entirely.
+    /// 全角の字がある行で、クリックした字にカーソルが移ることを確かめる。
+    /// 全角の字を1桁と数えると、前にある全角の字の数だけ左へずれ、ドラッグで別の範囲が選ばれる。
     #[test]
     fn a_click_lands_where_it_was_aimed_on_a_wide_line() {
         let (_d, mut app) = viewer_on("あいうえお\nabcde\n");
@@ -684,13 +641,13 @@ use super::*;
             other => panic!("expected the panel, got {other:?}"),
         };
 
-        // Cell 0 and 1 are both あ; cells 2 and 3 are い; 8 and 9 are お.
+        // 桁0と1は「あ」、桁2と3は「い」、桁8と9は「お」である。
         for (cell, want) in [(0u16, 0usize), (1, 0), (2, 1), (3, 1), (8, 4), (9, 4)] {
             click(&mut app, cell, MouseEventKind::Down(MouseButton::Left));
             assert_eq!(at(&app), want, "cell {cell} is character {want}");
         }
 
-        // And a drag from あ to う selects those three characters, not one.
+        // 「あ」から「う」までドラッグすると、3文字が選ばれる。
         click(&mut app, 0, MouseEventKind::Down(MouseButton::Left));
         click(&mut app, 5, MouseEventKind::Drag(MouseButton::Left));
         match &app.popup {
@@ -701,9 +658,8 @@ use super::*;
         }
     }
 
-    /// The wheel belongs to whatever the pointer is over. With the editor
-    /// panel open it took every wheel event in the window, so a flick over
-    /// the listing beside it moved the file's cursor instead.
+    /// ホイールが、フォーカスのある側ではなくポインタの下のペインを動かすことを確かめる。
+    /// ビューアが全部を受け取ると、隣の一覧の上でホイールを回したときに、ファイルの側が動いてしまう。
     #[test]
     fn the_wheel_follows_the_pointer_not_the_focus() {
         let names: Vec<String> = (0..60).map(|i| format!("f{i:03}.txt")).collect();
@@ -724,9 +680,8 @@ use super::*;
         assert!(app.right.active_ref().cursor > 0, "the listing under the pointer did");
     }
 
-    /// Every preset draws a readable Markdown preview — measured off the
-    /// screen, with the content that raised it: Japanese paragraphs, headings
-    /// with rules under them, inline code, links and a list.
+    /// どの配色でも、Markdown のプレビューの字と背景の差が読める大きさになることを、画面の描画の結果で確かめる。
+    /// 日本語の段落・見出しの罫線・文中のコード・箇条書き・引用を含む文書を使う。
     #[test]
     fn the_preview_reads_on_every_preset() {
         use crate::theme::{set_theme, theme_preset, ResolvedTheme};
@@ -747,9 +702,7 @@ use super::*;
             app.handle_key(code(KeyCode::F(12))).unwrap();
             let buf = render_buf(&mut app, 110, 34);
             let f = app.viewer_frame;
-            // The style grid has to cover every character; one that falls off
-            // the end is drawn with no colour at all, which on some terminals
-            // is indistinguishable from the background.
+            // 色の表が、全部の文字の分だけあることを確かめる。足りない文字は色の指定なしで描かれ、背景と見分けられなくなる。
             if let Popup::Viewer { view, md_styles, .. } = &app.popup {
                 for (i, l) in view.lines.iter().enumerate() {
                     let got = md_styles.get(i).map(|r| r.len()).unwrap_or(0);
@@ -771,15 +724,13 @@ use super::*;
                     }
                 }
             }
-            // 4.0 rather than 3.0: body text at 3:1 passes a checklist and
-            // is still hard to read, which is what "見にくい" meant.
+            // 下限は 3.0 ではなく 4.0 とする。3:1 の本文は、差があっても読みにくいためである。
             assert!(worst >= 4.0, "{name}: {at} is {worst:.2}:1");
         }
         set_theme(ResolvedTheme::DARK);
     }
 
-    /// The wheel moves the view, both ways, and takes the cursor only when it
-    /// would otherwise be left off screen.
+    /// ホイールが表示を上下と左右に動かし、カーソルは画面の外に出る場合だけ一緒に動くことを確かめる。
     #[test]
     fn the_wheel_scrolls_the_panel_in_both_directions() {
         use crossterm::event::{MouseButton, MouseEventKind};
@@ -801,27 +752,26 @@ use super::*;
             other => panic!("expected the panel, got {other:?}"),
         };
 
-        // Down and back up.
+        // 下へ動かしてから、上へ戻す。
         wheel(&mut app, MouseEventKind::ScrollDown);
         assert_eq!(at(&app).0, 3, "the view moved, three lines");
         assert!(at(&app).2 >= 3, "and the cursor came along rather than scrolling away");
         wheel(&mut app, MouseEventKind::ScrollUp);
         assert_eq!(at(&app).0, 0);
 
-        // Sideways, for the terminals that report it.
+        // 左右のホイールを送る端末では、横にも動く。
         wheel(&mut app, MouseEventKind::ScrollRight);
         assert_eq!(at(&app).1, 3, "three columns right");
         wheel(&mut app, MouseEventKind::ScrollLeft);
         assert_eq!(at(&app).1, 0);
 
-        // The wheel does not move the cursor while it stays in view: a flick
-        // over a file should not change where typing would land.
+        // カーソルが画面の中にある間は、ホイールで動かない。動くと、次に入力する文字の位置が変わってしまう。
         let before = at(&app).2;
         wheel(&mut app, MouseEventKind::ScrollDown);
         wheel(&mut app, MouseEventKind::ScrollUp);
         assert_eq!(at(&app).2, before, "the cursor stayed put");
 
-        // A click still places it.
+        // クリックした行には、カーソルが移る。
         app.handle_mouse(crossterm::event::MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: app.viewer_rect.x + app.viewer_gutter + 2,
@@ -831,8 +781,7 @@ use super::*;
         assert_eq!(at(&app).2, at(&app).0 + 1, "the row that was clicked");
     }
 
-    /// Both bars are drawn on the frame, and only when there is something off
-    /// screen to report.
+    /// 画面に入りきらない場合だけ、ビューアの枠にスクロールバーが出ることを確かめる。
     #[test]
     fn the_panel_says_how_much_is_off_screen() {
         let bars = |app: &mut App| {
@@ -847,50 +796,48 @@ use super::*;
             (right, bottom)
         };
 
-        // A short, narrow file: nothing to say, so nothing is drawn.
+        // 短く幅の狭いファイルでは、スクロールバーは出ない。
         let (_d, mut app) = viewer_on("one\ntwo\n");
         let (right, bottom) = bars(&mut app);
         assert!(!right.contains('┃'), "no vertical bar: {right:?}");
         assert!(!bottom.contains('━'), "no horizontal bar: {bottom:?}");
 
-        // Taller than the panel: a bar down the right border.
+        // ビューアより長いファイルでは、右の枠に縦のスクロールバーが出る。
         let (_d, mut app) = viewer_on(&"line\n".repeat(200));
         let (right, _) = bars(&mut app);
         assert!(right.contains('┃'), "a vertical bar: {right:?}");
 
-        // Wider than the panel: a bar along the bottom border.
+        // ビューアより幅の広いファイルでは、下の枠に横のスクロールバーが出る。
         let long: String = (0..40).map(|i| format!("word{i:02} ")).collect();
         let (_d, mut app) = viewer_on(&format!("{long}\n"));
         let (_, bottom) = bars(&mut app);
         assert!(bottom.contains('━'), "a horizontal bar: {bottom:?}");
     }
 
-    /// Tab crosses the window; Shift+Tab steps the tab strip of whatever has
-    /// the focus. Between two listings, between a listing and a file open in
-    /// the editor panel, and between two of those panels — one key, because
-    /// they are all just "the other side".
+    /// Tab が反対側のペインへ、Shift+Tab が次のタブへ移ることを確かめる。
+    /// どちらの側が一覧でもビューアでも、Tab の動きは同じである。
     #[test]
     fn tab_crosses_the_window_and_shift_tab_walks_the_tabs() {
         let (_l, _r, mut app) = app_two_dirs(&["a.txt", "b.txt"], &["c.txt"]);
         let _ = render(&mut app, 120, 30);
 
-        // Listing ↔ listing.
+        // 一覧から一覧へ移る。
         assert_eq!(app.focused, FocusedPane::Left);
         app.handle_key(code(KeyCode::Tab)).unwrap();
         assert_eq!(app.focused, FocusedPane::Right);
         app.handle_key(code(KeyCode::Tab)).unwrap();
         assert_eq!(app.focused, FocusedPane::Left);
 
-        // Shift+Tab is this pane's own tabs, not the other pane.
-        app.handle_key(key('t')).unwrap(); // a second tab here — asks first
-        app.handle_key(code(KeyCode::Enter)).unwrap(); // yes
+        // Shift+Tab は、反対側のペインではなく、フォーカスのあるペインのタブを移る。
+        app.handle_key(key('t')).unwrap(); // 2つ目のタブを作る前に確認が出る
+        app.handle_key(code(KeyCode::Enter)).unwrap(); // 確認に「はい」と答える
         assert_eq!(app.left.tabs.len(), 2, "two tabs open");
         let before = app.left.active;
         app.handle_key(code(KeyCode::BackTab)).unwrap();
         assert_ne!(app.left.active, before, "Shift+Tab stepped the tab strip");
         assert_eq!(app.focused, FocusedPane::Left, "and left the focus where it was");
 
-        // Listing ↔ editor panel.
+        // 一覧とビューアの間を移る。
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert_eq!(app.viewer_dock, Some(FocusedPane::Left), "a file open on the left");
         app.handle_key(code(KeyCode::Tab)).unwrap();
@@ -899,7 +846,7 @@ use super::*;
         app.handle_key(code(KeyCode::Tab)).unwrap();
         assert_eq!(app.focused, FocusedPane::Left, "and back into the panel");
 
-        // Panel ↔ panel: open one on the other side too.
+        // 反対側にもファイルを開き、ビューアからビューアへ移る。
         app.handle_key(code(KeyCode::Tab)).unwrap();
         assert_eq!(app.focused, FocusedPane::Right);
         app.handle_key(code(KeyCode::Enter)).unwrap();
@@ -907,16 +854,14 @@ use super::*;
         app.handle_key(code(KeyCode::Tab)).unwrap();
         assert_eq!(app.focused, FocusedPane::Left, "Tab crosses between two panels too");
 
-        // The shell is not on the Tab circuit: Shift+J is how you get there.
+        // Tab ではシェルに移らない。シェルに移るキーは Shift+J である。
         app.handle_key(code(KeyCode::Tab)).unwrap();
         app.handle_key(code(KeyCode::Tab)).unwrap();
         assert_ne!(app.focused, FocusedPane::Shell, "Tab never lands on the shell");
     }
 
-    /// Focus follows the mouse to the panel as well as away from it. Clicking
-    /// the panel from another pane used to do nothing at all: the panel's own
-    /// mouse handling only runs for the focused pane, so the click was
-    /// swallowed on the way in.
+    /// 別のペインからビューアをクリックすると、フォーカスがビューアに移ることを確かめる。
+    /// ビューアのマウスの処理はフォーカスのある間だけ動くため、手前で受け取らないとクリックが無視される。
     #[test]
     fn clicking_the_docked_panel_focuses_it() {
         let (_d, mut app) = app_with(&["a.txt", "b.log"]);
@@ -937,16 +882,16 @@ use super::*;
             });
         };
 
-        // Away: the listing beside it takes the focus.
+        // 隣の一覧をクリックすると、フォーカスが一覧に移る。
         let (right, shell) = (app.layout_rects.right, app.layout_rects.shell);
         click(&mut app, right.x + 4, right.y + 3);
         assert_eq!(app.focused, FocusedPane::Right, "the listing took it");
 
-        // …and back. This is the direction that did not work.
+        // ビューアをクリックすると、フォーカスがビューアに戻る。
         click(&mut app, frame.x + 4, frame.y + 3);
         assert_eq!(app.focused, FocusedPane::Left, "the panel took it back");
 
-        // From the shell, too.
+        // シェルからも、クリックで戻る。
         click(&mut app, shell.x + 4, shell.y + 1);
         assert_eq!(app.focused, FocusedPane::Shell);
         click(&mut app, frame.x + 4, frame.y + 3);
@@ -954,9 +899,8 @@ use super::*;
         assert!(matches!(app.popup, Popup::Viewer { .. }), "the file is still open");
     }
 
-    /// A menu opened from the docked panel leaves the file stashed behind it,
-    /// and the stash was drawn over the whole window: opening the menu looked
-    /// like the panel had maximised itself, and Esc "restored" it.
+    /// ビューアからメニューを開いても、ビューアの位置と大きさが変わらないことを確かめる。
+    /// 待避したビューアをウィンドウ全体に描くと、メニューを開いただけでビューアが広がったように見える。
     #[test]
     fn the_menu_does_not_move_the_docked_panel() {
         let (_d, mut app) = app_with(&["a.txt", "b.log"]);
@@ -970,23 +914,22 @@ use super::*;
         assert!(matches!(app.popup, Popup::ContextMenu { .. }), "the menu opened");
         assert!(app.viewer_return.is_some(), "with the file waiting behind it");
 
-        // The panel stays where it was: the pane beside it still lists files,
-        // which it cannot do if the panel has taken the window.
+        // ビューアの位置は変わらず、反対側のペインにはファイルの一覧が残る。
         let rows = render(&mut app, 120, 30);
         let screen = rows.join("\n");
         assert!(screen.contains("b.log"), "the file is still shown:\n{screen}");
         assert!(screen.contains("Name"), "the other pane's listing is intact:\n{screen}");
         assert!(screen.contains("a.txt"), "with its files on it:\n{screen}");
 
-        // Esc puts the menu away and changes nothing else.
+        // Esc でメニューだけが閉じる。
         app.handle_key(code(KeyCode::Esc)).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { .. }), "the file is back");
         let _ = render(&mut app, 120, 30);
         assert_eq!(app.viewer_frame, docked_frame, "in the same place it was");
     }
 
-    /// `/` gets the same treatment as `:`: a prompt line above the hints, and
-    /// the text gives up the row so nothing of the file is covered by it.
+    /// `/` の入力欄が、`:` と同じくキーの案内の上の行に出ることを確かめる。
+    /// 本文は1行分狭くなり、入力欄に隠れる行は無い。
     #[test]
     fn the_viewer_search_prompt_sits_above_the_hints() {
         let (_d, mut app) = viewer_on("alpha\nbeta\ngamma\n");
@@ -1001,15 +944,13 @@ use super::*;
             hints.contains("search") || hints.contains("検索"),
             "the hints are still there: {hints:?}"
         );
-        // The last line of the file must not be hidden behind the new row.
+        // 入力欄の行が増えても、ファイルの最後の行は隠れない。
         assert!(before.iter().any(|r| r.contains("gamma")));
         assert!(rows.iter().any(|r| r.contains("gamma")), "the text kept its lines");
     }
 
-    /// A text prompt must step aside for an open panel, not over it. Thirty-two
-    /// places built one and assigned it straight into `self.popup`, which is
-    /// the slot the docked panel is sitting in — so asking the AI for a command
-    /// from the listing beside an edited file threw the file away.
+    /// 文字の入力欄を開いても、開いているビューアが失われないことを確かめる。
+    /// 入力欄を直接 `self.popup` に入れると、ビューアが保存していない編集ごと上書きされる。
     #[test]
     fn a_text_prompt_does_not_eat_an_open_panel() {
         let (_d, mut app) = viewer_on("alpha\nbravo\n");
@@ -1023,7 +964,7 @@ use super::*;
         });
         let _ = render(&mut app, 160, 30);
 
-        // Any prompt will do; this one asks for the name to rename to.
+        // 入力欄の例として、改名の入力欄を開く。
         app.start_rename();
         assert!(matches!(app.popup, Popup::TextInput { .. }), "the prompt opened");
         assert!(app.viewer_return.is_some(), "and the file went aside, not away");
@@ -1034,28 +975,12 @@ use super::*;
         }
     }
 
-    /// `:mirror` — the other pane makes the same *step*, and says so when it
- /// cannot (his call).
-    /// **サーバを見ているペインの枠は、焦点があってもカーマイン。**
-    ///
- /// ウィンドウ版で 壊れていた（焦点の3px枠がリモートの2px枠を覆って
-    /// いて、リモートペインはたいてい焦点を持っているので実質いつもシアン
-    /// だった）。端末版は焦点の分岐より後にリモートの分岐が来るので正しい。
-    /// **正しいことを、正しいと書いておく。**
-    /// **ウィンドウ版で打てるものは、端末版でも打てる**（依頼221の約束である）。
-    ///
-    /// ウィンドウ版の `:` はパネルが一つなので `:sort` も `:blame` も一覧から通る。端末版は
-    /// ビューアの中の `:` にしか無く、43語が「ウィンドウ版では打てるのに端末では打てない」
-    /// 状態だった。機能はどちらにもあるので、打つ場所のほうを揃える。
+    /// ビューアの `:` の語（`:sort` など）を、一覧の `:` からも実行できることを確かめる。
+    /// ウィンドウ版は `:` の入力欄が1つで、一覧からも打てる。端末版でも同じ名前を同じ場所で打てるようにする。
     #[test]
     fn the_listing_colon_reaches_the_viewers_verbs_too() {
-        // ビューアの表と、ビューアが実際に答える語が食い違っていないこと。
-        // 表は一覧の `:` を回す先を決めるので、誤りがあると「受けたのに何も
-        // 起きない」になる。
-        // **表そのものを除いてから探す。** viewer.rs の中で viewer.rs を
-        // 探すと、表に誤った語を足してもその表自身に当たって緑のままになる
- // （変異テストで見た。`cellWidth` が自分を測って
-        // いた件と同じ形）。
+        // ビューアが処理しない語が表にあると、受け付けたのに何も起きないため、表の語がソースにあることを確かめる。
+        // 表の部分は除いてから探す。残すと、表に足した誤った語が表自身と一致し、試験が通るためである。
         let whole = concat!(include_str!("../viewer/mod.rs"), include_str!("../viewer/keys.rs"), include_str!("../viewer/tabs.rs"), include_str!("../viewer/textops.rs"), include_str!("../viewer/editing.rs"), include_str!("../viewer/saving.rs"), include_str!("../viewer/vimkeys.rs"), include_str!("../viewer/replacebar.rs"));
         let table_at = whole.find("pub(crate) const VIEWER_VERBS").expect("表がある");
         let table_end = whole[table_at..].find("\n];").expect("表の終わり") + table_at;
@@ -1083,33 +1008,24 @@ use super::*;
         assert!(said.contains("Enter"), "開き方を言う: {said:?}");
         assert!(!said.contains("unknown"), "unknown command とは言わない: {said:?}");
 
-        // 機能はあったのに名前が無かったものである。ブランチビューは worker が
-        // 走るので、ここで見るのは「仕事が始まったか」までである。中身は
-        // `find_job` を回す別の検査の持ち場だ。
+        // `:branch` は別のスレッドで動くため、処理が始まったことだけを確かめる。結果は、`find_job` を待つ別の試験で確かめる。
         run_cmd(&mut app, "branch");
         assert!(app.find_job.is_some(), ":branch がブランチビューを走らせる");
         let said = app.message.clone().unwrap_or_default();
         assert!(!said.contains("unknown"), "名前は通る: {said:?}");
 
-        // 端末版に無いパネルは、無いと言う。
+        // 設定の画面は端末版に無いため、直すファイルの名前を表示する。
         run_cmd(&mut app, "settings");
         let said = app.message.clone().unwrap_or_default();
         assert!(said.contains("init.lua"), "どこで直すかを言う: {said:?}");
     }
 
-/// Every popup there is, checked for the two things a popup has to get right
-/// in a window: it takes the file icons with it, and a click off it closes it.
-///
-/// Written as a sweep rather than as a case per popup because both answers come
-/// from shared machinery — the one exit at the foot of `draw`, and the
-/// rectangle each popup records when it clears the cells it is about to cover —
-/// and shared machinery is exactly the kind that is right for fifty popups and
-/// wrong for the fifty-first. The last test here reads the enum out of
-/// `lib.rs`, so a popup added later cannot quietly skip the sweep.
+/// 全部のポップアップが、描いた範囲を記録し、外側のクリックで閉じることを確かめる。
+/// 閉じる処理は共通のため、1つずつ試験を書かず、一覧にして全部を試す。
 mod every_popup_behaves {
     use super::*;
 
-    /// The name to report a failure under, and the popup itself.
+    /// 失敗したときに表示する名前と、ポップアップの組を作る。
     fn all(dir: &std::path::Path) -> Vec<(&'static str, Popup)> {
         let mut v = confirm_popups(dir);
         v.extend(dialog_popups(dir));
@@ -1486,19 +1402,13 @@ mod every_popup_behaves {
         ]
     }
 
-    /// The two the sweep cannot build here, and why.
-    ///
-    /// Both are opened by a key in tests of their own — see
-    /// `f3_on_an_image_opens_the_half_block_preview` and the viewer's tests —
-    /// and both are checked below through that door instead.
+    /// 一覧では作れない2つのポップアップである。
+    /// キーで開く別の試験（`f3_on_an_image_opens_the_half_block_preview` など）と、下の試験で確かめる。
     const OPENED_WITH_A_KEY: &[&str] = &["ImageView", "Viewer"];
 
     fn a_pane_of_files() -> (tempfile::TempDir, App) {
         let (d, mut app) = app_with(&["a.txt", "b.txt", "c.txt"]);
-        // A server to be in the middle of picking a login for. Without one the
-        // SSH popups have nothing to draw and draw nothing — which is a state
-        // the keys already recover from (any key closes it), and not the state
-        // this sweep is asking about.
+        // 接続先を1つ設定する。接続先が無いと SSH のポップアップは何も描かず、範囲の記録を確かめられないためである。
         app.config.ssh_hosts = vec![cian_lua::SshHost {
             name: "box".into(),
             host: "box.example".into(),
@@ -1511,10 +1421,8 @@ mod every_popup_behaves {
 
     #[test]
     fn every_one_of_them_says_where_it_is() {
-        // The theme picker restores the theme it was opened on when it is
-        // dismissed, and the theme is global: dismissing one here while the
-        // contrast tests are painting under another is how a frame ends up
-        // half in one theme and half in the other. Same lock they take.
+        // 配色の選択を閉じると、開いた時の配色に戻る。配色は全部の試験で共有するため、ロックを取る。
+        // 同時に動く色の試験の途中で配色が変わると、1つの画面に2つの配色が混ざる。
         let _g = THEME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let was = crate::theme::theme();
         let (_d, mut app) = a_pane_of_files();
@@ -1532,10 +1440,8 @@ mod every_popup_behaves {
 
     #[test]
     fn a_click_off_any_of_them_closes_it() {
-        // The theme picker restores the theme it was opened on when it is
-        // dismissed, and the theme is global: dismissing one here while the
-        // contrast tests are painting under another is how a frame ends up
-        // half in one theme and half in the other. Same lock they take.
+        // 配色の選択を閉じると、開いた時の配色に戻る。配色は全部の試験で共有するため、ロックを取る。
+        // 同時に動く色の試験の途中で配色が変わると、1つの画面に2つの配色が混ざる。
         let _g = THEME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let was = crate::theme::theme();
         for icons in [false, true] {
@@ -1584,8 +1490,8 @@ mod every_popup_behaves {
         assert!(matches!(app.popup, Popup::None), "a click off it closes it");
     }
 
-    /// The editor panel is the one popup that does *not* close on an outside
-    /// click, on purpose: it is a place to be rather than a question to answer.
+    /// ビューアだけは、外側をクリックしても閉じないことを確かめる。
+    /// 質問への答えを待つダイアログと違い、開いたまま隣の一覧を操作するためである。
     #[test]
     fn the_editor_panel_keeps_its_file() {
         let (_d, mut app) = a_pane_of_files();
@@ -1601,17 +1507,15 @@ mod every_popup_behaves {
         assert!(matches!(app.popup, Popup::Viewer { .. }), "and it stays open");
     }
 
-    /// A popup added later has to be added to the sweep as well. Read out of
-    /// the enum itself, so forgetting is a failing test rather than a gap.
+    /// `Popup` の全部の種類が一覧にあることを、`lib.rs` の enum を読んで確かめる。
+    /// 新しいポップアップを一覧に足し忘れた場合に、試験が失敗する。
     #[test]
     fn the_sweep_covers_every_variant_there_is() {
         let src = std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"),
         )
         .unwrap();
-        // Windows checks the source out with CRLF, and a test that reads its
-        // own source has to read it the way it is on disk rather than the way
-        // it was written. This is what the Windows job is for.
+        // 改行を LF にそろえる。Windows ではソースが CRLF で取り出され、enum の範囲を探す字と一致しないためである。
         let src = src.replace("\r\n", "\n");
         let body = src
             .split_once("\nenum Popup {")
@@ -1649,7 +1553,7 @@ mod every_popup_behaves {
     }
 }
 
-/// Shift+H / Shift+L / Shift+J in the editor panel, and where they stop.
+/// ビューアで Shift+H・Shift+L・Shift+J を押したときの、フォーカスの移動を確かめる。
 mod the_panel_moves_the_focus_like_a_listing_does {
     use super::*;
 
@@ -1675,7 +1579,7 @@ mod the_panel_moves_the_focus_like_a_listing_does {
         assert_eq!(app.focused, FocusedPane::Shell, "and Shift+J goes down to the shell");
     }
 
-    /// …and the file is still open behind the focus, not closed by moving away.
+    /// フォーカスが移っても、ファイルは開いたままであることを確かめる。
     #[test]
     fn and_the_file_stays_open() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -1684,8 +1588,7 @@ mod the_panel_moves_the_focus_like_a_listing_does {
         assert!(matches!(app.popup, Popup::Viewer { .. }), "still open: {:?}", app.popup);
     }
 
-    /// In a split panel the same keys cross between the two halves — that is
-    /// the one place they cannot also move the focus.
+    /// 分割したビューアでは、同じキーが分割した側の間を移り、ペインのフォーカスは動かないことを確かめる。
     #[test]
     fn but_in_a_split_they_belong_to_the_split() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -1696,7 +1599,7 @@ mod the_panel_moves_the_focus_like_a_listing_does {
         assert_eq!(app.focused, FocusedPane::Left, "the focus stayed in the panel");
     }
 
-    /// While typing, `H` and `L` are letters.
+    /// 編集中の `H` と `L` は、文字として入力されることを確かめる。
     #[test]
     fn and_while_editing_they_are_letters() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -1708,16 +1611,12 @@ mod the_panel_moves_the_focus_like_a_listing_does {
     }
 }
 
-/// The keys as the *window* sends them: a capital letter, and no Shift bit.
-///
-/// cian reads a letter's case as its shift — terminals do not report the
-/// modifier for letters reliably, and the window build strips it deliberately
-/// for that reason. One guard in the editor panel asked for the bit instead,
-/// so Shift+H did nothing at all in the window while working in a terminal.
+/// Shift の状態が付かずに大文字だけが届いても、フォーカスの移動が動作することを確かめる。
+/// 文字のキーでは Shift の状態を送らない端末があり、大文字かどうかで Shift を判定する。
 mod the_panel_answers_a_capital_letter {
     use super::*;
 
-    /// `Char('H')` with no modifiers — exactly what the window build produces.
+    /// Shift の状態が付かない大文字のキーを作る。
     fn windowed(c: char) -> KeyEvent {
         KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)
     }
@@ -1752,8 +1651,7 @@ mod the_panel_answers_a_capital_letter {
         assert_eq!(app.focused, FocusedPane::Shell);
     }
 
-    /// …and a letter that means something else after `g` still does. `gJ` is
-    /// vi's join; the focus keys must see the `g` first.
+    /// `g` の次の `J` は、フォーカスの移動ではなく行の連結（vi の `gJ`）として扱われることを確かめる。
     #[test]
     fn but_a_pending_operator_keeps_its_letter() {
         let (d, mut app) = app_with(&["a.txt"]);
@@ -1766,7 +1664,7 @@ mod the_panel_answers_a_capital_letter {
         assert!(matches!(app.popup, Popup::Viewer { .. }), "still in the file");
     }
 
-    /// The terminal's spelling of the same keystroke still works.
+    /// Shift の状態が付いて届いた場合も、同じく動作することを確かめる。
     #[test]
     fn and_the_terminals_spelling_too() {
         let (_d, mut app) = app_with(&["a.txt"]);

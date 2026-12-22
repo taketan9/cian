@@ -4,7 +4,7 @@ use super::*;
 
     #[test]
     fn resolve_bg_accepts_preset_names_and_specs() {
-        // Preset by name (crmaine matches "crmaine (^_-)"), plus hex / r,g,b.
+        // 色の名前（crmaine は「crmaine (^_-)」に当たる）・16進・「r,g,b」の3つの書き方を受け付けることを確かめる。
         assert_eq!(resolve_bg("navy"), Some(Color::Rgb(10, 40, 140)));
         assert_eq!(resolve_bg("crmaine"), Some(Color::Rgb(140, 15, 85)));
         assert_eq!(resolve_bg("#402018"), Some(Color::Rgb(0x40, 0x20, 0x18)));
@@ -15,8 +15,8 @@ use super::*;
 
     #[test]
     fn broadcast_needs_more_than_one_pane() {
-        // With no split panes, synchronize can't turn on (it would be pointless
-        // and dangerous), and the toggle is a no-op.
+        // シェルのペインが2つ以上無いと、入力の同期はオンにならないことを確かめる。
+        // オンにすると、送る先が無いのに同期中と表示され、後から分割したペインにも入力が送られる。
         let mut app = {
             let (_d, a) = app_with(&["a.txt"]);
             a
@@ -26,35 +26,31 @@ use super::*;
         assert!(!app.shell.toggle_broadcast(), "toggle is a no-op with <2 panes");
     }
 
-    /// **隣に置いた vim で初めて、空白を含む実行ファイル名が来る。**
-    /// 今までエディタはどれも PATH 上の短い名前で、まとめて括っても語ごとに
-    /// 括っても同じだった。`C:\\Program Files\\…` はどちらの向きにも壊れる
-    /// ので、語ごとという決め方をテストで留める。
+    /// エディタを起動する行で、空白を含む語だけを1語ずつ引用符で囲むことを確かめる。
+    /// まとめて囲むと `code -w` が、囲まないと `C:\\Program Files\\…` の vim が起動できない。
     #[test]
     fn the_editor_line_quotes_each_word_that_needs_it() {
         use crate::edit::editor_command_line;
         let p = std::path::Path::new("/tmp/a b.txt");
-        // 設定された複数語は、まとめて括ってはいけない
+        // 設定された複数の語は、まとめて囲まない。
         assert_eq!(
             editor_command_line(&["code".into(), "-w".into()], p),
             "code -w \"/tmp/a b.txt\""
         );
-        // 隣の vim の場合は、空白のある1語を括る
+        // cian の隣に置いた vim のように、空白のある語は1語として囲む。
         assert_eq!(
             editor_command_line(&["C:/Program Files/cian/vim/vim92/vim.exe".into()], p),
             "\"C:/Program Files/cian/vim/vim92/vim.exe\" \"/tmp/a b.txt\""
         );
-        // ふつうの名前は今までどおり
+        // 空白の無い名前は囲まない。
         assert_eq!(editor_command_line(&["vim".into()], p), "vim \"/tmp/a b.txt\"");
     }
 
-    /// The svn verbs refuse politely outside a working copy, and in a git one.
-    /// That refusal is cian's whole responsibility here — whether `svn update`
-    /// itself is correct is svn's — and it is what stops a git repository
-    /// getting an svn command fired at it.
+    /// svn のコマンドが、バージョン管理の無いフォルダと git のフォルダで、理由を表示して断ることを確かめる。
+    /// 断らないと、git のリポジトリに対して svn のコマンドが実行される。
     #[test]
     fn the_svn_verbs_refuse_where_they_do_not_belong() {
-        // Not version-controlled at all.
+        // バージョン管理の無いフォルダである。
         let (_d, mut app) = app_with(&["a.txt"]);
         for verb in ["svnupdate", "svncommit", "svnresolve"] {
             app.message = None;
@@ -66,9 +62,8 @@ use super::*;
             );
         }
 
-        // A git repository is version-controlled, and still not svn — the
-        // refusal that matters, since this is the case where something *would*
-        // have run. A real repo: the check shells out to git.
+        // git のリポジトリも断る。バージョン管理の中にあるため、判定を誤ると svn が実際に動く。
+        // 判定は git を実行して行うため、本物のリポジトリを作る。
         let (d, mut app) = app_with(&["a.txt"]);
         let dir = std::fs::canonicalize(d.path()).unwrap();
         let ok = std::process::Command::new("git")
@@ -92,18 +87,11 @@ use super::*;
         );
     }
 
-    /// The sweeps that change files on disk say what they actually did.
-    ///
-    /// `:chmod` stopped at the first failure and reported only "chmod failed",
-    /// throwing away the count of what it had already changed — so a partial
-    /// application read as "nothing happened" while several files had in fact
-    /// been touched. `:readonly` discarded every error and always reported
-    /// success, so a run where nothing could be changed said "on 0 item(s)".
-    /// Neither had a test.
+    /// まとめて属性を変えたときに、成功した件数と失敗した件数の両方を表示することを確かめる。
+    /// 片方だけでは、変わったファイルがあるのに全部失敗した、または全部成功したと利用者が取り違える。
     #[test]
     fn a_sweep_over_files_reports_both_halves() {
-        // Mark three files, then remove one from disk behind the pane's back:
-        // that one cannot be changed, the other two can.
+        // 3つのファイルに印を付けた後、1つをディスクから削除する。1つは失敗し、2つは成功する。
         let (d, mut app) = app_with(&["a.txt", "b.txt", "gone.txt"]);
         {
             let pane = app.active_pane_mut().unwrap();
@@ -115,11 +103,8 @@ use super::*;
         }
         std::fs::remove_file(d.path().join("gone.txt")).unwrap();
 
-        // `readonly`, not `chmod`: Windows has no mode bits at all, so chmod
-        // fails on every path there and the mixed outcome this is about cannot
-        // happen. The read-only attribute exists on both. (The Windows CI leg
-        // caught exactly this — the first version of the test was written on a
-        // Mac and asserted two successes.)
+        // `chmod` ではなく `readonly` で確かめる。Windows には権限のビットが無く、chmod は全部失敗するためである。
+        // 読み取り専用の属性は、macOS と Windows の両方にある。
         run_cmd(&mut app, "readonly on");
         let said = app.message.clone().unwrap_or_default();
         assert!(said.contains('2'), "the two that worked are counted: {said:?}");
@@ -128,39 +113,33 @@ use super::*;
             "and the one that did not is named: {said:?}",
         );
 
-        // The two that could be changed really were — a partial sweep is not
-        // a no-op, which is the whole reason it has to be reported.
+        // 成功と数えた2つのファイルが、実際に変わっていることを確かめる。
         for name in ["a.txt", "b.txt"] {
             let a = cian_core::attrs::read_attrs(&d.path().join(name)).unwrap();
             assert!(a.readonly, "{name} really was changed");
         }
     }
 
-    /// A character an input method could only have produced, arriving where a
-    /// command was expected, says so. Nothing else in cian would explain why
-    /// the keys stopped working.
+    /// コマンドのキーの代わりに IME の文字が届いた場合、IME がオンであることを表示するのを確かめる。
+    /// 表示が無いと、キーが動作しない理由が利用者に分からない。
     #[test]
     fn a_key_that_could_only_be_ime_output_says_the_ime_is_on() {
         let (_d, mut app) = app_with(&["a.txt"]);
         app.handle_key(key('あ')).unwrap();
         let said = app.message.clone().unwrap_or_default();
         assert!(said.contains("IME"), "it said so: {said:?}");
-        // Unconfigured, it can only say so. Configured, it throws the switch
-        // as well — the input method was turned on after cian last set it, and
-        // cian has no other way to notice that has happened.
+        // `cian.ime` の設定が無い場合は、設定の方法を表示する。設定がある場合は、cian が IME をオフにする。
         assert!(
             said.contains("cian.ime"),
             "with no helper it says how to get one: {said:?}",
         );
 
-        // Once per run, not once per key: a committed composition arrives as a
-        // burst and would otherwise complain five times.
+        // 続けて届いた文字では、表示は最初の1回だけである。確定した文は、複数の文字がまとめて届くためである。
         app.message = None;
         app.handle_key(key('い')).unwrap();
         assert!(app.message.is_none(), "the second one is quiet: {:?}", app.message);
 
-        // A key an input method could not have produced ends the run, so the
-        // next time it happens it is said again.
+        // IME を通さない文字が届いた後は、次に IME の文字が届いたときにもう一度表示する。
         app.handle_key(key('j')).unwrap();
         app.message = None;
         app.handle_key(key('う')).unwrap();
@@ -171,27 +150,25 @@ use super::*;
         );
     }
 
-    /// The state file holds more than one thing now, so writing one value must
-    /// not lose the others.
+    /// 状態のファイルに1つの値を書いても、ほかの値が失われないことを確かめる。
     #[test]
     fn the_state_file_keeps_the_values_it_already_had() {
         let before = "# cian runtime state — managed by cian (see :where)\ntheme = \"nord\"\n";
         let after = crate::state_with(before, "font_level", "15");
         assert_eq!(crate::state_get_in(&after, "theme").as_deref(), Some("nord"), "{after}");
         assert_eq!(crate::state_get_in(&after, "font_level").as_deref(), Some("15"));
-        // Setting it again replaces the line rather than adding a second one.
+        // 同じ名前の値は、行を増やさずに書き換える。
         let again = crate::state_with(&after, "font_level", "16");
         assert_eq!(again.matches("font_level").count(), 1, "{again}");
         assert_eq!(crate::state_get_in(&again, "font_level").as_deref(), Some("16"));
         assert_eq!(crate::state_get_in(&again, "theme").as_deref(), Some("nord"));
-        // …and a file that never had a header gets one.
+        // 空のファイルには、先頭に説明の行を足す。
         let fresh = crate::state_with("", "theme", "dracula");
         assert!(fresh.starts_with("# cian runtime state"), "{fresh}");
     }
 
-    /// `preview_skip` names the kinds the cursor-follow preview leaves alone.
-    /// A `.vsix` is a zip of an editor extension: listing one means unpacking
-    /// it, which stalls the panel for a file nobody wanted to look inside.
+    /// `preview_skip` に書いた拡張子のファイルを、プレビューが読まないことを確かめる。
+    /// `.vsix` のような zip を一覧にするには展開が要り、カーソルを置いただけで画面が止まる。
     #[test]
     fn preview_skip_leaves_those_kinds_alone() {
         let dir = tempfile::tempdir().unwrap();
@@ -200,7 +177,7 @@ use super::*;
         }
         let p = dir.path().to_path_buf();
         let mut config = en_config();
-        // Written any of the three ways someone would write it.
+        // 点の有無と大文字・小文字が違う、3通りの書き方で指定する。
         config.options.preview_skip =
             vec!["vsix".into(), ".iso".into(), "TAR.GZ".into()];
         let mut app = App::new(p.clone(), p, config).unwrap();
@@ -220,12 +197,10 @@ use super::*;
         assert!(at(&mut app, "notes.txt").is_ok(), "an ordinary file still previews");
         let e = at(&mut app, "ext.vsix").unwrap_err();
         assert!(e.contains("preview_skip"), "and says why: {e:?}");
-        // Case does not matter, on the file or in the config.
+        // ファイル名でも設定でも、大文字と小文字を区別しない。
         assert!(at(&mut app, "disc.ISO").is_err(), "matched whatever the case");
 
-        // Some kinds are skipped without being configured at all: a `.vsix`
-        // is an editor extension, and unpacking one to list it stalls the
-        // panel for something nobody is looking at the folder for.
+        // 設定が無くても、`.vsix` などの決まった拡張子は読まない。
         let dir2 = tempfile::tempdir().unwrap();
         for n in ["ext.vsix", "disc.iso", "lib.whl", "paper.pdf", "archive.zip", "notes.txt", "shot.png"] {
             std::fs::write(dir2.path().join(n), b"x").unwrap();
@@ -235,16 +210,15 @@ use super::*;
         for skipped in ["ext.vsix", "disc.iso", "lib.whl", "paper.pdf"] {
             assert!(at(&mut plain, skipped).is_err(), "{skipped} is skipped by default");
         }
-        // …but a plain archive is one someone is browsing on purpose.
+        // zip は、中を見る目的で開く書庫のため、プレビューする。
         assert!(at(&mut plain, "archive.zip").is_ok(), "a zip still previews");
         assert!(at(&mut plain, "notes.txt").is_ok());
-        // …and so does an image, which is the whole point of a preview.
+        // 画像もプレビューする。
         assert!(at(&mut plain, "shot.png").is_ok(), "a picture still previews");
     }
 
-    /// Whether a tab-separated file lines up is arithmetic, and the terminal's
-    /// font has no say in it. Checked in the cell buffer so "it looks off" can
-    /// be told apart from "it is off".
+    /// タブ区切りのファイルの列が、タブの幅に応じた桁でそろうことを確かめる。
+    /// 文字の見た目は端末の書体で変わるため、描いたセルの位置で判定する。
     #[test]
     fn a_tab_separated_file_lines_up_at_the_right_stop() {
         let d = tempfile::tempdir().unwrap();
@@ -256,25 +230,21 @@ use super::*;
             app.active_pane().unwrap().entries.iter().position(|e| e.name == "t.tsv").unwrap();
         app.handle_key(code(KeyCode::F(3))).unwrap();
 
-        // Where a marker sits on the screen, as a column number.
+        // 目印の字がある桁の番号を返す。
         let col_of = |app: &mut App, needle: &str, nth: usize| -> usize {
             let rows = render(app, 120, 20);
             let row = rows.iter().filter(|r| r.contains(needle)).nth(nth).expect("row");
-            // Cells, not bytes: the row holds `あ`, which is three bytes and
-            // one cell (the backend writes a wide char's second cell as a
-            // space of its own).
+            // バイト数ではなくセルの数で数える。「あ」は3バイトで、描画の結果では後半のセルが空白になる。
             let at = row.find(needle).expect("column");
             row[..at].chars().count()
         };
 
-        // Stops every four: `col1` fills one exactly, so its tab moves on to
-        // the next — the field after it lands at eight, while a two-column
-        // `あ` in the same place lands at four. They cannot line up.
+        // タブの幅が4の場合、`col1` の次の列は桁8、2桁の「あ」の次の列は桁4から始まり、そろわない。
         cian_core::viewer::set_tab_width(4);
         let (a, b) = (col_of(&mut app, "col2", 0), col_of(&mut app, "い", 0));
         assert_ne!(a, b, "four columns is too narrow for this file, by arithmetic");
 
-        // Eight is wide enough for both, so they do.
+        // タブの幅が8であれば、どちらの行の次の列も桁8から始まる。
         cian_core::viewer::set_tab_width(8);
         assert_eq!(
             col_of(&mut app, "col2", 0),
@@ -289,8 +259,8 @@ use super::*;
         cian_core::viewer::set_tab_width(4);
     }
 
-    /// The preview panel changes contents on every cursor move, so anything
-    /// it fails to wipe reads as part of the next file.
+    /// プレビューのパネルに、前のファイルの字が残らないことを確かめる。
+    /// 残ると、カーソルを移したときに、前のファイルの行が次のファイルの中身として読まれる。
     #[test]
     fn the_preview_panel_does_not_keep_the_last_file_underneath() {
         let d = tempfile::tempdir().unwrap();
@@ -302,11 +272,10 @@ use super::*;
         std::fs::write(d.path().join("b-short.txt"), "SHORTFILE only line\n").unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
- // 既定は切である（ウィンドウ版に揃えた）。この検査が見たいのは
-        // 「出したときに何が出るか」なので、ここで入れる。
+ // プレビューは初期設定でオフのため、試験の中でオンにする。
         assert!(!app.preview_on, "the preview is off by default");
         app.preview_on = true;
-        // Past the startup splash, which would otherwise cover the panel.
+        // 起動直後の表示がパネルを隠さないように、起動の時刻を過去にする。
         app.startup_at = std::time::Instant::now() - std::time::Duration::from_secs(5);
 
         let show = |app: &mut App, name: &str| {
@@ -325,9 +294,8 @@ use super::*;
         );
     }
 
-    /// A rectangle of no size holds no point. Several hit tests used to guard
-    /// on a non-zero width before asking, which this makes unnecessary — the
-    /// case that matters is a widget the layout has not placed yet.
+    /// 幅か高さが0の範囲には、どの点も入らないことを確かめる。
+    /// まだ配置していない部品がクリックを受け取ると、画面に無い部品が動作してしまう。
     #[test]
     fn nothing_is_inside_a_rectangle_of_no_size() {
         let r = Rect::new(4, 2, 6, 3);
@@ -339,32 +307,17 @@ use super::*;
         assert!(!hit_rect(Rect::new(4, 2, 6, 0), 4, 2), "in either direction");
     }
 
-    /// Nothing cian says to a person ends in a full stop — 「〜ます」 and
-    /// `nothing to operate on`, not 「〜ます。」 and `nothing to operate on.`.
-    /// A stop between two sentences is right; a stop on the end is one the
-    /// reader will never be followed past. Both languages, because a dialog
-    /// that drops it in one and keeps it in the other looks unfinished in one
-    /// of them. Reading the sources is blunt, but the alternative is a rule
-    /// that only holds for the strings someone remembered to check.
+    /// cian が画面に出す文が、日本語でも英語でも句点で終わらないことを確かめる。文と文の間の句点は許す。
+    /// 書き手の注意だけでは漏れるため、ソースの `tr(` の文字列を全部調べる。
     #[test]
     fn nothing_cian_says_ends_in_a_full_stop() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut bad: Vec<String> = Vec::new();
-        for entry in std::fs::read_dir(&dir).expect("the source directory") {
-            let path = entry.expect("a source file").path();
-            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
-                continue;
-            }
+        for path in screen_sources() {
             let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
-            // The tests are full of sample prose, which is not what cian says.
-            if name == "tests.rs" {
-                continue;
-            }
             let text = std::fs::read_to_string(&path).expect("readable source");
             let bytes: Vec<char> = text.chars().collect();
-            // Every `tr(` call, and every string literal in its arguments —
-            // the forms are often each on their own line, so this reads the
-            // call rather than the line.
+            // `tr(` の呼び出しと、引数の文字列を全部読む。
+            // 引数が複数の行に分かれる場合があるため、行ではなく呼び出しの単位で読む。
             let mut i = 0;
             while i + 3 < bytes.len() {
                 let is_call = bytes[i] == 't'
@@ -375,8 +328,7 @@ use super::*;
                     i += 1;
                     continue;
                 }
-                // A `tr(` inside a comment is prose about the rule, not a
-                // string cian says.
+                // コメントの中の `tr(` は説明の文で、画面には出ないため飛ばす。
                 let line_start = text[..text
                     .char_indices()
                     .nth(i)
@@ -399,8 +351,7 @@ use super::*;
                             let start = j + 1;
                             let mut k = start;
                             while k < bytes.len() && bytes[k] != '"' {
-                                // An escape puts a quote inside the literal;
-                                // step over the pair.
+                                // `\` の次の字は、引用符でも文字列の終わりではないため、2字をまとめて飛ばす。
                                 if bytes[k] == '\\' {
                                     k += 1;
                                 }
@@ -428,9 +379,8 @@ use super::*;
         assert!(bad.is_empty(), "these end in a full stop: {bad:#?}");
     }
 
-    /// キー一覧は、この OS のファイル管理ソフトの名前で言う。
-    ///
-    /// Windows に Finder は無く、名前が違えば操作の指示として読めない。
+    /// キーの一覧が、ファイル管理ソフトを OS に合った名前で書くことを確かめる。
+    /// Windows に Finder は無く、名前が違うと操作の説明として読めない。
     #[test]
     fn the_key_list_names_the_file_manager_of_this_os() {
         let lines = manual_lines(&HashMap::new(), Lang::Ja).join("\n");
@@ -446,31 +396,12 @@ use super::*;
         }
     }
 
-    /// **説明の欄が、どの行でも同じ桁から始まること。**
-    ///
-    /// 鍵の欄は `{:<19}` で詰められていた。あれは19**字**であって19**桁**では
-    /// ない。`Alt+← / Alt+h` の `←` は東アジア曖昧幅で2桁を取るので、その行だけ
-    /// 説明が1桁ずれ、`drag in from Finder` は19字を超えるので詰め物が消えて
-    /// 説明が鍵にくっついていた。英語の画面では**どちらも起きない**（字数と桁数が
-    /// 同じなので）。だから目でも `cargo test` でも通っていた。
-    ///
-    /// 見るのは出来上がった行そのもの: 桁 21 は必ず区切りの空白で、桁 22 から
-    /// 説明が始まる。鍵が19桁を超えれば桁 21 に鍵の字が来て、ここで落ちる。
-    #[test]
-    fn probe_rows() {
-        for l in manual_lines(&HashMap::new(), Lang::En) {
-            if l.contains("in a comparison") || l.contains("drag in from Finder") {
-                println!("{:?}", l);
-            }
-        }
-    }
-
     #[test]
     fn pasting_into_the_source_directory_is_refused() {
         let (l, _r, mut app) = app_two_dirs(&["a.txt"], &[]);
         app.focus(FocusedPane::Left);
         app.run_menu_item(MenuItem::Copy).unwrap();
-        // Paste straight back where it came from.
+        // コピー元と同じフォルダに貼り付ける。
         app.run_menu_item(MenuItem::Paste).unwrap();
 
         let n = std::fs::read_dir(l.path()).unwrap().count();
@@ -488,7 +419,7 @@ use super::*;
         assert_eq!(app.flash_level(FocusedPane::Right), 0.0, "only the named pane lights");
         assert!(app.flash_active());
 
-        // Pretend the flash started long ago.
+        // 強調の表示を始めた時刻を、2秒前にずらす。
         app.flash = Some((FocusedPane::Left, Instant::now() - Duration::from_secs(2)));
         assert_eq!(app.flash_level(FocusedPane::Left), 0.0);
         assert!(!app.flash_active());
@@ -508,7 +439,7 @@ use super::*;
         assert_eq!(ended.progress(), 1.0);
         assert!(ended.done());
 
-        // A zero-length transition is already over.
+        // 長さが0の動きは、始めた時点で終わっている。
         let instant = Anim { dur: Duration::ZERO, ..a };
         assert_eq!(instant.progress(), 1.0);
         assert!(instant.done());
@@ -522,7 +453,7 @@ use super::*;
         assert_eq!(lerp_rect(a, b, 1.0), b);
         let mid = lerp_rect(a, b, 0.5);
         assert_eq!((mid.x, mid.y, mid.width, mid.height), (5, 10, 20, 25));
-        // Never collapses to nothing, which would make a widget panic.
+        // 幅と高さは1より小さくならない。0になると、部品の描画が異常終了するためである。
         let z = lerp_rect(Rect::new(0, 0, 0, 0), Rect::new(0, 0, 0, 0), 0.5);
         assert!(z.width >= 1 && z.height >= 1);
     }
@@ -535,18 +466,17 @@ use super::*;
             show_splits: false,
         };
         assert_eq!(ov.ratio_for(DividerTarget::Panes, 50), 90);
-        // Other dividers fall through to their stored value.
+        // ほかの境目には、保存してある割合を使う。
         assert_eq!(ov.ratio_for(DividerTarget::Main, 60), 60);
-        // Stored values are clamped; overrides are not, so a close animation
-        // can drive a pane all the way to zero.
+        // 保存してある割合は範囲の中に収めるが、動きの途中の割合は収めない。閉じる動きで、ペインの幅を0まで縮めるためである。
         assert_eq!(ov.ratio_for(DividerTarget::Main, 99), 100 - MIN_SPLIT_PCT);
         let zero =
             AnimOverride { ratio: Some((DividerTarget::Main, 0)), freeze_pty: true, show_splits: false };
         assert_eq!(zero.ratio_for(DividerTarget::Main, 50), 0);
     }
 
-    /// `new_tab_running` (behind "Edit in new tab") must actually open a tab; the
-    /// command is delivered when the tab's shell lands.
+    /// `new_tab_running`（「新しいタブで編集」が使う）が、タブを実際に開くことを確かめる。
+    /// コマンドは、タブのシェルが起動した後に送られる。
     #[test]
     fn new_tab_running_opens_a_new_tab() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -568,8 +498,8 @@ use super::*;
         assert_eq!(app.shell.count(), before + 1, "a fresh tab opened for the editor");
     }
 
-    /// Two split panes, each with its own background — the case that was
-    /// impossible when the color lived on the panel.
+    /// 分割した2つのペインが、別々の背景の色を持てることを確かめる。
+    /// 色をパネル全体で1つだけ持つと、片方で選んだ色がもう片方にも付いてしまう。
     #[test]
     fn split_panes_hold_separate_backgrounds() {
         let dir = tempfile::tempdir().unwrap();
@@ -601,8 +531,7 @@ use super::*;
         assert_eq!(get(&tab, second), Some(Color::Rgb(87, 29, 17)));
     }
 
-    /// Picking the key that is already active flips the direction, the way a
-    /// column header does.
+    /// 今と同じ並べ替えをもう一度選ぶと、列の見出しのクリックと同じく、昇順と降順が入れ替わることを確かめる。
     #[test]
     fn choosing_the_active_key_again_reverses_it() {
         let (_d, mut app) = app_with(&["a.txt", "b.txt"]);
@@ -623,8 +552,8 @@ use super::*;
         assert_eq!(app.right.active_ref().sort.key, SortKey::Name, "other pane untouched");
     }
 
-    /// Paths identify themselves at the end, URLs at the start. Cutting either
-    /// end loses what tells them apart, so the middle goes.
+    /// 長いパスは中央を省き、先頭と末尾を残すことを確かめる。
+    /// パスは末尾、URL は先頭で見分けるため、端を省くとどれも同じに見える。
     #[test]
     fn middle_truncation_keeps_both_ends() {
         assert_eq!(truncate_middle("short", 20), "short");
@@ -635,11 +564,11 @@ use super::*;
         assert!(cut.ends_with(".log"), "keeps the tail: {:?}", cut);
         assert!(cut.contains('…'));
 
-        // Wide characters cost two cells here too.
+        // 全角の字は、2桁として数える。
         let jp = truncate_middle("社内ドキュメント一覧ページ", 10);
         assert!(width(&jp) <= 10, "{:?} is {} cells", jp, width(&jp));
 
-        // Degenerate widths must not panic or overrun.
+        // 幅が極端に狭い場合も、異常終了せず、幅を越えない。
         for w in 0..6 {
             let out = truncate_middle("/some/path/file.txt", w);
             assert!(width(&out) <= w.max(1), "w={} gave {:?}", w, out);
@@ -654,15 +583,15 @@ use super::*;
         app.handle_key(key('a')).unwrap();
 
         assert_eq!(app.visual_anchor, Some(0), "anchored at the top");
-        // 4 files plus the `..` row → last index is 4.
+        // 4つのファイルと `..` の行があるため、最後の行の番号は 4 である。
         assert_eq!(app.active_pane().unwrap().cursor, 4, "cursor at the bottom");
 
-        // Enter commits the range to marks; `..` is never marked, so 4 files.
+        // Enter で範囲の行に印を付ける。`..` には印が付かないため、4つになる。
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert_eq!(app.active_pane().unwrap().mark_count(), 4);
     }
 
-    /// The other route the user asked for: gg, visual, G.
+    /// `gg`・`v`・`G` の順のキーでも、全部のファイルを選べることを確かめる。
     #[test]
     fn gg_then_visual_then_g_selects_everything() {
         let (_d, mut app) = app_with(&["a.txt", "b.txt", "c.txt", "d.txt"]);
@@ -675,7 +604,7 @@ use super::*;
 
         app.handle_key(key('v')).unwrap();
         app.handle_key(key('G')).unwrap();
-        // 4 files plus the `..` row → last index is 4.
+        // 4つのファイルと `..` の行があるため、最後の行の番号は 4 である。
         assert_eq!(app.active_pane().unwrap().cursor, 4, "G must move in visual mode too");
 
         app.handle_key(code(KeyCode::Enter)).unwrap();
@@ -685,8 +614,7 @@ use super::*;
     #[test]
     fn gg_works_inside_visual_mode() {
         let (_d, mut app) = app_with(&["a.txt", "b.txt", "c.txt"]);
-        // Start on the last file (index 3, after the `..` row) so the range up
-        // to the top covers all three files.
+        // 最後のファイル（`..` の後の番号 3）から始め、先頭までの範囲に3つのファイルを全部入れる。
         if let Some(p) = app.active_pane_mut() {
             p.cursor = 3;
         }
@@ -719,7 +647,7 @@ use super::*;
     #[test]
     fn pwd_reports_and_copies_the_directory() {
         let (_d, mut app) = app_with(&["a.txt"]);
-        // Compare against the pane's canonicalised cwd, which is what pwd prints.
+        // pwd が表示する、ペインの正規の形のパスと比べる。
         let cwd = app.active_pane().unwrap().cwd.display().to_string();
         run_cmd(&mut app, "pwd");
         let msg = app.message.clone().unwrap();
@@ -737,7 +665,7 @@ use super::*;
             App::new(l.path().to_path_buf(), r.path().to_path_buf(), en_config())
                 .unwrap();
         app.focus(FocusedPane::Left);
-        app.active_pane_mut().unwrap().cursor = 1; // doc.txt (a file; index 0 is `..`)
+        app.active_pane_mut().unwrap().cursor = 1; // doc.txt の行（番号 0 は `..`）
         app.open_in_other_pane(false).unwrap();
         assert_eq!(
             app.right.active_ref().cwd,
@@ -748,13 +676,13 @@ use super::*;
 
     #[test]
     fn the_default_home_prefers_config_then_desktop() {
-        // A configured home directory wins when it exists.
+        // 設定の `home` のフォルダがあれば、最初に開くフォルダとして使う。
         let d = tempfile::tempdir().unwrap();
         let mut config = en_config();
         config.options.home = Some(d.path().display().to_string());
         assert_eq!(default_home(&config), d.path());
 
-        // A configured but missing directory falls through (to Desktop/home/.).
+        // 設定の `home` のフォルダが無い場合は、デスクトップ・ホーム・今のフォルダの順に使う。
         let mut config = en_config();
         config.options.home = Some("/definitely/not/here".into());
         let fallback = default_home(&config);
@@ -768,14 +696,14 @@ use super::*;
         assert_eq!(app.panes_pct, 50);
         assert_eq!(app.main_pct, 60);
 
-        // Right pushes the left|right divider right → left pane grows.
+        // 右の矢印で境目が右へ動き、左のペインが広くなる。
         app.handle_key(ctrl_shift(KeyCode::Right)).unwrap();
         assert!(app.panes_pct > 50, "left grew: {}", app.panes_pct);
         let wider = app.panes_pct;
         app.handle_key(ctrl_shift(KeyCode::Left)).unwrap();
         assert!(app.panes_pct < wider, "left shrank back");
 
-        // Down grows the file area (files|shell divider moves down).
+        // 下の矢印で境目が下へ動き、ファイルの一覧が高くなる。
         app.handle_key(ctrl_shift(KeyCode::Down)).unwrap();
         assert!(app.main_pct > 60, "files grew: {}", app.main_pct);
         app.handle_key(ctrl_shift(KeyCode::Up)).unwrap();
@@ -811,12 +739,10 @@ use super::*;
     #[test]
     fn mirror_makes_the_other_pane_take_the_same_step() {
         let d = tempfile::tempdir().unwrap();
-        // **Not `std::fs::canonicalize`.** On Windows that answers with the
-        // `\\?\` verbatim prefix, while every path cian holds has been
-        // through `dunce` (Pane::go_to), so the two spellings of the same
-        // directory compared unequal — green here, red on the CI runner.
+        // `std::fs::canonicalize` は使わない。Windows では先頭に `\\?\` が付き、cian の持つパスと一致しないためである。
+        // cian のパスは `dunce` で正規の形にしている（Pane::go_to）。
         let root = dunce::canonicalize(d.path()).unwrap();
-        // Two trees that agree on one name and disagree on another.
+        // 左右に、同じ名前のフォルダと、片方だけにあるフォルダを作る。
         for side in ["left", "right"] {
             std::fs::create_dir_all(root.join(side).join("2026")).unwrap();
         }
@@ -828,20 +754,19 @@ use super::*;
         app.run_command();
         assert!(app.mirror, "on");
 
-        // Down: the other side goes into its own 2026.
+        // フォルダに入ると、反対側のペインも同じ名前の 2026 に入る。
         let i = app.active_pane().unwrap().entries.iter().position(|e| e.name == "2026").unwrap();
         app.active_pane_mut().unwrap().cursor = i;
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert_eq!(app.active_pane().unwrap().cwd, l.join("2026"));
         assert_eq!(app.side_pane(FocusedPane::Right).cwd, r.join("2026"), "followed down");
 
-        // Up: both come up.
+        // 上へ移ると、反対側のペインも上へ移る。
         app.handle_key(code(KeyCode::Backspace)).unwrap();
         assert_eq!(app.active_pane().unwrap().cwd, l);
         assert_eq!(app.side_pane(FocusedPane::Right).cwd, r, "followed up");
 
-        // **Missing on the other side: said, and it stays.** Silence here
-        // reads as a mirror that broke.
+        // 反対側に同じ名前のフォルダが無い場合は、理由を表示して動かない。表示が無いと、連動の故障と見分けられない。
         cursor_on(&mut app, "only-here");
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert_eq!(app.active_pane().unwrap().cwd, l.join("only-here"), "this side moved");
@@ -849,7 +774,7 @@ use super::*;
         let said = app.message.clone().unwrap_or_default();
         assert!(said.contains("mirror: no"), "and said so: {said:?}");
 
-        // Off again.
+        // もう一度実行してオフにする。
         app.command_buffer = "mirror".into();
         app.run_command();
         assert!(!app.mirror);
@@ -857,8 +782,8 @@ use super::*;
         assert_eq!(app.side_pane(FocusedPane::Right).cwd, r, "no longer following");
     }
 
-    /// Alt+←/→ (and Alt+h/l) are the browser arrows over this pane's history,
-    /// and `-` stays unbound so a stray dash never navigates.
+    /// Alt+← と Alt+→（Alt+h と Alt+l）が、ペインのフォルダの履歴を戻り、進むことを確かめる。
+    /// `-` は初期設定では割り当てが無く、誤って押してもフォルダは移らない。
     #[test]
     fn alt_arrows_walk_the_directory_history() {
         let d = tempfile::tempdir().unwrap();
@@ -867,7 +792,7 @@ use super::*;
         let mut app = App::new(p.clone(), p.clone(), en_config()).unwrap();
         let root = app.active_pane().unwrap().cwd.clone();
 
-        // Go into sub/, then back, then forward again.
+        // sub/ に入り、履歴を戻ってから、もう一度進む。
         {
             let pane = app.active_pane_mut().unwrap();
             pane.cursor = pane.entries.iter().position(|e| e.name == "sub").unwrap();
@@ -881,13 +806,13 @@ use super::*;
         app.handle_key(alt('l')).unwrap();
         assert!(app.active_pane().unwrap().cwd.ends_with("sub"), "Alt+l went forward");
 
-        // The arrows are the same pair.
+        // 矢印のキーも、同じ動きをする。
         app.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::ALT)).unwrap();
         assert_eq!(app.active_pane().unwrap().cwd, root);
         app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::ALT)).unwrap();
         assert!(app.active_pane().unwrap().cwd.ends_with("sub"));
 
-        // Going somewhere new ends the forward branch.
+        // 戻った後に別の移動をすると、進む側の履歴は無くなる。
         app.handle_key(alt('h')).unwrap();
         assert!(!app.active_pane().unwrap().forward.is_empty(), "forward is armed");
         {
@@ -897,7 +822,7 @@ use super::*;
         app.activate_selected().unwrap();
         assert!(app.active_pane().unwrap().forward.is_empty(), "a new step drops forward");
 
-        // `-` is unbound; Backspace still goes up.
+        // `-` は何もせず、Backspace は上のフォルダへ移る。
         let before = app.active_pane().unwrap().cwd.clone();
         app.handle_key(key('-')).unwrap();
         assert_eq!(app.active_pane().unwrap().cwd, before, "`-` is unbound");
@@ -905,14 +830,8 @@ use super::*;
         assert_ne!(app.active_pane().unwrap().cwd, before, "Backspace still goes up");
     }
 
-/// `u` is for what happened to your files. Where you have been is `Alt+←`.
-///
-/// The two used to share one stack, "in the order things happened". In use
-/// that put every `cd`, breadcrumb click and fuzzy jump between your hand and
-/// the file operation you actually wanted back: undoing a copy and pressing
-/// `u` again moved a pane instead of reaching the next operation. Separate
-/// again, and nothing was lost — `Alt+←` / `Alt+→` have always walked each
-/// pane's own history.
+/// `u` がファイルの操作だけを取り消し、フォルダの移動は取り消さないことを確かめる。移動は `Alt+←` で戻る。
+/// 移動も `u` の対象にすると、取り消したいファイルの操作の前に、移動の数だけ `u` が要る。
 mod undo_is_for_files_not_for_where_you_are {
     use super::*;
 
@@ -954,8 +873,7 @@ mod undo_is_for_files_not_for_where_you_are {
         );
     }
 
-    /// The file operation is reachable in one press, with any number of walks
-    /// in between. This is the whole point of the split.
+    /// ファイルの操作の後に何度フォルダを移っても、`u` を1回押せば操作を取り消せることを確かめる。
     #[test]
     fn a_walk_does_not_come_between_your_hand_and_the_file_operation() {
         let (d, mut app) = tree();
@@ -972,8 +890,7 @@ mod undo_is_for_files_not_for_where_you_are {
         assert_eq!(here(&app), "def", "and left the pane where it was");
     }
 
-    /// Alt+← / Alt+→ still walk the history — the thing the undo stack was
-    /// standing in for.
+    /// Alt+← と Alt+→ の処理で、フォルダの履歴を戻り、進めることを確かめる。
     #[test]
     fn the_history_keys_still_walk_it() {
         let (_d, mut app) = tree();
@@ -995,7 +912,7 @@ mod undo_is_for_files_not_for_where_you_are {
     }
 }
 
-/// Coming up out of a folder lands on the folder you came out of.
+/// フォルダから上へ移ると、出てきたフォルダにカーソルが置かれることを確かめる。
 mod going_up_lands_where_you_were {
     use super::*;
 
@@ -1017,8 +934,7 @@ mod going_up_lands_where_you_were {
         assert_eq!(on, "def", "back upstairs, standing on the folder just left");
     }
 
-    /// And from a folder whose parent no longer lists it, the old behaviour:
-    /// the first real row rather than nothing at all.
+    /// 出てきたフォルダが無くなっている場合も、カーソルがどれかの行にあることを確かめる。
     #[test]
     fn or_the_first_row_when_it_is_not_there_any_more() {
         let (d, mut app) = app_with(&["a.txt"]);
@@ -1034,7 +950,7 @@ mod going_up_lands_where_you_were {
     }
 }
 
-/// Redo, on the key vi puts it on.
+/// vi と同じ Ctrl+R のやり直しを確かめる。
 mod ctrl_r_redoes {
     use super::*;
 
@@ -1042,13 +958,8 @@ mod ctrl_r_redoes {
         KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
     }
 
-    /// A copy, taken back and put back again.
-    ///
-    /// Undoing a copy used to be a one-way door: `u` sent it to the trash and
-    /// `Ctrl+R` answered "nothing to redo", on the grounds that nothing
-    /// remembered what was inside. That is true of a *created* file, whose
-    /// contents went with it — and not true of a copy, whose sources never
-    /// moved. Redoing one is copying again.
+    /// `u` で取り消したコピーを、Ctrl+R でやり直せることを確かめる。
+    /// コピー元は残っているため、同じコピーをもう一度行えば元に戻せる。
     #[test]
     fn it_puts_back_a_copy_it_took_away() {
         let src = tempfile::tempdir().unwrap();
@@ -1071,13 +982,12 @@ mod ctrl_r_redoes {
         app.handle_key(ctrl('r')).unwrap();
         assert!(dst.path().join("f.txt").exists(), "Ctrl+R copied it again");
 
-        // …and the chain still runs, which it only can if the redo put the
-        // step back with a list of what *this* copy created.
+        // やり直した後の `u` も動作する。やり直しのコピーで作ったファイルを、取り消しの記録に入れるためである。
         app.handle_key(key('u')).unwrap();
         assert!(!dst.path().join("f.txt").exists(), "u takes back the redone copy too");
     }
 
-    /// …and refresh keeps F5, which is now its own key rather than its second.
+    /// 一覧の更新が F5 で動くことを確かめる。Ctrl+R はやり直しに使う。
     #[test]
     fn refresh_is_f5_and_no_longer_ctrl_r() {
         let (d, mut app) = app_with(&["a.txt"]);
@@ -1091,15 +1001,8 @@ mod ctrl_r_redoes {
     }
 }
 
-/// A refusal says **why**, not just what was attempted.
-///
-/// `anyhow::Error`'s `Display` prints the outermost context and stops, so the
-/// 「メッセージ」 dialog said `rename /長い/パス/a.txt -> /長い/パス/a.txtx`
-/// and nothing more — two paths, no verb of failure, and no `Permission
-/// denied` anywhere. It reads as a report that the rename happened. Found on
-/// Found by driving the terminal build at a directory with the write bit
-/// off; `tui-drive.py` の⑦ presses the keys, and this holds the shape of the
-/// answer without a filesystem.
+/// 操作に失敗したときの表示に、行おうとした操作だけでなく、失敗した理由も入ることを確かめる。
+/// `anyhow::Error` の `Display` は一番外の説明だけを返し、2つのパスだけが出ると、成功の報告に見える。
 #[test]
 fn a_refusal_carries_its_reason() {
     use anyhow::Context;
@@ -1114,7 +1017,6 @@ fn a_refusal_carries_its_reason() {
         lines.iter().any(|l| l.contains("Permission denied")),
         "and why it did not happen: {lines:?}",
     );
-    // Separate lines, not `{e:#}`'s one long `outer: inner`. A path in the
-    // first link would push the reason past the dialog's visible rows.
+    // 理由を別の行に分ける。`{e:#}` の1行にすると、長いパスの後の理由がダイアログの外に出るためである。
     assert!(lines.len() >= 2, "one link per line: {lines:?}");
 }

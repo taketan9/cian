@@ -15,9 +15,8 @@ use super::*;
         assert_eq!(c.base_bg, Some(Color::Rgb(0xfd, 0xf6, 0xe3)), "rest stays solarized");
     }
 
-    /// The editor-rename round trip against a real directory: `:bulkrename`
-    /// writes the list, an "edit" rewrites it, and applying renames the files —
-    /// including an a↔b swap, the case a naive one-pass rename cannot do.
+    /// `:bulkrename` の一覧を編集すると、実際のファイルの名前が変わることを確かめる。
+    /// a と b の入れ替えも試す。1つずつ順に変える方法では、名前が衝突して片方を失うためである。
     #[test]
     fn editor_rename_applies_the_edited_list_even_swaps() {
         let (d, mut app) = app_with(&["a.txt", "b.txt", "keep.txt"]);
@@ -29,14 +28,14 @@ use super::*;
         };
         assert_eq!(names, vec!["a.txt", "b.txt", "keep.txt"], "the pane's listing, in order");
 
-        // The "editor session": swap a and b, leave keep alone.
+        // エディタでの編集の代わりに、a と b を入れ替え、keep は変えずに書き込む。
         std::fs::write(&edit.path, "b.txt\na.txt\nkeep.txt\n").unwrap();
         app.finish_editor_rename(&edit.path, &dir, &names);
 
         assert!(d.path().join("a.txt").exists() && d.path().join("b.txt").exists());
         assert!(d.path().join("keep.txt").exists());
         assert!(!edit.path.exists(), "the temp list is cleaned up");
-        // No half-moved temp names left behind.
+        // 名前を変える途中の一時ファイルが残っていない。
         let leftovers: Vec<_> = std::fs::read_dir(d.path())
             .unwrap()
             .filter_map(|e| e.ok())
@@ -45,9 +44,8 @@ use super::*;
         assert!(leftovers.is_empty(), "no staging temp files remain");
     }
 
-    /// Marks narrow the list — and a rename onto a file *outside* the list (the
-    /// case the in-list duplicate check cannot see) is refused by the on-disk
-    /// collision check, cancelling the batch before anything moves.
+    /// マークしたファイルだけが一覧に載り、一覧の外にあるファイルの名前へは変えられないことを確かめる。
+    /// 一覧の中の重複の検査では見つからないため、ディスクの検査で全部を止めないと、ほかのファイルを上書きする。
     #[test]
     fn editor_rename_refuses_to_clobber_a_bystander() {
         let (d, mut app) = app_with(&["a.txt", "keep.txt"]);
@@ -64,7 +62,7 @@ use super::*;
         };
         assert_eq!(names, vec!["a.txt"], "marks narrow the list");
 
-        // The "editor session" renames a.txt onto the unmarked keep.txt.
+        // エディタでの編集の代わりに、a.txt を、マークしていない keep.txt の名前に変える。
         std::fs::write(&edit.path, "keep.txt\n").unwrap();
         app.finish_editor_rename(&edit.path, &dir, &names);
         assert!(
@@ -75,8 +73,8 @@ use super::*;
         assert!(msg.contains("exists") || msg.contains("存在"), "says why: {msg}");
     }
 
-    /// The same, for `:chmod` itself — Unix only, since Windows answers every
-    /// path with "no mode bits" and cannot produce a mixed result.
+    /// `:chmod` が、成功と失敗の両方の件数を伝えることを確かめる。
+    /// Windows にはモードのビットが無く、成功と失敗が混ざる結果を作れないため、Unix だけで試す。
     #[cfg(unix)]
     #[test]
     fn chmod_reports_both_halves() {
@@ -97,7 +95,7 @@ use super::*;
         assert!(said.contains('1') && said.to_lowercase().contains("fail"), "one did not: {said:?}");
     }
 
-    /// Total failure is not success with a zero.
+    /// 全部が失敗した場合に、0件の成功として伝えないことを確かめる。
     #[test]
     fn readonly_does_not_report_success_when_nothing_worked() {
         let (d, mut app) = app_with(&["gone.txt"]);
@@ -117,8 +115,7 @@ use super::*;
         );
     }
 
-    /// Ops queue instead of refusing: a second start_op while one runs waits
-    /// its turn and starts automatically when the runner finishes.
+    /// 操作の実行中に次の操作を頼むと、断らずに順番を待ち、前の操作が終わると自動で始まることを確かめる。
     #[test]
     fn a_second_op_queues_and_runs_after_the_first() {
         use std::sync::atomic::AtomicUsize;
@@ -138,7 +135,7 @@ use super::*;
         assert_eq!(app.op_queue.len(), 1, "second op waits in line");
         let msg = app.message.clone().unwrap_or_default();
         assert!(msg.contains("queued") || msg.contains("キュー"), "{msg}");
-        // Drain the runner; the queued op must start on its own and finish.
+        // 実行中の操作を終わらせる。待っていた操作が、自動で始まって終わる。
         for _ in 0..600 {
             app.poll_op_job();
             if app.op_job.is_none() && app.op_queue.is_empty() && order.lock().unwrap().len() == 2 {
@@ -149,7 +146,7 @@ use super::*;
         assert_eq!(*order.lock().unwrap(), vec![1, 2], "ran in order, automatically");
     }
 
-    /// A failed transfer re-runs by itself; local ops never do.
+    /// 失敗した転送は自動でやり直し、手元のファイルの操作はやり直さないことを確かめる。
     #[test]
     fn transfers_auto_retry_on_failure() {
         use std::sync::atomic::AtomicUsize;
@@ -169,7 +166,7 @@ use super::*;
         drain_op_job(&mut app);
         assert_eq!(runs.load(Ordering::SeqCst), 2, "one failure, one successful retry");
 
-        // A local op with the same failure shape runs exactly once.
+        // 手元の操作は、同じ形で失敗しても1回しか実行されない。
         let runs = Arc::new(AtomicUsize::new(0));
         let r = Arc::clone(&runs);
         app.start_op("copying", move |_ctl| {
@@ -182,17 +179,16 @@ use super::*;
         assert_eq!(runs.load(Ordering::SeqCst), 1, "local failures are not retried");
     }
 
-    /// A worker deaf to its cancel flag can be abandoned: the queue moves on
-    /// even though the thread is still wedged.
+    /// 中止に応じない操作を切り離すと、スレッドが止まったままでも、待っている操作が進むことを確かめる。
     #[test]
     fn an_abandoned_op_frees_the_queue() {
         let (_d, mut app) = app_with(&[]);
-        // A worker that blocks forever (a stand-in for a wedged syscall).
+        // 応答しないシステムコールの代わりに、ずっと待ち続ける処理を使う。
         let (_hold_tx, hold_rx) = std::sync::mpsc::channel::<()>();
         let hold = std::sync::Mutex::new(Some(hold_rx));
         app.start_op("uploading", move |_ctl| {
             if let Some(rx) = hold.lock().unwrap().take() {
-                let _ = rx.recv(); // never resolves; _hold_tx lives in the test
+                let _ = rx.recv(); // `_hold_tx` を試験が持つため、終わらない
             }
             OpReport::default()
         });
@@ -203,7 +199,7 @@ use super::*;
             OpReport { ok: 1, ..Default::default() }
         });
         assert_eq!(app.op_queue.len(), 1);
-        // Ask it to stop (it will not), then abandon.
+        // 中止を頼んでも応じないため、切り離す。
         app.cancel_op_job();
         assert!(app.op_job.as_ref().unwrap().cancel_requested.is_some());
         app.abandon_op();
@@ -213,17 +209,8 @@ use super::*;
         assert!(*ran.lock().unwrap(), "the queued op ran despite the wedged one");
     }
 
-    /// The second offer has to be reachable.
-    ///
-    /// The op-done handler *takes* the remembered transfer when it raises a
-    /// retry, so by the time the backup retry runs it is empty — and a
-    /// robocopy that is refused too then has nothing to build the elevation
-    /// offer out of. Written once without this and the whole `RetryHow::Elevate`
-    /// branch was dead: a screen nobody could reach, which is the quietest
-    /// kind of wrong there is.
-    ///
-    /// And elevation is the *last* offer: left armed, a refused UAC prompt
-    /// would raise the same dialog again for ever.
+    /// バックアップ権限でのやり直しも断られた場合に、管理者への昇格の提案まで進めることを確かめる。
+    /// 昇格は最後の提案である。昇格の後も転送の記録を残すと、UAC を断るたびに同じ確認が出続ける。
     #[test]
     fn the_backup_retry_leaves_the_elevation_offer_reachable() {
         let (d, mut app) = app_with(&["a.rs"]);
@@ -262,7 +249,7 @@ use super::*;
         app.run_menu_item(MenuItem::Paste).unwrap();
 
         assert!(r.path().join("doc.txt").exists(), "file should have been pasted");
-        // A copy stays on the clipboard for pasting again elsewhere.
+        // コピーは、別の場所にも貼り付けられるように残る。
         assert!(app.file_clip.is_some(), "copy should survive its paste");
     }
 
@@ -280,36 +267,16 @@ use super::*;
         assert!(app.file_clip.is_none(), "a cut is consumed by its paste");
     }
 
-    /// `y` と `Ctrl+V` がどちらも `paste_clip` へ行くこと。**見ているのは
-    /// 処理の流れであって、クリップボードの中身ではない。** 中身の規則
-    /// （自前の register が OS より強い・切り取りは paste で尽きる・同じ
-    /// ディレクトリへは貼らない）は `cian-core` の `clip::plan` が、OS 側を
-    /// 差し替えられる形で持っている。
-    ///
-    /// **本物のクリップボードを見に行かせない。** ここは最初「何も入って
-    /// いなければ『clipboard has no files』と言う」で見ていて、それは
-    /// **この機械のペーストボードに何が載っているか**で通ったり落ちたり
-    /// する。`drive.js` を一周させるとコピーが走って実際にファイルが載るので、
-    /// `cargo test` → `drive.js` → `cargo test` の順に実行すると「さっきまで
- /// 緑だったテストが落ちた」に見える（実際にそうなった）。
-    ///
-    /// 自前の register を埋めておけば OS 側は**引かれない**（`plan` は
-    /// `own` が空のときだけ `os()` を呼ぶ）。行き先に既にある1本を入れて、
-    /// `AlreadyHere` の言葉が出ることで処理の流れを見る。この言葉は
-    /// `paste_clip` からしか出ないので、コピーや転送に逸れれば落ちる。
+    /// `y` と `Ctrl+V` が、どちらも貼り付けの処理へ進むことを確かめる。`AlreadyHere` の文言は貼り付けの処理だけが出す。
+    /// cian のクリップボードを埋めておくと OS 側は読まれないため、OS のクリップボードの中身で結果が変わらない。
     #[test]
     fn y_and_ctrl_v_both_paste() {
         let ctrl_v = KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL);
         for trigger in [key('y'), ctrl_v] {
             let (_l, _r, mut app) = app_two_dirs(&["a.txt"], &[]);
-            app.focus(FocusedPane::Right); // paste into the (empty) right pane
-            // **行き先に在ることにする。** `plan` は親を見比べるだけで
-            // ディスクを見ないので、置く必要はない。右ペインは空のまま
-            // でよく、`y` が「カーソルの行」に逸れる余地も残らない。
-            //
-            // 親は**ペインに訊く**。`TempDir` の `/var/…` と、ペインが持って
-            // いる `/private/var/…` は mac では別の文字列で、`r.path()` から
-            // 組むと親が一致せず `Go` に落ちる（実際に落ちた）。
+            app.focus(FocusedPane::Right); // 空の右ペインに貼り付ける
+            // 貼り付け先と同じフォルダのパスを入れる。`plan` は親のパスだけを比べるため、ファイルは作らない。
+            // 親はペインの `cwd` から取る。`TempDir` のパスはリンクを解決した `cwd` と字が違い、別のフォルダと判定される。
             let dest = app.active_pane().unwrap().cwd.clone();
             app.file_clip = Some(FileClipboard {
                 paths: vec![dest.join("ghost.txt")],
@@ -324,9 +291,8 @@ use super::*;
         }
     }
 
-    /// Plain text on the clipboard must never be treated as a path: the
-    /// platform queries return the text coerced into one (copying "hello"
-    /// yields `/hello` on macOS), and acting on that would be nonsense.
+    /// クリップボードの普通の文字列を、パスとして扱わないことを確かめる。
+    /// OS に問い合わせると、文字列が `/hello` のようなパスの形で返る場合があるためである。
     #[test]
     fn clipboard_candidates_that_do_not_exist_are_dropped() {
         let dir = tempfile::tempdir().unwrap();
@@ -350,13 +316,12 @@ use super::*;
         std::fs::write(&f, vec![0u8; 2048]).unwrap();
         let (_d2, app) = app_with(&["a.txt"]);
         let lines = app.attributes_lines(&[f], 40);
-        // Human-readable size appears on the entry's row.
+        // ファイルの行に、読みやすい単位のサイズが出る。
         assert!(lines.iter().any(|l| l.contains("data.bin") && (l.contains("2.0K") || l.contains("2K") || l.contains("2048"))),
             "size shown: {lines:?}");
     }
 
-    /// Naming a file should land the cursor on it, so the pane is left
-    /// somewhere useful rather than wherever it happened to be.
+    /// ファイルのパスを入力すると、カーソルがファイルの行へ移ることを確かめる。
     #[test]
     fn a_typed_file_moves_the_cursor_to_it() {
         let dir = tempfile::tempdir().unwrap();
@@ -377,14 +342,14 @@ use super::*;
         let (d, mut app) = app_with(&["existing.txt"]);
         run_cmd(&mut app, "mkdir fresh");
         assert!(d.path().join("fresh").is_dir());
-        // Plain mkdir into a missing parent fails and says so.
+        // 親のフォルダが無い `mkdir` は失敗し、状態行で伝える。
         run_cmd(&mut app, "mkdir a/b/c");
         assert!(!d.path().join("a/b/c").exists());
         assert!(app.message.as_deref().unwrap().to_lowercase().contains("mkdir"));
-        // -p builds the whole path.
+        // `-p` を付けると、途中のフォルダもすべて作る。
         run_cmd(&mut app, "mkdir -p a/b/c");
         assert!(d.path().join("a/b/c").is_dir());
-        // The new entries show up without an explicit refresh.
+        // 一覧を更新しなくても、新しい項目が出る。
         assert!(app.active_pane().unwrap().all_entries.iter().any(|e| e.name == "fresh"));
     }
 
@@ -399,7 +364,7 @@ use super::*;
     #[test]
     fn mv_with_a_path_renames_a_single_file() {
         let (d, mut app) = app_with(&["old.txt", "z.txt"]);
-        // Cursor on the first file (index 0 is the `..` row): old.txt.
+        // 0番目は `..` の行のため、最初のファイルの old.txt にカーソルを置く。
         app.active_pane_mut().unwrap().cursor = 1;
         let first = app.active_pane().unwrap().selected().unwrap().name.clone();
         run_cmd(&mut app, &format!("mv {}", d.path().join("renamed.txt").display()));
@@ -423,8 +388,7 @@ use super::*;
         let dir = std::fs::canonicalize(d.path()).unwrap();
         std::fs::write(dir.join("a.txt"), "one\n").unwrap();
         std::fs::create_dir(dir.join("sub")).unwrap();
-        // An hour ago, so "now" is unmistakable on filesystems with a coarse
-        // clock.
+        // 1時間前の時刻にする。時刻の刻みが粗いファイルシステムでも、現在の時刻と見分けるためである。
         let old = filetime::FileTime::from_unix_time(
             filetime::FileTime::now().unix_seconds() - 3600,
             0,
@@ -434,8 +398,7 @@ use super::*;
         }
 
         let mut app = App::new(dir.clone(), dir.clone(), en_config()).unwrap();
-        // Both of them, including the directory — `touch(1)` stamps those too,
-        // and it is the one thing an open handle cannot do.
+        // `touch(1)` と同じく、フォルダの時刻も変わる。フォルダは、ファイルを開いて時刻を変える方法では扱えない。
         for name in ["a.txt", "sub"] {
             let i = app.active_pane().unwrap().entries.iter().position(|e| e.name == name).unwrap();
             app.active_pane_mut().unwrap().cursor = i;
@@ -452,16 +415,14 @@ use super::*;
             );
         }
 
-        // Named: the half that was always here.
+        // 名前を付けた `:touch` は、ファイルを作る。
         app.command_buffer = "touch made.txt".into();
         app.run_command();
         assert!(dir.join("made.txt").exists(), ":touch <name> still makes a file");
     }
 
-/// Where the desktop is. Not always `~/Desktop`: OneDrive takes the folder
-/// away, renames it in the user's own language, and the sidebar entry for it
-/// vanished — the report was "please add the desktop", to a cian that thought
-/// it had.
+/// デスクトップのフォルダの場所を確かめる。`~/Desktop` とは限らない。
+/// OneDrive がフォルダを移して利用者の言語の名前に変えるため、見つけられないとサイドバーから項目が消える。
 mod where_the_desktop_is {
 
     #[test]
@@ -495,23 +456,16 @@ mod where_the_desktop_is {
     }
 }
 
-/// A drop from the desktop arrives as text, and on Windows that text is full
-/// of backslashes and spaces. What matters is that a path survives the reading
-/// of it — a name torn in half is a drop that silently does nothing.
-///
-/// Both conventions are asserted from whichever platform runs the tests. The
-/// Windows reading used to be behind `cfg!(windows)` at the point of use,
-/// which meant it was only ever exercised on the machine cian is not written
-/// on.
+/// 落としたファイルのパスが、途中で切れずに読めることを確かめる。切れると、ファイルを落としても何も起きない。
+/// どちらの OS の読み方も、試験を実行する OS に関係なく試す。
 mod dropped_paths_are_read_the_platform_way {
 
-    /// The Windows convention: backslashes are separators, and every dropped
-    /// path is on its own line.
+    /// Windows の読み方である。`\` はパスの区切りで、パスは1行に1つずつ届く。
     fn windows(text: &str) -> Vec<std::path::PathBuf> {
         crate::drop::read_dropped(text, false, |_| true)
     }
 
-    /// The Unix one: a backslash escapes the space it precedes.
+    /// Unix の読み方である。`\` は、次に続く空白を逃がす。
     fn unix(text: &str) -> Vec<std::path::PathBuf> {
         crate::drop::read_dropped(text, true, |_| true)
     }
@@ -544,7 +498,7 @@ mod dropped_paths_are_read_the_platform_way {
     }
 }
 
-/// A transfer can be told how much of the network to take.
+/// 転送の速さの上限を確かめる。
 mod the_transfer_limit {
     use super::*;
 
@@ -560,8 +514,7 @@ mod the_transfer_limit {
         assert_eq!(parse_rate("1G"), Some(1_000_000_000));
     }
 
-    /// "No limit" has to be sayable, and unsayable by accident: a typo must
-    /// not read as "off".
+    /// 上限なしの指定を受け付け、打ち間違いを上限なしとして読まないことを確かめる。
     #[test]
     fn off_is_off_and_nonsense_is_nothing() {
         use crate::parse_rate;
@@ -600,7 +553,7 @@ mod the_transfer_limit {
         assert_eq!(app.transfer_limit, None);
     }
 
-    /// A typo leaves the ceiling where it was rather than removing it.
+    /// 打ち間違えた場合に、設定済みの上限が外れずに残ることを確かめる。
     #[test]
     fn a_typo_changes_nothing() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -612,8 +565,7 @@ mod the_transfer_limit {
         assert!(app.message.as_deref().unwrap_or_default().contains("2X?"));
     }
 
-    /// The pacer holds a transfer to the rate it was given: a megabyte at
-    /// half a megabyte a second owes about two seconds.
+    /// 転送を指定の速さに抑えることを確かめる。1MB を毎秒 500KB で送る場合は、約2秒待つ。
     #[test]
     fn the_pacer_asks_for_the_time_the_bytes_should_have_taken() {
         let mut p = cian_scp::Pacer::new(Some(500_000));
@@ -621,9 +573,8 @@ mod the_transfer_limit {
         for _ in 0..16 {
             last = p.wait_after(64 * 1024);
         }
-        // Each answer is "how far ahead of the rate are you *now*", so the one
-        // that matters is the last: a megabyte at 500 kB/s owes two seconds,
-        // less the little that has really elapsed.
+        // 返る値は、呼んだ時点で指定の速さより先に進んだ時間である。
+        // 最後の値だけを見る。2秒から、実際に経った時間を引いたものになる。
         let last = last.expect("still ahead of the rate");
         assert!(
             last > std::time::Duration::from_millis(1900)

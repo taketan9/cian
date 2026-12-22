@@ -29,21 +29,19 @@ impl App {
 
     pub(super) fn active_pane(&self) -> Option<&Pane> { self.active_file_tabs().map(|t| t.active_ref()) }
 
-    /// Is the active pane looking inside an archive? Six places ask, and the
-    /// answer decides whether a file operation goes to disk or to the zip.
+    /// 操作中のペインが書庫の中を表示しているかを返す。
+    /// ファイル操作の対象をディスクにするか書庫にするかを、呼び出し元が決めるために使う。
     pub(crate) fn in_archive(&self) -> bool {
         self.active_pane().map(|p| p.archive_view().is_some()).unwrap_or(false)
     }
 
-    /// Where the active pane is, if there is one.
+    /// 操作中のペインのディレクトリを返す。シェルを操作している場合は None を返す。
     pub(crate) fn cwd(&self) -> Option<PathBuf> {
         self.active_pane().map(|p| p.cwd.clone())
     }
 
-    /// What an operation acts on: the marked entries, or the one under the
-    /// cursor when nothing is marked. Never `..`.
-    ///
-    /// Seven callers asked the pane for this, all spelling it the same way.
+    /// 操作の対象になるパスを返す。マークした項目を返し、マークが無ければカーソル位置の項目を返す。
+    /// `..` は含めない。親ディレクトリごと削除や移動をしないためである。
     pub(crate) fn target_paths(&self) -> Vec<PathBuf> {
         self.active_pane().map(|p| p.target_paths()).unwrap_or_default()
     }
@@ -56,7 +54,7 @@ impl App {
         self.opposite_pane_ref().map(|p| p.cwd.clone())
     }
 
-    /// The pane opposite the focused one (None when the shell has focus).
+    /// 操作中のペインの反対側のペインを返す。シェルを操作している場合は None を返す。
     pub(super) fn opposite_pane_ref(&self) -> Option<&Pane> {
         let other = match self.focused {
             FocusedPane::Left => &self.right,
@@ -71,7 +69,7 @@ impl App {
             self.last_file_pane = self.focused;
         }
         if target == FocusedPane::Shell {
-            // Lazily start a shell in the directory we're coming from.
+            // シェルがまだ無い場合は、移動元のペインのディレクトリで起動する。
             let cwd = self
                 .active_pane()
                 .map(|p| p.cwd.clone())
@@ -86,13 +84,8 @@ impl App {
         self.visual_anchor = None;
     }
 
-    /// Is there a shell panel on screen at all?
-    ///
-    /// Always, now. The question survives because the single-pane views —
-    /// details and the icon grid — were the filer and nothing else, and had no
-    /// shell panel under them. Those were the windowed build's, and it is gone.
-    /// The callers still have to ask, because the answer is the one thing that
-    /// tells `focus_direction` whether Ctrl+j leads anywhere.
+    /// シェルのパネルが画面にあるかを返す。端末版は常に表示するため、常に true を返す。
+    /// `focus_direction` が、Ctrl+j の移動先があるかを判断するために呼ぶ。
     pub(crate) fn has_shell_panel(&self) -> bool {
         true
     }
@@ -102,7 +95,7 @@ impl App {
             (FocusedPane::Left, 'l') => FocusedPane::Right,
             (FocusedPane::Right, 'h') => FocusedPane::Left,
             (FocusedPane::Left | FocusedPane::Right, 'j') => FocusedPane::Shell,
-            // From shell: H and K both go left, L goes right.
+            // シェルからは、h と k が左のペインへ、l が右のペインへ移る。
             (FocusedPane::Shell, 'h') | (FocusedPane::Shell, 'k') => FocusedPane::Left,
             (FocusedPane::Shell, 'l') => FocusedPane::Right,
             _ => self.focused,
@@ -122,9 +115,8 @@ impl App {
     }
 
     pub(super) fn open_in_other_pane(&mut self, new_tab: bool) -> Result<()> {
-        // A directory opens the other pane on it; anything else (a file, or an
-        // empty pane) opens the other pane on *this* directory, so the two
-        // panes line up on the same folder.
+        // ディレクトリを選んでいる場合は、反対のペインで開く。ファイルや空のペインの場合は、
+        // 操作中のペインと同じディレクトリを開き、両方のペインを同じ場所にそろえる。
         let target = match self.active_pane() {
             Some(p) => match p.selected() {
                 Some(e) if e.is_dir => e.path.clone(),
@@ -144,7 +136,7 @@ impl App {
         } else {
             other.active_mut().jump_to(target.clone())?;
         }
-        // focus stays on the active pane
+        // 操作するペインは変えない。
         self.message = Some(if self.lang == Lang::Ja {
             format!(
                 "{}: 反対のペイン → {}",
@@ -161,8 +153,7 @@ impl App {
         Ok(())
     }
 
-    /// `o` — make the ACTIVE pane show the same directory as the other pane
-    /// (pull). E.g. on the right pane, the right pane jumps to the left's cwd.
+    /// `o` で、操作中のペインを反対のペインと同じディレクトリへ移す。
     pub(super) fn sync_active_from_other(&mut self) -> Result<()> {
         let other_cwd = match self.focused {
             FocusedPane::Left => self.right.active_ref().cwd.clone(),
@@ -184,8 +175,7 @@ impl App {
         Ok(())
     }
 
-    /// `O` — make the OTHER pane show the same directory as the active pane
-    /// (push). E.g. on the right pane, the left pane jumps to the right's cwd.
+    /// `O` で、反対のペインを操作中のペインと同じディレクトリへ移す。
     pub(super) fn sync_other_from_active(&mut self) -> Result<()> {
         let cwd = match self.active_pane() {
             Some(p) => p.cwd.clone(),
@@ -201,7 +191,7 @@ impl App {
             return Ok(());
         }
         other.active_mut().jump_to(cwd.clone())?;
-        // Focus stays on the active pane.
+        // 操作するペインは変えない。
         self.message = Some(if self.lang == Lang::Ja {
             format!("反対のペイン → {}", cwd.display())
         } else {
@@ -214,8 +204,7 @@ impl App {
         let Some(pane) = self.active_pane() else { return };
         let Some(entry) = pane.selected() else { return };
         let path = entry.path.clone();
-        // Extension-dispatch execution: if the user registered an `on_open`
-        // handler for this extension in init.lua, run it instead of the OS open.
+        // init.lua の `on_open` に拡張子の登録がある場合は、OS で開く代わりに登録した処理を実行する。
         let ext = path
             .extension()
             .and_then(|e| e.to_str())
@@ -252,13 +241,12 @@ impl App {
         }
     }
 
-    /// The path under the cursor in the active file pane, if any. Shared by the
-    /// OS-native actions below.
+    /// 操作中のペインのカーソル位置のパスを返す。下にある、OS の機能を呼ぶ操作が共通で使う。
     pub(super) fn selected_os_path(&self) -> Option<PathBuf> {
         self.active_pane().and_then(|p| p.selected()).map(|e| e.path.clone())
     }
 
-    /// Reveal the selected file in the OS file manager (#9).
+    /// 選択したファイルの場所を、OS のファイルマネージャーで表示する。
     pub(super) fn reveal_in_os(&mut self) {
         let Some(path) = self.selected_os_path() else {
             self.message = Some(tr(self.lang, "nothing selected", "選択されていません").into());
@@ -274,7 +262,7 @@ impl App {
         }
     }
 
-    /// Show the OS "Open with…" picker for the selected file (#9).
+    /// 選択したファイルについて、OS の「アプリを選んで開く」の画面を出す。
     pub(super) fn open_with_os(&mut self) {
         let Some(path) = self.selected_os_path() else {
             self.message = Some(tr(self.lang, "nothing selected", "選択されていません").into());
@@ -292,7 +280,7 @@ impl App {
         }
     }
 
-    /// Open the OS properties / Get-Info panel for the selected file (#9).
+    /// 選択したファイルについて、OS のプロパティ（情報）の画面を開く。
     pub(super) fn properties_os(&mut self) {
         let Some(path) = self.selected_os_path() else {
             self.message = Some(tr(self.lang, "nothing selected", "選択されていません").into());
@@ -304,14 +292,8 @@ impl App {
         }
     }
 
-    /// Text on the system clipboard, if any.
-    /// Put the clipboard wherever cian is currently taking text, as if the
-    /// terminal had delivered a paste.
-    ///
-    /// A terminal turns Ctrl+V into a paste event before cian sees the key, so
-    /// the terminal build never needed this. The window build has no such
-    /// middleman — and no clipboard code of its own — so Ctrl+V there went to
-    /// the shell as a raw ^V and did nothing.
+    /// クリップボードの文字を、cian が入力を受け付けている場所へ入れる。端末からの貼り付けと同じ扱いにする。
+    /// 文字が無い場合はメッセージを出す。
     pub(crate) fn paste_from_clipboard(&mut self) {
         match self.clipboard_text() {
             Some(t) => self.insert_into_active_text(&t),
@@ -324,6 +306,7 @@ impl App {
         }
     }
 
+    /// クリップボードの文字を返す。空の場合と、文字が無い場合は None を返す。
     pub(super) fn clipboard_text(&mut self) -> Option<String> {
         self.clipboard.as_mut()?.get_text().ok().filter(|t| !t.is_empty())
     }

@@ -1,15 +1,12 @@
-//! `:du` — disk-usage analysis of a directory, on a worker thread.
-//!
-//! Sums each immediate child of the target directory (recursively for folders)
-//! and shows them biggest-first with a bar and percentage, so "what is eating
-//! the space" is a glance away. Enter drills into a folder; `-` climbs back.
+//! `:du` で、ディレクトリの容量を別スレッドで集計する。直下の項目を大きい順に、バーと割合を付けて並べる。
+//! Enter でフォルダの中へ入り、`-` で親へ戻る。どこが容量を使っているかをたどれるようにするためである。
 
 use std::path::PathBuf;
 
 use super::*;
 
 impl App {
-    /// Analyse `dir` (default: the active pane's directory) on a worker thread.
+    /// `dir` の容量の集計を別スレッドで始める。集計中に呼ばれた場合は、始めずにメッセージを出す。
     pub(crate) fn start_du(&mut self, dir: PathBuf) {
         if self.du_job.is_some() {
             self.message = Some(tr(self.lang, "already analysing…", "解析中です…").into());
@@ -27,13 +24,12 @@ impl App {
         self.message = Some(tr(self.lang, "analysing disk usage…", "容量を解析中…").into());
     }
 
-    /// `:du` on the active pane's directory (or the folder under the cursor).
+    /// カーソル位置のフォルダを集計する。フォルダでない場合は、操作中のペインのディレクトリを集計する。
     pub(crate) fn start_du_here(&mut self) {
         let dir = self
             .active_pane()
             .map(|p| {
-                // A folder under the cursor is the natural target; otherwise the
-                // whole pane directory.
+                // カーソルがフォルダにある場合はフォルダを、無い場合はペインのディレクトリ全体を対象にする。
                 match p.selected().filter(|e| e.is_dir && !e.is_parent) {
                     Some(e) => e.path.clone(),
                     None => p.cwd.clone(),
@@ -43,8 +39,7 @@ impl App {
         self.start_du(dir);
     }
 
-    /// Install a finished analysis into the disk-usage popup. Returns true if a
-    /// result landed.
+    /// 終わった集計を受け取り、容量のダイアログを開く。結果か失敗を受け取った場合に true を返す。
     pub(crate) fn poll_du(&mut self) -> bool {
         let Some(rx) = &self.du_job else { return false };
         match rx.try_recv() {
@@ -64,8 +59,7 @@ impl App {
         }
     }
 
-    /// Enter the highlighted disk-usage row: drill into a directory (re-analyse),
-    /// or jump the file panes to the entry's location.
+    /// 選択中の行がディレクトリの場合に、中を集計し直す。ファイルの行では何もしない。
     pub(crate) fn du_enter(&mut self) {
         let Popup::DiskUsage { entries, cursor, .. } = &self.popup else { return };
         let Some(e) = entries.get(*cursor) else { return };
@@ -76,7 +70,7 @@ impl App {
         }
     }
 
-    /// Climb to the parent directory and re-analyse it.
+    /// 親ディレクトリへ移り、集計し直す。
     pub(crate) fn du_parent(&mut self) {
         let Popup::DiskUsage { dir, .. } = &self.popup else { return };
         let Some(parent) = dir.parent().map(|p| p.to_path_buf()) else { return };

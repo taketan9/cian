@@ -3,24 +3,12 @@
 use crate::*;
 
 impl App {
-    /// Advance everything that runs between keystrokes: background jobs
-    /// landing their results, animations, the shell's own output, the input
-    /// method following the mode. Returns whether any of it changed the
-    /// screen.
-    ///
-    /// Split out of the event loop so the windowed front end can share it —
-    /// there are two loops now (a terminal one that blocks on `event::poll`
-    /// and a windowed one driven by winit's callbacks), and only the driving
-    /// is different. Everything that happens per turn lives here.
-    ///
-    /// The one thing left behind is the pending edit: handing a real terminal
-    /// to vim is something only the terminal build can do.
+    /// キー入力の合間に進む処理（裏の作業の結果・動き・シェルの出力・IME の切り替え）を1回分進める。
+    /// 描き直しが要るかを返す。端末を使う外部エディタの起動は含めず、`run_loop` が行う。
     pub(crate) fn tick_background(&mut self) -> bool {
         let mut redraw = self.tick_shell_output();
         redraw |= self.tick_jobs();
-        // Put the input method where this moment wants it — off while cian is
-        // driven, on the moment it takes text. Compares one bool; only a
-        // change costs anything.
+        // 文字を入力する場面では IME を入れ、cian を操作する場面では切る。状態が変わった場合だけ切り替える。
         self.sync_ime();
         redraw |= self.tick_transitions();
         redraw
@@ -29,27 +17,22 @@ impl App {
     /// 端末の出力・プレビューの待ち・記録中の枠・シェルの起動を見て、描き直しが要るかを返す。
     fn tick_shell_output(&mut self) -> bool {
         let mut redraw = false;
-        // Repaint when any pane in the active shell tab produced new output.
+        // 表示中のシェルのタブで、どれかのペインに新しい出力があれば描き直す。
         if self.shell.take_active_tab_dirty() {
             redraw = true;
         }
-        // A heavy preview waiting for the cursor to settle needs a frame to
-        // arrive once it has — otherwise it waits for the next keystroke,
-        // which is exactly the one that moves off it again.
+        // 重いプレビューは、カーソルが止まってから読む。止まった後に描き直さないと、次のキー入力まで表示されない。
         if self.preview_wanted.is_some() || self.preview_decode.is_some() {
             redraw = true;
         }
-        // While a pane is recording, keep the frame alive so its carmine
-        // border can pulse — throttled to ~8 fps, which is plenty for a
-        // 10-second cycle and stays cheap.
+        // 記録中のペインは、枠の色をゆっくり明滅させるために描き直しを続ける。
+        // 明滅の周期は10秒と長いため、負荷を抑えて1秒に約8回までにする。
         if self.any_logging() && self.last_pulse.elapsed() >= Duration::from_millis(125) {
             self.last_pulse = Instant::now();
             redraw = true;
         }
-        // A shell that is running, is on screen, and has drawn nothing: say so
-        // in the log at widening intervals. Silence is the one state that
-        // leaves no trace of itself, and "the log stops" reads the same as
-        // "cian stopped" — so it is written down.
+        // 動作中のシェルが何も表示しない場合は、5・15・30・60秒の時点でログに書く。
+        // 書かないと、シェルに出力が無いのか cian が停止したのかを、ログから区別できない。
         if cian_core::log::enabled() {
             if let Some(s) = self.shell.active_session() {
                 let secs = s.age().as_secs();
@@ -62,9 +45,9 @@ impl App {
                 }
             }
         }
-        // Install the shell tab once its background spawn (see `ensure`) lands.
+        // 裏で起動していたシェルが使えるようになったら、タブに入れる。
         if self.shell.poll_pending() {
-            // ...and say so if what started was not what was asked for.
+            // 設定と違うシェルが起動した場合は、理由をメッセージに出す。
             if let Some(note) = self.shell.note.take() {
                 self.message = Some(note);
             }
@@ -76,12 +59,11 @@ impl App {
     /// マクロ・リモート・AI の確認・集計などの裏の作業の結果を受け取る。描き直しが要るかを返す。
     fn tick_jobs(&mut self) -> bool {
         let mut redraw = false;
-        // Advance a running layout macro (splits, colours, commands) once the
-        // shell is idle between spawns.
+        // 実行中のマクロ（分割・色・コマンド）を1段進める。シェルの起動中は進まない。
         if self.macro_run.is_some() && self.tick_macro() {
             redraw = true;
         }
-        // Install a finished remote directory listing into the download browser.
+        // 取得が終わったリモートのフォルダの一覧を、ペインに入れる。
         if self.remote_pane_ls.is_some() && self.poll_remote_pane_ls() {
             redraw = true;
         }
@@ -97,19 +79,19 @@ impl App {
         if self.remote_ls.is_some() && self.poll_remote_ls() {
             redraw = true;
         }
-        // Install the AI availability probe's result (unblocks the AI menu).
+        // AI が使えるかを調べた結果を受け取る。受け取ると AI のメニューが使えるようになる。
         if self.ai_probe.is_some() && self.poll_ai_probe() {
             redraw = true;
         }
-        // Keep repainting while the startup splash spins.
+        // 起動の表示が動いている間は、描き直しを続ける。
         if self.is_starting_up() {
             redraw = true;
         }
-        // A finished file/step count shows its report.
+        // フォルダの容量の集計が終わったら、結果を表示する。
         if self.du_job.is_some() && self.poll_du() {
             redraw = true;
         }
-        // The file finder fills in while it is being typed into.
+        // ファイル検索の一覧は、利用者が検索の文字を入力している間も増えていく。
         if self.file_scan.is_some() && self.poll_file_scan() {
             redraw = true;
         }
@@ -122,17 +104,16 @@ impl App {
     /// 接続の入力・認証・動き・検索・比較・ファイル操作・AI の答え・終了したシェルを処理する。描き直しが要るかを返す。
     fn tick_transitions(&mut self) -> bool {
         let mut redraw = false;
-        // A connection picked before the shell finished starting.
+        // シェルの起動が終わる前に選ばれた接続のコマンドを、シェルへ送る。
         if self.pending_shell_input.is_some() {
             self.flush_pending_shell_input();
             redraw = true;
         }
-        // ssh asks for a password on its own schedule, so watch for the prompt
-        // rather than sending blindly.
+        // ssh がパスワードを尋ねる時点は決まっていないため、入力を求める表示を待ってから送る。
         if self.pending_auth.is_some() {
             redraw |= self.poll_pending_auth();
         }
-        // A freshly-created split grows in from nothing.
+        // 分割したばかりのペインを、幅 0 から広げる動きで表示する。
         if let Some((tab, node)) = self.shell.just_split.take() {
             self.start_anim(AnimKind::Ratio {
                 target: DividerTarget::ShellSplit { tab, node },
@@ -140,64 +121,59 @@ impl App {
                 to: 50,
             });
         }
-        // Drive any transition in flight, landing it when its time is up.
+        // 進行中の動きを描き、時間が過ぎたら終わりの状態にする。
         if let Some(a) = self.anim {
             redraw = true;
             if a.done() {
                 self.finish_anim();
             }
         }
-        // Search results stream in while the walk continues.
+        // 検索の結果は、フォルダを調べている途中でも、見つかった分から順に表示する。
         if self.find_job.is_some() {
             redraw |= self.poll_find_job();
         }
-        // A directory comparison lands its whole result at once.
+        // フォルダの比較の結果は、終わった時点で全部をまとめて受け取る。
         if self.diff_job.is_some() {
             redraw |= self.poll_diff_job();
         }
-        // Catch changes made by anything other than cian.
+        // cian 以外のプログラムによるファイルの変更を、一覧に反映する。
         if self.poll_external_changes() {
             redraw = true;
         }
-        // A running file operation reports in over a channel.
+        // 実行中のファイル操作の進み具合と結果を、チャネルから受け取る。
         if self.op_job.is_some() {
             redraw |= self.poll_op_job();
         }
-        // A pending AI reply lands over its own channel.
+        // 待っている AI の返事を、AI 用のチャネルから受け取る。
         if self.ai_job.is_some() {
             redraw |= self.poll_ai_job();
         }
-        // While an AI reply is still in flight, keep repainting so the
-        // "thinking" spinner actually spins (the poll above returns false until
-        // the answer lands, which would otherwise let the loop go idle).
+        // AI の返事を待つ間は、「考え中」の記号が動き続けるよう描き直す。
+        // `poll_ai_job` は返事が届くまで false を返すため、描き直さないと記号が止まる。
         if self.ai_job.is_some() {
             redraw = true;
         }
-        // A running duplicate scan reports its groups when done.
+        // 重複ファイルの検索が終わったら、見つかった組を表示する。
         if self.dupes_job.is_some() {
             redraw |= self.poll_dupes_job();
         }
-        // A fading flash needs frames of its own; clear it once it expires so
-        // the loop can go back to sleep.
+        // 強調の点滅は、消えるまで描き直しが要る。時間が過ぎたら消し、不要な描き直しを止める。
         if self.flash.is_some() {
             redraw = true;
             if !self.flash_active() {
                 self.flash = None;
             }
         }
-        // If the focused pane's shell has exited (e.g. the user typed `exit`),
-        // close that pane; if its tab (and the whole panel) empties, return to
-        // the files so we never strand the user typing into a dead shell.
+        // 操作中のペインのシェルが `exit` などで終了したら、ペインを閉じる。シェルのペインが無くなればファイルへ戻る。
+        // 閉じないと、終了したシェルに入力し続けることになり、入力がどこにも届かない。
         if self.focused == FocusedPane::Shell {
             let exited = self
                 .shell
                 .active_session_mut()
                 .map(|s| !s.is_alive())
                 .unwrap_or(false);
-            // `anim_then.is_none()` guards against re-firing every tick while
-            // the closing animation runs (the dead pane is still active until
-            // it lands). The animated close shrinks the pane away and merges
-            // its sibling back in, the same as Shift+F10 does.
+            // 閉じる動きの間も終了したペインが残るため、`anim_then` が空の場合だけ閉じ、二重に閉じるのを防ぐ。
+            // 閉じる動きは Shift+F10 と同じで、ペインを縮めて隣のペインに場所を戻す。
             if exited && self.anim_then.is_none() {
                 self.close_shell_pane_animated();
                 self.message =

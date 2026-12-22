@@ -2,12 +2,8 @@
 
 use super::*;
 
-/// How far back through the scrollback this pane is looking: a bar down its
-/// right border, and a badge saying so.
-///
-/// The badge matters more than the bar. Output scrolling past is the normal
-/// state of a shell, and a panel that has quietly stopped following it —
-/// while a build carries on underneath — is a panel that looks hung.
+/// スクロールバックを見ている位置を、右の枠のスクロールバーと右下の行数の表示で示す。
+/// 示さないと、出力の表示が進まない理由が分からず、シェルが止まったように見える。
 pub(super) fn draw_shell_scrollback(
     f: &mut Frame,
     area: Rect,
@@ -30,8 +26,7 @@ pub(super) fn draw_shell_scrollback(
             .begin_symbol(None)
             .end_symbol(None),
         Rect::new(area.x + area.width.saturating_sub(1), inner.y, 1, inner.height),
-        // Counting from the bottom, so the thumb is where the eye expects it:
-        // at the foot of the track while looking at live output.
+        // 下から数えた位置を使い、最新の出力に近いほどつまみを下に置く。
         &mut ScrollbarState::new(total).position(total.saturating_sub(at + view / 2)),
     );
     let badge = format!(" ↑ {at} ");
@@ -49,15 +44,13 @@ pub(super) fn draw_shell_scrollback(
     }
 }
 
-/// Repaint every still-uncolored cell in `area` with `bg`.
+/// `area` の中の、色が決まっていないマスを `bg` で塗る。
 pub(crate) fn tint_default_cells(f: &mut Frame, area: Rect, bg: Color) {
     tint_reset_cells(f, area, bg, None);
 }
 
-/// Like [`tint_default_cells`], but also recolors the *foreground* of cells the
-/// shell left at the terminal default. On a light theme the shell's own default
-/// text is otherwise a pale terminal color on the pale base — the letters you
-/// type look washed out. Colors the shell chose for itself are left alone.
+/// [`tint_default_cells`] の処理に加えて、文字の色が決まっていないマスを `fg` で塗る。
+/// 塗らないと、明るいテーマで端末の既定の淡い文字を読めない。シェルが決めた色は変えない。
 pub(super) fn tint_shell_base(f: &mut Frame, area: Rect, bg: Color, fg: Color) {
     tint_reset_cells(f, area, bg, Some(fg));
 }
@@ -221,7 +214,7 @@ pub(super) fn draw_shell(
     // 塗り残した桁に前のフレームの字が残り、PowerShell の出力が読めなくなる。
     f.render_widget(Clear, inner);
 
-    // Remember the inner size for sizing newly-spawned panes.
+    // 新しく開くペインの大きさを決めるために、枠の内側の大きさを記録する。
     shell.rows = inner.height.max(1);
     shell.cols = inner.width.max(1);
 
@@ -239,8 +232,7 @@ pub(super) fn draw_shell(
 
     let active = shell.active;
     let root = shell.tabs[active].root;
-    // While a transition runs the PTYs keep their old size; the real resize
-    // happens on the frame after it lands.
+    // 動きの表示中は PTY の大きさを変えず、終わった次の描画で変える。
     if !ov.freeze_pty {
         if let Some(tab) = shell.tabs.get_mut(active) {
             resize_node(tab, active, root, inner, false, ov);
@@ -250,15 +242,13 @@ pub(super) fn draw_shell(
     let sync_members = shell.sync_members.clone();
     let tab = &shell.tabs[active];
     render_node(f, tab, active, root, inner, tab.active, focused, false, dividers, leaves, ov, log_border, broadcast, &sync_members);
-    // Fill any cell the shell left at the terminal default with the theme's
-    // base, so a light theme's shell panel matches the rest.
+    // シェルが色を決めていないマスをテーマの背景色で塗り、明るいテーマでもほかの部分と色を揃える。
     if let Some(bg) = theme().base_bg {
         tint_shell_base(f, inner, bg, theme().file.plain);
     }
 }
 
-/// Recursively size each leaf's PTY to its rect. `bordered` is true for leaves
-/// inside a split (which draw a 1-cell border), false for a lone root leaf.
+/// 各ペインの PTY の大きさを、割り当てた矩形に合わせる。分割の中のペイン（`bordered`）は枠の1マス分を引く。
 pub(super) fn resize_node(tab: &mut ShellTab, tab_idx: usize, i: usize, area: Rect, bordered: bool, ov: AnimOverride) {
     let split = match tab.nodes.get(i).and_then(|n| n.as_ref()) {
         Some(Node::Split { dir, first, second, ratio }) => Some((*dir, *first, *second, *ratio)),
@@ -285,8 +275,8 @@ pub(super) fn resize_node(tab: &mut ShellTab, tab_idx: usize, i: usize, area: Re
     }
 }
 
-/// Recursively render the split tree. Leaves inside a split get a border (the
-/// active one highlighted); a lone root leaf fills its area without one.
+/// 分割の階層をたどってペインを描く。分割の中のペインには枠を付け、使用中のペインの枠を目立たせる。
+/// 分割していないペインは、枠を付けずに領域の全体を使う。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_node(
     f: &mut Frame,
@@ -308,12 +298,9 @@ pub(super) fn render_node(
         Some(Node::Leaf { session, bg }) => {
             let target = if bordered {
                 let is_active = focused && i == active_leaf;
-                // A pane is a live sync target when broadcast is on AND either the
-                // member set is empty (all panes) or it lists this leaf.
+                // 同時入力がオンで、対象の一覧が空（全部が対象）か、ペインが一覧に入っている場合に対象とする。
                 let sync_here = broadcast && (sync_members.is_empty() || sync_members.contains(&i));
-                // Broadcast/synchronize is the loudest state (input hits every
-                // pane), so it wins the border colour — a bright amber with a
-                // `⇄` badge on each pane it targets.
+                // 同時入力は対象の全部のペインに文字が入るため、枠の色を最も優先し、橙色と `⇄` の印で示す。
                 let bs = if sync_here {
                     Style::default().fg(Color::Rgb(255, 176, 32)).add_modifier(Modifier::BOLD)
                 } else if session.is_logging() {
@@ -326,7 +313,7 @@ pub(super) fn render_node(
                 let mut blk = Block::default().borders(Borders::ALL)
         .border_type(border_type()).border_style(bs);
                 if sync_here {
-                    // Show the group size (n/total) only when it is a real subset.
+                    // 対象が一部のペインの場合だけ、対象の数と全体の数を出す。
                     let title = if sync_members.is_empty() {
                         " ⇄ SYNC ".to_string()
                     } else {
@@ -342,20 +329,16 @@ pub(super) fn render_node(
             } else {
                 area
             };
-            // (tab, leaf, outer area for focus, inner PTY area for selection).
+            // タブ・ペインの番号・外側の矩形（クリックの判定用）・PTY の矩形（選択用）を記録する。
             leaves.push((tab_idx, i, area, target));
             if let Ok(parser) = session.parser().lock() {
                 f.render_widget(PseudoTerminal::new(parser.screen()), target);
             }
-            // Tint after the PTY has drawn: it writes an explicit Reset
-            // background into every cell the shell left uncolored, which would
-            // otherwise clobber anything set underneath.
+            // PTY を描いた後に塗る。描画が色の無いマスに `Reset` を書くため、先に塗った色は消える。
             if let Some(c) = bg {
                 tint_default_cells(f, area, *c);
             }
-            // Each half of a split says where it is looking, independently:
-            // the wheel scrolls the one under the pointer, so two of them can
-            // be at different places in their own output.
+            // 見ている位置は、分割したペインごとに示す。ホイールはポインタの下のペインだけを動かすためである。
             draw_shell_scrollback(f, area, target, session, focused);
         }
         Some(Node::Split { dir, first, second, ratio }) => {
@@ -378,7 +361,7 @@ pub(super) fn render_node(
     }
 }
 
-/// Split a rect along `dir`, giving `ratio` percent of it to the first child.
+/// 矩形を `dir` の向きに分け、1つ目に `ratio` パーセントを割り当てる。
 pub(super) fn split_rects(dir: SplitDir, area: Rect, ratio: u16) -> (Rect, Rect) {
     let direction = match dir {
         SplitDir::LeftRight => Direction::Horizontal,
@@ -392,9 +375,7 @@ pub(super) fn split_rects(dir: SplitDir, area: Rect, ratio: u16) -> (Rect, Rect)
     (rects[0], rects[1])
 }
 
-/// The band of cells that counts as grabbing the border between `a` and `b`.
-/// The two rects are adjacent, so the seam is the last row/column of `a` plus
-/// the first of `b` — two cells, which is a comfortable grab target.
+/// `a` と `b` の境目として、マウスでつかめる範囲を返す。`a` の最後と `b` の最初の、合わせて2マスである。
 pub(super) fn seam_zone(dir: Direction, a: Rect, b: Rect) -> Rect {
     match dir {
         Direction::Horizontal => Rect {

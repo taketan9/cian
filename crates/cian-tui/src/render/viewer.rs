@@ -2,14 +2,8 @@
 
 use super::*;
 
-/// Pull a colour back towards the background, for the entries that are not
-/// the current one — the same hue, so the kind is still readable at a glance.
-/// The quieter form of an outline colour: the same hue, mixed toward the page
-/// it is written on, then pulled back if that took it too close to read.
-///
-/// It used to halve each channel toward a fixed mid-grey, which is a dark
-/// theme's answer — on Nord it landed at 3.0:1 and on a light theme it went
-/// the wrong way entirely.
+/// アウトラインの今の項目ではない色を、同じ色相のまま背景に近づけて控えめにする。
+/// 背景に合わせて計算し、読めなくなる場合は濃さを戻す。固定の灰色に寄せると、明るい配色では逆に目立つ。
 pub(super) fn dim_of(c: Color) -> Color {
     let bg = surface();
     let (Color::Rgb(r, g, b), Color::Rgb(br, bg_, bb)) = (as_rgb(c), as_rgb(bg)) else {
@@ -19,32 +13,22 @@ pub(super) fn dim_of(c: Color) -> Color {
     text_tone(Color::Rgb(mix(r, br), mix(g, bg_), mix(b, bb)), bg)
 }
 
-/// A shade of the current surface, `amount` steps away from it.
-///
-/// Away, not darker: on a dark theme that means lighter and on a light theme
-/// darker, so a tint meant to be *noticed* stays noticeable and a tint meant
-/// to sit *under* the text never swallows it. Fixed dark values did the second
-/// of those on a light theme, which is where this came from.
+/// 今の背景から `amount` だけ離れた色を返す。暗い配色では明るく、明るい配色では暗くする。
+/// 暗い色を固定で使うと、明るい配色で文字が背景に埋もれて読めなくなる。
 pub(crate) fn shade_of_surface(amount: i16) -> Color {
     let (r, g, b) = match surface() {
         Color::Rgb(r, g, b) => (r as i16, g as i16, b as i16),
         _ => (30, 30, 40),
     };
-    // In i32: 299 × 255 alone overflows an i16, and a panic here would take
-    // the program down every frame.
+    // i32 で計算する。299 × 255 は i16 に収まらず、桁あふれが起きると描画のたびに異常終了するためである。
     let lum = (299 * r as i32 + 587 * g as i32 + 114 * b as i32) / 1000;
     let step = if lum > 140 { -amount } else { amount };
     let clamp = |v: i16| v.saturating_add(step).clamp(0, 255) as u8;
     Color::Rgb(clamp(r), clamp(g), clamp(b))
 }
 
-/// Tint the cursor's line.
-///
-/// A background rather than a colour change, so it sits under the syntax
-/// highlighting instead of arguing with it — the tint says which line you are
-/// on, and the colours go on saying what the text is. There is no matching
-/// stripe down the column: the ruler already marks it, and a full-height bar
-/// through the text costs more reading than it repays.
+/// カーソルのある行に背景色を付ける。構文の色を残すため、文字の色は変えない。
+/// 桁の位置は目盛りが示すので、縦の線は引かない。引くと本文が読みにくくなる。
 pub(super) fn cross(base: Style, on_line: bool) -> Style {
     if on_line {
         base.bg(shade_of_surface(28))
@@ -53,7 +37,7 @@ pub(super) fn cross(base: Style, on_line: bool) -> Style {
     }
 }
 
-/// The two halves of a split viewer. The focused one comes first.
+/// 分割したビューアの2つの範囲を、左か上、右か下の順に返す。
 pub(super) fn split_viewer_areas(area: Rect, left_right: bool) -> (Rect, Rect) {
     if left_right {
         let w = area.width / 2;
@@ -70,22 +54,18 @@ pub(super) fn split_viewer_areas(area: Rect, left_right: bool) -> (Rect, Rect) {
     }
 }
 
-/// Where the viewer's ✕ was drawn, so a click can find it. Set by
-/// `draw_viewer` each frame; zero-sized when the frame is too narrow for one.
+/// ビューアを描き、タブと ✕ のクリックの範囲を返す。枠が狭く ✕ を描けない場合、✕ の範囲の大きさは0になる。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_viewer(
     f: &mut Frame,
     area: Rect,
     popup: &mut Popup,
     lang: Lang,
-    // The two things the viewer draws over the text but does not hold itself:
-    // the invisible-character marks and the ruler with its crosshair.
+    // 見えない文字の印と、目盛りを表示するかである。ビューア自身は持たないため、呼び出し元が渡す。
     marks: (bool, bool),
-    // Which of the viewer's open files this is, what they are all called, and
-    // — when a comparison is running — what each line of *this* half is.
+    // 開いているファイルの中での番号と、すべての名前である。比較中は、描く側の行ごとの差分の印も受け取る。
     tab: (usize, &[String], &[cian_core::diff::Mark]),
-    // Docked in a pane rather than floating over the window, and whether the
-    // keyboard is pointed at it.
+    // ペインの中に開いているかと、キー入力を受けているかである。
     docked: bool,
     active: bool,
     vtracks: &mut Vec<crate::ScrollTrack>,

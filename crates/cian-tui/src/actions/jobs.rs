@@ -3,16 +3,14 @@
 use super::*;
 
 impl App {
-    /// Run a file operation on a worker thread, showing a progress popup —
-    /// or, when one is already running, queue it to start automatically when
-    /// the runner finishes (`:queue` lists and manages the line).
+    /// ファイル操作を別スレッドで始める。ほかの操作が実行中の場合は待ち行列に入れ、終わった後に自動で始める。
+    /// 待ち行列は `:queue` で確認し、取り消せる。
     pub(crate) fn start_op<F>(&mut self, label: &'static str, work: F)
     where
         F: FnMut(&mut cian_core::progress::Ctl) -> OpReport + Send + 'static,
     {
-        // Transfers are the ops whose failures a retry can actually fix (a
-        // network blip); local failures (permissions, missing files) are not
-        // improved by trying again.
+        // 自動の再試行は、サーバーとの送受信だけで行う。通信の一時的な失敗は再試行で成功する場合がある。
+        // 権限の不足やファイルが無いなどの手元の失敗は、再試行しても結果が変わらない。
         let retries = if matches!(label, "uploading" | "downloading") { 2 } else { 0 };
         let queued = QueuedOp { label, work: Box::new(work), retries };
         if self.op_job.is_some() {
@@ -29,7 +27,7 @@ impl App {
         self.popup = Popup::None;
     }
 
-    /// Actually put a (possibly queued) op on its worker thread.
+    /// 操作を別スレッドで実行する。待ち行列から取り出した操作にも使う。
     pub(super) fn spawn_op(&mut self, mut op: QueuedOp) {
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, rx) = std::sync::mpsc::channel();
@@ -37,9 +35,8 @@ impl App {
         let worker_tx = tx.clone();
         let retries = op.retries;
         std::thread::spawn(move || {
-            // Rate-limit the updates: a chunked copy calls back on every
-            // megabyte, and forwarding all of that would flood the channel
-            // and repaint far more often than a screen can show.
+            // 進み具合の通知は 60 ミリ秒に1回までにする。コピーは細かい単位で進み具合を通知するため、
+            // 全部を送ると、画面に出せる回数を超えて描き直しが増える。
             let mut last = Instant::now() - Duration::from_secs(1);
             let mut on_progress = |p: &cian_core::progress::Progress| {
                 if last.elapsed() >= Duration::from_millis(60) {
@@ -52,8 +49,8 @@ impl App {
                 on_progress: &mut on_progress,
             };
             let mut report = (op.work)(&mut ctl);
-            // Auto-retry inside the worker: transfers re-run whole (uploads
-            // overwrite, so a re-run converges), with a growing pause first.
+            // 失敗した場合は、待ち時間を2秒ずつ延ばしながら全体をやり直す。
+            // 送受信は既存のファイルに上書きするため、やり直しても結果は同じになる。
             let mut attempt = 0u8;
             while attempt < retries
                 && !report.errors.is_empty()
@@ -80,8 +77,7 @@ impl App {
         });
     }
 
-    /// Start the next queued op, if the runner seat is free. Returns true if
-    /// one was started.
+    /// 実行中の操作が無ければ、待ち行列の次の操作を始める。始めた場合に true を返す。
     pub(crate) fn start_next_op(&mut self) -> bool {
         if self.op_job.is_some() {
             return false;
@@ -98,9 +94,8 @@ impl App {
         }
     }
 
-    /// `:nobom` — strip the UTF-8 byte-order mark from the marked files (or
-    /// the cursor's), after a confirm. UTF-16 BOMs are left alone: without
-    /// one, a UTF-16 file's byte order is guesswork.
+    /// `:nobom` の処理。マークしたファイル（無ければカーソルのファイル）の UTF-8 の BOM を、確認の後に取り除く。
+    /// UTF-16 の BOM は残す。取り除くと、バイトの並び順を判別できなくなる。
     pub(crate) fn start_nobom(&mut self) {
         let targets: Vec<PathBuf> = self
             .active_pane()
@@ -156,7 +151,7 @@ impl App {
         Ok(())
     }
 
-    /// `:queue` — the running operation and the line behind it.
+    /// `:queue` の処理。実行中の操作と、待っている操作の一覧を開く。
     pub(crate) fn start_op_queue(&mut self) {
         if self.op_job.is_none() && self.op_queue.is_empty() {
             self.message = Some(tr(
@@ -166,16 +161,12 @@ impl App {
             ).into());
             return;
         }
-        // A panel open beside the listing steps aside rather than being
-        // written over — `:queue` is reached from a listing while the panel is
-        // still what is in `self.popup`. Fourth instance of this; the fix
-        // belongs in a setter, not at each call site. See `stash_viewer`.
+        // 代入ではなく `open_popup` で開く。一覧の横で開いているパネルを上書きせず、閉じた後に戻すためである。
         self.open_popup(Popup::OpQueue { cursor: 0 });
     }
 
-    /// `x` in the queue popup. Row 0 = the running op: first press asks it to
-    /// stop; once the grace period passes with the worker still deaf, the
-    /// same key abandons it. Other rows just leave the line.
+    /// `:queue` の一覧での `x` の処理。0 行目は実行中の操作で、1回目は停止を頼む。
+    /// 猶予の時間が過ぎても止まらない場合は、もう一度の `x` で切り離す。ほかの行は待ち行列から外す。
     pub(crate) fn op_queue_kill(&mut self, row: usize) {
         if row == 0 {
             let stuck_for = self
@@ -184,9 +175,7 @@ impl App {
                 .and_then(|j| j.cancel_requested)
                 .map(|t| t.elapsed().as_secs());
             if self.op_job.is_none() {
-                // The row is drawn as "(nothing running)" and `x` on it did
-                // nothing and said nothing — the same silent refusal the
-                // switches had.
+                // 実行中の操作が無い行で `x` を押した場合も、理由を表示する。表示しないと、キーが反応しないように見える。
                 self.message = Some(tr(
                     self.lang,
                     "nothing is running. x on a queued line removes it",
@@ -214,9 +203,8 @@ impl App {
         }
     }
 
-    /// Give up on a worker that is ignoring its cancel flag (wedged in a
-    /// syscall): orphan the thread and let the queue move on. The thread may
-    /// linger until the process exits — said out loud rather than hidden.
+    /// 停止の要求に応答しない操作を切り離し、待ち行列の次へ進む。
+    /// 切り離したスレッドは cian の終了まで残る場合があるため、メッセージで利用者に伝える。
     pub(crate) fn abandon_op(&mut self) {
         if let Some(job) = self.op_job.take() {
             job.cancel.store(true, Ordering::Relaxed);
@@ -230,14 +218,8 @@ impl App {
         self.start_next_op();
     }
 
-    /// Drain worker updates. Returns true if the UI should repaint.
-    /// Ring the terminal bell and post a desktop notification when a job that
-    /// ran at least `notify_min_secs` finishes — the "I started a big copy and
-    /// walked away" case. Silent for quick jobs and when `notify` is off.
-    ///
-    /// OSC 9 (`ESC ] 9 ; text BEL`) is the notification escape both Windows
-    /// Terminal and iTerm2 understand; terminals that don't just ignore it. The
-    /// sequences are out-of-band, so they don't disturb the drawn UI.
+    /// `notify_min_secs` 秒以上かかった操作が終わったら、ベルとデスクトップの通知を出す。
+    /// 通知には OSC 9 を使う。未対応の端末は無視し、画面の表示は崩れない。`notify` が false なら何も出さない。
     pub(crate) fn notify_task_done(&self, elapsed: Duration, summary: &str) {
         if !self.notify_runtime.or(self.config.options.notify).unwrap_or(true) {
             return;
@@ -247,13 +229,14 @@ impl App {
             return;
         }
         use std::io::Write;
-        // Drop control chars so the summary can't break out of the sequence.
+        // 制御文字を取り除く。残すと、要約の途中で通知の制御文字列が終わってしまう。
         let clean: String = summary.chars().filter(|c| !c.is_control()).collect();
         let mut out = std::io::stdout();
         let _ = write!(out, "\x07\x1b]9;cian — {clean}\x07");
         let _ = out.flush();
     }
 
+    /// 実行中の操作の進み具合と結果を受け取る。描き直しが要る場合に true を返す。
     pub(crate) fn poll_op_job(&mut self) -> bool {
         let Some(job) = &mut self.op_job else { return false };
         let mut changed = false;
@@ -261,8 +244,7 @@ impl App {
         loop {
             match job.rx.try_recv() {
                 Ok(OpMsg::Tick(p)) => {
-                    // Bytes moving is the liveness signal; a tick with the
-                    // same count keeps the stall clock running.
+                    // 処理した量が増えた場合だけ、進んだ時刻を更新する。同じ量の通知では、停滞の計測を続ける。
                     if p.bytes_done != job.latest.bytes_done || p.files_done != job.latest.files_done {
                         job.last_progress = Instant::now();
                     }
@@ -275,7 +257,7 @@ impl App {
                     break;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                // The worker vanished without reporting; do not wait forever.
+                // 結果を送らずにスレッドが終了した場合は、空の結果で終える。終えないと、操作がいつまでも実行中になる。
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     finished = Some(OpReport::default());
                     changed = true;
@@ -375,18 +357,14 @@ impl App {
         }
     }
 
-    /// Reload any pane whose directory changed underneath it.
-    ///
-    /// cian only ever reloaded after its own actions, so a file created by
-    /// something else — a build, a download, a colleague's sync — simply never
-    /// appeared. Returns true if anything was refreshed.
+    /// フォルダの中身が変わったペインを読み直す。読み直した場合に true を返す。
+    /// cian 以外のプログラムが作ったファイル（ビルドやダウンロードなど）も、一覧に出すためである。
     pub(crate) fn poll_external_changes(&mut self) -> bool {
         if self.last_watch.elapsed() < WATCH_INTERVAL {
             return false;
         }
         self.last_watch = Instant::now();
-        // Not while an operation runs: it will reload at the end anyway, and
-        // re-reading a directory being written to would just fight it.
+        // ファイル操作の実行中は読み直さない。操作の終わりに読み直すため、書き込み中に読むのは無駄になる。
         if self.op_job.is_some() {
             return false;
         }
@@ -411,8 +389,7 @@ impl App {
         }
     }
 
-    /// True when the running op has made no byte progress for a while — the
-    /// "is it stuck?" light. Slow-but-moving transfers never trip it.
+    /// 実行中の操作が、一定の時間まったく進んでいなければ true を返す。遅くても進んでいる場合は false を返す。
     pub(crate) fn op_stalled(&self) -> bool {
         self.op_job
             .as_ref()
@@ -420,11 +397,10 @@ impl App {
             .unwrap_or(false)
     }
 
-    /// Remember a reversible operation for `u`. The stack is capped so a long
-    /// session cannot grow it without bound.
+    /// 取り消せる操作を、`u` のために記録する。長く使ってもメモリが増え続けないよう、64件を上限とする。
     pub(crate) fn record_undo(&mut self, action: UndoAction) {
         const UNDO_CAP: usize = 64;
-        // Doing something new is where a redo chain ends.
+        // 新しい操作をした後は、取り消した操作のやり直しをできなくする。
         self.redo_stack.clear();
         self.undo_stack.push(action);
         if self.undo_stack.len() > UNDO_CAP {
@@ -432,17 +408,14 @@ impl App {
         }
     }
 
-    /// `u` — reverse the last thing done: a rename, a create, a move, or a
-    /// step into another directory.
+    /// `u` の処理。直前の操作（名前の変更・作成・移動・コピー）を取り消す。
     pub(crate) fn undo_last(&mut self) {
         let Some(action) = self.undo_stack.pop() else {
             self.message = Some(tr(self.lang, "nothing to undo", "取り消せる操作はありません").into());
             return;
         };
-        // What `Ctrl+Y` would put back. A file that was *created* is the one
-        // thing that cannot be: undoing it removed it, and nothing here
-        // remembers what was inside. A copy is not in that position — its
-        // sources are untouched — so it goes on like the rest.
+        // やり直しのために記録する。作成の取り消しは、削除したファイルの中身を戻せないため記録しない。
+        // コピーは元のファイルが残っていて、もう一度コピーできるため記録する。
         if !matches!(action, UndoAction::Created { .. }) {
             self.redo_stack.push(action.clone());
         }
@@ -461,7 +434,7 @@ impl App {
             }
             UndoAction::Created { path } => {
                 let r = if path.is_dir() {
-                    std::fs::remove_dir(&path) // only if empty — a filled dir stays
+                    std::fs::remove_dir(&path) // 中身のあるフォルダは削除されず、エラーになる
                 } else {
                     std::fs::remove_file(&path)
                 };
@@ -492,24 +465,18 @@ impl App {
                 }
             }
             UndoAction::Copied { srcs, dest, paths } => {
-                // Only what is still there: the list was drawn up before the
-                // copy ran, so a file it never managed to write is on it.
+                // 今あるファイルだけを対象にする。一覧はコピーの前に作るため、書き込めなかったファイルも含む。
                 let here: Vec<_> = paths.into_iter().filter(|p| p.exists()).collect();
                 let r = cian_core::ops::delete_many(&here, cian_core::ops::DeleteMode::Trash);
                 if r.errors.is_empty() {
                     format!("undo: {} copied to the trash", r.ok)
                 } else {
-                    // Put back what could not be taken. The step was popped
-                    // before it ran, so stopping here would spend the only
-                    // chance to undo this copy on an attempt that did nothing
-                    // — and the usual cause (a permission the OS is
-                    // withholding) is one the person can fix and try again.
+                    // ゴミ箱へ移せなかったファイルを、取り消しの記録へ戻す。
+                    // 戻さないと、利用者が権限を直した後に、もう一度取り消すことができない。
                     let left: Vec<_> = here.into_iter().filter(|p| p.exists()).collect();
                     let n = left.len();
                     if n > 0 {
-                        // Off the redo stack too: half of it is still on disk,
-                        // so "do it again" is no longer a thing with one
-                        // meaning.
+                        // 一部のコピーが残っていて、やり直しの対象が決まらないため、やり直しの記録からも外す。
                         self.redo_stack.pop();
                         self.undo_stack.push(UndoAction::Copied { srcs, dest, paths: left });
                     }
@@ -521,15 +488,14 @@ impl App {
         self.message = Some(msg);
     }
 
-    /// `Ctrl+Y` / `:redo` — do again what `u` just undid.
+    /// `Ctrl+Y` と `:redo` の処理。`u` で取り消した操作を、もう一度行う。
     pub(crate) fn redo_last(&mut self) {
         let Some(action) = self.redo_stack.pop() else {
             self.message = Some(tr(self.lang, "nothing to redo", "やり直す操作はありません").into());
             return;
         };
-        // Back onto the undo stack, so the two keys walk the same chain in
-        // either direction. Not through `record_undo`, which would empty the
-        // redo stack it was just taken from.
+        // 取り消しの記録へ戻し、`u` と `Ctrl+Y` で同じ操作を行き来できるようにする。
+        // `record_undo` を使うと、残りのやり直しの記録が消えるため、直接追加する。
         self.undo_stack.push(action.clone());
         let msg = match action {
             UndoAction::Rename { from, to } => match std::fs::rename(&from, &to) {
@@ -539,8 +505,7 @@ impl App {
             UndoAction::Moved { pairs } => {
                 let (mut ok, mut fail) = (0usize, 0usize);
                 for (now, back) in pairs {
-                    // `pairs` reads "it is at `now`, it was at `back`", so a
-                    // redo is the move from `back` to `now` again.
+                    // `pairs` は（移動先, 元の場所）の組である。やり直しでは、元の場所から移動先へもう一度移す。
                     if let Some(parent) = now.parent() {
                         let _ = std::fs::create_dir_all(parent);
                     }
@@ -556,14 +521,8 @@ impl App {
                 }
             }
             UndoAction::Copied { srcs, dest, .. } => {
-                // The sources never moved, so doing it again is doing it. Skip
-                // is the conflict rule on purpose: undo took only what this
-                // copy created, so anything wearing one of those names now is
-                // somebody else's and is not this key's to write over.
-                // Worked out **before** the copy, exactly as the first one did.
-                // Afterwards every destination exists and `copy_creates` — which
-                // answers "what is not there yet" — would come back empty, and
-                // the `u` that follows would have nothing to take back.
+                // 同じ名前のファイルがある場合は、ほかの操作で作られたものとみなし、上書きせずに飛ばす（`Skip`）。
+                // 作るファイルの一覧はコピーの前に調べる。後では全部が存在し、次の `u` で取り消す対象が空になる。
                 let made = cian_core::ops::copy_creates(&srcs, &dest);
                 let (mut ok, mut fail) = (0usize, 0usize);
                 for src in &srcs {
@@ -581,7 +540,7 @@ impl App {
                     format!("redo: copied {ok} again, {fail} could not be redone")
                 }
             }
-            // Never pushed to the redo stack — see `undo_last`.
+            // 作成はやり直しの記録に入らないため、実行されない（`undo_last` を参照）。
             UndoAction::Created { .. } => String::new(),
         };
         self.reload_both();
@@ -596,14 +555,11 @@ impl App {
             PendingOp::Copy => "copying",
             PendingOp::Move => "moving",
         };
-        // Remembered so a permission failure can offer an elevated retry; the
-        // op-completion handler clears this unless it actually hit that wall.
+        // 権限の不足で失敗した場合に、管理者の権限でのやり直しを勧めるために保存する。
+        // 権限の不足でなければ、操作の終了の処理が消す。
         self.pending_elevation = Some((op, targets.clone(), dest.clone(), conflict));
-        // Both can be undone, and both are worked out before the transfer
-        // runs — afterwards the destination looks the same either way. A move
-        // ends each target at dest/<name> and undo moves it back; a copy is
-        // additive, so undo removes what it added and `copy_creates` decides
-        // what that is (and leaves out anything that was already there).
+        // 取り消しの内容は、転送の前に決める。後では、コピーで増えたファイルと元からあるファイルを区別できない。
+        // 移動の取り消しは元の場所へ戻し、コピーの取り消しは `copy_creates` が返す増えた分だけを取り除く。
         let undo = match op {
             PendingOp::Move => Some(UndoAction::Moved {
                 pairs: targets
@@ -611,12 +567,10 @@ impl App {
                     .filter_map(|t| t.file_name().map(|n| (dest.join(n), t.clone())))
                     .collect(),
             }),
-            // Nothing here is this copy's to take back.
+            // コピーで増えるファイルが無い場合は、取り消しを記録しない。
             PendingOp::Copy => match cian_core::ops::copy_creates(&targets, &dest) {
                 made if made.is_empty() => None,
-                // The sources and the destination ride along so `Ctrl+Y` can
-                // run the same copy again; `paths` stays the list of what to
-                // take back.
+                // 元のパスとコピー先は、`Ctrl+Y` で同じコピーをやり直すために持つ。`paths` は取り消しの対象である。
                 made => Some(UndoAction::Copied {
                     srcs: targets.clone(),
                     dest: dest.clone(),
@@ -634,31 +588,15 @@ impl App {
         Ok(())
     }
 
-    /// Redo the remembered copy/move using the administrator privileges this
-    /// process **already holds**, reading and writing past the ACL without
-    /// changing it. See [`cian_core::backup`].
-    ///
-    /// The other half of [`Self::run_elevated_transfer`], and the half that
-    /// was missing: starting a second elevated process does nothing for
-    /// somebody who started cian as administrator in the first place — same
-    /// token, same ACL, same refusal. This is the answer to that, and it is
-    /// what Explorer is doing when it asks every time and leaves the folder's
-    /// permissions untouched.
-    ///
-    /// Runs on a worker like any other transfer, but robocopy reports only at
-    /// the end, so the bar has no interior — the same bargain the elevated
-    /// retry makes.
+    /// 失敗したコピーか移動を、cian がすでに持つ管理者の権限でやり直す。アクセス権は変えない（[`cian_core::backup`]）。
+    /// 管理者で起動した cian には、管理者での再起動は効果が無い。進み具合は robocopy が終わるまで出ない。
     pub(crate) fn run_backup_transfer(&mut self) {
         let popup = std::mem::replace(&mut self.popup, Popup::None);
         let Popup::ConfirmRetry { op, targets, dest, conflict, .. } = popup else { return };
         let move_after = op == PendingOp::Move;
         let items = cian_core::backup::items_for(&targets, &dest);
-        // **Armed again for the offer after this one.** The op-done handler
-        // takes this when it raises a retry, so by the time we get here it is
-        // empty — and without putting it back, a robocopy that is refused too
-        // has nothing to build the elevation offer out of. That second dialog
-        // was unreachable, which is the quietest kind of wrong: code nobody
-        // has seen on screen is code nobody can see is broken.
+        // `robocopy /B` も拒否された場合に管理者での再起動を勧められるよう、もう一度保存する。
+        // 終了の処理が保存した内容を取り出しているため、保存し直さないと次のダイアログが出ない。
         self.pending_elevation = Some((op, targets, dest, conflict));
         self.message = Some(tr(
             self.lang,
@@ -670,16 +608,14 @@ impl App {
         });
     }
 
-    /// Redo the remembered copy/move with administrator rights (Windows UAC).
-    /// The elevated process runs the transfer itself, so there is no in-app
-    /// progress — cian just waits on the worker and reports the outcome.
+    /// 失敗したコピーか移動を、Windows の UAC で管理者に昇格した別のプロセスでやり直す。
+    /// 転送は別のプロセスが行うため、進み具合は表示せず、終わりを待って結果だけを出す。
     pub(crate) fn run_elevated_transfer(&mut self) {
         let popup = std::mem::replace(&mut self.popup, Popup::None);
         let Popup::ConfirmRetry { op, targets, dest, .. } = popup else { return };
         let move_after = op == PendingOp::Move;
         let n = targets.len();
-        // The last offer there is. Left armed, a refused elevation would raise
-        // the same dialog again, for ever.
+        // 管理者での再起動は最後の手段のため、保存した内容を消す。残すと、拒否されるたびに同じダイアログが出る。
         self.pending_elevation = None;
         let items: Vec<cian_core::elevate::CopyItem> = targets
             .into_iter()
@@ -716,18 +652,13 @@ impl App {
             let mut lines = vec![format!(
                 "{} ok · {} skipped · {} errors", report.ok, report.skipped, report.errors.len()
             )];
-            // Turn the raw "Access is denied (os error 5)" into something that
-            // says what to do about it.
+            // OS のエラーの文だけでは対処が分からないため、利用者が次に行う操作を書き足す。
             if report.permission_denied {
                 lines.push(String::new());
                 lines.push("Permission denied — this location's ACL does not grant you access.".into());
                 if cfg!(windows) {
-                    // **Not "run as administrator".** That was the advice for
-                    // years and it is empty for the case that actually turns
-                    // up: somebody already running as administrator, on a
-                    // share whose ACL simply does not name them. What being an
-                    // administrator gets you here is the backup privilege, and
-                    // `b` on the retry is how to spend it.
+                    // 「管理者として実行」は勧めない。管理者で起動していても、共有フォルダのアクセス権に名前が無ければ拒否される。
+                    // 管理者が持つバックアップの権限なら読み書きできるため、やり直しの `b` を案内する。
                     lines.push("Retry with `b` (backup mode) to read and write past it".into());
                     lines.push("as administrator, without changing any permissions.".into());
                 } else {

@@ -3,8 +3,8 @@
 use super::*;
 
 impl App {
-    /// Type an AI-suggested command at the shell prompt WITHOUT running it —
-    /// the user reviews it and presses Enter. Focuses the shell.
+    /// AI が提案したコマンドを、実行せずにシェルのプロンプトへ入力し、シェルへ移る。
+    /// 利用者が内容を確認し、Enter を押下した時点で実行される。
     pub(crate) fn insert_ai_command_at_prompt(&mut self, cmd: &str) {
         let cwd = self.shell_cwd();
         self.shell.ensure(&cwd);
@@ -16,7 +16,7 @@ impl App {
         self.message = Some(tr(self.lang, "command at prompt. review and press Enter", "プロンプトに入れました。確認して Enter").into());
     }
 
-    /// Send a command line to the shell panel, starting the shell if needed.
+    /// コマンドの行をシェルのパネルへ送る。シェルが起動していない場合は、先に起動する。
     pub(crate) fn run_in_shell(&mut self, mut cmd: String) {
         // 走らせる改行は `cian_core::shellwhere::ENTER`（CR）である。LF を送ると
         // PowerShell は継続プロンプトで待ち、コマンドが走らない。
@@ -24,11 +24,8 @@ impl App {
         let cwd = self.shell_cwd();
         self.shell.ensure(&cwd);
         self.focus(FocusedPane::Shell);
-        // **プロンプトを空にしてから書く。** 書き込みはいまの行の後ろに足すので、
-        // 打ちかけの字が残っていればその後ろに繋がる。`clear` と打ったまま
-        // ssh ピッカーで選ぶと `clearssh user@host` が走った（本物の pty で
-        // 再現した）。消すキーはシェルによって違うので `cian-core` が決める。
-        // 立ち上がる途中（`None`）は行が空なので、消すものがない。
+        // 書き込みは今の行の後ろに付くため、送る前にプロンプトを空にする（残った字とコマンドがつながって走る）。
+        // 空にするキーはシェルの種類ごとに `cian-core` が決める。起動の途中（`None`）では行が空のため、何も送らない。
         let clear = {
             let screen = self
                 .shell
@@ -41,16 +38,13 @@ impl App {
                 s.write_input(clear);
                 s.write_input(cmd.as_bytes());
             }
-            // Still spawning: hand it to `poll_pending`'s follow-up.
+            // シェルが起動の途中の場合は保留し、`poll_pending` の後の `flush_pending_shell_input` が送る。
             None => self.pending_shell_input = Some(cmd),
         }
     }
 
-    /// `:each <template>` — run a shell command once per marked file (or the
-    /// file under the cursor when nothing is marked). `{}` in the template is
-    /// replaced by each file's path, double-quoted; with no `{}` the quoted path
-    /// is appended. The commands are sent to the active shell in order, so they
-    /// run in the user's own environment and are visible as they go.
+    /// `:each <template>` の処理で、マークしたファイル（無ければカーソルの下）ごとに1回ずつコマンドを走らせる。
+    /// `{}` を引用符つきのパスに置き換え（無ければ末尾に付け）、結果が見えるように使用中のシェルへ順に送る。
     pub(crate) fn run_each(&mut self, template: &str) {
         let template = template.trim();
         if template.is_empty() {
@@ -90,7 +84,7 @@ impl App {
         });
     }
 
-    /// `:snip` / right-click: open the command-snippet launcher.
+    /// `:snip` と右クリックのメニューから、スニペットの一覧を開く。
     pub(crate) fn start_snippets(&mut self) {
         if self.config.snippets.is_empty() {
             self.message = Some(
@@ -102,8 +96,8 @@ impl App {
         self.open_popup(Popup::Snippets { cursor: 0, filter: String::new() });
     }
 
-    /// The snippets matching `filter` (case-insensitive, over name and command),
-    /// paired with their index in `config.snippets`.
+    /// 名前かコマンドに `filter` を含むスニペットを返す（大文字と小文字は区別しない）。
+    /// `config.snippets` の中の番号を添える。
     pub(crate) fn snippet_matches(&self, filter: &str) -> Vec<(usize, &cian_lua::Snippet)> {
         let needle = filter.to_lowercase();
         self.config
@@ -118,8 +112,8 @@ impl App {
             .collect()
     }
 
-    /// Send the snippet at `index` to the shell — after a confirm when it is
-    /// flagged. Splits from `deliver_snippet` so the confirm path shares it.
+    /// `index` 番のスニペットをシェルへ送る。`confirm` の指定がある場合は、先に確認のダイアログを開く。
+    /// 送信は `deliver_snippet` に分け、確認の後の処理と共用する。
     pub(crate) fn send_snippet(&mut self, index: usize) {
         let Some(s) = self.config.snippets.get(index) else { return };
         let (name, cmd, enter, confirm) = (s.name.clone(), s.cmd.clone(), s.enter, s.confirm);
@@ -130,8 +124,8 @@ impl App {
         }
     }
 
-    /// Actually hand a snippet to the shell: run it (with a newline) when
-    /// `enter`, otherwise type it at the prompt for review.
+    /// スニペットをシェルへ渡す。`enter` の場合は改行を付けて走らせる。
+    /// それ以外は、利用者が確認できるようにプロンプトへ入力するだけにする。
     pub(crate) fn deliver_snippet(&mut self, cmd: &str, enter: bool) {
         if enter {
             self.run_in_shell(cmd.to_string());
@@ -141,19 +135,19 @@ impl App {
         }
     }
 
-    /// Deliver a command queued while the shell was still starting.
+    /// シェルが起動するまで保留していたコマンドを送る。
     pub(crate) fn flush_pending_shell_input(&mut self) {
         let Some(cmd) = self.pending_shell_input.take() else { return };
         match self.shell.active_session_mut() {
             Some(s) => s.write_input(cmd.as_bytes()),
-            // Not ready yet — put it back and try again next tick.
+            // シェルの起動がまだ終わっていないため、保留に戻して次の周期で送り直す。
             None => self.pending_shell_input = Some(cmd),
         }
     }
 
-    // ------- Sorting -------
+    // ------- 並べ替え -------
     pub(crate) fn start_sort_picker(&mut self) {
-        // Open on the pane's current key, so the picker shows where you are.
+        // 今の並び順が分かるように、ペインが使っているキーにカーソルを置いて開く。
         let cur = self
             .active_pane()
             .and_then(|p| SortKey::ALL.iter().position(|k| *k == p.sort.key))
@@ -161,8 +155,7 @@ impl App {
         self.open_popup(Popup::SortPicker { cursor: cur });
     }
 
-    /// Apply a sort key. Choosing the key that is already active flips the
-    /// direction, which is how column headers behave everywhere else.
+    /// 並べ替えのキーを適用する。使用中のキーを選び直した場合は、昇順と降順を入れ替える。
     pub(crate) fn apply_sort_key(&mut self, key: SortKey) {
         let Some(p) = self.active_pane_mut() else { return };
         let reverse = if p.sort.key == key { !p.sort.reverse } else { false };
@@ -177,18 +170,15 @@ impl App {
         ));
     }
 
-    /// Note a directory as a copy/move destination.
-    ///
-    /// Most transfers go to the other pane, but the ones that do not tend to
-    /// repeat — a build output, a share, a scratch folder — and retyping the
-    /// path each time is the tedious part.
+    /// コピーと移動の先に選んだディレクトリを、履歴の先頭に記録する。
+    /// 反対側のペイン以外へ送る先は同じ場所が続きやすく、毎回パスを入力する手間を省くためである。
     pub(crate) fn remember_dest(&mut self, dest: &Path) {
         self.dest_history.retain(|p| p != dest);
         self.dest_history.insert(0, dest.to_path_buf());
         self.dest_history.truncate(DEST_HISTORY_CAP);
     }
 
-    /// Offer somewhere other than the opposite pane to send the selection.
+    /// 選択したファイルを送る先を、反対側のペイン以外からも選べる一覧を開く。
     pub(crate) fn start_dest_picker(&mut self, op: PendingOp) {
         let targets = self.target_paths();
         if targets.is_empty() {
@@ -198,7 +188,7 @@ impl App {
         self.open_popup(Popup::DestPicker { op, targets, cursor: 0 });
     }
 
-    /// Rows of the destination picker: the opposite pane first, then history.
+    /// 送り先の一覧の行を返す。反対側のペインを先頭に置き、履歴を続ける。
     pub(crate) fn dest_choices(&self) -> Vec<(String, PathBuf)> {
         let mut out = Vec::new();
         if let Some(other) = self.opposite_pane_cwd() {

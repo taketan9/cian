@@ -104,16 +104,14 @@ fn tab_style(is_active: bool, focused: bool, focus_bg: Color) -> Style {
     }
 }
 
-/// Build a tab strip. Active tab uses full path; inactive tabs use just the
-/// directory name. If the labels overflow `max_width`, the rest collapse into
-/// a `+N` marker so the active tab stays visible.
+/// タブの並びを組み立てる。表示中のタブはフルパス、ほかのタブはフォルダ名だけを出す。
+/// `max_width` に入りきらないタブは `+N` にまとめ、表示中のタブが隠れないようにする。
 pub(super) fn tabs_title<'a>(
     tabs: &'a PaneTabs,
     focused: bool,
     focus_bg: Color,
     max_width: u16,
-    // Filled with (tab index, column offset from the title's start, width) for
-    // each visible tab, so a click can be mapped back to a tab.
+    // 表示したタブごとに、タブの番号・見出しの先頭からの桁・幅を入れる。クリックした位置からタブを求めるためである。
     offsets: &mut Vec<(usize, u16, u16)>,
 ) -> (Line<'a>, String) {
     // 履歴の矢印の分だけ、タブに使える幅を減らす。
@@ -164,15 +162,13 @@ pub(super) fn tabs_title<'a>(
     (Line::from(spans), active_label)
 }
 
-/// Pick a Nerd Font glyph based on the entry name/extension.
+/// ファイルの名前と拡張子から、Nerd Font のアイコンを選ぶ。
 pub(crate) fn icon_for(entry: &cian_core::Entry) -> &'static str {
-    // Without a Nerd Font, drop the icons entirely — directory colour still
-    // marks folders, and no glyph mojibakes on a plain terminal.
+    // Nerd Font を使わない設定では、文字化けを避けるためアイコンを出さない。フォルダは色で見分けられる。
     if !crate::theme::nerd_fonts() {
         return "";
     }
-    // The synthetic `..` row gets an up-level arrow so it reads as navigation,
-    // not as a folder that happens to be called "..".
+    // 親へ上がる `..` の行は、フォルダと見分けられるように上向きの矢印にする。
     if entry.is_parent {
         return "\u{f062}"; // arrow-up
     }
@@ -201,9 +197,8 @@ pub(crate) fn icon_for(entry: &cian_core::Entry) -> &'static str {
         "package.json" | "package-lock.json" | "yarn.lock" => return "\u{e60b}",
         _ => {}
     }
-    // **書庫の見た目は、開ける形式だけに付ける。** 判定は `cian-core` の
-    // `is_archive()` ひとつに任せる。拡張子の一覧をここに書き写すと、
-    // 開けない `.7z` に書庫のアイコンが付いて「書庫に見えるのに開かない」になる。
+    // 書庫のアイコンは、cian が開ける形式だけに付ける。判定は `cian-core` の `is_archive()` に任せる。
+    // 拡張子の一覧を別に持つと、開けない `.7z` に書庫のアイコンが付き、開けると誤解される。
     if cian_core::archive::is_archive(std::path::Path::new(&entry.name)) {
         return "\u{f1c6}";
     }
@@ -246,11 +241,8 @@ pub(crate) fn icon_for(entry: &cian_core::Entry) -> &'static str {
     }
 }
 
-/// Broad kinds of file, used to color the listing.
-///
-/// Deliberately coarse: the point is that a glance separates "code" from
-/// "archive" from "image", not that every extension gets its own hue. Too many
-/// colors read as noise rather than structure.
+/// 一覧の色分けに使う、ファイルの大まかな種類である。
+/// 拡張子ごとに色を変えると見分けにくくなるため、コード・書庫・画像などの単位でまとめる。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FileKind {
     Directory,
@@ -261,15 +253,14 @@ pub(crate) enum FileKind {
     Media,
     Archive,
     Executable,
-    /// Dotfiles and other things that are usually background noise.
+    /// ドットファイルなど、探す対象になることの少ないものである。
     Muted,
     Plain,
 }
 
 impl FileKind {
     pub(super) fn color(self) -> Color {
-        // From the active theme's palette, so a light theme recolors the whole
-        // set at once rather than fighting these fixed values.
+        // 色は配色から取る。固定の色にすると、明るい配色に切り替えたときに読めなくなるためである。
         let p = theme().file;
         match self {
             FileKind::Directory => p.directory,
@@ -290,13 +281,12 @@ impl FileKind {
     }
 }
 
-/// Classify an entry for coloring. Mirrors the categories [`icon_for`] draws
-/// from, so a file's icon and its color always agree.
+/// 色分けのための種類を決める。[`icon_for`] と同じ分け方にして、アイコンと色をそろえる。
 pub(crate) fn kind_for(entry: &cian_core::Entry) -> FileKind {
     if entry.is_dir {
         return FileKind::Directory;
     }
-    // Dotfiles recede: they are rarely the thing being looked for.
+    // ドットファイルは探す対象になることが少ないため、目立たない色にする。
     if entry.name.starts_with('.') {
         return FileKind::Muted;
     }
@@ -335,11 +325,10 @@ pub(super) fn shell_tabs_title<'a>(
     offsets: &mut Vec<(usize, u16, u16)>,
 ) -> Line<'a> {
     let mut spans: Vec<Span<'a>> = Vec::new();
-    let mut col: u16 = 1; // the leading space below
+    let mut col: u16 = 1; // 先頭の空白の分である
     spans.push(Span::raw(" "));
     for i in 0..tabs.count().max(1) {
-        // Its name where it has one. A strip of `shell 1`..`shell 4` is a
-        // strip you have to open every tab to read.
+        // 名前を付けたタブは名前を出す。番号だけでは、開くまで中身が分からないためである。
         let label = match tabs.tab_name(i) {
             Some(n) if !n.is_empty() => format!(" {n} "),
             _ => format!(" shell {} ", i + 1),
@@ -353,18 +342,11 @@ pub(super) fn shell_tabs_title<'a>(
                     .bg(theme().selected_bg)
             }
         } else {
-            // Measured against the surface it sits on, like everything else.
-            // `Color::Gray` is the terminal's palette entry 8, which a
-            // Solarized profile maps to the *background* — the label was
-            // drawn, clickable, and invisible.
+            // 文字色は背景の色との差から決める。`Color::Gray` は端末の配色によっては背景と同じ色になり、タブの名前が見えなくなる。
             Style::default().fg(muted_on(surface()))
         };
-        // **桁で測る、字で測らない。** `offsets` はこの見出し行のクリックの当たり
-        // 判定になる（`tab_rects`）。`:shellname` に日本語を付けると1文字が
-        // 2桁で描かれるので、字数で測った枠は描かれた幅より短くなり、**その
-        // タブ自身の右半分が隣のタブの当たり判定になる。** 実測では 3..10 桁に
-        // 「日本語」が描かれているのに、8・9・10 桁を叩くと隣のタブへ飛んだ。
-        // ファイルのペインの見出し行（`tabs_title`）は既に `width_of` で測っている。
+        // 幅は字数ではなく桁で測る。`offsets` がクリックの範囲になるためである。
+        // 字数で測ると日本語の名前で範囲が短くなり、タブの右半分のクリックで隣のタブが開く。
         let w = width(&label) as u16;
         offsets.push((i, col, w));
         col += w;
@@ -522,7 +504,7 @@ fn git_badge_cell(badge: &str) -> &'static str {
 /// サイズの列を右寄せで、日時の列をサイズの列の右に書く。日時の文字列は `format_time_cached` が使い回す。
 fn paint_row_meta(buf: &mut ratatui::buffer::Buffer, e: &cian_core::Entry, mut x: u16, y: u16, end_x: u16, cols: &PaneCols, meta_style: Style) {
     if cols.show_size {
-        // ディレクトリはサイズを持たないため「—」を、`..` の行は何も書かない。
+        // フォルダにはサイズが無いため横線を1本出し、`..` の行には何も書かない。
         let s: std::borrow::Cow<str> = if e.is_parent {
             std::borrow::Cow::Borrowed("")
         } else if e.is_dir {
@@ -646,16 +628,8 @@ pub(super) fn draw_file_pane(
     }
 }
 
-/// Write one run of text into the buffer at `(x, y)`, clipped at `end_x`.
-///
-/// The fast path is the whole point. A file listing is overwhelmingly ASCII,
-/// and for ASCII every byte is one character in one cell — no grapheme
-/// clusters to find, no widths to look up, no combining marks to join to what
-/// came before. `Buffer::set_stringn` cannot know that and segments every
-/// string it is given; here it is asked only about the rows that need it.
-///
-/// Control characters are drawn as a space rather than sent to the cell: a
-/// filename may contain one, and a terminal handed a `\t` moves the cursor.
+/// `(x, y)` から字を書き、`end_x` で切る。ASCII だけの字は1字が1桁のため、書記素を調べずに速く書く。
+/// 制御文字は空白にして書く。ファイル名の `\t` をそのまま端末に送ると、カーソルが動いて表示が崩れるためである。
 pub(super) fn put(buf: &mut ratatui::buffer::Buffer, x: u16, y: u16, end_x: u16, text: &str, style: Style) -> u16 {
     if x >= end_x || text.is_empty() {
         return x;
@@ -677,10 +651,7 @@ pub(super) fn put(buf: &mut ratatui::buffer::Buffer, x: u16, y: u16, end_x: u16,
     buf.set_stringn(x, y, text, (end_x - x) as usize, style).0
 }
 
-/// [`crate::util::truncate`], without the allocation when nothing is cut.
-///
-/// Most names fit the column they are given, and the old shape copied every one
-/// of them into a fresh `String` to say so.
+/// [`crate::util::truncate`] と同じ結果を返す。切らずに収まる場合は、文字列をコピーしない。
 pub(super) fn truncate_to(s: &str, w: usize) -> std::borrow::Cow<'_, str> {
     if crate::util::width(s) <= w {
         std::borrow::Cow::Borrowed(s)
@@ -689,10 +660,8 @@ pub(super) fn truncate_to(s: &str, w: usize) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// The column-header row: `Name`, `Size`, `Date` over their columns, the
-/// active sort key carrying a direction arrow. Each label's rect is pushed to
-/// `sort_rects` so a click sorts by that column (repeat flips the direction,
-/// as column headers behave everywhere else — `apply_sort_key` does the flip).
+/// `Name`・`Size`・`Date` の見出しの行を描き、並べ替えに使っている列に向きの矢印を付ける。
+/// 見出しの範囲を `sort_rects` に入れ、クリックで並べ替えられるようにする。向きの反転は `apply_sort_key` が行う。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_pane_header(
     f: &mut Frame,
@@ -718,9 +687,7 @@ pub(super) fn draw_pane_header(
             name.to_string()
         }
     };
-    // Mirror the row layout: git badge, mark, icon columns, then the fields.
-    // The icon column exists only with Nerd Fonts on (one cell + two spaces;
-    // two spaces alone otherwise).
+    // 一覧の行と同じ順で、git の印・マーク・アイコンの桁を空ける。アイコンの桁は Nerd Font を使う場合だけある。
     let prefix = 4 + usize::from(nerd_fonts()) + git_w as usize + cloud_w as usize;
     let name_lbl = label(SortKey::Name);
     let size_lbl = label(SortKey::Size);
@@ -734,7 +701,7 @@ pub(super) fn draw_pane_header(
     }
     f.render_widget(Paragraph::new(text).style(style), header);
 
-    // Click zones, in the same geometry the text was laid out in.
+    // クリックの範囲を、字を並べた位置と同じ計算で求める。
     let x = header.x + prefix as u16;
     sort_rects.push((pane_id, SortKey::Name, Rect::new(x, header.y, width(&name_lbl) as u16, 1)));
     if show_size {
@@ -751,11 +718,8 @@ pub(super) fn draw_pane_header(
     }
 }
 
-/// Map the displayed path segments of the active tab to click rects, counted
-/// from the path's end. Counting from the end keeps the mapping exact even
-/// when the head was middle-truncated: the tail of `truncate_middle` is
-/// verbatim, so everything right of the `…` is trustworthy — and the segment
-/// holding the `…` itself is ambiguous, so it gets no rect.
+/// 表示中のタブのパスの各段を、クリックの範囲にする。段は末尾から数える。
+/// 長いパスは中央を省いて表示され、末尾の側だけが元の字と一致するためである。`…` を含む段は範囲にしない。
 pub(super) fn push_breadcrumb_rects(
     label: &str,
     active_ix: usize,
@@ -765,18 +729,17 @@ pub(super) fn push_breadcrumb_rects(
     pane_id: FocusedPane,
     crumb_rects: &mut Vec<(FocusedPane, usize, Rect)>,
 ) {
-    // Only a plain directory listing has a browsable path.
+    // パスを辿れるのは、普通のフォルダの一覧だけである。
     if pane.remote_view().is_some() || pane.flat_label().is_some() || pane.archive_view().is_some() {
         return;
     }
-    // The label opens with " N " (the tab number) — that part is a tab click,
-    // not a path segment, so parsing starts after it.
+    // 先頭のタブ番号はタブのクリックに使うため、番号の後ろからをパスとして読む。
     let prefix = format!(" {} ", active_ix + 1);
     let Some(path_part) = label.strip_prefix(&prefix) else { return };
-    let mut col = width(&prefix); // display cells from the label start
+    let mut col = width(&prefix); // 見出しの先頭からの桁数
     let mut seg_start = col;
-    let mut segs: Vec<(usize, usize, bool)> = Vec::new(); // (start, end, clean)
-    let mut clean = true; // no `…` seen inside this segment
+    let mut segs: Vec<(usize, usize, bool)> = Vec::new(); // 始まりの桁・終わりの桁・`…` を含まないか
+    let mut clean = true; // 今の段に `…` が無ければ true
     for ch in path_part.chars() {
         let w = width(&ch.to_string());
         if ch == '/' || ch == '\\' {
@@ -793,21 +756,20 @@ pub(super) fn push_breadcrumb_rects(
     if col > seg_start {
         segs.push((seg_start, col, clean));
     }
-    // The label's trailing " " rides along in the last segment; harmless.
+    // 見出しの末尾の空白は最後の段に含まれるが、クリックの結果は変わらない。
     let n = segs.len();
     for (i, (s, e, clean)) in segs.into_iter().enumerate() {
         if !clean {
             continue;
         }
-        // Segments count up from the end: the last is the cwd itself (0 to
-        // strip), the one before it 1, and so on.
+        // 末尾の段は表示中のフォルダのため 0 とし、親へ1段上がるごとに 1 を足す。
         let strip = n - 1 - i;
         let x = area.x + tab_col + s as u16;
         crumb_rects.push((pane_id, strip, Rect::new(x, area.y, (e - s) as u16, 1)));
     }
 }
 
-/// The colour of a git status badge.
+/// git の状態の印の色を返す。
 pub(super) fn git_mark_color(m: cian_core::git::GitMark) -> Color {
     use cian_core::git::GitMark::*;
     match m {
@@ -819,14 +781,12 @@ pub(super) fn git_mark_color(m: cian_core::git::GitMark) -> Color {
     }
 }
 
-/// Fixed widths so the columns line up between the two panes.
+/// 左右のペインで列の位置をそろえるため、幅を固定する。
 pub(super) const SIZE_COL_W: u16 = 5;
 
 pub(super) const TIME_COL_W: u16 = 16;
 
-/// Draw a scrollbar on a pane's right border when the listing overflows.
-/// Where the listing's window starts: `scroll`, moved the least amount that
-/// puts `cursor` inside it.
+/// 一覧の表示を始める行を返す。`cursor` が画面に入るまで、`scroll` を必要な分だけ動かす。
 pub(crate) fn clamp_list_scroll(
     scroll: usize,
     cursor: usize,
@@ -858,13 +818,12 @@ pub(super) fn draw_list_scrollbar(
     pane_id: FocusedPane,
     tracks: &mut Vec<crate::ScrollTrack>,
 ) {
-    // Two rows in: the top border and the column-header row.
+    // 上の枠線と見出しの行があるため、2行下から始める。
     let view_h = area.height.saturating_sub(3);
     if view_h == 0 || total <= view_h as usize {
         return;
     }
-    // One column: the bar *is* the pane's border, and a two-cell border would
-    // be a different frame.
+    // スクロールバーはペインの枠線に重ねて描くため、幅は1桁である。
     let thick: u16 = 1;
     let track = Rect::new(area.x + area.width.saturating_sub(thick), area.y + 2, thick, view_h);
     tracks.push(crate::ScrollTrack {
@@ -873,24 +832,17 @@ pub(super) fn draw_list_scrollbar(
         total,
         shown: view_h as usize,
     });
-    // The bar's range is what can actually scroll — the content less the
-    // window showing it. Given the whole content instead, the thumb stops
-    // short of the end by exactly one window: on a file twice the height of
-    // the pane it reached the middle and no further.
+    // 動く範囲は、全体の行数から画面に入る行数を引いたものである。
+    // 全体の行数を渡すと、末尾まで動かしてもバーが下端に届かない。
     let max = total.saturating_sub(view_h as usize);
     let at = clamp_list_scroll(scroll, cursor, view_h as usize, total);
-    // With a border, the bar sits *on* it, so the track has to be the border:
-    // same glyph, same style. Drawing it in its own dimmer color made the right
-    // edge look broken — bright where the thumb was, faded elsewhere, while the
-    // other three sides stayed the border color.
-    //
+    // 枠線に重ねて描くため、バーの無い部分も枠線と同じ字と色にする。別の色にすると、右の枠線だけ途切れて見える。
     let (thumb_symbol, thumb, track_symbol, track_style) = if focused {
         ("│", border.add_modifier(Modifier::REVERSED), "│", border)
     } else {
         ("│", Style::default().fg(Color::Rgb(120, 120, 145)), "│", border)
     };
-    // One widget per column: ratatui's scrollbar is one cell wide by
-    // definition, and two of them side by side are one bar you can hit.
+    // ratatui のスクロールバーは1桁の幅のため、`thick` の桁数だけ並べて描く。
     for i in 0..thick {
         let mut state = ScrollbarState::new(max).position(at);
         f.render_stateful_widget(

@@ -1,27 +1,10 @@
-//! `Ctrl+-` / `Ctrl++` — the terminal's font size, one step at a time.
-//!
-//! A program inside a terminal cannot resize that terminal's font. The font
-//! belongs to the emulator, there is no portable escape sequence for it, and
-//! the two terminals on this desk answer to different things: kitty has
-//! remote control, iTerm2 has profiles and an AppleScript-driven keystroke,
-//! WezTerm has its own key bindings and no CLI for it.
-//!
-//! So cian does the part that *is* its own: it owns the keys, it keeps the
-//! level, it puts the level back on the next launch — and it runs whatever
-//! command the terminal understands, named once in `init.lua`:
-//!
-//! ```lua
-//! cian.font{ set = "kitten @ set-font-size {}", start = 13 }   -- kitty
-//! ```
-//!
-//! `set` is preferred over `bigger`/`smaller` because it is the only form
-//! that can be *restored*: a relative step has nothing to say at startup
-//! except "do it again N times", which is a guess about where it started.
+//! `Ctrl+-`・`Ctrl++` で、端末の文字の大きさを1段ずつ変える。共通の制御文字は無いため、
+//! `init.lua` の `cian.font{ set = … }` に書いた端末用のコマンドを使い、段の値を保存する。
 
 use super::*;
 
 impl App {
-    /// The saved level, or where the config says to start.
+    /// 保存した段の値を返す。値が無いか範囲の外にある場合は、設定の `start` を返す。
     pub(crate) fn font_level_start(cfg: &cian_lua::FontOptions) -> i64 {
         crate::state_get("font_level")
             .and_then(|v| v.parse::<i64>().ok())
@@ -29,9 +12,8 @@ impl App {
             .unwrap_or(cfg.start)
     }
 
-    /// Put the remembered size back, once, at startup. Only for the absolute
-    /// form — stepping N times from an unknown starting point would be a
-    /// guess dressed up as a restore.
+    /// 保存した文字の大きさを、起動時に1回だけ端末へ設定する。`set` を書いた場合だけ行う。
+    /// `bigger`・`smaller` は相対の指定であり、起動時の大きさが分からないと元の段に戻せないためである。
     pub(crate) fn apply_saved_font(&mut self) {
         let Some(cfg) = self.config.font.clone() else { return };
         let level = Self::font_level_start(&cfg);
@@ -41,7 +23,7 @@ impl App {
         }
     }
 
-    /// `Ctrl++` / `Ctrl+-`. `step` is +1 or -1.
+    /// `Ctrl++`・`Ctrl+-` の処理。`step` は大きくする場合が +1、小さくする場合が -1 である。
     pub(crate) fn font_step(&mut self, step: i64) {
         let Some(cfg) = self.config.font.clone() else {
             self.message = Some(
@@ -68,7 +50,7 @@ impl App {
         self.run_font_command(&cfg, want, step);
     }
 
-    /// Run whichever form the config gave, off the UI thread.
+    /// 設定にある形（`set`・`bigger`・`smaller`）のコマンドを、画面が止まらないよう別スレッドで実行する。
     fn run_font_command(&mut self, cfg: &cian_lua::FontOptions, level: i64, step: i64) {
         let cmd = match (&cfg.set, step > 0) {
             (Some(t), _) if t.contains("{}") => t.replace("{}", &level.to_string()),
@@ -89,8 +71,7 @@ impl App {
         });
         std::thread::spawn(move || {
             let out = cian_core::proc::shell(&cmd).output();
-            // A helper that is not there is worth knowing about; it is the
-            // whole feature failing silently otherwise.
+            // コマンドの失敗をログに書く。書かないと、文字の大きさが変わらない理由を調べる手段が無い。
             if let Ok(o) = out {
                 if !o.status.success() {
                     cian_core::log::log(&format!(
@@ -136,8 +117,8 @@ mod tests {
         assert_eq!(app.font_level, 10, "…and the bottom is the bottom");
     }
 
-    /// With nothing configured the keys say where the setting actually lives,
-    /// rather than doing nothing at all.
+    /// `cian.font` が未設定でもキーに反応し、設定の場所を案内することを確かめる。
+    /// 失敗すると、キーを押しても何も表示されず、設定が要ることが利用者に伝わらない。
     #[test]
     fn unconfigured_says_where_the_setting_is() {
         let dir = tempfile::tempdir().unwrap();

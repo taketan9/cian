@@ -1,54 +1,26 @@
-//! Files dragged from the desktop onto cian.
-//!
-//! A terminal program cannot take part in the OS drag-and-drop protocol — the
-//! window belongs to the terminal emulator, not to us, so cian can never be a
-//! *drag source*. It can be a target, though, because every terminal answers a
-//! dropped file the same way: it types the path in, as if you had pasted it.
-//! cian already receives that as a bracketed paste, so the whole feature is
-//! recognising when a paste is really a drop.
-//!
-//! Recognising, not guessing: [`dropped_paths`] returns nothing unless every
-//! item it parsed exists on disk. A paste of prose stays a paste of prose.
-//!
-//! Terminals disagree about the escaping, so all the common forms are read:
-//!
-//! | Terminal | What arrives |
-//! |---|---|
-//! | iTerm2, Terminal.app | `/Users/x/My\ File.txt` — spaces backslash-escaped |
-//! | Windows Terminal | `"C:\Users\x\My File.txt"` — quoted |
-//! | GNOME Terminal, Konsole | `file:///home/x/My%20File.txt` — a URI |
-//! | several | one path per line |
+//! 端末のウィンドウに落とされたファイルを受け取る。端末は落とされたファイルのパスを貼り付けとして送るため、貼り付けの字から見分ける。
+//! 端末ごとに違う書き方（`\` で逃がした空白・引用符・`file://` の URI・1行に1つ）をすべて読む。
 
 use std::path::PathBuf;
 
-/// The existing files named by a dropped/pasted blob, or empty when it is not
-/// a drop at all.
-///
-/// All-or-nothing on existence: a blob where some items are paths and some are
-/// words is prose that happens to mention a file, not a drop.
+/// 貼り付けの字が指す実在のファイルを返す。ファイルのドロップではない場合は空を返す。
+/// 1つでも実在しない項目があれば空を返す。ファイル名を含む文章を、ファイルの移動と取り違えないためである。
 pub(crate) fn dropped_paths(text: &str) -> Vec<PathBuf> {
     read_dropped(text, ESCAPES_HERE, |p| p.symlink_metadata().is_ok())
 }
 
-/// Does a backslash escape the next character on this platform?
-///
-/// On Unix a terminal hands over `My\ File.txt` and the backslash is punctuation.
-/// On Windows it is the path separator and escapes nothing — `C:\Users\taro`
-/// must come through with every one of them intact. Named rather than written
-/// as `cfg!(windows)` at the point of use so both readings can be tested from
-/// either platform: this is exactly the kind of difference that is only ever
-/// discovered on the machine one does not develop on.
+/// `\` が次の字を逃がす OS かを表す。Windows では `\` がパスの区切りのため、逃がす字として読むとパスが壊れる。
+/// 定数にして引数で渡すのは、どちらの OS の読み方も1つの OS の上で試験するためである。
 const ESCAPES_HERE: bool = !cfg!(windows);
 
-/// The reading of a drop, with the escaping convention spelled out and the
-/// "is it really there" test handed in.
+/// 貼り付けの字をパスの一覧として読む。`\` の扱いと、実在するかの判定は呼び出し側が渡す。
 pub(crate) fn read_dropped(
     text: &str,
     escapes: bool,
     exists: impl Fn(&PathBuf) -> bool,
 ) -> Vec<PathBuf> {
     let exists_all = |paths: &[PathBuf]| !paths.is_empty() && paths.iter().all(&exists);
-    // One item per line: the reading that keeps a name with a space in it.
+    // 1行を1つのパスとして読む。名前に入った空白が残る。
     let whole = || -> Vec<PathBuf> {
         text.lines()
             .map(str::trim)
@@ -56,22 +28,13 @@ pub(crate) fn read_dropped(
             .map(|l| PathBuf::from(unescape(l.trim_matches(['"', '\''].as_slice()), escapes)))
             .collect()
     };
-    // Whitespace between items: how a multi-file drop arrives from a terminal
-    // that escapes the spaces inside each name.
+    // 空白で区切って読む。名前の中の空白を逃がす端末は、複数のファイルを1行に並べて送るためである。
     let split = || -> Vec<PathBuf> {
         split_items(text, escapes).iter().map(|s| PathBuf::from(unescape(s, escapes))).collect()
     };
 
-    // Which to believe first depends on what a backslash means here.
-    //
-    // Where it escapes, a space between two items is a real separator and the
-    // spaces *inside* a name arrive escaped — so splitting is right, and the
-    // line-wise reading is the fallback for a terminal that did not escape.
-    //
-    // Where it does not — Windows — a space can only ever be part of a name.
-    // `C:\Users\taro\My Documents\a.txt` split on whitespace becomes three
-    // paths that are not anything, and the only reason it ever worked is that
-    // none of the three happened to exist. Lines first there.
+    // `\` が字を逃がす OS では、逃がしていない空白は区切りのため、空白で区切る読み方を先に試す。
+    // Windows では空白が名前の一部のため、行ごとの読み方を先に試す。先に空白で区切ると `My Documents` が2つに割れる。
     let (first, second): (Vec<PathBuf>, Vec<PathBuf>) =
         if escapes { (split(), whole()) } else { (whole(), split()) };
     if exists_all(&first) {
@@ -83,8 +46,7 @@ pub(crate) fn read_dropped(
     Vec::new()
 }
 
-/// Split a blob into candidate items: one per line, and — within a line —
-/// on unescaped, unquoted whitespace, which is how a multi-file drop arrives.
+/// 貼り付けの字を項目に分ける。行で分け、行の中は、逃がしも引用もしていない空白で分ける。
 fn split_items(text: &str, escapes: bool) -> Vec<String> {
     let mut out = Vec::new();
     for line in text.lines() {
@@ -114,7 +76,7 @@ fn split_items(text: &str, escapes: bool) -> Vec<String> {
                 c => cur.push(c),
             }
         }
-        // A trailing backslash is a literal one, not an escape of nothing.
+        // 行末の `\` は後に続く字が無いため、`\` の字そのものとして残す。
         if escaped {
             cur.push('\\');
         }
@@ -125,12 +87,10 @@ fn split_items(text: &str, escapes: bool) -> Vec<String> {
     out
 }
 
-/// Turn one item into a plain path: strip a `file://` prefix (percent-decoded),
-/// and drop the backslashes a shell-style escape added.
+/// 1つの項目を普通のパスに直す。`file://` は外して `%XX` を復号し、シェルの書き方で足された `\` は取り除く。
 fn unescape(item: &str, escapes: bool) -> String {
     if let Some(rest) = item.strip_prefix("file://") {
-        // `file:///path` — the third slash starts the path; a host (rare, and
-        // not something cian can open) is dropped with it.
+        // `file:///path` では3つ目の `/` からがパスである。ホスト名が付いている場合は、cian が開けないため取り除く。
         let path = rest.find('/').map(|i| &rest[i..]).unwrap_or(rest);
         return percent_decode(path);
     }
@@ -138,8 +98,7 @@ fn unescape(item: &str, escapes: bool) -> String {
     let mut chars = item.chars();
     while let Some(c) = chars.next() {
         if c == '\\' {
-            // A backslash escapes the next character — except on Windows,
-            // where it is the path separator and escapes nothing.
+            // `\` は次の字を逃がす。Windows ではパスの区切りのため、`\` も字として残す。
             match chars.next() {
                 Some(n) if escapes => out.push(n),
                 Some(n) => {
@@ -155,8 +114,7 @@ fn unescape(item: &str, escapes: bool) -> String {
     out
 }
 
-/// Decode `%XX` escapes in a `file://` URI. Anything malformed is kept
-/// verbatim, so a literal `%` in a name survives.
+/// `file://` の URI の `%XX` を復号する。形の崩れた `%` は、名前に入った `%` を残すため、元の字のまま返す。
 fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(b.len());
@@ -177,25 +135,18 @@ fn percent_decode(s: &str) -> String {
 }
 
 impl crate::App {
-    /// Take a paste that is really a drop: files dragged from Finder /
-    /// Explorer / the desktop onto the terminal window. Returns true when it
-    /// was handled, so an ordinary paste falls through untouched.
-    ///
-    /// A drop **moves** the files into the focused pane, which is what a drag
-    /// between two folders means — and, like every other transfer in cian, it
-    /// asks first, so the confirm dialog is where a mistaken drag is caught.
+    /// 貼り付けの字がファイルのドロップなら受け取り、true を返す。false の場合、呼び出し側は普通の貼り付けとして扱う。
+    /// 受け取ったファイルは、確認のダイアログを出してから、フォーカスのあるペインへ移動する。
     pub(crate) fn accept_drop(&mut self, text: &str) -> bool {
-        // Anything with a text field open is being typed into; a drop there is
-        // someone filling in a path, and that is the paste they wanted.
+        // 入力欄や別の画面が開いている間は受け取らない。利用者が入力欄にパスを貼り付ける操作だからである。
         if !matches!(self.popup, crate::Popup::None) || self.mode != crate::Mode::Normal {
             return false;
         }
-        // The shell gets its own pastes: dropping a file on a terminal to get
-        // its path onto the command line is the oldest use of this gesture.
+        // シェルパネルでは受け取らない。落としたファイルのパスを、コマンドの行に入れる操作だからである。
         if self.focused == crate::FocusedPane::Shell {
             return false;
         }
-        // A synthetic listing has no directory to drop into.
+        // リモート・書庫の中・再帰表示の一覧は、移動先になるフォルダが無いため受け取らない。
         let Some(pane) = self.active_pane() else { return false };
         if pane.is_remote() || pane.archive_view().is_some() || pane.is_flat() {
             return false;
@@ -205,9 +156,7 @@ impl crate::App {
         if paths.is_empty() {
             return false;
         }
-        // Dropping a folder onto itself, or a file onto the folder it is
-        // already in, would be a no-op move; say so rather than opening a
-        // dialog that does nothing.
+        // 落としたファイルが全部、表示中のフォルダにある場合は移動するものが無い。確認のダイアログを出さず、状態行で伝える。
         let already_here = paths.iter().all(|p| p.parent() == Some(dest.as_path()));
         if already_here {
             self.message = Some(crate::tr(
@@ -227,7 +176,7 @@ impl crate::App {
 mod tests {
     use super::*;
 
-    /// Each terminal's escaping, read back to the same real file.
+    /// 端末ごとの書き方のどれからも、同じ実在のファイルを読み取れることを確かめる。失敗すると、落としても移動が始まらない。
     #[test]
     fn every_terminals_drop_format_finds_the_file() {
         let d = tempfile::tempdir().unwrap();
@@ -242,14 +191,13 @@ mod tests {
         for form in [raw.clone(), quoted, uri] {
             assert_eq!(dropped_paths(&form), vec![f.clone()], "form: {form}");
         }
-        // The backslash form is a Unix convention; on Windows a backslash is
-        // the separator and must survive.
+        // `\` で空白を逃がす書き方は、Windows では試さない。`\` がパスの区切りになるためである。
         if !cfg!(windows) {
             assert_eq!(dropped_paths(&backslashed), vec![f.clone()]);
         }
     }
 
-    /// A multi-file drop: several paths on one line, and one per line.
+    /// 複数のファイルを、1行に並べた形でも1行に1つの形でも読めることを確かめる。
     #[test]
     fn several_files_arrive_together() {
         let d = tempfile::tempdir().unwrap();
@@ -269,8 +217,7 @@ mod tests {
         assert_eq!(dropped_paths(&per_line), vec![a.clone(), b.clone()]);
     }
 
-    /// Ordinary pasted text must never be mistaken for a drop — including
-    /// text that names one real file among words.
+    /// 普通の文章をファイルのドロップと取り違えないことを確かめる。実在するファイルの名前が1つ混ざった文章も試す。
     #[test]
     fn prose_is_not_a_drop() {
         let d = tempfile::tempdir().unwrap();

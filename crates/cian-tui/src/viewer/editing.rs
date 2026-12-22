@@ -3,7 +3,7 @@
 use super::*;
 
 impl App {
-    /// Keep the cursor line on screen after a jump.
+    /// カーソルが大きく動いた後も、カーソルの行を画面の中に収める。
     pub(super) fn scroll_viewer_to_cursor(&mut self) {
         let body_h = (self.viewer_rect.height as usize).max(1);
         if let Popup::Viewer { line, scroll, view, .. } = &mut self.popup {
@@ -14,7 +14,7 @@ impl App {
         self.clamp_viewer_hscroll();
     }
 
-    /// The "editing — …" status line, shared by every way into the editor.
+    /// 「編集中」の案内を出す。編集を始めるすべての操作が共用する。
     pub(super) fn entered_editing_message(&mut self) {
         self.message = Some(tr(
             self.lang,
@@ -23,14 +23,8 @@ impl App {
         ).into());
     }
 
-    /// vim's small change set from the viewer's normal mode: `x`, `dd`, `D`,
-    /// `J`, `o`/`O`, `a`, `I` and `u` (undo), on an editable non-preview file.
-    /// Returns true when the key was consumed.
-    ///
-    /// Two deliberate deviations, because existing bindings win: `A` stays
-    /// append-at-end (`$` then `a`), and on non-editable
-    /// views `d`/`u` keep their pager scrolling — here they are operator and
-    /// undo, with Ctrl+d/Ctrl+u still scrolling as in vim.
+    /// 編集できるファイルで、vim の変更の演算子（`x`・`dd`・`o`・`u` など）を処理し、処理した場合に true を返す。
+    /// 編集できない表示では受け取らず、`d` と `u` は画面を送るキーのままにする。
     pub(super) fn viewer_edit_operator(&mut self, key: KeyEvent) -> bool {
         if key.modifiers.contains(KeyModifiers::CONTROL) || key.modifiers.contains(KeyModifiers::ALT)
         {
@@ -148,7 +142,7 @@ impl App {
         }
     }
 
-    /// Apply the rectangular edit whose text was just typed.
+    /// 矩形の編集で入力した文字を、選択した範囲に適用する。
     pub(super) fn finish_block_edit(&mut self) {
         let Some(b) = (if let Popup::Viewer { block_input, .. } = &mut self.popup {
             block_input.take()
@@ -184,8 +178,7 @@ impl App {
         });
     }
 
-    /// The built-in plain-text editor: modeless while `editing` — printable keys
-    /// insert, the usual editing/motion keys apply, Ctrl+S saves, Esc leaves.
+    /// 内蔵のエディタのキーを処理する。文字のキーは入力になり、Ctrl+S で保存し、Esc で編集を終える。
     pub(super) fn handle_editor_key(&mut self, key: KeyEvent) -> Result<()> {
         if matches!(
             &self.popup,
@@ -267,12 +260,8 @@ impl App {
         self.message = Some(tr(self.lang, "left edit mode", "編集モード終了").into());
     }
 
-    /// The hex editor: overwrite-only byte edits on a binary view. Hex digits
-    /// rewrite the nibble under the cursor and advance; arrows/hjkl move by
-    /// nibble and row; Ctrl+S saves (a `.bak` of the original is written
-    /// first); u undoes; Esc leaves. No insert, no delete — offsets never
-    /// shift, the file size cannot change, and that is what makes patching a
-    /// binary safe enough to offer.
+    /// 16進のエディタのキーを処理する。カーソルの桁を上書きし、挿入と削除は行わない。
+    /// 位置とファイルの大きさが変わると、バイナリが壊れるためである。保存の前に元の内容を `.bak` に書く。
     pub(super) fn handle_hex_editor_key(&mut self, key: KeyEvent) -> Result<()> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl && matches!(key.code, KeyCode::Char('s') | KeyCode::Char('S')) {
@@ -292,19 +281,17 @@ impl App {
             if total == 0 {
                 return Ok(());
             }
-            // The cursor walks nibbles: 2 per byte, 16 bytes per dump line.
+            // カーソルは16進の1桁ずつ動く。1バイトは2桁、1行は16バイトである。
             let last_byte = total - 1;
             let byte_of = |line: usize, nib: usize| (line * 16 + nib / 2).min(last_byte);
-            // Recover the nibble index from the stored (line, col) pair; col
-            // holds the nibble index directly (0..32) while hex-editing.
+            // 16進の編集の間は、`col` が行の中の桁の番号（0 から 31）を持つ。
             let mut nib = (*col).min(31);
             let mut cur_byte = byte_of(*line, nib);
 
             match key.code {
                 KeyCode::Char(c @ ('0'..='9' | 'a'..='f' | 'A'..='F')) if !ctrl => {
                     let val = c.to_digit(16).unwrap() as u8;
-                    // One undo unit per visit; whole-buffer snapshots would be
-                    // heavy here, so the hex path snapshots bytes on demand.
+                    // 取り消しの記録は最初の書き換えの前に1回だけ取り、全体のコピーを毎回作らない。
                     if undo.is_empty() {
                         undo.push(crate::ViewerSnap {
                             lines: Vec::new(),
@@ -355,7 +342,7 @@ impl App {
                 }
                 _ => {}
             }
-            // Clamp the line to the data and stash the nibble back in `col`.
+            // 行をデータの範囲に収め、桁の番号を `col` に戻す。
             *line = (*line).min(total.saturating_sub(1) / 16);
             cur_byte = byte_of(*line, nib);
             let _ = cur_byte;

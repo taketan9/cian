@@ -28,10 +28,8 @@ use super::*;
         assert_eq!(c.base_bg, None);
     }
 
-    /// Everything the Markdown preview draws reads on the page it is drawn
-    /// on, under every preset. It carried colours from before the themes
-    /// existed — inline code was a fixed dark box with yellow text, which on
-    /// a light theme is a black hole in the paragraph.
+    /// Markdown のプレビューの文字が、全部のテーマで背景と見分けられることを確かめる。
+    /// テーマと無関係な固定の色を使うと、明るいテーマで行の中のコードが黒い四角になり、読めなくなる。
     #[test]
     fn the_markdown_preview_reads_on_every_theme() {
         use crate::theme::{set_theme, surface, theme_preset, ResolvedTheme, THEME_NAMES};
@@ -64,10 +62,8 @@ use super::*;
         assert!(bad.is_empty(), "{} unreadable:\n{}", bad.len(), bad.join("\n"));
     }
 
-    /// The preview as it is actually painted, not as its style grid describes
-    /// itself: body text against the surface it lands on, under a light theme
-    /// and a dark one. The grid was measured before and passed while the
-    /// screen was still wrong, because nothing checked the two together.
+    /// Markdown のプレビューを実際に描き、明るいテーマと暗いテーマで文字を読めることを確かめる。
+    /// 色の表だけを調べると、描いた画面の背景と合わない場合に、読めない文字を検出できない。
     #[test]
     fn the_painted_markdown_reads_on_light_and_dark() {
         use crate::theme::{set_theme, theme_preset, ResolvedTheme};
@@ -108,11 +104,8 @@ use super::*;
         set_theme(ResolvedTheme::DARK);
     }
 
-    /// Switching the theme while a preview is open recolours it. The style
-    /// grid is a cache of *colours*: opened on a light theme and switched to
-    /// a dark one, it kept its near-black text and the page went black on
-    /// black — with only the headings and the code blocks, which carry a
-    /// background of their own, still visible.
+    /// プレビューを開いたままテーマを変えると、文字の色も変わることを確かめる。
+    /// 色は開いたときに保存するため、作り直さないと、暗い背景に黒い文字が残って読めなくなる。
     #[test]
     fn changing_the_theme_recolours_what_is_already_open() {
         use crate::theme::{set_theme, theme_preset, ResolvedTheme};
@@ -151,9 +144,8 @@ use super::*;
             let (w, at) = worst(&mut app);
             assert!(w >= 4.0, "{from}: {at} is {w:.2}:1");
 
-            // …and now the theme changes under it, through the command a
-            // person would actually type. Calling `set_theme` here would be
-            // testing the fix rather than the path to it.
+            // 利用者と同じ `:theme` のコマンドでテーマを変える。
+            // `set_theme` を直接呼ぶと、コマンドが色を作り直すかを確かめられない。
             app.command_buffer = format!("theme {to}");
             app.run_command();
 
@@ -170,10 +162,10 @@ use super::*;
         let before = crate::theme::theme();
         app.start_theme_picker();
         assert!(matches!(app.popup, Popup::ThemePicker { .. }));
-        // Moving the cursor applies the previewed preset to the live global.
+        // カーソルを動かすと、選んだテーマが画面全体に仮に適用される。
         app.handle_key(code(KeyCode::Char('j'))).unwrap();
         assert_ne!(crate::theme::theme(), before, "preview should swap the theme");
-        // Esc restores whatever was active on entry.
+        // Esc を押すと、一覧を開く前のテーマに戻る。
         app.handle_key(code(KeyCode::Esc)).unwrap();
         assert_eq!(crate::theme::theme(), before, "cancel restores the original");
         assert!(matches!(app.popup, Popup::None));
@@ -184,17 +176,17 @@ use super::*;
         let _g = THEME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (_d, mut app) = app_with(&["a.txt"]);
         let app_theme = crate::theme::theme();
-        // Right pane (side 1) gallery: preview leaves the global app theme alone.
+        // 右のペイン（番号 1）のテーマの一覧で選んでも、アプリ全体のテーマは変わらない。
         app.start_pane_theme_picker(1);
         app.handle_key(code(KeyCode::Char('j'))).unwrap();
         assert_eq!(crate::theme::theme(), app_theme, "pane preview must not touch the global");
         assert!(app.pane_theme[1].is_some(), "the right pane gained an override");
         assert!(app.pane_theme[0].is_none(), "the left pane is untouched");
-        // Keep it.
+        // Enter で確定する。
         app.handle_key(code(KeyCode::Enter)).unwrap();
         let kept = app.pane_theme[1].clone();
         assert!(kept.is_some());
-        // Reopen and clear with `x` → follows the app again.
+        // 一覧を開き直して `x` を押すと、ペインの指定が消え、アプリ全体のテーマに戻る。
         app.start_pane_theme_picker(1);
         app.handle_key(code(KeyCode::Char('x'))).unwrap();
         assert!(app.pane_theme[1].is_none(), "x clears the override");
@@ -208,7 +200,7 @@ use super::*;
         app.start_pane_theme_picker(0);
         app.handle_key(code(KeyCode::Char('j'))).unwrap();
         app.handle_key(code(KeyCode::Char('j'))).unwrap();
-        // Cancel → the pane's prior override comes back.
+        // 中止すると、ペインに前から設定していたテーマに戻る。
         app.handle_key(code(KeyCode::Esc)).unwrap();
         assert_eq!(app.pane_theme[0].as_deref(), Some("nord"));
     }
@@ -216,10 +208,10 @@ use super::*;
     #[test]
     fn saved_theme_round_trips_through_the_state_format() {
         use crate::state_get_in;
-        // The exact shape save_theme_pref writes (comment header + quoted value).
+        // `save_theme_pref` が書く形（先頭のコメントと、引用符で囲んだ値）である。
         let body = "# cian runtime state — managed by cian (see :where)\ntheme = \"dracula\"\n";
         assert_eq!(state_get_in(body, "theme").as_deref(), Some("dracula"));
-        // Tolerant of spacing and missing quotes; comments and blanks ignored.
+        // 空白の違いと引用符の省略を受け付け、コメントと空の値は無視する。
         assert_eq!(state_get_in("theme=nord", "theme").as_deref(), Some("nord"));
         assert_eq!(state_get_in("  theme   =   \"one-dark\"  ", "theme").as_deref(), Some("one-dark"));
         assert_eq!(state_get_in("# theme = \"ignored\"\n", "theme").as_deref(), None);
@@ -231,12 +223,10 @@ use super::*;
     fn surface_follows_light_and_dark_themes() {
         use crate::theme::{set_theme, surface, ResolvedTheme};
         let _g = THEME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        // The dark default paints no base, so surfaces fall back to the (dark)
-        // popup background — the menu / viewer stay dark.
+        // 既定の暗いテーマは背景を塗らないため、メニューとビューアはダイアログの暗い背景を使う。
         set_theme(ResolvedTheme::DARK);
         assert_eq!(surface(), ResolvedTheme::DARK.popup_bg);
-        // A light theme has a light base_bg, so the menu / viewer go light and
-        // their readable_on text turns dark.
+        // 明るいテーマは明るい背景を持つため、メニューとビューアも明るくなり、文字は暗い色になる。
         set_theme(ResolvedTheme::GITHUB_LIGHT);
         assert_eq!(surface(), ResolvedTheme::GITHUB_LIGHT.base_bg.unwrap());
         assert_eq!(crate::render::readable_on(surface()), Color::Rgb(30, 32, 40), "dark text on a light menu");
@@ -271,13 +261,8 @@ use super::*;
         (d, app)
     }
 
-    /// cian's chrome — the status bar, the pane tabs and column headings, the
-    /// viewer's badge / tab strip / hint bar / prompt — was written as fixed
-    /// colours chosen against a dark page: black on a chip, white on the
-    /// status bar, the theme's border grey on a column heading. On a light
-    /// theme those are their own background with words in it (the status bar
-    /// scored 1.06:1 — white on near-white). Every letter of the chrome has
-    /// to stand off what it is painted on, whatever the theme.
+    /// 状態行・タブ・列の見出し・ビューアの案内などの文字が、全部のテーマで背景と見分けられることを確かめる。
+    /// 暗い背景に合わせた固定の色を使うと、明るいテーマで文字が背景に溶け込み、読めなくなる。
     #[test]
     fn the_chrome_reads_on_every_theme() {
         use crate::theme::{set_theme, ResolvedTheme};
@@ -287,8 +272,7 @@ use super::*;
             [ResolvedTheme::DARK, ResolvedTheme::GITHUB_LIGHT, ResolvedTheme::SOLARIZED_LIGHT]
         {
             set_theme(t);
-            // stage 0 = the panes and the bars under them; 1 = the viewer over
-            // them (two files, so the tab strip is drawn); 2 = with `:` open.
+            // stage 0 はペインと下の行、1 はビューア（2ファイルのためタブも出る）、2 は `:` の入力中である。
             for stage in 0..3 {
                 let (_d, mut app) = chrome_app(stage);
                 let buf = render_buf(&mut app, 100, 30);
@@ -297,13 +281,8 @@ use super::*;
                     (0..buf.area.width).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>()
                 };
 
-                // The bars along the bottom and the pane chrome at the top run
-                // the full width; the viewer's own chrome is checked only
-                // within the viewer, since the panes show at the edges of the
-                // same rows and are drawn by someone else.
-                // Rows 0-2 are the panes' own chrome (tabs, column headings)
-                // only while the viewer is not covering them; the bars along
-                // the bottom are there in every stage.
+                // 下端の行は常に全幅を調べ、上端の3行はビューアが覆わない stage 0 だけで調べる。
+                // ビューアの行は、端に見えるペインを含めないよう、ビューアの幅の中だけを調べる。
                 let full: Vec<u16> = if stage == 0 {
                     vec![0, 1, 2, h - 2, h - 1]
                 } else {
@@ -329,24 +308,19 @@ use super::*;
                     };
                     for x in x0..x1 {
                         let c = &buf[(x, y)];
-                        // Letters and digits only: borders, separators and
-                        // glyphs are decoration, and are meant to be quieter.
+                        // 文字と数字だけを調べる。罫線・区切り・記号は飾りのため、薄い色でよい。
                         if !c.symbol().chars().all(char::is_alphanumeric)
                             || c.symbol().trim().is_empty()
                         {
                             continue;
                         }
-                        // A Reset fg/bg is the terminal's own colour and
-                        // cannot be measured from here.
+                        // Reset は端末側が決める色で、値が分からないため調べない。
                         if matches!(c.fg, Color::Reset) || matches!(c.bg, Color::Reset) {
                             continue;
                         }
                         checked += 1;
-                        // WCAG's own measure rather than a luminance
-                        // difference: the pairs that failed here score
-                        // respectably by luminance and are still unreadable.
-                        // 4.0 is a shade under the 4.5 wanted for body text,
-                        // which is fair for bold chrome a few characters long.
+                        // 輝度の差ではなく WCAG のコントラスト比で測る。輝度の差が大きくても読めない組があるためである。
+                        // 本文の基準は 4.5 だが、短い太字の文字のため 4.0 を下限にする。
                         let cr = crate::render::contrast_ratio(c.fg, c.bg);
                         assert!(
                             cr >= 4.0,
@@ -364,9 +338,8 @@ use super::*;
         set_theme(ResolvedTheme::DARK);
     }
 
-    /// Syntax colours were all chosen against a dark page. On a light one the
-    /// pale ones — plain text most of all — were two shades from the paper,
-    /// and the cursor line's tint underneath finished the job.
+    /// 構文の色が、明るいテーマでも背景と見分けられることを確かめる。
+    /// 暗い背景に合わせた薄い色のままでは、明るい背景でコードを読めない。
     #[test]
     fn syntax_colours_stay_legible_on_a_light_theme() {
         use crate::render::{hl_style_for, readable_on};
@@ -389,8 +362,7 @@ use super::*;
                     (lum(fg) - page).abs(),
                 );
             }
-            // Plain text is not a syntax colour at all — it is whatever reads
-            // on this page.
+            // 普通の文字には構文の色を使わず、背景に対して読める色を使う。
             assert_eq!(hl_style_for(C::Plain), readable_on(surface()));
         }
         set_theme(ResolvedTheme::DARK);
@@ -399,15 +371,14 @@ use super::*;
     #[test]
     fn theme_set_by_name_sticks() {
         let _g = THEME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        // set_theme_by_name persists to state.toml; point the config dir at a
-        // tempdir so the test never clobbers the real ~/.config/cian.
+        // `set_theme_by_name` は state.toml に書く。利用者の設定を上書きしないよう、設定の場所を一時フォルダにする。
         let cfg = tempfile::tempdir().unwrap();
         std::env::set_var("CIAN_CONFIG_DIR", cfg.path());
         let (_d, mut app) = app_with(&["a.txt"]);
         app.set_theme_by_name("dracula");
         assert_eq!(crate::theme::theme(), crate::theme::ResolvedTheme::DRACULA);
         assert_eq!(app.theme_name, "dracula");
-        // Restore the default so other tests reading the global are unaffected.
+        // ほかの試験に影響しないよう、全体のテーマを既定に戻す。
         crate::theme::set_theme(crate::theme::ResolvedTheme::DARK);
         std::env::remove_var("CIAN_CONFIG_DIR");
     }
@@ -419,7 +390,7 @@ use super::*;
         app.run_menu_item(MenuItem::Background).unwrap();
         assert!(matches!(app.popup, Popup::ColorPicker { .. }));
 
-        // Move off "default" and apply.
+        // 「既定」の次の色へ動かして確定する。
         app.handle_key(key('j')).unwrap();
         app.handle_key(code(KeyCode::Enter)).unwrap();
 
@@ -428,9 +399,8 @@ use super::*;
         assert!(matches!(app.popup, Popup::None));
     }
 
-    /// A pane's color must stop at that pane. This used to be stored per
-    /// panel, so coloring one split painted every split and every tab —
-    /// including ones meant to keep the terminal's own background.
+    /// ペインに付けた背景色が、ほかのペインに広がらないことを確かめる。
+    /// パネル単位で色を持つと、端末の背景のままにしたいペインまで塗られる。
     #[test]
     fn a_pane_tint_stops_at_that_pane() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -454,20 +424,17 @@ use super::*;
         );
     }
 
-    /// Cells the shell colored for itself must survive the tint, or ls
-    /// colors and vim themes would be flattened.
+    /// シェルのプログラムが付けた色が、ペインの背景色で上書きされないことを確かめる。
+    /// 上書きすると、ls の色や vim の配色が消える。
     #[test]
     fn the_tint_leaves_explicitly_colored_cells_alone() {
-        // The theme decides whether an untouched cell is Reset at all (a light
-        // theme paints the whole surface), so this holds the theme still while
-        // it looks — otherwise a theme test running beside it decides the
-        // answer.
+        // テーマを既定に固定する。明るいテーマは全部のセルを塗るため、Reset のセルが無くなる。
+        // 固定しないと、同時に動くほかのテーマの試験によって結果が変わる。
         use crate::theme::{set_theme, ResolvedTheme};
         let _g = THEME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_theme(ResolvedTheme::DARK);
         let (_d, mut app) = app_with(&["a.txt"]);
-        // Give a file pane a background so there are non-Reset cells to guard,
-        // then tint the whole screen area and check they are preserved.
+        // 片方のペインに背景色を付けてから画面全体に色を付け、付けておいた背景色が残ることを調べる。
         let painted = Color::Rgb(40, 0, 0);
         app.pane_bg[0] = Some(painted);
         let tint = Color::Rgb(0, 0, 40);
@@ -485,7 +452,7 @@ use super::*;
         let cell = buf[(left.x + 5, left.y + left.height / 2)].bg;
         assert_eq!(cell, painted, "an already-colored cell must not be repainted");
 
-        // And a cell that was Reset did get the tint.
+        // Reset のセルには、色が付く。
         let right = app.layout_rects.right;
         assert_eq!(buf[(right.x + 5, right.y + right.height / 2)].bg, tint);
     }
@@ -505,19 +472,16 @@ use super::*;
     fn readable_on_flips_with_background_luminance() {
         use crate::render::readable_on;
         use ratatui::style::Color;
-        // Light ground (Solarized Light selection) → dark text.
+        // 明るい背景（Solarized Light の選択の色）では、暗い文字を使う。
         let dark = readable_on(Color::Rgb(0xdc, 0xd5, 0xbe));
         assert!(matches!(dark, Color::Rgb(r, _, _) if r < 80), "dark text on light bg");
-        // Dark ground (default selection) → light text.
+        // 暗い背景（既定の選択の色）では、明るい文字を使う。
         let light = readable_on(Color::Rgb(60, 60, 90));
         assert!(matches!(light, Color::Rgb(r, _, _) if r > 180), "light text on dark bg");
     }
 
-/// Where you are, on every theme cian ships.
-///
-/// The presets put their selection at 1.1–1.4 times the contrast of their page,
-/// light and dark alike — and on a dark page that is a shade rather than a
-/// band, which is what "the dark theme is hard to read" turned out to mean.
+/// 選択中の行が、同梱する全部のテーマで見分けられることを確かめる。
+/// テーマの選択の色は背景との差が小さく、暗い背景ではどの行を選んでいるかが見えない。
 mod the_selection_can_be_seen_on_every_theme {
     use super::*;
     use crate::render::{contrast_ratio, rel_luminance, selection_on};
@@ -539,8 +503,7 @@ mod the_selection_can_be_seen_on_every_theme {
         assert!(checked >= 10, "the dark presets were actually walked: {checked}");
     }
 
-    /// A light page is left exactly as its author drew it — it was never the
-    /// half that could not be read.
+    /// 明るい背景では選択の色を見分けられるため、テーマの色を変えないことを確かめる。
     #[test]
     fn a_light_page_is_left_alone() {
         let mut checked = 0;
@@ -556,19 +519,17 @@ mod the_selection_can_be_seen_on_every_theme {
         assert!(checked >= 4, "the light presets were actually walked: {checked}");
     }
 
-    /// The hue is the theme's: lifting a band must not turn a blue selection
-    /// grey, or every theme ends up with the same one.
+    /// 選択の色を明るくしても、色合いが残ることを確かめる。残らないと、どのテーマも同じ灰色の選択になる。
     #[test]
     fn the_theme_keeps_its_own_colour() {
         let page = Color::Rgb(26, 27, 38);
-        let sel = Color::Rgb(41, 46, 66); // tokyo-night: blue, and barely there
+        let sel = Color::Rgb(41, 46, 66); // tokyo-night の青で、背景との差が小さい
         let Color::Rgb(r, g, b) = selection_on(page, sel) else { panic!("not rgb") };
         assert!(b > r && b > g, "still blue: {r},{g},{b}");
         assert!(b - r >= 20, "and still as blue as it was: {r},{g},{b}");
     }
 
-    /// The cursor row on a dark theme is drawn with the lifted band, not the
-    /// raw one — the rule is applied where the row is painted.
+    /// 暗いテーマのカーソルの行が、明るくした選択の色で実際に描かれることを確かめる。
     #[test]
     fn and_the_row_is_actually_drawn_with_it() {
         let _g = THEME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -587,24 +548,13 @@ mod the_selection_can_be_seen_on_every_theme {
     }
 }
 
-/// A popup that opens, scrolls or closes asks for the whole surface again.
-///
-/// Every renderer under cian repaints only what changed, and a popup changes
-/// more than the cell diff can always see: a glyph whose ink overhangs its
-/// cell leaves the overhang behind, and those leftovers were piling up as
-/// white blocks along the manual's lines and staying on the panes after it
-/// closed.
+/// ダイアログを開く・スクロールする・閉じるときに、画面全体の塗り直しを頼むことを確かめる。
+/// 変わったセルだけを描くと、セルからはみ出した文字の一部が消えず、白い四角として残る。
 mod a_popup_asks_for_a_clean_surface {
     use super::*;
 
-    /// Whether the frame asked for the surface to be painted again.
-    ///
-    /// It used to ask for a *wipe* — `Terminal::clear` — which blanks every
-    /// cell before writing the surface back, and on a full-size window that
-    /// write is big enough that the terminal paints it as it arrives. Every
-    /// popup flashed black and filled back in; `c` to copy was where it was
-    /// reported. Painting over what is there needs no blank moment, and this
-    /// checks the weaker request is the one being made.
+    /// 画面全体の塗り直しを頼んだかを返す。画面を消す要求（`full_clear`）が無いことも確かめる。
+    /// 消してから描くと、ダイアログを開くたびに画面が一瞬黒くなる。
     fn drew(app: &mut App) -> bool {
         let _ = render(app, 100, 30);
         assert!(
@@ -617,7 +567,7 @@ mod a_popup_asks_for_a_clean_surface {
     #[test]
     fn opening_one_does() {
         let (_d, mut app) = app_with(&["a.txt"]);
-        let _ = drew(&mut app); // the first frame always wipes
+        let _ = drew(&mut app); // 最初の描画は、塗り直しを頼む
         assert!(!drew(&mut app), "a still screen does not");
         app.open_manual();
         assert!(drew(&mut app), "the manual opened");
@@ -643,8 +593,7 @@ mod a_popup_asks_for_a_clean_surface {
         assert!(drew(&mut app), "the panes underneath get a clean start");
     }
 
-    /// Switching from one popup to another counts too — they are different
-    /// shapes over the same cells.
+    /// ダイアログを別のダイアログに切り替えた場合も、形が違うため塗り直しを頼むことを確かめる。
     #[test]
     fn so_does_swapping_one_for_another() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -654,15 +603,8 @@ mod a_popup_asks_for_a_clean_surface {
         assert!(drew(&mut app));
     }
 
-    /// Why painting again is as strong as wiping, here.
-    ///
-    /// `swap_buffers` makes the next frame differ from a blank one, so every
-    /// cell that is *not* blank gets written. That is only as good as a wipe if
-    /// cian leaves no blank cells — and it does not, because it paints its own
-    /// background into every cell it owns rather than letting the terminal's
-    /// show through. This is the assumption the fix rests on, checked rather
-    /// than assumed: if a future layout ever stops painting some corner, the
-    /// stale ink would come back there and this says so first.
+    /// cian が全部のセルに色を付けて描くことを確かめる。塗り直しは、色の無い空白のセルを書き直さない。
+    /// 色の無いセルがあると、前の画面の文字が一部残る。
     #[test]
     fn and_painting_again_reaches_every_cell() {
         use ratatui::style::Style;

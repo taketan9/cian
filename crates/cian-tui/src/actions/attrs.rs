@@ -3,7 +3,7 @@
 use super::*;
 
 impl App {
-    /// Pull members out of the open archive into the opposite pane.
+    /// 開いている書庫の項目を、反対のペインに取り出す。
     pub(crate) fn extract_from_archive(&mut self, all: bool) {
         let Popup::Archive { path, members, cursor, .. } = &self.popup else { return };
         let (path, chosen) = (
@@ -26,9 +26,8 @@ impl App {
         self.start_extract(path, chosen, dest);
     }
 
-    /// `:unzip` / `:extract` (and the right-click menu): extract the archive
-    /// under the cursor into a fresh sub-folder of the active pane, named after
-    /// the archive. Works for zip and tar/tar.gz.
+    /// カーソルの書庫を、使用中のペインの新しいフォルダに展開する。フォルダの名前は書庫の名前から作る。
+    /// `:unzip`・`:extract`・右クリックメニューが使い、zip と tar / tar.gz を扱う。
     pub(crate) fn extract_selected(&mut self) {
         let Some(p) = self.active_pane() else { return };
         let Some(e) = p.selected().filter(|e| !e.is_parent) else {
@@ -44,15 +43,13 @@ impl App {
         self.start_extract(archive, Vec::new(), dest);
     }
 
-    /// Extract `members` (empty = all) of `archive` into `dest`, asking for a
-    /// password first when the zip is encrypted.
+    /// `archive` の `members`（空なら全部）を `dest` に展開する。暗号化された zip では、先にパスワードを訊く。
     pub(crate) fn start_extract(&mut self, archive: PathBuf, members: Vec<String>, dest: PathBuf) {
         self.start_extract_stripped(archive, members, dest, String::new());
     }
 
-    /// Like [`Self::start_extract`], with a member-path prefix stripped on
-    /// write — the copy-out path for browsing inside an archive, where "copy
-    /// c/ to the other pane" must not rebuild the archive's whole tree.
+    /// [`Self::start_extract`] と同じ展開で、書庫の中のパスの先頭 `strip` を取り除いて書く。
+    /// 書庫の中のフォルダをコピーするときに、上の階層まで作らないためである。
     pub(crate) fn start_extract_stripped(
         &mut self,
         archive: PathBuf,
@@ -72,7 +69,7 @@ impl App {
         }
     }
 
-    /// Kick off the extraction on a worker (after any password was collected).
+    /// 展開を別スレッドで始める。パスワードが要る場合は、訊いた後に呼ぶ。
     pub(crate) fn run_extract(
         &mut self,
         archive: PathBuf,
@@ -87,7 +84,7 @@ impl App {
         });
     }
 
-    // ------- Hidden files, attributes, checksums -------
+    // 隠しファイル・属性・チェックサムの処理である。
     pub(crate) fn toggle_hidden(&mut self) {
         let Some(p) = self.active_pane_mut() else { return };
         let show = !p.show_hidden;
@@ -111,8 +108,7 @@ impl App {
         self.open_popup(Popup::Notice { lines: self.attributes_lines(&paths, 40) });
     }
 
-    /// Build the Attributes listing (permissions, size, owner) for `paths`,
-    /// capped at `limit` rows. Shared by the Attributes menu/`:attr` and `:ls`.
+    /// `paths` の属性（権限・大きさ・所有者）の一覧を、`limit` 行まで作る。属性のメニュー・`:attr`・`:ls` が使う。
     pub(crate) fn attributes_lines(&self, paths: &[PathBuf], limit: usize) -> Vec<String> {
         let ja = self.lang == Lang::Ja;
         let mut lines = Vec::new();
@@ -120,18 +116,14 @@ impl App {
             let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             match cian_core::attrs::read_attrs(path) {
                 Ok(a) => {
-                    // A folder is labelled as such; a file shows its byte size,
-                    // right-aligned so the sizes form a readable column.
+                    // フォルダはフォルダと表示し、ファイルは大きさを右に寄せて列を揃える。
                     let size = if a.is_dir {
                         format!("{:>10}", tr(self.lang, "<dir>", "<ディレクトリ>"))
                     } else {
                         format!("{:>10}", cian_core::human_size(a.size.unwrap_or(0)))
                     };
                     let owner = a.owner.as_ref().map(|o| format!("  owner {}", o)).unwrap_or_default();
-                    // What the thing *is*, next to what may be done to it.
-                    // `:file` used to answer this on its own, one letter away
-                    // from `:files` and doing something else entirely; folded
-                    // in here, one command answers "tell me about this".
+                    // ファイルの種類も並べて表示し、1つのコマンドで権限と中身の種類が分かるようにする。
                     let kind = if a.is_dir {
                         String::new()
                     } else {
@@ -165,8 +157,7 @@ impl App {
         lines
     }
 
-    /// Checksum the selection on a worker thread — the files worth hashing are
-    /// the big ones, which is exactly when doing it inline would freeze.
+    /// 選んだファイルのチェックサムを別スレッドで計算する。大きなファイルでも画面を止めないためである。
     pub(crate) fn start_hash(&mut self, kind: cian_core::attrs::HashKind) {
         let paths: Vec<PathBuf> = self
             .active_pane()
@@ -174,9 +165,8 @@ impl App {
             .unwrap_or_default()
             .into_iter()
             .collect();
-        // **選んだものが通常ファイルでないなら、そう言う。** 通知なしに
-        // 落として「ファイルが選択されていません」と言うと、選んだ
-        // 利用者には何が起きたのかが分からない。
+        // 通常のファイルでない項目は除き、残りが無ければ除いた理由を表示する。
+        // 「選択されていません」と表示すると、選んだ利用者には原因が分からない。
         let (paths, dropped): (Vec<PathBuf>, Vec<PathBuf>) = paths
             .into_iter()
             .partition(|p| cian_core::attrs::special(p).is_none());
@@ -198,10 +188,7 @@ impl App {
                 if ctl.cancel.load(Ordering::Relaxed) {
                     break;
                 }
-                // **バイトでも言う。** 大きな1ファイルのチェックサムは、
-                // ファイルの数では1件のまま終わりまで動かない。進捗バーは
-                // バイトから割合を出すので（`render.rs`）、0% のまま数十秒
-                // 止まって見えていた。SFTP の転送と同じ形である。
+                // 進み具合をバイト数でも通知する。件数だけで数えると、大きな1ファイルの計算中は進捗バーが 0% のままになる。
                 let cancel = ctl.cancel;
                 let shown = path.display().to_string();
                 let on = &mut *ctl.on_progress;
@@ -220,8 +207,7 @@ impl App {
                             .file_name()
                             .map(|s| s.to_string_lossy().into_owned())
                             .unwrap_or_default();
-                        // Carried on the report so the result survives to be
-                        // shown; there is no other channel back.
+                        // 結果は報告のエラーの欄に載せて渡す。別スレッドから画面へ返す経路が、報告のほかに無いためである。
                         report.note_error(format!("{}  {}  {}", kind.label(), sum, name));
                     }
                     Ok(None) => break,
@@ -238,19 +224,15 @@ impl App {
             self.message = Some(tr(self.lang, "nothing selected", "選択されていません").into());
             return;
         }
-        // Every path is attempted, and both halves are reported. It used to
-        // stop at the first failure and say only "chmod failed" — discarding
-        // the count of what it had already changed, so a partial application
-        // read as "nothing happened" and the files it *had* touched went
-        // unmentioned.
+        // 全部の項目に適用し、成功と失敗の両方を表示する。
+        // 途中で止めて失敗だけを表示すると、変更済みのファイルがあることが利用者に伝わらない。
         let (ok, err) = self.apply_to_each(&paths, |p| cian_core::attrs::set_mode(p, arg));
         self.reload_both();
         self.message = Some(self.each_report(&format!("chmod {arg}"), ok, paths.len(), err));
     }
 
-    /// Run `f` over every path, counting what worked and keeping the first
-    /// complaint. Nothing stops early: a sweep that gives up halfway leaves the
-    /// selection in two states and tells you about neither.
+    /// 全部のパスに `f` を実行し、成功の数と最初のエラーを返す。
+    /// 途中で止めると、変更した項目としていない項目が混ざったまま残る。
     pub(crate) fn apply_to_each<F>(&self, paths: &[PathBuf], mut f: F) -> (usize, Option<String>)
     where
         F: FnMut(&PathBuf) -> anyhow::Result<()>,
@@ -270,8 +252,7 @@ impl App {
         (ok, err)
     }
 
-    /// What a sweep over several files did, in one line: how many took, how
-    /// many did not, and why the first one did not.
+    /// 複数のファイルへの操作の結果を1行にまとめる。成功の数、失敗の数、最初の失敗の理由を書く。
     pub(crate) fn each_report(&self, what: &str, ok: usize, total: usize, err: Option<String>) -> String {
         let failed = total.saturating_sub(ok);
         let ja = self.lang == crate::theme::Lang::Ja;
@@ -307,8 +288,7 @@ impl App {
         }
     }
 
-    /// Where the active pane is standing, when `:mirror` is on and the
-    /// question makes sense (a local directory, not a server or an archive).
+    /// `:mirror` がオンの場合に、使用中のペインの場所を返す。サーバーと書庫の表示中は `None` を返す。
     pub(crate) fn mirror_anchor(&mut self) -> Option<PathBuf> {
         if !self.mirror {
             return None;
@@ -317,13 +297,8 @@ impl App {
         (!pane.is_synthetic_view()).then(|| pane.cwd.clone())
     }
 
-    /// Make the other pane take the same step this one just took.
-    ///
-    /// **The same *step*, not the same place.** Into `2026/` on one side takes
-    /// the other into its own `2026/`; up one takes both up one. A jump that
-    /// is not a step from where the pane was — `:cd /var/log` — has no "same
-    /// move" to make, and says so rather than dragging the other side to an
-    /// unrelated place.
+    /// 反対のペインに同じ移動をさせる。同じ場所ではなく、同じ名前のフォルダへ入るか、同じ段だけ上がる。
+    /// `:cd /var/log` のように離れた場所へ移った場合は、反対のペインを動かさずに通知する。
     pub(crate) fn mirror_follow(&mut self, was: Option<PathBuf>) {
         let Some(was) = was else { return };
         let Some(now) = self.active_pane().map(|p| p.cwd.clone()) else { return };
@@ -335,8 +310,7 @@ impl App {
             FocusedPane::Right => FocusedPane::Left,
             FocusedPane::Shell => return,
         };
-        // A server or an archive on the other side is not a local directory,
-        // so there is nothing to join a path onto.
+        // 反対のペインがサーバーか書庫の場合は手元のディレクトリが無いため、移動先を作れない。
         if self.side_pane(other).is_synthetic_view() {
             self.message = Some(
                 tr(
@@ -357,8 +331,7 @@ impl App {
                     );
                 }
             }
- // **Said, not skipped** (his call). A mirror that
-            // quietly stops following looks exactly like one that broke.
+ // 移動先が無い場合は通知する。通知しないと、ミラーが故障したように見える。
             cian_core::ops::MirrorStep::Missing(target) => {
                 self.message = Some(if self.lang == crate::theme::Lang::Ja {
                     format!("ミラー: ありません {}", target.display())
@@ -379,7 +352,7 @@ impl App {
         }
     }
 
-    /// `:mirror` — turn the other pane's following on or off.
+    /// `:mirror`：反対のペインの追随を切り替える。
     pub(crate) fn toggle_mirror(&mut self) {
         self.mirror = !self.mirror;
         self.message = Some(if self.mirror {
@@ -389,12 +362,8 @@ impl App {
         });
     }
 
-    /// `:readonly` with no argument, the way `:hidden` takes none.
-    ///
-    /// **What it flips is the first target's state**, applied to everything
-    /// selected: a mixed selection ends up uniform, which is the only answer
-    /// that leaves the screen agreeing with itself. `:readonly on` / `off`
-    /// are still there for when the answer has to be certain.
+    /// 引数の無い `:readonly`：読み取り専用を切り替える。
+    /// 最初の項目の状態を反転し、選んだ全部の項目を同じ状態に揃える。状態を指定する場合は `on` / `off` を付ける。
     pub(crate) fn toggle_readonly_command(&mut self) {
         let paths = self.target_paths();
         let Some(first) = paths.first() else {
@@ -417,9 +386,7 @@ impl App {
             self.message = Some(tr(self.lang, "nothing selected", "選択されていません").into());
             return;
         }
-        // It threw every error away and always reported success — so a run
-        // where nothing at all could be changed said "on 0 item(s)", which is
-        // true and reads as though it worked.
+        // 失敗した件数と理由も表示する。成功の件数だけでは、1件も変更できなかったことが伝わらない。
         let (ok, err) = self.apply_to_each(&paths, |p| cian_core::attrs::set_readonly(p, on));
         self.reload_both();
         let what = if self.lang == crate::theme::Lang::Ja {

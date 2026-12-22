@@ -3,10 +3,8 @@
 use super::*;
 
 impl App {
-    /// Send the clipboard's text to the shell, as typing it would. Raw, with
-    /// newlines: pasting a command line into a shell is meant to run it, and
-    /// this does not know whether the child enabled bracketed paste, so it
-    /// adds no wrapper (a stray `\x1b[200~` would otherwise print as garbage).
+    /// クリップボードの文字を、改行も含めてシェルに送る。改行まで送るのは、コマンドを実行させるためである。
+    /// 貼り付けの目印は付けない。対応していないプログラムでは、目印の `\x1b[200~` が文字として表示される。
     pub(crate) fn paste_text_to_shell(&mut self) {
         match self.clipboard_text() {
             Some(t) => {
@@ -20,7 +18,7 @@ impl App {
         }
     }
 
-    // ------- Visual mode -------
+    // ファイルの範囲選択である。
     pub(crate) fn visual_start(&mut self) {
         if let Some(p) = self.active_pane() {
             self.visual_anchor = Some(p.cursor);
@@ -47,10 +45,9 @@ impl App {
         self.mode = Mode::Normal;
     }
 
-    // ------- Confirmation flows -------
+    // 転送や削除の前の確認である。
     pub(crate) fn start_transfer(&mut self, op: PendingOp) {
-        // Copying out of an archive is an extraction; moving would mean
-        // deleting members, which waits for the zip-write phase.
+        // 書庫からのコピーは展開として扱う。移動は書庫の中のファイルの削除が要るため、断る。
         if self.in_archive() {
             if matches!(op, PendingOp::Move) {
                 self.message = Some(tr(
@@ -65,7 +62,7 @@ impl App {
             }
             return;
         }
-        // Copying toward a pane that is browsing a zip adds the files to it.
+        // もう一方のペインで zip を開いている場合は、コピーしたファイルを zip に追加する。
         if let Some((archive, sub)) = self
             .opposite_pane_ref()
             .and_then(|p| p.archive_view())
@@ -90,7 +87,7 @@ impl App {
             self.open_popup(Popup::ConfirmZipAdd { archive, sub, sources });
             return;
         }
-        // Copying to/from a remote pane is an SFTP transfer, not a local copy.
+        // リモートのペインとの間では、手元のコピーではなく SFTP で転送する。
         if self.try_remote_pane_transfer(matches!(op, PendingOp::Move)) {
             return;
         }
@@ -103,13 +100,8 @@ impl App {
         self.confirm_transfer(op, targets, dest);
     }
 
-    /// The one way a copy/move confirmation is opened.
-    ///
-    /// It exists so the collision list is worked out in exactly one place. Six
-    /// keys and menu items reach this popup (`c`, `m`, `:cp`, `:mv`, a drag
-    /// between panes, a drop from the desktop); a `clashes` field each of them
-    /// filled in for itself would be six chances for one of them to pass an
-    /// empty list and quietly promise "nothing here will be overwritten".
+    /// コピーと移動の確認を開く。キー・メニュー・コマンド・ドラッグ・ドロップのすべてで使う。
+    /// 上書きになるファイルを別々に調べると、調べ忘れた操作では、上書きの警告が出ないまま実行されるためである。
     pub(crate) fn confirm_transfer(&mut self, op: PendingOp, targets: Vec<PathBuf>, dest: PathBuf) {
         let popup = transfer_popup(op, targets, dest);
         self.open_popup(popup);
@@ -143,10 +135,8 @@ impl App {
             ));
     }
 
-    /// `:renamepattern` / right-click: pattern-based bulk rename of the marked files
-    /// (or the one under the cursor). Prompts for the pattern; the proposed
-    /// names are shown for review (the same checklist the AI rename uses)
-    /// before anything touches disk.
+    /// `:renamepattern` と右クリックで、印を付けたファイルかカーソルのファイルの名前をまとめて変える。
+    /// パターンを尋ね、変更後の名前を一覧で確認してからディスクに反映する。
     pub(crate) fn start_bulk_rename(&mut self) {
         let targets = self.target_paths();
         if targets.is_empty() {
@@ -161,8 +151,7 @@ impl App {
         ));
     }
 
-    /// Build the rename review from a bulk pattern applied to `targets`. Reports
-    /// a bad pattern rather than opening an empty review.
+    /// `targets` にパターンを当て、名前の変更の確認の一覧を作る。パターンを読めない場合は、一覧を開かずに理由を表示する。
     pub(crate) fn build_bulk_rename(&mut self, targets: &[PathBuf], pattern: &str) {
         let names: Vec<String> = targets
             .iter()
@@ -179,7 +168,7 @@ impl App {
                 return;
             }
         };
-        // Only offer entries that actually change to a non-empty, path-free name.
+        // 名前が変わる項目だけを載せる。空の名前と、パスの区切りを含む名前は除く。
         let items: Vec<RenameItem> = targets
             .iter()
             .zip(names.iter())
@@ -219,7 +208,7 @@ impl App {
             ));
     }
 
-    // ------- Search -------
+    // 検索である。
     pub(crate) fn start_search(&mut self) {
         self.open_popup(Popup::Search { buffer: String::new() });
         self.mode = Mode::Search;

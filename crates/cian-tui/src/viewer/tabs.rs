@@ -3,26 +3,15 @@
 use super::*;
 
 impl App {
-    /// The way out for a hand that just wants the file gone: `n` presses of
-    /// the same key in a row does what `:q!` does.
-    ///
-    /// One press must not — that is why Esc stopped closing at all, and why
-    /// a file with unsaved edits in it is worth protecting from a stray
-    /// keystroke. Three in a row is not a stray keystroke.
+    /// 同じキーを続けて `n` 回押した場合に、開いているファイルを閉じる。
+    /// 1回で閉じると、押し間違いで未保存の編集を失うためである。
     pub(crate) fn viewer_way_out(&mut self, n: u8) {
-        // Silently: the presses in between say nothing. A running count along
-        // the bottom of the window, raised by a key pressed in error, is noise
-        // on the one occasion it is least wanted — and the ways out are in `?`
-        // and on the ✕ in the corner.
+        // 途中の回数は表示しない。押し間違いのたびに表示が出ると、作業の妨げになるためである。
         self.viewer_escapes = self.viewer_escapes.saturating_add(1);
         if self.viewer_escapes >= n {
             self.viewer_escapes = 0;
-            // Three presses show intent, which is why this way out exists at
-            // all — but they do not show intent to *lose* anything, and the
-            // hand that finds itself pressing Esc repeatedly is usually the one
-            // least sure of what is going on. With unsaved work in the file the
-            // third press asks; with none it just goes, because a question with
-            // one answer is not worth asking.
+            // 未保存の変更がある場合は、閉じる前に確認を出す。続けて押しても、変更を失ってよいとは限らないためである。
+            // 変更が無い場合は、確認せずに閉じる。
             if matches!(self.popup, Popup::Viewer { dirty: true, .. }) {
                 self.open_popup(Popup::ConfirmClose { target: crate::CloseTarget::ViewerFile });
                 return;
@@ -31,54 +20,40 @@ impl App {
         }
     }
 
-    /// Close the file being read — not the viewer.
-    ///
-    /// With other files open, in the tab strip or in the other half of a
-    /// split, this closes *that one*: the rest are still being read and may
-    /// hold unsaved edits. Only the last file closes the viewer itself. Every
-    /// way out goes through here — `q`, Esc, `:q`, `:q!`, `:wq` — because a
-    /// `:q` that closed the whole viewer took the other half of the split
-    /// down with it.
+    /// 開いているファイルを1つ閉じる。ほかのタブか分割の片方にファイルが残る間は、ビューアを閉じない。
+    /// 閉じる操作は、すべて `close_viewer_file` を通す。通さずにビューアごと閉じると、ほかの未保存の編集を失う。
     pub(crate) fn close_viewer_file(&mut self) {
         if !self.viewer_tabs.is_empty() || self.viewer_split.is_some() {
             self.close_viewer_tab();
             return;
         }
-        // A docked file leaves the pane it was sitting in; the listing under
-        // it never went anywhere.
+        // ペインの中に開いていた場合は、ペインを一覧の表示に戻す。
         self.viewer_dock = None;
-        // The last file: the viewer is done, so nothing of it may be left
-        // behind. A stale split half would go on hijacking the screen from
-        // whatever opened next.
+        // 最後のファイルを閉じるため、分割の記録も消す。残すと、次に開いた画面に前の分割が表示される。
         self.viewer_split = None;
         self.viewer_split_focus = false;
-        // If this viewer was opened from a grep hit, go back to the results
-        // list so the next hit is one keystroke away; otherwise just close.
+        // grep の結果から開いた場合は、結果の一覧に戻す。次の一致をすぐに開けるようにするためである。
         match self.find_return.take() {
             Some(back) => self.popup = *back,
             None => self.popup = Popup::None,
         }
     }
 
-    /// Shift+F8 / Shift+F9: read two files at once, side by side or stacked.
-    ///
-    /// The other half shows the next open file, or a second view of this one
-    /// when it is the only file open — which is the case for a long
-    /// configuration file whose top and bottom have to be read together.
+    /// Shift+F8 と Shift+F9 で、2つのファイルを左右か上下に並べる。
+    /// もう片方には次のタブのファイルを出す。1つしか開いていない場合は同じファイルを出し、離れた箇所を同時に読めるようにする。
     pub(crate) fn split_viewer(&mut self, left_right: bool) {
         if !matches!(self.popup, Popup::Viewer { .. }) {
             return;
         }
         if self.viewer_split.is_some() {
-            // Already split: this just changes which way round.
+            // 既に分割している場合は、並べる向きだけを変える。
             self.viewer_split_lr = left_right;
             return;
         }
         let other = if self.viewer_tabs.is_empty() {
             self.popup.clone()
         } else {
-            // The next tab along, taken out of the strip: it is on screen now,
-            // so it is not one of the ones waiting behind.
+            // 次のタブのファイルを、タブの一覧から取り出してもう片方に出す。画面に出ている間は、待っているタブに数えない。
             let n = self.viewer_tab_count();
             let cur = self.viewer_tab_idx.min(n - 1);
             let mut all = self.viewer_all_tabs();
@@ -97,11 +72,10 @@ impl App {
             "分割しました。Shift+H/L で行き来、Shift+F10 で解除します").into());
     }
 
-    /// Shift+F10: back to one file, keeping the one being read.
+    /// Shift+F10 で分割をやめ、左か上に出ていたファイルだけを表示する。
     pub(crate) fn close_viewer_split(&mut self) {
         let Some(other) = self.viewer_split.take() else { return };
-        // The half not in focus goes back to the tab strip rather than being
-        // thrown away — it may hold unsaved edits.
+        // 表示しない側は、未保存の編集がある場合があるため、閉じずにタブの一覧へ戻す。
         let keep_other = self.viewer_split_focus;
         let (shown, stashed) = if keep_other {
             (*other, std::mem::replace(&mut self.popup, Popup::None))
@@ -116,21 +90,20 @@ impl App {
         self.message = Some(tr(self.lang, "one file again", "分割を解除しました").into());
     }
 
-    /// Point the keyboard at the other half.
+    /// キー入力を受ける側を、分割のもう片方に切り替える。
     pub(crate) fn swap_viewer_split(&mut self) {
         let Some(other) = self.viewer_split.as_mut() else { return };
         std::mem::swap(&mut self.popup, other.as_mut());
         self.viewer_split_focus = !self.viewer_split_focus;
     }
 
-    /// How many files the viewer has open, the active one included.
+    /// ビューアが開いているファイルの数を、表示中のファイルも含めて返す。
     pub(crate) fn viewer_tab_count(&self) -> usize {
         self.viewer_tabs.len() + usize::from(matches!(self.popup, Popup::Viewer { .. }))
     }
 
-    /// Every open viewer in order, with the active one put back where it
-    /// belongs. Taking `self.popup` out is what makes the ordering work: the
-    /// active tab is not in the list while it is on screen.
+    /// 開いているファイルを、並び順ですべて取り出す。
+    /// 表示中のファイルは一覧に入っていないため、`self.popup` から取り出して元の順番に差し込む。
     pub(super) fn viewer_all_tabs(&mut self) -> Vec<Popup> {
         let mut all = std::mem::take(&mut self.viewer_tabs);
         let at = self.viewer_tab_idx.min(all.len());
@@ -145,8 +118,7 @@ impl App {
         self.viewer_tab_idx = idx;
     }
 
-    /// F2 / Shift+F2: the next or previous open file, wrapping — the same keys
-    /// the shell panel uses for its tabs.
+    /// F2 と Shift+F2 で、次か前のファイルに切り替える。端まで進むと反対の端に戻る。シェルのタブと同じキーである。
     pub(crate) fn viewer_switch_tab(&mut self, forward: bool) {
         let n = self.viewer_tab_count();
         if n < 2 {
@@ -159,7 +131,7 @@ impl App {
         self.viewer_note_tab();
     }
 
-    /// `=` in a split: mark what differs between the two halves, or stop.
+    /// 分割の表示の `=` で、左右の違う行に付ける印を切り替える。
     pub(crate) fn toggle_viewer_diff(&mut self) {
         if self.viewer_diff.take().is_some() {
             self.message = Some(tr(self.lang, "comparison off", "差分表示を解除").into());
@@ -182,8 +154,7 @@ impl App {
         });
     }
 
-    /// Work the marks out again. Cheap enough to do whenever either buffer has
-    /// moved on, which is what keeps the comparison honest while editing.
+    /// 違う行の印を計算し直す。編集で内容が変わるたびに呼び、印と本文がずれないようにする。
     pub(crate) fn recompute_viewer_diff(&mut self) {
         let lines_of = |p: &Popup| match p {
             Popup::Viewer { view, .. } => Some(view.lines.clone()),
@@ -201,7 +172,7 @@ impl App {
         self.viewer_diff = Some(Box::new(crate::ViewerDiff { mine, theirs, fp }));
     }
 
-    /// `]c` / `[c`: the next or previous line that differs, in this half.
+    /// `]c` と `[c` で、フォーカスのある側の、違いのある次か前の行へ移動する。
     pub(crate) fn viewer_diff_step(&mut self, forward: bool) {
         let Some(d) = self.viewer_diff.as_deref() else {
             self.message = Some(tr(self.lang, "no comparison. = starts one", "差分表示していません。= で開始").into());
@@ -228,7 +199,7 @@ impl App {
         }
     }
 
-    /// Show the `i`-th open file — the tab strip's click.
+    /// `i` 番目のファイルを表示する。タブのクリックで使う。
     pub(crate) fn viewer_goto_tab(&mut self, i: usize) {
         let n = self.viewer_tab_count();
         if n < 2 || i >= n || i == self.viewer_tab_idx {
@@ -239,11 +210,10 @@ impl App {
         self.viewer_note_tab();
     }
 
-    /// Close the file on screen and show the next one along.
+    /// 表示中のファイルを閉じ、次のファイルを表示する。
     pub(crate) fn close_viewer_tab(&mut self) {
         if self.viewer_tabs.is_empty() {
-            // Nothing waiting, but the other half of a split is still on
-            // screen: that one becomes the file being read.
+            // 待っているタブが無く分割のもう片方が残る場合は、もう片方のファイルを表示する。
             if let Some(other) = self.viewer_split.take() {
                 self.popup = *other;
                 self.viewer_split_focus = false;
@@ -272,8 +242,7 @@ impl App {
         self.message = Some(format!("{name}   [{i}/{n}]"));
     }
 
-    /// Open every marked file at once, as tabs. The first is on screen and the
-    /// rest are a keystroke away, which is the point of having marked them.
+    /// 印を付けたファイルをすべてタブで開き、最初のファイルを表示する。
     pub(crate) fn open_viewer_tabs(&mut self, paths: &[std::path::PathBuf]) {
         let mut all: Vec<Popup> = Vec::new();
         for p in paths {
@@ -292,8 +261,7 @@ impl App {
         }
     }
 
-    /// Jump the viewer cursor to the next/previous match of the active search,
-    /// scrolling it into view. Wraps around the file.
+    /// 検索の語に一致する次か前の位置へカーソルを動かし、画面に入るまで表示を動かす。端まで進むと反対の端に戻る。
     pub(crate) fn viewer_search_jump(&mut self, forward: bool) {
         let body_h = (self.viewer_rect.height as usize).max(1);
         let mut no_query = false;

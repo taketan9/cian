@@ -3,30 +3,15 @@
 use super::*;
 
 impl App {
-    /// Copy the viewer's selected lines (or the whole file when nothing is
-    /// selected) to the clipboard.
-    /// The vim-flavoured keymap for the F3 viewer: a cursor that moves with
-    /// h/j/k/l and friends, and v / V / Ctrl-v visual selection with y/c to
-    /// copy. The rendered body height (from `viewer_rect`) sizes the page moves
-    /// and keeps the cursor on screen.
-    /// Every viewer key goes through here so the keys of a *change* can be
-    /// kept for `.` — which is what makes `.` work for anything, including a
-    /// `cw` and everything typed after it.
+    /// ビューアのキーの入口である。すべてのキーを通し、変更に使ったキーを `.` で繰り返すために記録する。
+    /// `cw` と続けて入力した字のように、複数のキーでできた変更も1回の `.` で繰り返せる。
     pub(crate) fn handle_viewer_key(&mut self, key: KeyEvent) -> Result<()> {
         if self.vim_replaying {
             return self.handle_viewer_key_inner(key);
         }
         let dirty_before = matches!(self.popup, Popup::Viewer { dirty: true, .. });
-        // A run of the same "get me out" key only counts while it is
-        // unbroken. Settled here, before the handler, because this is the one
-        // place every key passes through exactly once — counting inside the
-        // handler counted some of them twice, which is why the countdown read
-        // 1, 2, 1.
-        // In notepad style there is no mode for Esc to leave, so it is free to
-        // mean what it means everywhere else in cian: three of them and the
-        // file is gone. The `!editing` test alone never armed it there —
-        // notepad is *always* editing — which left that grammar with no way out
-        // by keyboard at all. Backspace is not offered as one: here it deletes.
+        // 閉じるキーが続けて押された回数は、別のキーが来たら 0 に戻す。同じキーを2度数えないため、入口で1度だけ判定する。
+        // メモ帳の操作は常に編集中で、Backspace は字を消すため、閉じるキーは Esc だけにする。
         let way_out = if self.notepad_keys() {
             key.code == KeyCode::Esc
         } else {
@@ -37,12 +22,8 @@ impl App {
             self.viewer_escapes = 0;
             self.viewer_escape_key = way_out.then_some(key.code);
         }
-        // A half-typed `Z` ends here, for the same reason the escape count is
-        // settled here: this is the one place every key passes through exactly
-        // once. Doing it inside the handler covered most keys and not `:`,
-        // which opens the command line from somewhere further up and returns —
-        // so `Z` `:` `Z` would have saved and closed the file. A guard that
-        // holds for most keys is not a guard.
+        // 入力途中の `Z` は、`Z` と `Q` のほかのキーで取り消す。
+        // 入口で判定しないと、先に処理が戻る `:` では取り消されず、`Z` `:` `Z` で保存して閉じてしまう。
         if !matches!(key.code, KeyCode::Char('Z') | KeyCode::Char('Q')) {
             if let Popup::Viewer { pending: pending @ Some('Z'), .. } = &mut self.popup {
                 *pending = None;
@@ -58,11 +39,10 @@ impl App {
         if self.vim_recording.is_some() {
             self.viewer_record(key, false);
         } else if editing || op_pending || (dirty_now && !dirty_before) {
-            // This key began a change.
+            // 変更を始めたキーのため、記録を始める。
             self.viewer_record(key, true);
         }
-        // At rest again — nothing half-typed and not in the editor — so the
-        // command is over and its keys are what `.` will replay.
+        // 入力途中のコマンドが無く、編集中でもなければ、コマンドは終わりである。記録したキーを `.` で繰り返す対象にする。
         let at_rest = !editing
             && !op_pending
             && self.vim_obj.is_none()
@@ -71,24 +51,19 @@ impl App {
         if at_rest {
             self.viewer_end_record();
         }
-        // Wherever the cursor ended up, follow it sideways. Every key comes
-        // through here, which is the one place that is true — the vertical
-        // clamp is written out at each of the half-dozen places that move the
-        // cursor, and adding a seventh copy of it is how the seventh drifts.
+        // カーソルの桁に合わせて、横のスクロールを直す。
+        // カーソルを動かす場所ごとに書くと漏れるため、すべてのキーが通る入口で行う。
         self.clamp_viewer_hscroll();
         r
     }
 
-    /// Keep the cursor's column in view. Vertical scrolling is bounded by the
-    /// buffer; this is bounded by the line the cursor is on, so it is worked
-    /// out fresh rather than remembered.
+    /// カーソルの桁が画面に入るように、横のスクロールを直す。カーソルの行の長さで範囲が変わるため、毎回計算する。
     pub(crate) fn clamp_viewer_hscroll(&mut self) {
         let body_w = (self.viewer_rect.width as usize)
             .saturating_sub(self.viewer_gutter as usize)
             .max(1);
         if let Popup::Viewer { line, col, hscroll, view, editing, .. } = &mut self.popup {
-            // The hex dump is drawn from the byte offset, not from the line's
-            // characters; its columns are its own business.
+            // 16進の編集画面は、行の字ではなくバイトの位置から描くため、横のスクロールを直さない。
             if view.kind == cian_core::viewer::ViewKind::Binary && *editing {
                 return;
             }
@@ -105,25 +80,11 @@ impl App {
         }
     }
 
-    /// Remove what a notepad-style selection covers, leaving the caret where
-    /// the selection began.
-    ///
-    /// Written out rather than handed to vi's `d`, because the two grammars do
-    /// not mean the same thing by a selection. vi's caret sits *on* a
-    /// character and its visual range includes it; a notepad caret sits
-    /// *between* two characters and the range stops short of the one it is in
-    /// front of. Five Shift+Rights over "alpha bravo" select five characters
-    /// here and six there, so borrowing `d` ate the space as well.
-    ///
-    /// It does not yank, which is the other difference: someone who copies a
-    /// paragraph, then selects a word and types over it, still expects the
-    /// paragraph when they paste. Replacing is not cutting.
+    /// メモ帳の操作の選択範囲を消し、選択の始まりにカーソルを置く。消した字はコピーした内容に入れない。
+    /// カーソルの位置の字は選択に含めない。vi の `d` は含めて消すため、`d` を使うと1字多く消える。
     pub(super) fn delete_viewer_selection(&mut self) {
-        // A rectangle and a run of whole lines mean the same thing in both
-        // grammars — only the character-wise caret disagrees — so those go
-        // through vi's `d`, which already knows how to take them out. The
-        // clipboard is lifted out of reach for the duration for the same
-        // reason as below: replacing is not cutting.
+        // 矩形と行単位の選択は、どちらの操作でも同じ範囲を指すため、vi の `d` で消す。
+        // `d` はコピーした内容を置き換えるため、クリップボードとヤンクを退避して後で戻す。
         if matches!(
             self.popup,
             Popup::Viewer { visual: Some(ViewVisual::Block | ViewVisual::Line), .. }
@@ -140,7 +101,7 @@ impl App {
             return;
         }
         let Popup::Viewer { anchor, line, col, .. } = &self.popup else { return };
-        // Whichever way round it was dragged, work on it forwards.
+        // 選択した向きに関係なく、前から後ろへの範囲にそろえる。
         let (a, b) = ((anchor.0, anchor.1), (*line, *col));
         let (start, end) = if a <= b { (a, b) } else { (b, a) };
         if start == end {
@@ -172,28 +133,18 @@ impl App {
             *dirty = true;
             hl.clear();
             *visual = None;
-            // Straight back to taking text — there is no other state here.
+            // メモ帳の操作には読むだけの状態が無いため、すぐに字の入力へ戻す。
             *editing = *editable;
         }
     }
 
-    /// The keys notepad style adds to the editor: selection with Shift, word
-    /// steps with Ctrl, and a selection that the next keystroke replaces.
-    ///
-    /// Returns whether the key was dealt with. Everything it declines falls
-    /// through to the shared editor below, which is where typing, Enter,
-    /// Backspace and the plain arrows already live — those mean the same thing
-    /// in both grammars and are not duplicated here.
+    /// メモ帳の操作だけのキーを処理する。Shift での選択・Ctrl での単語ごとの移動・選択した字の置き換えである。
+    /// 処理したかを返す。false の場合は、字の入力や矢印など、vi の操作と共通の処理へ進む。
     pub(super) fn notepad_editor_key(&mut self, key: KeyEvent) -> Result<bool> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
 
-        // No Ctrl+W. Everywhere this grammar borrows its keys from, Ctrl+W
-        // closes the *window* — and on Windows the terminal takes it before
-        // cian ever sees it, so the binding would have been both a surprise
-        // and an unreliable one. Esc three times is the way out, the ✕ is the
-        // mouse's, and the panel's menu holds Save and "Close without saving".
-        //
-        // Ctrl+F is find, the name it has outside vi. `/` is a character here.
+        // Ctrl+W は割り当てない。Windows では端末が先に受け取り、cian に届かない場合があるためである。閉じるには Esc を3回押す。
+        // 検索は Ctrl+F で開く。メモ帳の操作では、`/` は字として入力される。
         if ctrl && matches!(key.code, KeyCode::Char('f') | KeyCode::Char('F')) {
             if let Popup::Viewer { find_input, .. } = &mut self.popup {
                 *find_input = Some(String::new());
@@ -201,10 +152,8 @@ impl App {
             return Ok(true);
         }
 
-        // A keystroke that produces text replaces what is selected, which is
-        // what every editor outside vi does and what makes select-then-type
-        // work at all. Done before the key is handled, so the shared editor
-        // below then acts on a buffer with the selection already gone.
+        // 字を入力するキーは、選択した範囲を置き換える。
+        // 先に選択範囲を消し、後の共通の処理が、消した後の行に字を入れるようにする。
         let types_over = matches!(
             key.code,
             KeyCode::Char(_) | KeyCode::Enter | KeyCode::Tab | KeyCode::Backspace | KeyCode::Delete
@@ -213,9 +162,7 @@ impl App {
 
         if types_over && matches!(self.popup, Popup::Viewer { visual: Some(_), .. }) {
             self.delete_viewer_selection();
-            // Backspace and Delete have now done their whole job: what they
-            // were asked to remove is gone. Letting them through as well would
-            // eat a second character, the one that moved under the caret.
+            // Backspace と Delete は、選択範囲を消した時点で終える。続けて共通の処理へ進むと、もう1字消える。
             if matches!(key.code, KeyCode::Backspace | KeyCode::Delete) {
                 return Ok(true);
             }
@@ -287,9 +234,7 @@ impl App {
         false
     }
 
-    /// Move the caret one word left or right, the way Ctrl+arrow does outside
-    /// vi: to the far side of the run of word characters next to the caret,
-    /// skipping the whitespace in between, stopping at the ends of the line.
+    /// カーソルを1単語分、左右へ動かす。間の記号と空白を飛ばし、隣の単語の端で止まる。
     pub(super) fn notepad_word_step(&mut self, forward: bool) {
         let body_h = (self.viewer_rect.height as usize).max(1).saturating_sub(1).max(1);
         if let Popup::Viewer { view, line, col, goal, scroll, .. } = &mut self.popup {
@@ -304,8 +249,7 @@ impl App {
                     i += 1;
                 }
                 if i == *col && *line + 1 < view.lines.len() {
-                    // Already at the end: over the line break, as Ctrl+Right
-                    // does rather than stopping dead.
+                    // 行の末尾にいる場合は、次の行の先頭へ進む。
                     *line += 1;
                     *col = 0;
                 } else {
@@ -331,19 +275,8 @@ impl App {
         }
     }
 
-    /// Bring an open panel into line with the current [`EditStyle`].
-    ///
-    /// Notepad has no mode to be out of: an editable file is always taking
-    /// text, which is the whole of what "not modal" means here. Vim starts
-    /// where vi starts — reading, waiting for `i`.
-    ///
-    /// Called when a file opens and when the switch is flipped, because
-    /// flipping it while a file is open is exactly when people reach for it:
-    /// the editor is not behaving the way their hands expect, and the fix has
-    /// to apply to the file in front of them rather than to the next one.
-    ///
-    /// The hex editor answers to neither grammar — it types hex digits into
-    /// fixed offsets — so it is left alone.
+    /// 開いているファイルを、今の [`EditStyle`] の操作に合わせる。ファイルを開いたときと、操作を切り替えたときに呼ぶ。
+    /// メモ帳は常に入力を受け、vim は読む状態から始まる。16進の編集画面はどちらの操作でもないため変えない。
     pub(crate) fn sync_edit_style(&mut self) {
         let notepad = self.edit_style == crate::EditStyle::Notepad;
         if let Popup::Viewer { editing, editable, replacing, view, .. } = &mut self.popup {
@@ -351,8 +284,7 @@ impl App {
                 return;
             }
             if notepad {
-                // A file that cannot be written stays being read: there is
-                // nothing to type into it whatever the grammar.
+                // 書き込めないファイルは、メモ帳の操作でも読むだけにする。
                 *editing = *editable;
             } else {
                 *editing = false;
@@ -361,11 +293,7 @@ impl App {
         }
     }
 
-    /// Whether the editor is answering to notepad keys right now.
-    ///
-    /// The panel has to be what is open for the question to mean anything —
-    /// the style is a property of the person, the behaviour is a property of
-    /// the person *and* a file being in front of them.
+    /// エディタがメモ帳の操作でキーを受けているかを返す。設定がメモ帳でも、ファイルを開いていなければ false である。
     pub(crate) fn notepad_keys(&self) -> bool {
         self.edit_style == crate::EditStyle::Notepad
             && matches!(
@@ -375,16 +303,8 @@ impl App {
             )
     }
 
-    /// Whether one of the panel's prompts is taking text: the `/` search, the
-    /// `:` command line, the text for a rectangular edit, the replace bar, or
-    /// the confirm-each-one walk.
-    ///
-    /// Deliberately *not* `editing`. The seven keys every editor shares — copy,
-    /// cut, paste, undo, redo, select-all, replace — are meant to reach the file
-    /// while it is being typed into; that is the point of the block that checks
-    /// this. Inside a prompt they are not: the text being typed there belongs to
-    /// the prompt, and a paste that lands in the file behind it is an edit
-    /// nobody asked for and a surprise to undo.
+    /// ビューアの入力欄（検索・`:`・矩形の編集・置換・1件ずつの確認）が、字を受けているかを返す。
+    /// 入力欄を開いている間は、貼り付けや取り消しのキーを後ろのファイルに渡さない。`editing` は判定に含めない。
     pub(crate) fn viewer_prompt_is_open(&self) -> bool {
         matches!(
             &self.popup,

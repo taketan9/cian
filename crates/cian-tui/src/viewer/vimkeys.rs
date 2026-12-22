@@ -3,35 +3,20 @@
 use super::*;
 
 impl App {
-    /// vi's operator grammar, ahead of every other key in the viewer.
-    ///
-    /// `{count}{d|c|y}{count}{motion}` and `{d|c|y}{i|a}{object}`, plus the
-    /// `f` family and the motions on their own. Returns true when the key was
-    /// part of a command and has been dealt with — everything else falls
-    /// through to the keys the viewer had before.
-    ///
-    /// It lives in front because the operators claim letters the viewer used
-    /// for its own features (`c`, `y`, `e`, `f`); those moved to the `:` line
-    /// and the menu, where a file manager's features belong and a text
-    /// editor's keys do not.
+    /// vi の演算子の書き方（`{回数}{d|c|y}{回数}{移動}`、`{d|c|y}{i|a}{対象}`、`f` の系統）を処理する。
+    /// `c`・`y`・`f` などを演算子と移動に使うため、ほかのキーより先に呼ぶ。処理した場合は true を返す。
     pub(crate) fn viewer_vim_key(&mut self, key: KeyEvent) -> bool {
         let m = key.modifiers;
         if m.contains(KeyModifiers::CONTROL) || m.contains(KeyModifiers::ALT) {
             return false;
         }
         let KeyCode::Char(c) = key.code else { return false };
-        // A `z` waiting for its second key owns it. Without this, `zt` never
-        // scrolled: `t` is the start of a find-till motion, this ran first,
-        // and the fold prefix below never saw it.
+        // `z` か `g` の次のキーを待つ間は処理しない。先に読むと、`zt` の `t` が文字を探す移動になる。
         if matches!(self.popup, Popup::Viewer { pending: Some('z' | 'g'), .. }) {
             return false;
         }
-        // Not while something is being typed into. A selection is different:
-        // `d`, `c` and `y` over one act on what is selected, which the viewer
-        // handles — but `viw` and `va"` are the selection being *made*, and
-        // this is the only place that knows what an object is. Without the
-        // exception, `v` `i` `w` was read as "select, enter insert, type a
-        // w", which put a `w` in the file.
+        // 文字の入力中は処理しない。選択中の `d`・`c`・`y` はビューアの別の処理が受け持つ。
+        // `viw` の `i` と `a` だけは、選択中でも処理する。処理しないと、入力の開始と読まれて `w` がファイルに入る。
         let ready = matches!(
             &self.popup,
             Popup::Viewer {
@@ -48,21 +33,18 @@ impl App {
             return false;
         }
 
-        // A `f`/`t` waiting for its character — as a motion on its own, or as
-        // the tail of `df,`.
+        // `f` / `t` の後の文字を受け取る。単独の移動と、`df,` のような演算子の後の移動がある。
         if let Some(fkey) = self.vim_wait.take() {
             self.vim_last_find = Some((fkey, c));
             return self.viewer_run_motion(fkey, Some(c));
         }
-        // `i` / `a` waiting for the object it belongs to.
+        // `i` / `a` の後の、対象を表す文字を受け取る。
         if let Some(around) = self.vim_obj.take() {
             return self.viewer_object_key(around, c, selecting);
         }
 
         let op = self.viewer_pending_op();
-        // The count between the operator and its motion — the `2` of `d2w`.
-        // `0` is a motion until a count has been started, and a digit after
-        // that — the one ambiguity vi's counts have.
+        // 演算子と移動の間の回数（`d2w` の `2`）を読む。`0` は、回数の1桁目では行頭への移動として扱う。
         if op.is_some() && c.is_ascii_digit() && (c != '0' || self.viewer_count_started()) {
             if let Popup::Viewer { count, .. } = &mut self.popup {
                 let d = c as usize - '0' as usize;
@@ -70,7 +52,7 @@ impl App {
             }
             return true;
         }
-        // Starting an operator. `dd`, `cc`, `yy` are the doubled forms.
+        // 演算子を始める。`dd`・`cc`・`yy` と重ねた場合は、行を対象にする。
         if matches!(c, 'd' | 'c' | 'y') {
             if op == Some(c) {
                 let n = self.viewer_take_count().max(1);
@@ -87,24 +69,21 @@ impl App {
                 return true;
             }
         }
-        // `i` / `a` begin a text object only while an operator waits; on their
-        // own they are insert and append.
+        // `i` / `a` は、演算子の後か選択中だけ対象の指定になる。ほかの場合は入力の開始である。
         if (op.is_some() || selecting) && matches!(c, 'i' | 'a') {
             self.vim_obj = Some(c);
             return true;
         }
-        // The `f` family always wants a character next.
+        // `f` の系統は、次に文字を1つ受け取る。
         if matches!(c, 'f' | 'F' | 't' | 'T') {
             self.vim_wait = Some(c);
             return true;
         }
-        // `;` and `,` repeat the last one, forwards and backwards.
+        // `;` と `,` は、直前の文字の検索を同じ向きと逆の向きに繰り返す。
         if matches!(c, ';' | ',') {
             return self.viewer_repeat_find(c);
         }
-        // With an operator waiting, this key has to be a motion or the command
-        // is abandoned — vi's rule, and it stops a stray key from deleting
-        // something.
+        // 演算子の後のキーが移動でない場合は、演算子を取り消す。押し間違いで文字が消えるのを防ぐためである。
         if op.is_some() {
             let handled = self.viewer_run_motion(c, None);
             if !handled {
@@ -167,12 +146,12 @@ impl App {
         self.viewer_run_motion(fkey, Some(arg))
     }
 
-    /// Is a count already being typed? `0` is a motion until then.
+    /// 回数の入力が始まっているかを返す。始まる前の `0` は行頭への移動である。
     pub(super) fn viewer_count_started(&self) -> bool {
         matches!(&self.popup, Popup::Viewer { count: Some(_), .. })
     }
 
-    /// The operator waiting for a motion, if any.
+    /// 移動を待っている演算子があれば返す。
     pub(super) fn viewer_pending_op(&self) -> Option<char> {
         match &self.popup {
             Popup::Viewer { pending: Some(p), .. } if matches!(p, 'd' | 'c' | 'y') => Some(*p),
@@ -199,7 +178,7 @@ impl App {
         }
     }
 
-    /// The cursor and the buffer, copied out so the borrow ends here.
+    /// カーソルの位置と全部の行をコピーして返す。借用を残さず、呼び出し元が続けて編集できるようにする。
     pub(super) fn viewer_where(&self) -> ((usize, usize), Vec<String>) {
         match &self.popup {
             Popup::Viewer { line, col, view, .. } => ((*line, *col), view.lines.clone()),
@@ -207,15 +186,13 @@ impl App {
         }
     }
 
-    /// Run `key` as a motion: move the cursor, or hand the span it covers to
-    /// the operator that is waiting. False when it is not a motion at all.
+    /// `key` を移動として実行する。演算子が待っていれば、移動した範囲を演算子に渡す。
+    /// 移動のキーでない場合は false を返す。
     pub(super) fn viewer_run_motion(&mut self, key: char, arg: Option<char>) -> bool {
         let op = self.viewer_pending_op();
         let n = self.viewer_take_count();
         let (at, lines) = self.viewer_where();
-        // vi's one special case: `cw` on a word changes the word, not the
-        // space after it — it behaves like `ce`. Everyone relies on it
-        // without knowing it is a special case.
+        // 単語の上の `cw` は `ce` と同じに扱う。vi と同じく、単語の後ろの空白を残すためである。
         let key = if op == Some('c')
             && key == 'w'
             && lines
@@ -248,8 +225,7 @@ impl App {
         true
     }
 
-    /// Delete, change or yank what `span` covers. `c` leaves the editor open
-    /// where the text was, which is the whole difference between it and `d`.
+    /// `span` の範囲を削除・変更・コピーする。`c` は削除した位置で入力を始める点だけが `d` と違う。
     pub(super) fn viewer_apply_op(&mut self, op: char, span: crate::vim::Span) {
         use crate::vim::Span;
         let text = self.viewer_span_text(span);
@@ -277,8 +253,7 @@ impl App {
             );
             return;
         }
-        // The clipboard too, so `p` finds what `dw` just took rather than
-        // whatever was copied before it.
+        // クリップボードにも入れる。入れないと、`p` が `dw` で消した文ではなく前のコピーを貼る。
         if let Some(cb) = self.clipboard.as_mut() {
             let _ = cb.set_text(text.clone());
         }
@@ -294,8 +269,7 @@ impl App {
                 Span::Lines { first, last } => {
                     let last = last.min(lines.len() - 1);
                     if change {
-                        // `cc` empties the lines rather than removing them:
-                        // the point is to type a replacement where they were.
+                        // `cc` は行を空にして残す。元の位置に、代わりの文を入力するためである。
                         lines.drain(first..=last);
                         lines.insert(first, String::new());
                         *line = first;
@@ -334,7 +308,7 @@ impl App {
         }
     }
 
-    /// The text `span` covers, for the yank register.
+    /// コピーとして記録するために、`span` の範囲の文字列を返す。
     pub(super) fn viewer_span_text(&self, span: crate::vim::Span) -> String {
         use crate::vim::Span;
         let Popup::Viewer { view, .. } = &self.popup else { return String::new() };
@@ -366,10 +340,8 @@ impl App {
         }
     }
 
-    /// `:g/re/d` — drop every line that matches (or, for `:v`, every line
-    /// that does not). One undo step, and it says how many went.
-    /// `:g <正規表現>` / `:v <正規表現>`：一致した行を消す／一致した行だけ
-    /// 残す。ウィンドウ版が名前で持っているもので、ビューアの中の `g/…/d` と同じ仕事である。
+    /// `:g <正規表現>` は一致した行を削除し、`:v <正規表現>` は一致した行だけを残す。
+    /// ビューアの `:g/…/d` と同じ処理を使い、1回の取り消しで元に戻せる。
     pub(crate) fn viewer_line_filter(&mut self, pattern: &str, keep: bool) {
         if pattern.trim().is_empty() {
             self.message = Some(
@@ -426,20 +398,14 @@ impl App {
         });
     }
 
-    /// `.` — do the last change again.
-    ///
-    /// The keys are replayed rather than the *effect* re-applied: vi's `.`
-    /// means "that command, here", and a command is what was typed — the
-    /// operator, its count, its motion, and for `c` everything typed into the
-    /// editor before Esc. Replaying the keys gets all of that for free and
-    /// cannot drift from what the keys actually do.
+    /// `.`：直前の変更を繰り返す。結果ではなくキーを記録して再生する。
+    /// 演算子・回数・移動と `c` で入力した文も含めて、キーを押した場合と同じ結果にするためである。
     pub(crate) fn viewer_repeat_change(&mut self) {
         let Some(keys) = self.vim_last_change.clone() else {
             self.message = Some(tr(self.lang, "nothing to repeat yet", "繰り返す変更がありません").into());
             return;
         };
-        // Not recorded again while it runs, or `.` would rewrite itself with
-        // its own replay.
+        // 再生中のキーは記録しない。記録すると、`.` の内容が再生したキーで書き換わる。
         self.vim_replaying = true;
         for k in keys {
             let _ = self.handle_viewer_key_inner(k);
@@ -447,7 +413,7 @@ impl App {
         self.vim_replaying = false;
     }
 
-    /// Start (or continue) recording the keys of a change.
+    /// 変更のキーの記録を始めるか、続ける。
     pub(super) fn viewer_record(&mut self, key: KeyEvent, start: bool) {
         if start && self.vim_recording.is_none() {
             self.vim_recording = Some(Vec::new());
@@ -457,7 +423,7 @@ impl App {
         }
     }
 
-    /// The change is over: keep its keys for `.`.
+    /// 変更が終わったら、記録したキーを `.` のために残す。
     pub(super) fn viewer_end_record(&mut self) {
         if let Some(rec) = self.vim_recording.take() {
             if !rec.is_empty() {
@@ -466,11 +432,8 @@ impl App {
         }
     }
 
-    /// `m{a-z}` sets a mark, `'{a-z}` and `` `{a-z} `` jump to it.
-    ///
-    /// Per file: a mark set in one file is not somewhere to land in another,
-    /// and silently jumping to line 200 of a different document is worse than
-    /// saying there is no such mark here.
+    /// `m{a-z}` で位置に印を付け、`'{a-z}` と `` `{a-z} `` で印へ移る。
+    /// 印はファイルごとに持ち、別のファイルの行番号へ移動するのを防ぐ。
     pub(super) fn viewer_mark_key(&mut self, key: KeyEvent) -> bool {
         let KeyCode::Char(c) = key.code else { return false };
         if key.modifiers.contains(KeyModifiers::CONTROL)
@@ -485,17 +448,14 @@ impl App {
         if !ready {
             return false;
         }
-        // …and not when the quote is a text object rather than a mark: `ci'`
-        // ends in the same character `'a` begins with, and the operator
-        // waiting for an object is what tells the two apart. This ran first,
-        // so every `ca'` and `di\`` was read as a half-typed mark jump.
+        // 対象か検索の文字を待つ間の引用符は、印のキーとして扱わない。扱うと、`ci'` の `'` が印への移動になる。
         if self.vim_obj.is_some() || self.vim_wait.is_some() {
             return false;
         }
-        // Waiting for the letter after `m`, `'` or a backtick.
+        // `m`・`'`・`` ` `` の後の、印の名前を受け取る。
         if let Some(what) = self.vim_mark_wait.take() {
             if !c.is_ascii_alphabetic() {
-                return true; // an abandoned mark command, not a stray edit
+                return true; // 名前が英字でない場合は、印の操作を取り消す
             }
             let path = match &self.popup {
                 Popup::Viewer { path, .. } => path.clone(),
@@ -518,7 +478,7 @@ impl App {
                                 *line = l.min(view.lines.len().saturating_sub(1));
                                 let len =
                                     view.lines.get(*line).map(|s| s.chars().count()).unwrap_or(0);
-                                // `'a` is the line, backtick-a the exact spot.
+                                // `'a` は行の先頭へ、`` `a `` は印を付けた桁へ移る。
                                 *cc = if exact { col.min(len) } else { 0 };
                                 *goal = *cc;
                             }
@@ -542,12 +502,11 @@ impl App {
         false
     }
 
-    /// Remember where the cursor is, before a jump that could be hard to find
-    /// the way back from. `Ctrl+O` walks back through these, `Ctrl+I` forward.
+    /// 離れた位置へ移る前に、今の位置を記録する。`Ctrl+O` で前へ、`Ctrl+I` で後へたどれる。
     pub(crate) fn viewer_note_jump(&mut self) {
         let Popup::Viewer { path, line, col, .. } = &self.popup else { return };
         let here = (path.clone(), *line, *col);
-        // A new jump discards anything Ctrl+O had walked back past, as vi does.
+        // 新しく移動した場合は、vi と同じく、`Ctrl+O` で戻った位置より後の記録を消す。
         self.vim_jumps.truncate(self.vim_jump_at);
         if self.vim_jumps.last() == Some(&here) {
             return;
@@ -560,7 +519,7 @@ impl App {
         self.vim_jump_at = self.vim_jumps.len();
     }
 
-    /// `Ctrl+O` / `Ctrl+I` — back and forward through those places.
+    /// `Ctrl+O` / `Ctrl+I`：記録した位置を前後にたどる。
     pub(crate) fn viewer_jump_list(&mut self, back: bool) {
         let Popup::Viewer { path, line, col, .. } = &self.popup else { return };
         let (path, here) = (path.clone(), (*line, *col));
@@ -569,8 +528,7 @@ impl App {
                 self.message = Some(tr(self.lang, "no older place", "これ以上戻れません").into());
                 return;
             }
-            // Stepping back for the first time keeps where we are, so Ctrl+I
-            // has somewhere to return to.
+            // 最初に戻るときに今の位置を記録し、`Ctrl+I` で帰れるようにする。
             if self.vim_jump_at == self.vim_jumps.len() {
                 self.vim_jumps.push((path.clone(), here.0, here.1));
             }
@@ -595,17 +553,15 @@ impl App {
         }
     }
 
-    /// `J` and `gJ` — the next line pulled up onto this one, with a single
-    /// space between them or with nothing at all. A count joins that many
-    /// lines, and a `V` selection joins all of them, as vi does.
+    /// `J` と `gJ`：次の行を今の行につなぐ。`J` は間に空白を1つ入れ、`gJ` は入れない。
+    /// vi と同じく、回数を付けた場合は回数分の行、選択中は選択した全部の行をつなぐ。
     pub(crate) fn viewer_join(&mut self, space: bool) {
         let n = self.viewer_take_count().max(2);
         if let Popup::Viewer { view, undo, redo, line, col, goal, dirty, hl, visual, anchor, .. } =
             &mut self.popup
         {
             let lines = &mut view.lines;
-            // Over a selection it is every line of it; otherwise this line
-            // and the next (or the next `n`).
+            // 選択中は選択した全部の行、ほかの場合は今の行から回数分の行を対象にする。
             let (first, last) = match visual {
                 Some(_) => (anchor.0.min(*line), anchor.0.max(*line)),
                 None => (*line, (*line + n - 1).min(lines.len().saturating_sub(1))),
@@ -623,7 +579,7 @@ impl App {
                 if out.is_empty() {
                     out = tail.to_string();
                 } else if tail.is_empty() {
-                    // Nothing to add, and nothing to separate it from.
+                    // つなぐ文字が無いため、空白も入れない。
                 } else if space {
                     out.push(' ');
                     out.push_str(tail);

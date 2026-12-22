@@ -1,6 +1,5 @@
-//! The rendering layer: every `draw_*` function plus the colour/geometry
-//! helpers they use. Split out of lib.rs. These take `&App` / `&mut App` and
-//! never mutate domain state beyond stashing layout rects for the mouse code.
+//! 画面を描く `draw_*` の関数と、色や位置を計算する補助の関数を置く。
+//! アプリの状態は変えない。例外はマウスの処理が使う位置の記録などで、描いた範囲を `App` に残す。
 
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -40,35 +39,20 @@ use compare::*;
 use pickers::*;
 use crate::ai::StoredChatExt;
 
-/// The local model's colour. Every "AI - simple" window — the chat, the prompts
-/// it asks first, and the review lists its answers become — wears this cyan, so
-/// a glance says the answer came from the model configured in `cian.ai`.
+/// 簡易の AI の画面（会話・入力欄・結果の一覧）に使う水色である。`cian.ai` に設定した AI の答えだと見分けるためである。
 const AI_SIMPLE: Color = Color::Rgb(0, 190, 205);
-/// The carmine a remote pane wears, so a listing on a server never looks like
-/// a listing on this disk.
+/// リモートのペインに使う赤である。サーバーの一覧を、手元のディスクの一覧と見間違えないためである。
 const CRMAINE: Color = Color::Rgb(214, 45, 70);
-/// cian's own cyan, and it never moves.
-///
-/// The bright stop of the icon's gradient (`packaging/icon.py` G1) — the two
-/// colours he said he liked the look of. The frame round the pane holding the
-/// keys wears this in the ordinary mode, in every one of the eighteen
-/// palettes.
-///
-/// 枠の色は、どのテーマでも同じにする。要求は「シアンっぽい色に
-/// なっていたはずだ」。It was `theme().accent`, so the frame was a different
-/// colour in each palette — and the one thing the frame says (**this side has
-/// the keys**) is the same sentence in all of them. The four mode colours
-/// beside it in `focus_badge_color` were already fixed for that exact reason;
-/// this was the odd one out.
+/// cian のシアンで、通常のモードでキーを受けているペインの枠に使う。アイコンのグラデーションの明るい側の色である。
+/// 配色から取らずに固定する。枠の色が配色ごとに変わると、どちらのペインがキーを受けているかを色で見分けられない。
 const CIAN: Color = Color::Rgb(22, 203, 225);
 
-/// True when this popup belongs to the AI - simple family, and so wears
-/// [`AI_SIMPLE`] rather than the theme accent.
+/// 簡易の AI の画面かを返す。true の場合は、配色の強調色ではなく [`AI_SIMPLE`] を使う。
 fn is_ai_simple(popup: &Popup) -> bool {
     match popup {
         Popup::AiChat { skin, .. } => skin.simple,
         Popup::AiShellConfirm { .. } | Popup::CommitMessage { .. } => true,
-        // The AI prompts; every other text input is a plain file operation.
+        // AI への入力欄だけを数える。ほかの入力欄はファイルの操作である。
         Popup::TextInput { kind, .. } => matches!(
             kind,
             InputKind::AiShellCmd | InputKind::AiShellRefine { .. }
@@ -77,26 +61,15 @@ fn is_ai_simple(popup: &Popup) -> bool {
     }
 }
 
-/// The frame colour for a popup: cyan for the AI - simple family, the theme's
-/// own accent for everything else.
+/// ダイアログの枠の色を返す。簡易の AI は水色、ほかは配色の強調色にする。
 fn popup_accent(popup: &Popup) -> Color {
-    // Fitted to the dialog it frames: the accent is chosen to *be* an accent
-    // on the theme's page, and a dialog is a different surface — one that is
-    // light on a light theme, since dialogs follow the theme now.
+    // ダイアログの背景は画面の背景と色が違うため、ダイアログの背景の上で読める明るさに直す。
     let c = if is_ai_simple(popup) { AI_SIMPLE } else { theme().accent };
     text_tone(c, theme().popup_bg)
 }
 
-/// Normal three-surface layout: left/right file panes on top, shell below.
-/// Apply a file pane's theme override (if any) to the active-theme global
-/// before it draws, returning the palette to restore once it has. Per-pane
-/// themes (#8) let the two columns wear different palettes; the swap is scoped
-/// to that single `draw_file_pane` call so the shell and bars keep the app
-/// theme. `side` is 0 = left, 1 = right.
-/// Returns `Some(previous theme)` only when this pane actually has an override
-/// and the global was swapped — the caller restores it afterward. `None` means
-/// the pane follows the app theme and the global was left untouched (so a frame
-/// with no per-pane themes does no theme writes at all).
+/// ペインだけの配色があれば切り替え、描いた後に戻すための元の配色を返す。`side` は 0 が左、1 が右である。
+/// `None` はペインだけの配色が無い場合で、配色を変えていないため、呼び出し側は戻さない。
 fn push_pane_theme(app: &App, side: usize) -> Option<ResolvedTheme> {
     let t = app.pane_theme[side].as_deref().and_then(theme_preset)?;
     let prev = theme();
@@ -151,15 +124,10 @@ fn draw_split(f: &mut Frame, main_area: Rect, app: &mut App, ov: AnimOverride) {
 
     let (bg_l, bg_r) = (app.pane_bg[0], app.pane_bg[1]);
     let mut tracks: Vec<crate::ScrollTrack> = Vec::new();
-    // The listings' scroll, settled once a frame from the geometry the last
-    // one measured — the same arrangement the editor panel uses. Doing it
-    // inside the pane renderer would mean borrowing the pane mutably while
-    // its own title is still borrowed from it.
+    // 左右のペインの点滅の強さを、`app.left` と `app.right` を借りて描く前に求める。
     let (fl_l, fl_r) = (app.flash_level(FocusedPane::Left), app.flash_level(FocusedPane::Right));
     let restore = push_pane_theme(app, 0);
-    // Taken rather than borrowed: the panes are drawn with `&mut`, and a borrow
-    // of `app.git` would keep the whole `app` borrowed alongside it. Put back a
-    // few lines down — see [`App::take_git`].
+    // git の情報は [`App::take_git`] で取り出し、描いた後に戻す。借りたままでは、ペインを `&mut` で渡せないためである。
     let (git_l, git_r) = (
         app.take_git(FocusedPane::Left),
         app.take_git(FocusedPane::Right),
@@ -171,19 +139,14 @@ fn draw_split(f: &mut Frame, main_area: Rect, app: &mut App, ov: AnimOverride) {
     if let Some(prev) = restore { set_theme(prev); }
     app.put_git(FocusedPane::Left, git_l);
     app.put_git(FocusedPane::Right, git_r);
-    // With preview on and a file pane focused, the shell panel's area shows
-    // the file under the cursor instead; the PTY runs on underneath, and
-    // focusing the shell (Shift+J / click) gets its pixels back.
+    // スクロールバーの位置を、マウスの処理のために記録する。
     app.scroll_tracks = std::mem::take(&mut tracks);
-    // 表示切替がこの上端の枠に乗っていた。**押しても何も起きない
-    // ボタンだった**。`view_request` を立てるだけで、それを読むのは winit 版
-    // だけだったので、あのポップアップが出た時点で見えるだけの飾りになっていた
- // （撤去）。押せないものを画面に出さない。
+    // プレビューが ON でファイルのペインを操作中なら、シェルパネルの場所にカーソルのファイルを表示する。
     let log_border = recording_pulse(app.started.elapsed());
     if app.preview_on && app.focused != FocusedPane::Shell {
         draw_preview_panel(f, shell_area, app);
     } else {
-        // draw_shell sizes each pane's PTY to its computed sub-rect.
+        // `draw_shell` が、分割したシェルごとに PTY の大きさを合わせる。
         draw_shell(f, shell_area, &mut app.shell, app.lang, app.focused == FocusedPane::Shell, &mut dividers, &mut leaves, ov, &mut tab_rects, log_border);
     }
     app.dividers = dividers;
@@ -194,14 +157,11 @@ fn draw_split(f: &mut Frame, main_area: Rect, app: &mut App, ov: AnimOverride) {
     app.nav_rects = nav_rects;
 }
 
-/// The focused surface drawn at an arbitrary rect, used as the floating layer
-/// of a zoom transition. Deliberately does not touch `app.layout_rects`: the
-/// backdrop already set those, and hit-testing should follow the resting
-/// layout rather than a rect that is still moving.
+/// 拡大の動きの途中で、操作中のペインかシェルを `rect` に重ねて描く。
+/// `app.layout_rects` は変えない。クリックの判定は、動いている枠ではなく、動き終わった配置で行うためである。
 fn draw_zoom_overlay(f: &mut Frame, rect: Rect, app: &mut App, ov: AnimOverride) {
     let mut sink = Vec::new();
-    // A zoomed pane draws over the resting layout; its bar is the one the
-    // mouse should find, so these replace what the backdrop recorded.
+    // 重ねて描いたペインのスクロールバーで、背景の画面が記録した位置を置き換える。
     let mut tracks: Vec<crate::ScrollTrack> = Vec::new();
     match app.focused {
         FocusedPane::Left => {
@@ -229,9 +189,7 @@ fn draw_zoom_overlay(f: &mut Frame, rect: Rect, app: &mut App, ov: AnimOverride)
     }
 }
 
-/// Float the active shell pane's terminal at `rect`, for the pane-zoom
-/// transition. Just the one pane's screen, bordered, so it reads as that pane
-/// growing rather than the whole panel.
+/// 操作中のシェルの画面だけを、枠を付けて `rect` に描く。拡大の動きで、1つのシェルが広がるように見せるためである。
 fn draw_pane_zoom_overlay(f: &mut Frame, rect: Rect, app: &mut App) {
     if rect.width < 2 || rect.height < 2 {
         return;
@@ -264,11 +222,10 @@ fn draw_pane_zoom_overlay(f: &mut Frame, rect: Rect, app: &mut App) {
     }
 }
 
-/// Zoomed layout: only the focused surface, filling the available area.
+/// 拡大表示を描く。操作中のペインかシェルだけを、画面全体に出す。
 fn draw_zoomed(f: &mut Frame, area: Rect, app: &mut App, ov: AnimOverride) {
     let mut rects = LayoutRects::default();
-    // Only the shell's internal splits are draggable while zoomed; the
-    // main/panes borders are not on screen.
+    // 拡大中にドラッグで動かせる境界は、シェルの中の分割だけである。ほかの境界は画面に出ていない。
     let mut dividers = Vec::new();
     let mut leaves = Vec::new();
     let mut tab_rects = Vec::new();
@@ -314,37 +271,11 @@ fn draw_zoomed(f: &mut Frame, area: Rect, app: &mut App, ov: AnimOverride) {
     app.nav_rects = nav_rects;
 }
 
-/// 一枚の画面。描いたあと、**前の画面で全角だった桁を失った行**を送り直させる。
-///
-/// **観測**（本物の pty）: `?` でマニュアルを開いて Esc で閉じると、
-/// その文字が一覧の上に残った。j も k も **F5 も**動かせず、そのセルに何か
-/// 書かれるまで居座る。翌日、151 個のコマンドを一つずつ叩いたら、同じものが
-/// **ポップアップ以外でも**出た。`:shell` でシェル枠へ移ると、後ろにあった
-/// 日本語のファイル名の片割れが 27 個残る。状態行も、文言が短くなった回に
-/// 末尾の2桁が残る。
-///
-/// 見つけ方は**セルの対**を数えること（`tui-drive.py` の⑥）。全角は
-/// 「1つ目に字、2つ目に空」で持たれるので、崩れは「相方が潰れた」か
-/// 「片割れが残った」の二通りしかない。字はぜんぶ読めるので、目でも
-/// `cargo test` でも通る。**桁のある場所でしか出ない。**
-///
-/// **なぜ差分が送らないのか。** ratatui は前の画面と比べて、変わったセルだけを
-/// 送る。全角の2桁目は `Cell::EMPTY`（記号は `" "`）で持たれていて、次の画面の
-/// そこも空白なら**等しい**ので送られない。ところが端末のほうには、前の
-/// 全角の右半分がまだ描かれている。だから「変わっていないから送らない」が、
-/// そのまま「消えない」になる。
-///
-/// 直し方は、**前の画面で全角だった桁を覚えておく**こと。そこが今回は全角で
-/// ないなら、**その行を丸ごと** `AlwaysUpdate`（変わっていなくても送れ）に
-/// する。覚えるのは桁ごとの真偽値ひとつで、120×36 なら 4320 個になる。毎フレーム
-/// 画面ぜんぶを送り直す手もあるが、**cian はサーバ越しに使う**ので、送る量は
-/// 要るところにだけ払う（`j` を1回押して塗り直すのは2行）。
+/// 画面を1回描き、全角の字が消えた行を端末へ送り直す。
+/// ratatui は変わったセルだけを送るため、全角の2桁目が前後とも空白だと送られず、字の右半分が端末に残る。
 pub(crate) fn draw(f: &mut Frame, app: &mut App) {
     draw_frame(f, app);
-    // ポップアップが開いた・閉じた・形が変わったフレームは**画面ぜんぶ**を
-    // 送り直す。パネルの下は丸ごと入れ替わるので、桁ごとに繕うより確実で、
-    // 繕いが「まだ端末に残っている全角」の右半分だけ空白にする形も
-    // 起きない（そうすると、マニュアルの「キー一覧」が半分だけ残った）。
+    // ポップアップの開閉や大きさの変化があった回は、下の画面が全部入れ替わるため、全部のセルを送り直す。
     mend_wide_leftovers(f, app.full_repaint);
 }
 
@@ -354,9 +285,7 @@ thread_local! {
         const { std::cell::RefCell::new((0, Vec::new())) };
 }
 
-/// 前の画面で全角だった桁を失った**行**を、送り直させる。`whole` のときは
-/// 画面ぜんぶ。ポップアップの開け閉めはパネルの下が丸ごと入れ替わるので、
-/// 行ごとに繕うより確実。
+/// 前の画面で全角だった桁に全角が無くなった行を送り直す。`whole` が true なら画面全体を送り直す。
 fn mend_wide_leftovers(f: &mut Frame, whole: bool) {
     let buf = f.buffer_mut();
     let (area, w) = (buf.area, buf.area.width);
@@ -379,23 +308,8 @@ fn mend_wide_leftovers(f: &mut Frame, whole: bool) {
                 }
             }
         } else if *last_w == w && was.len() == now.len() {
-            // 幅が変わった直後は、覚えている桁の意味が違う（上の条件）。
-            // その回は繕わず、次のフレームから。
-            //
-            // **消えた全角のある行は、行ごと送り直す。**
-            //
-            // 「消えた全角の右隣だけ」を送り直させると、崩れは
-            // 1 件に減ったが、**別の崩れを1つ作った。** 印を付けたセルは
-            // `diff_option` ごと次のフレームの「前の画面」になるので、次に
-            // そこが全角の2桁目になると、中身が等しくないと見なされ
-            // **空白が右半分に書かれた**（`Backspace` で親へ上がると
-            // 「長い名前のファイル」の字が割れた）。
-            //
-            // 行ごとなら、その順番が存在しない。ratatui は左から送り、全角は
-            // 1つ送ったら2桁目を飛ばすので、片割れに空白が乗ることが無い。
-            // **値段は行1本ぶん。** `j` を1回押して塗り直すのは2行で、
-            // 細い回線の向こうでも払える。画面ぜんぶを毎回送る案は、
-            // **cian をサーバ相手に使う**以上とれない。
+            // 消えた全角のある行を、行ごと送り直す。画面の幅が変わった回は、前の桁の記録と位置が合わないため送り直さない。
+            // 右隣の1桁だけを送り直すと、次の画面で全角の2桁目に空白が書かれ、字が割れる。
             for y in 0..area.height {
                 let row = (y as usize) * (w as usize);
                 let lost = (0..area.width as usize).any(|x| was[row + x] && !now[row + x]);
@@ -749,71 +663,49 @@ fn draw_split_viewer(f: &mut Frame, app: &mut App, viewer_area: Rect, names: &[S
 }
 
 thread_local! {
-    /// Where the popup on screen is, as of the last frame — the union of every
-    /// rectangle a popup wiped before drawing itself.
-    ///
-    /// The mouse needs to know where "outside the popup" is, and no one owns
-    /// that answer: two dozen popups each work out their own frame, and most of
-    /// them are handed a `&mut Popup` rather than the whole of cian, so there is
-    /// nowhere to put it on the way past. What they do all have in common is
-    /// this: a popup begins by clearing the cells it is about to cover. So the
-    /// clearing is what records it.
-    ///
-    /// Read by the mouse, which runs on the thread that draws — the loop is one
-    /// thread in both front ends — between one frame and the next.
+    /// 表示中のポップアップが覆う範囲である。マウスの処理が、ポップアップの外のクリックを見分けるために読む。
+    /// ポップアップは描く前に下のセルを消すため、消した範囲を合わせて記録する。
     static POPUP_INK: std::cell::Cell<Option<Rect>> = const { std::cell::Cell::new(None) };
 
-    /// Whether the editor is answering to notepad keys, for the frame being
-    /// drawn.
-    ///
-    /// Mirrored here rather than threaded down. The viewer is drawn four calls
-    /// deep and not one of the layers in between owns an `App`, so carrying a
-    /// bool through would mean widening four signatures to tell one badge what
-    /// word to use. The theme and the popup's ink already reach the renderer
-    /// this way, on the same thread and with the same lifetime — one frame.
+    /// 描いている画面で、エディタがメモ帳の操作かを表す。
+    /// ビューアを描く関数は `App` を受け取らないため、引数で渡さずに共有する。
     static NOTEPAD_KEYS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The editor grammar in force for the frame being drawn. See [`NOTEPAD_KEYS`].
+/// 描いている画面で、エディタがメモ帳の操作かを返す。値は [`NOTEPAD_KEYS`] にある。
 fn notepad_keys() -> bool {
     NOTEPAD_KEYS.with(|c| c.get())
 }
 
-/// Wipe the cells a popup is about to draw over, and remember them as its own.
+/// ポップアップが描く範囲のセルを消し、ポップアップの範囲として記録する。
 fn clear_popup(f: &mut Frame, rect: Rect) {
     f.render_widget(Clear, rect);
     POPUP_INK.with(|c| {
         c.set(Some(match c.get() {
-            // A popup drawn in two pieces — a frame and a box inside it — is
-            // one popup, and both pieces are inside it.
+            // 枠と中の欄を分けて描くポップアップは、両方を合わせて1つの範囲とする。
             Some(had) => had.union(rect),
             None => rect,
         }))
     });
 }
 
-/// The rectangle the popup on screen covers, if one is showing.
+/// 表示中のポップアップが覆う範囲を返す。ポップアップが無ければ `None` である。
 pub(crate) fn popup_ink() -> Option<Rect> {
     POPUP_INK.with(|c| c.get())
 }
 
-/// The popups that take the whole frame and end it. Returns whether one drew.
-///
-/// Each of these needs the application, not just its popup — they record where
-/// they put things so a click can be turned back into a line, a row, a tile.
-/// That is why they are not in [`draw_popup`] with the rest.
+/// 画面全体を使うポップアップを描き、描いたかを返す。
+/// クリックした位置から行や項目を求めるために、描いた位置を `App` に記録する。そのため [`draw_popup`] とは分けている。
 fn draws_its_own_frame(f: &mut Frame, area: Rect, app: &mut App) -> bool {
     match app.popup {
         Popup::AiChat { .. } => draw_ai_chat(f, area, app),
         Popup::AiHistory { .. } => draw_ai_history(f, area, app),
         Popup::Toggles { .. } => draw_toggles(f, area, app),
         Popup::OpQueue { .. } => draw_op_queue(f, area, app),
-        // The image preview decodes to fit its box and caches by size.
+        // 画像は枠の大きさに合わせて復号し、大きさごとにキャッシュする。
         Popup::ImageView { .. } => draw_image(f, area, app),
         _ => {
-            // The F3 image popup closed: drop its protocol state, and — for a
-            // protocol whose pictures outlive the cells under them — wipe the
-            // terminal once so it does not linger over what is now underneath.
+            // 画像の表示を閉じたら、表示用の状態を破棄する。セルを書き換えても画像が残る端末では、画面を1度消す。
             if app.img_proto.take().is_some() && app.needs_clear_after_image() {
                 app.full_clear = true;
             }
@@ -828,12 +720,8 @@ fn draws_its_own_frame(f: &mut Frame, area: Rect, app: &mut App) -> bool {
     true
 }
 
-/// How far the popup on top is scrolled, for the ones that scroll.
-///
-/// Part of the fingerprint that decides whether the surface needs wiping — a
-/// manual scrolled by a line is as much of a change as a manual that just
-/// opened, and leaves the same leftovers if the renderer is left to work it
-/// out from the cells alone.
+/// 手前のポップアップのスクロール位置を返す。スクロールしないものは 0 である。
+/// 画面全体を送り直すかの判定に使う。スクロールでも、開閉と同じく前の画面の字が残るためである。
 fn popup_scroll(popup: &Popup) -> usize {
     match popup {
         Popup::Manual { scroll, .. }
@@ -852,21 +740,8 @@ fn popup_scroll(popup: &Popup) -> usize {
     }
 }
 
-/// Where a spinner is in its turn, `elapsed_ms` into it.
-///
-/// Braille — ⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏ — is what everything spins with, and it is the one
-/// thing this cannot use. The window draws with exactly one font and no
-/// fallback (deliberately: it ships one face, `gui/vendor/fonts/cian.ttf`),
-/// and not one of the Japanese Nerd Fonts it looks for has the braille block
-/// in it — HackGen Console NF, checked: 28,584 characters, U+2800 not among
-/// them. Ten frames that are all the same missing glyph is a spinner that does
-/// not spin, which is exactly how it was reported. The quarter-filled circles
-/// are in every font on this machine — HackGen Console NF and Hack Nerd Font,
-/// both weights of each — at the same advance as `m`, so they sit in one cell
-/// and read as one thing turning.
-///
-/// Four frames rather than ten, at 120ms each: half a second to the turn, which
-/// is a spinner rather than a flicker.
+/// 経過時間から、待ち時間の印の字を返す。120ミリ秒ごとに次の字へ進む。
+/// 点字の印は日本語の Nerd Font に字が無く、回って見えないため、4分の1ずつ塗った丸を使う。
 pub(crate) fn spinner_frame(elapsed_ms: u128) -> &'static str {
     const SPIN: [&str; 4] = ["◐", "◓", "◑", "◒"];
     SPIN[((elapsed_ms / 120) % SPIN.len() as u128) as usize]
@@ -905,18 +780,13 @@ fn draw_startup_splash(f: &mut Frame, area: Rect, elapsed_ms: u128) {
     f.render_widget(Paragraph::new(lines).alignment(Alignment::Center), inner);
 }
 
-/// The viewer's text body rect, mirroring its renderer's geometry so a mouse
-/// click maps to the right line.
-/// The viewer's frame within `area` — the bordered box, whose top row carries
-/// the title and the tab arrows.
+/// ビューアの枠の範囲を返す。枠の上端の行に、題名とタブの矢印を出す。
 pub(crate) fn viewer_frame_rect(area: Rect) -> Rect {
     centered_rect(area.width.saturating_sub(4), area.height.saturating_sub(2), area)
 }
 
-/// The frame, given whether the viewer is docked in a pane. A floating
-/// viewer stands off the edges of the window; a docked one *is* the pane, so
-/// it takes the rectangle exactly rather than drawing a second frame inside
-/// the pane's own.
+/// ビューアの枠の範囲を返す。ペインの中に開いた場合は、ペインの範囲をそのまま使う。
+/// ペインの枠の内側に、もう1つ枠を描かないためである。
 pub(crate) fn viewer_frame_rect_docked(area: Rect, docked: bool) -> Rect {
     if docked {
         area
@@ -936,34 +806,21 @@ fn viewer_body_rect_docked(area: Rect, outline_w: u16, ruler_rows: u16, docked: 
     Rect::new(inner.x + outline_w, inner.y + ruler_rows, inner.width - outline_w, body_h)
 }
 
-/// How wide the outline column is, or 0 when it is not showing.
-///
-/// Shared by the renderer and the mouse handler: a click has to land on the
-/// entry that was drawn there, and two copies of this arithmetic would drift.
+/// アウトラインの列の幅を返す。表示しない場合は 0 である。
+/// 描く処理とマウスの処理で同じ値を使う。計算を分けると、クリックした項目と選ばれる項目がずれる。
 pub(crate) fn outline_width(inner_w: u16, show: bool, items: usize) -> u16 {
-    // 90 rather than 60 since a file can be docked in a pane: half a window
-    // is wide enough to *fit* the column and not wide enough to afford it —
-    // it was taking a third of the text away. `:outline` still asks for it,
-    // and the full-window viewer is past the bar in any ordinary terminal.
+    // 内側の幅が90桁未満なら出さない。ペインの中で開いたときに、本文の幅が3分の1減るためである。
     if show && items > 0 && inner_w >= 90 { 28u16.min(inner_w / 3) } else { 0 }
 }
 
-/// The source line a viewer line stands for.
-///
-/// In source mode they are the same number. In the Markdown preview they are
-/// not, and everything that reads the *file* (the outline) has to be told
-/// which of the two it is holding before it compares it with anything that
-/// reads the *screen* (the cursor).
+/// 表示の行が、ファイルの何行目かを返す。ソースの表示では同じ番号である。
+/// Markdown のプレビューでは番号が違うため、アウトラインの行と比べる前に直す。
 pub(crate) fn src_line(md_map: &[usize], line: usize) -> usize {
     md_map.get(line).copied().unwrap_or(line)
 }
 
-/// The viewer line showing source line `src` — the trip back.
-///
-/// A rendered block often opens with a blank line for spacing, and that blank
-/// belongs to the same source line as the heading under it. Landing on the
-/// blank is landing one line short of what was asked for, so the first line
-/// with something on it wins.
+/// ファイルの `src` 行目を表示している行を返す。
+/// Markdown の見出しの前には間隔のための空行が入るため、同じ行から作られた中で、字のある最初の行を返す。
 pub(crate) fn disp_line(md_map: &[usize], lines: &[String], src: usize) -> usize {
     if md_map.is_empty() {
         return src;
@@ -979,8 +836,7 @@ pub(crate) fn disp_line(md_map: &[usize], lines: &[String], src: usize) -> usize
     i
 }
 
-/// The first outline entry drawn, given where the cursor is and how many rows
-/// there is room for.
+/// アウトラインで最初に表示する項目を返す。カーソルの位置の項目が、`h` 行の中に入るようにする。
 pub(crate) fn outline_top(items: &[cian_core::outline::Item], line: usize, h: usize) -> usize {
     match items.iter().rposition(|i| i.line <= line) {
         Some(i) if h > 0 && i >= h => i + 1 - h,
@@ -988,16 +844,8 @@ pub(crate) fn outline_top(items: &[cian_core::outline::Item], line: usize, h: us
     }
 }
 
-/// The rect the context menu occupies, from its anchor and item count. Shared
-/// by the renderer and the mouse handler so a click lands where the row is
-/// drawn.
-/// What to call a sort key on screen.
-///
-/// One place, because there were three and only one of them was translated:
-/// the column heading said 日時, the picker said `date`, and the message after
-/// sorting said `sorted by date (ascending)` in a Japanese window. The
-/// [`cian_core::SortKey::label`] behind those last two is the wire name — it
-/// goes over the pipe to the windowed build — and a wire name is not a label.
+/// 並べ替えの項目の、画面に出す名前を返す。
+/// [`cian_core::SortKey::label`] はウィンドウ版との通信に使う英語の名前のため、画面には出さない。
 pub(crate) fn sort_label(key: cian_core::SortKey, lang: Lang) -> &'static str {
     use cian_core::SortKey;
     match key {
@@ -1008,10 +856,8 @@ pub(crate) fn sort_label(key: cian_core::SortKey, lang: Lang) -> &'static str {
     }
 }
 
-/// Split a menu label into (name, hint), where the hint is a trailing
-/// `(…)`-style key/command annotation preceded by two spaces (e.g.
-/// `"Rename by pattern…  (:renamepattern)"` → name and hint). No hint
-/// yields an empty second element.
+/// メニューの項目を、名前と説明に分ける。説明は、2つの空白の後に続く末尾の `(…)` である。
+/// 説明が無い場合は、2つ目に空の文字列を返す。
 pub(crate) fn menu_label_parts(label: &str) -> (&str, &str) {
     if label.ends_with(')') {
         if let Some(pos) = label.rfind("  (") {
@@ -1021,8 +867,7 @@ pub(crate) fn menu_label_parts(label: &str) -> (&str, &str) {
     (label, "")
 }
 
-/// The widest name and widest hint across a menu's items — so names left-align
-/// and hints right-align in a common column.
+/// メニューの名前と説明の、それぞれ最も広い幅を返す。名前を左、説明を右にそろえるためである。
 fn menu_dims(items: &[MenuItem], lang: Lang) -> (usize, usize) {
     let mut name_w = 0;
     let mut hint_w = 0;
@@ -1034,20 +879,12 @@ fn menu_dims(items: &[MenuItem], lang: Lang) -> (usize, usize) {
     (name_w.max(6), hint_w)
 }
 
-/// The text-input field, with the cursor shown as a highlighted character
-/// (reverse video) so moving it never shifts the text around it. A password is
-/// masked; a cursor at the end highlights a trailing space (a block cursor).
-///
-/// One row per typed line, because the AI prompts take a newline now
-/// (Shift+Enter): "what do you want the command to do" is a sentence or three,
-/// not a filename. Only the first row wears the `>`; the rest are indented by
-/// one so the whole field reads as a block. Wrapping the *long* rows is the
-/// paragraph's job, and the box is sized for it above.
+/// 入力欄を描く行を返す。カーソルは字の色を反転して示すため、動かしても字の位置がずれない。パスワードは伏せ字にする。
+/// AI への入力では Shift+Enter で改行できるため、1行ずつに分け、先頭の行だけに `>` を付ける。
 fn caret_lines(buffer: &str, cursor: usize, secret: bool, selected: bool) -> Vec<Line<'static>> {
     let shown: String = if secret { "•".repeat(buffer.chars().count()) } else { buffer.to_string() };
     let lead = |i: usize| Span::raw(if i == 0 { ">" } else { " " });
-    // Select-all: the whole value reversed out, so "the next key replaces this"
-    // is visible rather than something you have to remember having pressed.
+    // 全選択では値の全部を反転する。次に入力した字で全部が置き換わることを、画面で示すためである。
     if selected && !shown.is_empty() {
         let hl = Style::default().fg(readable_on(theme().accent)).bg(theme().accent);
         return shown
@@ -1058,17 +895,12 @@ fn caret_lines(buffer: &str, cursor: usize, secret: bool, selected: bool) -> Vec
     }
     let cur = cursor.min(shown.chars().count());
     let mut out = Vec::new();
-    // Chars consumed by the rows already emitted, counting the `\n` between
-    // them, so the caret's index into the whole buffer can be resolved to a
-    // row and an offset within it.
+    // 出力した行までの字数を、改行も含めて数える。全体の中でのカーソルの位置から、行と行内の位置を求めるためである。
     let mut seen = 0usize;
     let mut placed = false;
     for (i, seg) in shown.split('\n').enumerate() {
         let chars: Vec<char> = seg.chars().collect();
-        // The first row that could contain it does. `<=` rather than `<` so a
-        // caret sitting at the end of a row is drawn there, on the space after
-        // the last character, rather than falling between two rows and
-        // vanishing.
+        // カーソルは、収まる最初の行に描く。`<` で比べると、行末のカーソルがどの行にも描かれず消える。
         if !placed && cur <= seen + chars.len() {
             placed = true;
             let at_i = cur - seen;
@@ -1095,7 +927,7 @@ fn caret_lines(buffer: &str, cursor: usize, secret: bool, selected: bool) -> Vec
 }
 
 fn context_menu_rect(items: &[MenuItem], at: (u16, u16), area: Rect, lang: Lang) -> Rect {
-    // marker(2) + name + gap(2, if any hint) + hint + right gutter(2) + borders(2).
+    // 左の印2桁・名前・説明の前の間隔2桁（説明がある場合）・説明・右の余白2桁・枠2桁を合わせた幅である。
     let (name_w, hint_w) = menu_dims(items, lang);
     let hint_col = if hint_w > 0 { hint_w + 2 } else { 0 };
     let w = (2 + name_w + hint_col + 2 + 2) as u16;
@@ -1105,13 +937,7 @@ fn context_menu_rect(items: &[MenuItem], at: (u16, u16), area: Rect, lang: Lang)
     Rect::new(x, y, w.min(area.width), h.min(area.height))
 }
 
-/// The mark for a file that is listed but not downloaded.
-///
-/// A terminal lets the ink of `☁` spill into the next cell, so the cloud
-/// survives being given the one cell `unicode-width` says an "ambiguous"
-/// character needs. A cell renderer that rasterises into exactly that cell
-/// does not — cian's own window drew the left half of a cloud, and used `↓`
-/// instead. That window is gone; this is a terminal, and `☁` says it best.
+/// 一覧にはあるが、まだダウンロードしていないクラウドのファイルに付ける印である。
 fn cloud_mark() -> &'static str {
     "☁ "
 }
@@ -1120,7 +946,7 @@ fn cloud_mark() -> &'static str {
 mod md_tests {
     use super::*;
 
-    /// Concatenate a styled run's text back to a plain string.
+    /// 書式の付いた字を、書式の無い1つの文字列に戻す。
     fn plain(spans: &[Span]) -> String {
         spans.iter().map(|s| s.content.as_ref()).collect()
     }
@@ -1130,7 +956,7 @@ mod md_tests {
         let base = Style::default();
         let spans = md_inline("run `ls -l` then **stop**", base, Color::Rgb(1, 2, 3));
         assert_eq!(plain(&spans), "run ls -l then stop");
-        // The code span carries the code colour; the bold span the bold modifier.
+        // コードの部分にはコードの色が付き、太字の部分には太字の書式が付く。
         assert!(spans.iter().any(|s| s.style.fg == Some(Color::Rgb(1, 2, 3)) && s.content == "ls -l"));
         assert!(spans.iter().any(|s| s.style.add_modifier.contains(Modifier::BOLD) && s.content == "stop"));
     }
@@ -1154,7 +980,7 @@ mod md_tests {
         let bullet = md_body_line("- item", 40, g, b, &mut in_code);
         assert!(bullet[0].0.starts_with("• "));
 
-        // A fence flips code mode; the line inside is verbatim.
+        // ``` の行でコードの表示に切り替わり、中の行は書式を解釈せずに出る。
         let _fence = md_body_line("```", 40, g, b, &mut in_code);
         assert!(in_code, "opening fence enters code mode");
         let code = md_body_line("x = **not bold** here", 40, g, b, &mut in_code);

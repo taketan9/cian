@@ -1,14 +1,11 @@
-//! `:count` — cian's built-in file/step counter (kazoechao). Tallies files,
-//! lines and *steps* (source lines) under the target, on a worker thread so a
-//! big tree never freezes the UI, and shows the breakdown in a notice. What
-//! counts as a step is configured in `count.lua` — see [`cian_core::count`].
+//! `:count` の処理。対象の下のファイル数・行数・ステップ数を別スレッドで数え、内訳を通知のパネルに出す。
+//! どの行をステップと数えるかは `count.lua` で設定する（[`cian_core::count`] を参照）。
 
 use std::path::PathBuf;
 
 use crate::{pad_to, tr, App, Popup};
 
-/// Load `count.lua` (portable-aware); fall back to the built-in defaults if it
-/// is absent or unparseable.
+/// `count.lua` を読む。exe の隣の設定を優先し、ファイルが無いか読めない場合は組み込みの既定値を使う。
 pub(crate) fn load_count_opts() -> cian_core::count::Options {
     cian_lua::config_read_path("count.lua")
         .filter(|p| p.exists())
@@ -17,8 +14,7 @@ pub(crate) fn load_count_opts() -> cian_core::count::Options {
 }
 
 impl App {
-    /// `:count` — tally the target (marked entries, else the active pane's whole
-    /// directory) on a worker thread.
+    /// `:count` の集計を始める。大きなフォルダでも画面が止まらないよう、別スレッドで数える。
     pub(crate) fn start_count(&mut self) {
         if self.count_job.is_some() {
             self.message = Some(tr(self.lang, "already counting…", "カウント中です…").into());
@@ -38,14 +34,13 @@ impl App {
         self.message = Some(tr(self.lang, "counting…", "カウント中…").into());
     }
 
-    /// What to count: the marked entries, or — with nothing marked — the entry
-    /// under the cursor (a directory is walked recursively). `target_paths`
-    /// gives exactly that (marks, else the cursor, never `..`).
+    /// 集計の対象を返す。マークした項目を返し、マークが無ければカーソルの項目を返す（`..` は含めない）。
+    /// 対象がフォルダの場合は、配下も再帰的に数える。
     fn count_targets(&self) -> Vec<PathBuf> {
         self.target_paths()
     }
 
-    /// Install a finished count as a notice. Returns true if a report landed.
+    /// 終わった集計の結果を通知のパネルに出す。結果か失敗を受け取り、描き直しが要る場合に true を返す。
     pub(crate) fn poll_count(&mut self) -> bool {
         let Some(rx) = &self.count_job else { return false };
         match rx.try_recv() {
@@ -70,7 +65,7 @@ impl App {
         let mut lines = Vec::new();
         lines.push(tr(lang, "file / step count", "ファイル／ステップ数").to_string());
 
-        // What "steps" means under the current options, said plainly.
+        // 今の設定で何をステップと数えたかを、結果の先頭に書く。
         let rule = match (o.count_blank, o.count_comments) {
             (false, false) => tr(lang, "steps = code lines (blank & comment excluded)", "ステップ = コード行（空行・コメント除外）"),
             (true, false) => tr(lang, "steps = code + blank lines", "ステップ = コード + 空行"),
@@ -116,7 +111,7 @@ impl App {
     }
 }
 
-/// Group a number with thousands separators: 1234567 → "1,234,567".
+/// 数字を3桁ごとにカンマで区切る（1234567 は "1,234,567" になる）。
 fn group(n: usize) -> String {
     let s = n.to_string();
     let mut out = String::new();

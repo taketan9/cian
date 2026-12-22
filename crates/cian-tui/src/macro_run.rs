@@ -1,11 +1,5 @@
-//! Running a layout macro: build a set of shell panes over several ticks.
-//!
-//! Splits spawn PTYs on a background thread (see [`crate::panes`]), so a macro
-//! cannot build its layout in one shot — it would race the spawns. Instead it
-//! runs as a tiny state machine advanced from the main loop once per tick:
-//! wait for the shell to be idle, apply the current pane (colour, log, the
-//! command to run), then split off the next one and wait again. The result is
-//! that "split, ssh here, split, ssh there, start logging" collapses to one key.
+//! 配置マクロを実行する。シェルのペインの分割・色・ログ・コマンドを、主ループの1回ごとに1つずつ進める。
+//! 分割は別スレッドでシェルを起動するため、一度に組み立てると、まだ無いペインを操作してしまう。
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -14,47 +8,39 @@ use cian_lua::macros::{Macro, PaneStep, Split, Step};
 
 use crate::{tr, App, FocusedPane, Popup, SplitDir};
 
-/// Nobody wants a mistyped `wait = 100000` to wedge cian; cap any single pause
-/// or prompt-wait here.
+/// 1回の待ちの上限（秒）。`wait = 100000` のような書き間違いで、マクロが終わらなくなるのを防ぐ。
 const MAX_WAIT_SECS: f64 = 600.0;
 
-/// A macro in the middle of building itself.
+/// 組み立ての途中のマクロの状態。
 pub(crate) struct MacroRun {
-    /// For the "macro done" message.
+    /// 完了のメッセージに出すマクロの名前。
     name: String,
-    /// Panes not yet started. The very first applies to the current pane; each
-    /// later one is split off the previous.
+    /// まだ始めていないペイン。最初の1つは今のペインに適用し、2つ目以降は分割して作る。
     queue: VecDeque<PaneStep>,
-    /// A pane that now exists (its spawn has landed) and still needs its colour,
-    /// log and scripted steps applied.
+    /// シェルの起動が済み、色・ログ・手順をまだ適用していないペイン。
     apply: Option<PaneStep>,
-    /// True until the first pane has been consumed (it is the shell pane you are
-    /// on, so it is applied without a split).
+    /// 最初のペインを始める前なら true。最初のペインは今のシェルのペインを使うため、分割しない。
     first: bool,
-    /// The current pane's remaining scripted steps (send / wait / expect).
+    /// 今のペインの残りの手順（送信・待ち・文字の出現の待ち）。
     steps: VecDeque<Step>,
-    /// When a timed `wait` ends, if one is in progress.
+    /// 時間を決めた `wait` が終わる時刻。待っていない場合は `None` である。
     wait_until: Option<Instant>,
-    /// An `expect` in progress: the (lower-cased) text to watch for and the
-    /// deadline after which we give up and move on.
+    /// `expect` で待っている文字（小文字）と期限。期限を過ぎたら待つのをやめ、次の手順へ進む。
     expect: Option<(String, Instant)>,
-    /// Turn on input broadcast once the whole layout is built.
+    /// 配置が完成した後に、全部のペインへの同時入力を有効にするか。
     sync: bool,
-    /// The shell-leaf id of each pane created so far, in `panes` order, so a
-    /// later pane's `from = N` can split off pane N rather than the previous.
+    /// 作ったペインの番号。`panes` の順に並べ、`from = N` で N 番目のペインを分割するために使う。
     leaf_ids: Vec<usize>,
 }
 
-/// Load macros. The rule — `macro.lua` then `macro/*.lua`, portable-first —
-/// is `cian_lua::macros::load_all`, shared with the window build, which used
-/// to read only the first of the two and showed an empty launcher to anybody
-/// who had split their macros up.
+/// `macro.lua` と `macro/*.lua` のマクロを、exe の隣の設定を優先して読む。
+/// ウィンドウ版と読む範囲を揃えるため、共通の `cian_lua::macros::load_all` を使う。
 pub(crate) fn load_macros() -> (Vec<Macro>, Option<String>) {
     cian_lua::macros::load_all()
 }
 
 impl App {
-    /// Open the macro launcher, or explain why there is nothing to launch.
+    /// マクロの一覧を開く。マクロが無い場合は、読み込みのエラーか定義の方法を表示する。
     pub(crate) fn start_macros(&mut self) {
         if self.macros.is_empty() {
             self.message = Some(match &self.macro_error {
@@ -71,16 +57,14 @@ impl App {
         self.open_popup(Popup::Macros { cursor: 0, names: self.macro_names() });
     }
 
-    /// Begin running macro `idx` from the loaded set. The build proceeds in
-    /// [`App::tick_macro`].
+    /// 読み込んだマクロの `idx` 番目を始める。続きは [`App::tick_macro`] が進める。
     pub(crate) fn run_macro(&mut self, idx: usize) {
         let Some(m) = self.macros.get(idx).cloned() else { return };
         self.popup = Popup::None;
         self.begin_macro(&m);
     }
 
-    /// Start running macro named `name` (from the loaded set). Returns false if
-    /// there is no such macro — used by the `--macro-name` startup option.
+    /// 名前が `name` のマクロを始める。無ければ false を返す。起動の引数 `--macro-name` が使う。
     pub(crate) fn start_macro_by_name(&mut self, name: &str) -> bool {
         let Some(m) = self.macros.iter().find(|m| m.name == name).cloned() else {
             return false;
@@ -89,10 +73,9 @@ impl App {
         true
     }
 
-    /// Kick off building `m`'s layout, focusing the shell it builds into.
+    /// マクロ `m` の組み立てを始め、組み立て先のシェルを選ぶ。
     pub(crate) fn begin_macro(&mut self, m: &Macro) {
-        // A script macro is not a layout — it automates file operations and runs
-        // synchronously right here, then the panes are refreshed.
+        // スクリプトマクロは配置ではなくファイルの操作を行うため、すぐに最後まで実行し、一覧を読み直す。
         if m.is_script() {
             self.run_script_macro(m);
             return;
@@ -109,16 +92,15 @@ impl App {
             leaf_ids: Vec::new(),
         });
         self.focus(FocusedPane::Shell);
-        // Maximize the shell panel so a grid has the whole window.
+        // `zoom` の指定があれば、分割したペインがウィンドウ全体を使えるようシェルのパネルを最大化する。
         if m.zoom && !self.zoomed {
             self.toggle_zoom();
         }
         self.message = Some(tr(self.lang, "running macro: ", "マクロ実行中: ").to_string() + &m.name);
     }
 
-    /// Run a script macro synchronously: snapshot the panes, invoke its `run`
-    /// function via `cian_lua::macro_script`, then apply the result — refresh the
-    /// listings the ops touched and surface any messages or error.
+    /// スクリプトマクロの `run` を、ペインのフォルダ・マーク・カーソルの情報を渡して最後まで実行する。
+    /// ファイルを変えた場合は一覧を読み直し、マクロのメッセージかエラーを表示する。
     pub(crate) fn run_script_macro(&mut self, m: &Macro) {
         let Some(src) = m.script.clone() else { return };
         let (Some(dir), Some(other)) =
@@ -161,34 +143,31 @@ impl App {
         }
     }
 
-    /// Advance a running macro. Returns true if anything changed (so the caller
-    /// repaints). Called each tick from the main loop. It processes one thing
-    /// per tick — apply a landed pane, run/observe one scripted step, or start
-    /// the next pane — so waits and prompt-waits are honoured without blocking.
+    /// 実行中のマクロを1段進める。主ループが毎回呼び、描き直しが要る場合に true を返す。
+    /// 1回に1つの手順だけを進めるため、`wait` と `expect` の待ちの間も画面は止まらない。
     pub(crate) fn tick_macro(&mut self) -> bool {
         if self.macro_run.is_none() {
             return false;
         }
-        // Wait for calm: a spawn in flight means the previous split has not
-        // landed yet, so its pane is not there to apply to or split from.
+        // シェルの起動中は待つ。前の分割で作るペインがまだ無く、適用も分割もできないためである。
         if self.shell.busy() {
             return false;
         }
         let cwd = self.shell_cwd();
         self.shell.ensure(&cwd);
         if self.shell.active_session().is_none() {
-            return true; // the first shell is still starting; try again next tick
+            return true; // 最初のシェルが起動中のため、次の回に続ける
         }
 
-        // Own the runner for the tick so we can freely call other `self` methods.
+        // `self` のほかのメソッドを呼べるよう、実行中の状態を一時的に取り出す。
         let mut run = self.macro_run.take().unwrap();
 
-        // 1. A pane whose spawn just landed: colour/log it and load its steps.
+        // 1. 起動が済んだペインに色とログを設定し、手順を読み込む。
         if let Some(step) = run.apply.take() {
             self.apply_pane(&step, &mut run);
         }
 
-        // 2. A timed pause still in progress.
+        // 2. 時間を決めた待ちの途中なら、時刻まで進めない。
         if let Some(t) = run.wait_until {
             if Instant::now() < t {
                 self.macro_run = Some(run);
@@ -197,7 +176,7 @@ impl App {
             run.wait_until = None;
         }
 
-        // 3. Waiting for a prompt/text to appear.
+        // 3. 指定した文字が画面に出るのを待つ。
         if let Some((needle, deadline)) = run.expect.clone() {
             if self.shell_screen_has(&needle) {
                 run.expect = None;
@@ -214,7 +193,7 @@ impl App {
             }
         }
 
-        // 4. Run the current pane's next scripted step.
+        // 4. 今のペインの次の手順を実行する。
         if let Some(step) = run.steps.pop_front() {
             if cian_core::log::enabled() {
                 cian_core::log::log(&format!("macro: step {:?}", step));
@@ -232,7 +211,7 @@ impl App {
             return true;
         }
 
-        // 5. Current pane finished; start the next one, or we are done.
+        // 5. 今のペインの手順が終わったら、次のペインを始める。残りが無ければ完了する。
         match run.queue.pop_front() {
             Some(next) => {
                 let first = run.first;
@@ -244,14 +223,13 @@ impl App {
                 self.macro_run = Some(run);
             }
             None => {
-                // The layout is built. Turn on input broadcast if asked, so the
-                // same keystrokes now reach every pane the macro made.
+                // 配置が完成した。`sync` の指定があれば、同じ入力がシェルの全部のペインに届くようにする。
                 if run.sync {
                     self.shell.set_broadcast(true);
                 }
                 self.message =
                     Some(tr(self.lang, "macro done: ", "マクロ完了: ").to_string() + &run.name);
-                // Drop `run`: the macro is finished.
+                // `run` を戻さないため、マクロは終了する。
             }
         }
         true
@@ -282,10 +260,9 @@ impl App {
         }
     }
 
-    /// Colour and log the now-active pane, remember its leaf id (so a later
-    /// `from` can target it), and load its command + scripted steps.
+    /// 有効なペインに色とログを設定し、コマンドと手順を読み込む。後の `from` のためにペインの番号も記録する。
     fn apply_pane(&mut self, step: &PaneStep, run: &mut MacroRun) {
-        // Record this pane's leaf id in creation order.
+        // ペインの番号を、作った順に記録する。
         if let Some(id) = self.shell.active_leaf_id() {
             run.leaf_ids.push(id);
         }
@@ -311,8 +288,7 @@ impl App {
         run.steps.extend(step.steps.iter().cloned());
     }
 
-    /// Does the active shell pane's visible screen contain `needle` (already
-    /// lower-cased)? Used by `expect` to wait for a prompt.
+    /// 有効なシェルのペインに、`needle`（小文字）が表示されているかを返す。`expect` の待ちに使う。
     fn shell_screen_has(&self, needle: &str) -> bool {
         self.shell
             .active_session()
@@ -321,9 +297,8 @@ impl App {
             .unwrap_or(false)
     }
 
-    /// Type one line into the active shell pane and press Enter. Enter is a
-    /// carriage return (`\r`) — what a real keypress sends — so it also submits
-    /// a password at a getpass prompt, where a bare `\n` may not.
+    /// 有効なシェルのペインに1行を入力し、Enter を送る。Enter は実際のキーと同じ `\r` で送る。
+    /// `\n` だけでは、パスワードの入力を受け付けないプログラムがある。
     fn type_line_in_active(&mut self, line: &str) {
         if let Some(s) = self.shell.active_session_mut() {
             let mut bytes = line.as_bytes().to_vec();
@@ -332,11 +307,10 @@ impl App {
         }
     }
 
-    /// The macros' names, for the launcher list.
+    /// マクロの一覧に出す名前を返す。
     pub(crate) fn macro_names(&self) -> Vec<String> {
-        // A small tag tells the two kinds apart in the launcher: § automates
-        // file operations, ▦ builds a shell layout. Display only — selection is
-        // by index and `--macro-name` matches the bare name.
+        // マクロの種類を記号で示す。§ はファイルの操作、▦ はシェルの配置である。
+        // 記号は表示だけに使う。選択は番号で行い、`--macro-name` は記号の無い名前と比べる。
         self.macros
             .iter()
             .map(|m| format!("{} {}", if m.is_script() { "§" } else { "▦" }, m.name))
@@ -344,7 +318,7 @@ impl App {
     }
 }
 
-/// A non-negative, capped duration from a seconds value.
+/// 秒数を待ち時間に変える。負の値は 0 にし、上限の `MAX_WAIT_SECS` を超えない値にする。
 fn secs_to_dur(secs: f64) -> Duration {
     Duration::from_secs_f64(secs.clamp(0.0, MAX_WAIT_SECS))
 }

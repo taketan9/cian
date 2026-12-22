@@ -1,9 +1,5 @@
-//! Actions on the App that don't belong to a bigger feature module: transfers,
-//! delete/rename/create, shortcuts (bookmarks), filter, sort, destination
-//! picker, opening the viewer/diff/archive/attributes/hash, recursive
-//! find/grep, jump-to-path, the manual, config reload, and the worker-backed
-//! op job (progress, elevation retry, external-change polling). Split out of
-//! lib.rs as an `impl App` block.
+//! 大きな機能のモジュールに属さない App の操作をまとめる。転送・削除・並べ替え・検索・設定の再読込などである。
+//! 別スレッドで動く処理の進み具合・権限を上げた再実行・外部の変更の検出は `jobs` に置く。
 use super::*;
 
 mod files;
@@ -18,10 +14,8 @@ mod config;
 mod jobs;
 mod textinput;
 
-/// 通常ファイルでないものを読もうとしたときのメッセージである。
-///
-/// **「ありません」と言ってはいけない。** 名前付きパイプも `/dev/zero` も
-/// 実在していて、読むと返らないだけである（所見 S5・S6）。
+/// 通常ファイルでないものを読もうとしたときのメッセージを作る。種類ごとに理由を分けて書く。
+/// 名前付きパイプや `/dev/zero` は実在するため、「ありません」と表示すると原因を取り違える。
 pub(crate) fn special_reason(lang: Lang, path: &Path, what: cian_core::attrs::Special) -> String {
     use cian_core::attrs::Special;
     let ja = lang == Lang::Ja;
@@ -42,10 +36,8 @@ pub(crate) fn special_reason(lang: Lang, path: &Path, what: cian_core::attrs::Sp
     format!("{} {}", path.display(), what)
 }
 
-/// クリップボードが使えなかったときのメッセージである。3か所から呼ぶ。
-///
-/// **同じ失敗を同じ言葉で言うため**に1つにした。各所にコピーすると、片方だけ
-/// 直して言葉が割れる。
+/// クリップボードを使えなかったときのメッセージを作る。3か所から呼ぶ。
+/// 呼び出し元ごとに書くと、同じ失敗の文言が場所によって食い違うためである。
 fn clipboard_failed(lang: Lang, why: &str) -> String {
     if lang == Lang::Ja {
         format!("クリップボードを操作できません: {why}")
@@ -72,12 +64,8 @@ fn copy_failed(lang: Lang, why: &str) -> String {
     }
 }
 
-/// 配色を覚えた／覚えられなかった、の一行である。**経路は1つにまとめる。** `:theme` と
-/// ギャラリーの2か所で同じことを言うので、片方だけ直すと食い違う。
-///
-/// **「保存しました」と言い切れるのは、書けたときだけである。** 書けなかったのに
-/// 書けたと言うのがいちばん高くつく（「選んでも次の起動で戻る」が
-/// 起きたときに、書けていないのか読めていないのかが分からない）。
+/// 配色の保存の結果を1行で作る。`:theme` とギャラリーの両方が使い、文言の食い違いを防ぐ。
+/// 保存できなかった場合は理由を出す。出さないと、次の起動で配色が戻る原因を区別できない。
 fn theme_said(lang: Lang, name: &str, why: Option<String>) -> String {
     match why {
         None if lang == Lang::Ja => format!("配色: {name}（覚えました）"),
@@ -93,34 +81,23 @@ impl App {
 
     // ------- Snippets -------
 
-    // ------- Looking inside things -------
+    // ------- 中身の参照 -------
 
     // ------- AI -------
 
-    // ------- Theme gallery (#8) -------
+    // ------- 配色のギャラリー -------
 
 }
 
-/// Build the per-file command lines for `:each`. `{}` in `template` expands to
-/// each path double-quoted; with no `{}` the quoted path is appended. Paths
-/// containing a double quote can't be quoted safely and are skipped — the
-/// second element counts them.
+/// `:each` のコマンド行をファイルごとに作る。`{}` は引用符付きのパスに置き換え、無ければ末尾に足す。
+/// 引用符で囲んでも安全にならないパスは除き、除いた件数を2つ目の値で返す。
 pub(crate) fn each_lines(template: &str, paths: &[PathBuf]) -> (Vec<String>, usize) {
     let mut lines = Vec::new();
     let mut skipped = 0usize;
     for p in paths {
         let s = p.display().to_string();
-        // The line goes straight into the live shell, and a double quote is not
-        // the only thing that survives being inside one. A POSIX shell still
-        // expands `$` and a backtick between double quotes, so a file called
-        // `$(id).txt` *ran* `id`; PowerShell treats both the same way. A
-        // newline would end the command and start another.
-        //
-        // Not the backslash, though the same list would suggest it: on Windows
-        // it is the path separator, and rejecting it would skip every path
-        // there. With `$`, the backtick, the quote and the newline gone it can
-        // only escape itself or a literal — mangling at worst, never a second
-        // command.
+        // 行は動作中のシェルへ渡る。二重引用符の中でも `$` と `` ` `` は展開され、改行はコマンドを区切るため除く。
+        // `\` は除かない。Windows の区切り文字であり、除くと全部のパスが対象から外れるためである。
         if s.contains(['"', '$', '`', '\n', '\r']) {
             skipped += 1;
             continue;

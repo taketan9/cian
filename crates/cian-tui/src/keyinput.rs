@@ -2,11 +2,8 @@
 
 use crate::*;
 
-/// Map a full-width character to its ASCII equivalent, if it has one.
-///
-/// Covers the full-width ASCII block (U+FF01–U+FF5E → U+0021–U+007E) and the
-/// ideographic space, so commands work while a Japanese IME is in full-width
-/// alphanumeric (全角英数) mode without switching back to ASCII input.
+/// 全角の英数字・記号（U+FF01〜U+FF5E）と全角の空白を、同じ意味の半角に変換する。
+/// 日本語入力が全角英数のままでも、入力を切り替えずにコマンドを使えるようにするためである。
 pub(super) fn jp_to_ascii(c: char) -> Option<char> {
     let u = c as u32;
     if (0xFF01..=0xFF5E).contains(&u) {
@@ -18,9 +15,8 @@ pub(super) fn jp_to_ascii(c: char) -> Option<char> {
     }
 }
 
-/// Normalise a key in place: full-width characters become their ASCII command
-/// key, with SHIFT synthesised for upper-case letters so the existing
-/// shift-gated bindings (A, V, P, O, …) still match.
+/// 全角の文字のキーを半角に置き換える。
+/// 大文字には SHIFT を付ける。付けないと、`A` や `V` など SHIFT を条件にした割り当てが動作しない。
 pub(super) fn normalize_jp_key(key: &mut KeyEvent) {
     if let KeyCode::Char(c) = key.code {
         if let Some(a) = jp_to_ascii(c) {
@@ -32,9 +28,8 @@ pub(super) fn normalize_jp_key(key: &mut KeyEvent) {
     }
 }
 
-/// Translate a key event into the byte sequence a terminal would send to the
-/// shell. `app_cursor` selects between normal (`ESC [`) and application
-/// (`ESC O`) cursor-key encodings, mirroring the active DECCKM mode.
+/// キーを、端末がシェルに送るバイト列に変換する。
+/// 矢印キーは `app_cursor` が true なら `ESC O`、false なら `ESC [` で始め、プログラムが選んだ方式に合わせる。
 pub(crate) fn encode_key(key: KeyEvent, app_cursor: bool) -> Option<Vec<u8>> {
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     let alt = key.modifiers.contains(KeyModifiers::ALT);

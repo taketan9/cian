@@ -1,14 +1,12 @@
-//! The colour theme, border style, interface language (i18n via `tr`), and the
-//! remappable `Action` enum — resolved from init.lua and installed into
-//! process-wide statics at startup. Split out of lib.rs.
+//! 配色・枠線の種類・画面の言語（`tr`）と、キーに割り当てられる操作 `Action` を持つ。
+//! init.lua の設定から値を決め、起動時にプロセス全体の変数へ入れる。
 
 use std::sync::{OnceLock, RwLock};
 
 use ratatui::style::Color;
 use ratatui::widgets::BorderType;
 
-/// Resolved color palette. Defaults match the original built-in theme; a
-/// `~/.config/cian/init.lua` calling `cian.set_theme{...}` overrides any field.
+/// 描画に使う配色である。初期値は組み込みの暗い配色とし、init.lua の `cian.set_theme{...}` が項目ごとに上書きする。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ResolvedTheme {
     pub(crate) accent: Color,
@@ -16,21 +14,19 @@ pub(crate) struct ResolvedTheme {
     pub(crate) selected_bg: Color,
     pub(crate) visual_bg: Color,
     pub(crate) mark_fg: Color,
-    /// The surface behind panes and the shell. `None` leaves the terminal's own
-    /// background showing (the dark default's behaviour); a light theme paints
-    /// it so the look holds up on any terminal.
+    /// ペインとシェルの背景色である。`None` の場合は、端末の背景をそのまま見せる。
+    /// 明るい配色は背景を塗る。塗らないと、暗い端末で文字が読めなくなるためである。
     pub(crate) base_bg: Option<Color>,
-    /// Quieter greys for secondary text and borders.
+    /// 補足の文字と枠線に使う、控えめな灰色である。
     pub(crate) dim: Color,
     pub(crate) border: Color,
-    /// Background of menus and dialogs.
+    /// メニューとダイアログの背景色である。
     pub(crate) popup_bg: Color,
-    /// File-type accents, indexed by [`FileKind`].
+    /// ファイルの種類ごとの色である。
     pub(crate) file: FilePalette,
 }
 
-/// The eight file-type accents plus the two neutral tones, kept together so a
-/// theme swaps them as a set.
+/// ファイルの種類ごとの8色と、控えめな色・普通の色の2色である。配色を変えるときに、まとめて入れ替える。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct FilePalette {
     pub(crate) directory: Color,
@@ -51,20 +47,16 @@ impl Default for ResolvedTheme {
     }
 }
 
-/// `0xRRGGBB` → a ratatui truecolor. `const` so whole palettes are compile-time
-/// constants.
+/// `0xRRGGBB` を ratatui の色に変換する。配色の全体を定数にできるように `const` とする。
 const fn rgb(v: u32) -> Color {
     Color::Rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
-// The palettes themselves live in `cian_core::theme`, because the window
-// needs the same eighteen and a palette kept in two places is two palettes the
-// first time somebody adjusts one of them. What stays here is the part that is
-// this front end's own: turning a spec into ratatui colours.
+// 色の値は `cian_core::theme` に置き、ウィンドウ版と共用する。両方に持つと片方だけ直って色が食い違う。
+// 端末版には、色の値を ratatui の色に変換する処理だけを置く。
 use cian_core::theme::Spec;
 
-/// Expand a [`Spec`] into the full resolved palette. `const` so every preset is
-/// a `const ResolvedTheme`.
+/// [`Spec`] から描画に使う配色を作る。組み込みの配色を定数にできるように `const` とする。
 const fn from_spec(s: Spec) -> ResolvedTheme {
     ResolvedTheme {
         accent: rgb(s.accent),
@@ -92,10 +84,9 @@ const fn from_spec(s: Spec) -> ResolvedTheme {
 }
 
 impl ResolvedTheme {
-    /// The original built-in dark theme. Unlike the named presets it leaves
-    /// `base_bg` as `None`, so the terminal's own background shows through.
+    /// 組み込みの既定の配色である。`base_bg` を `None` にして、端末の背景をそのまま見せる。
     pub(crate) const DARK: ResolvedTheme = ResolvedTheme {
-        accent: Color::Cyan, // cian-blue, kept consistent across the app
+        accent: Color::Cyan, // cian の水色とし、画面全体の強調に使う。
         status_bg: rgb(0x282837),
         selected_bg: rgb(0x3c3c5a),
         visual_bg: rgb(0x503c1e),
@@ -118,12 +109,9 @@ impl ResolvedTheme {
         },
     };
 
-    // Ethan Schoonover's Solarized, light and dark. Popups stay on Solarized's
-    // dark base02 so their light body text reads over the light surface.
+    // Ethan Schoonover の Solarized の明るい配色と暗い配色である。
     pub(crate) const SOLARIZED_LIGHT: ResolvedTheme = from_spec(cian_core::theme::SOLARIZED_LIGHT);
-    /// The palette a desktop file manager is drawn in: near-white, one strong
-    /// blue for the selection, and greys quiet enough that the eye goes to the
-    /// names.
+    /// OS のファイルマネージャーに近い配色である。白に近い背景に、選択の青だけを強く出す。
     pub(crate) const FINDER: ResolvedTheme = from_spec(cian_core::theme::FINDER);
     pub(crate) const SOLARIZED_DARK: ResolvedTheme = from_spec(cian_core::theme::SOLARIZED_DARK);
     pub(crate) const DRACULA: ResolvedTheme = from_spec(cian_core::theme::DRACULA);
@@ -136,25 +124,20 @@ impl ResolvedTheme {
     pub(crate) const MONOKAI: ResolvedTheme = from_spec(cian_core::theme::MONOKAI);
     pub(crate) const ONE_DARK: ResolvedTheme = from_spec(cian_core::theme::ONE_DARK);
     pub(crate) const GITHUB_LIGHT: ResolvedTheme = from_spec(cian_core::theme::GITHUB_LIGHT);
-    /// Monokai Pro — the paid Monokai's own palette, not the classic one
-    /// above: warmer greys, and the amber that everything is keyed to.
+    /// 有償版の Monokai Pro の配色である。`MONOKAI` より灰色が暖かく、琥珀色を強調に使う。
     pub(crate) const MONOKAI_PRO: ResolvedTheme = from_spec(cian_core::theme::MONOKAI_PRO);
-    /// Ayu Dark — near-black with one amber accent, which is the whole idea.
+    /// 黒に近い背景に、強調の琥珀色を1色だけ使う配色である。
     pub(crate) const AYU_DARK: ResolvedTheme = from_spec(cian_core::theme::AYU_DARK);
-    /// Ayu Light — the same palette on paper.
+    /// Ayu の明るい配色である。
     pub(crate) const AYU_LIGHT: ResolvedTheme = from_spec(cian_core::theme::AYU_LIGHT);
-    /// Bluloco Light — a light theme with saturated syntax rather than pastel.
+    /// 構文の色を淡くせず、鮮やかにした明るい配色である。
     pub(crate) const BLULOCO_LIGHT: ResolvedTheme = from_spec(cian_core::theme::BLULOCO_LIGHT);
-    /// Bearded — the family's dark, vivid look: a near-black violet ground
-    /// with pink, amethyst and teal on it. Approximated from the family's
-    /// signature colours rather than copied from one variant, since Bearded
-    /// ships dozens; `cian.set_theme{...}` takes exact values if you have a
-    /// particular one in mind.
+    /// 黒に近い紫の背景に、桃色・紫・青緑を置く Bearded 系の配色である。系列の代表的な色から近い値を選んである。
+    /// 特定の配色に正確に合わせる場合は、`cian.set_theme{...}` で値を指定する。
     pub(crate) const BEARDED: ResolvedTheme = from_spec(cian_core::theme::BEARDED);
 }
 
-/// The named presets, in gallery order. `default` is the transparent-background
-/// built-in; the rest paint their own surface.
+/// 名前で選べる配色を、ギャラリーに並べる順に持つ。`default` だけは背景を塗らない。
 pub(crate) const THEME_NAMES: &[&str] = &[
     "default",
     "solarized-light",
@@ -176,17 +159,15 @@ pub(crate) const THEME_NAMES: &[&str] = &[
     "bearded",
 ];
 
-/// Process-wide active theme. Unlike the old set-once global this is swappable
-/// so `:theme` can change the look live; the stateless draw helpers read it
-/// through [`theme`] without threading a palette through every call. Reads take
-/// a copy — `ResolvedTheme` is `Copy` and small.
+/// プロセス全体で使っている配色である。`:theme` で動作中に入れ替えるため、`RwLock` で持つ。
+/// 描画の関数は引数で受け取らず、[`theme`] でコピーを読む。
 static THEME: RwLock<ResolvedTheme> = RwLock::new(ResolvedTheme::DARK);
 
 pub(crate) fn theme() -> ResolvedTheme {
     *THEME.read().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Swap the active theme (from `:theme`, the picker preview, or `:reload`).
+/// 使っている配色を入れ替える。`:theme`・ギャラリーの試し表示・`:reload` から呼ぶ。
 pub(crate) fn set_theme(t: ResolvedTheme) {
     let mut w = THEME.write().unwrap_or_else(|e| e.into_inner());
     if *w != t {
@@ -195,56 +176,38 @@ pub(crate) fn set_theme(t: ResolvedTheme) {
     *w = t;
 }
 
-/// Bumped whenever the theme actually changes.
-///
-/// Anything that caches *styles* rather than recomputing them each frame — the
-/// Markdown preview's grid, the syntax highlighter — has to know when the
-/// colours underneath it moved. Without this, a preview opened on a light
-/// theme kept its near-black text after `:theme` switched to a dark one, and
-/// the page went black on black.
+/// 配色が変わるたびに増える番号である。Markdown のプレビューと構文の色付けが、保存した色を作り直す合図に使う。
+/// 番号が無いと、暗い配色へ変えた後も黒い文字が残り、暗い背景で読めなくなる。
 static THEME_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 pub(crate) fn theme_generation() -> u64 {
     THEME_GEN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// A concrete surface colour that follows the theme's light/dark identity —
-/// the theme's own `base_bg` when it paints one (light themes go light), else
-/// the dark popup background. Surfaces that want to honour a light theme (the
-/// right-click menu, the F3 viewer) use this with `readable_on` for their text,
-/// instead of the always-dark `popup_bg`.
+/// 配色の明暗に合う背景色を返す。配色が `base_bg` を持つ場合は `base_bg`、無い場合は暗い `popup_bg` とする。
+/// 明るい配色に合わせる画面（右クリックのメニューやビューア）が、文字色の `readable_on` と組にして使う。
 pub(crate) fn surface() -> Color {
     let t = theme();
     t.base_bg.unwrap_or(t.popup_bg)
 }
 
-/// Which corner glyphs the borders use. Set once at startup; see
-/// [`resolve_border_type`].
+/// 枠線の角の形である。起動時に1回だけ、[`resolve_border_type`] で決める。
 static BORDERS: OnceLock<BorderType> = OnceLock::new();
 
 pub(crate) fn border_type() -> BorderType {
     *BORDERS.get_or_init(|| resolve_border_type(None))
 }
 
-/// Whether Nerd Font glyphs may be used (file icons, branch/disk symbols). Set
-/// once at startup from `cian.set_option("nerd_fonts", …)`; defaults to **false**
-/// — more terminals lack a Nerd Font than have one.
+/// Nerd Font の記号（ファイルのアイコンなど）を使うかである。`cian.set_option("nerd_fonts", …)` で決める。
+/// 初期値は使わない。Nerd Font が入っていない端末では、記号が四角などに化けるためである。
 static NERD: OnceLock<bool> = OnceLock::new();
 
 pub(crate) fn nerd_fonts() -> bool {
     *NERD.get_or_init(|| false)
 }
 
-/// Pick rounded or square corners.
-///
-/// Rounded corners are `╭╮╯╰` (U+256D–U+2570), which plenty of console fonts —
-/// Consolas and Lucida Console among them — simply do not contain, while the
-/// straight `─│` (U+2500, U+2502) are in almost all of them. Windows then
-/// font-links just the corners to some other face, whose metrics differ, and
-/// the frame looks a few pixels out at each corner while its sides stay put.
-///
-/// So: square corners in the legacy Windows console, rounded where the
-/// terminal is known to cope, and an explicit `borders` option to override.
+/// 枠線の角を丸にするか四角にするかを決める。`borders` の設定があれば従い、古い Windows コンソールは四角にする。
+/// 丸い角の字は多くのコンソール用フォントに無く、別のフォントで描かれて角だけがずれるためである。
 pub(crate) fn resolve_border_type(configured: Option<&str>) -> BorderType {
     match configured.map(|s| s.trim().to_lowercase()).as_deref() {
         Some("plain") | Some("square") => return BorderType::Plain,
@@ -258,11 +221,8 @@ pub(crate) fn resolve_border_type(configured: Option<&str>) -> BorderType {
     }
 }
 
-/// Whether the host can be trusted with the glyphs cian would rather use.
-///
-/// A window can, always: the font is cian's own and it is a Nerd Font. A
-/// terminal can if it says which one it is — the legacy Windows console sets
-/// none of these.
+/// 端末が、丸い角などの字を正しく描けるかを返す。
+/// 端末の名前を示す環境変数があるか、古いコンソール以外が描いている場合に true とする。
 pub(crate) fn modern_terminal() -> bool {
     std::env::var_os("WT_SESSION").is_some()
         || std::env::var_os("WEZTERM_PANE").is_some()
@@ -270,32 +230,15 @@ pub(crate) fn modern_terminal() -> bool {
         || drawn_by_something_else()
 }
 
-/// Does the class name belong to the one console that cannot do this?
-///
-/// `ConsoleWindowClass` is the legacy console window. Anything else — above
-/// all `PseudoConsoleWindow`, which is what a console attached through a
-/// pseudoconsole gets — means some other program is drawing: Windows
-/// Terminal, an editor's panel, a session over ssh.
-// Windows でしか呼ばれないが、**規則そのものは全部の環境で試せる**。
-// ポップアップの種類の名前を渡すだけの関数にしてあるのはそのためである。
+/// ウィンドウのクラス名が、古い Windows コンソールのものかを返す。ほかの名前なら別のプログラムが描いている。
+/// クラス名を引数で受け取り、判定の規則を Windows 以外の試験でも確かめられるようにしてある。
 #[cfg_attr(all(not(windows), not(test)), expect(dead_code, reason = "規則は Windows のものだが、試験は全環境で走る"))]
 pub(crate) fn host_is_legacy(class: &str) -> bool {
     class == "ConsoleWindowClass"
 }
 
-/// Is something other than the legacy console drawing this?
-///
-/// **The environment is not enough on Windows.** `WT_SESSION` is set by
-/// Windows Terminal when *it* starts the program; under Windows 11's default
-/// hand-off, the program is started by conhost, which passes the session to
-/// Windows Terminal and sets nothing. So the one notice a Windows user sees
-/// first said "this looks like the legacy Windows console" in a real Windows
-/// Terminal, and told them to run `wt cian-tui` to fix what was not broken
-/// (seen in the virtual machine, where `WT_SESSION`,
-/// `WT_PROFILE_ID` and `TERM_PROGRAM` were all empty).
-///
-/// The window class answers it: ask the console for its window and read the
-/// class name.
+/// 古いコンソール以外のプログラムが描いているかを、コンソールのウィンドウのクラス名で判定する。
+/// Windows 11 の既定の起動では `WT_SESSION` が空になり、環境変数だけでは古いコンソールと誤判定するためである。
 #[cfg(windows)]
 fn drawn_by_something_else() -> bool {
     use windows_sys::Win32::System::Console::GetConsoleWindow;
@@ -303,26 +246,24 @@ fn drawn_by_something_else() -> bool {
 
     let window = unsafe { GetConsoleWindow() };
     if window.is_null() {
-        // No console window at all. Not the legacy console, whatever it is.
+        // コンソールのウィンドウが無い場合は、古いコンソールではない。
         return true;
     }
     let mut buf = [0u16; 128];
     let n = unsafe { GetClassNameW(window, buf.as_mut_ptr(), buf.len() as i32) };
     if n <= 0 {
-        return false; // 読めないときは、今までどおり環境変数の答えに任せる
+        return false; // クラス名を読めない場合は、環境変数による判定に任せる。
     }
     !host_is_legacy(&String::from_utf16_lossy(&buf[..n as usize]))
 }
 
-/// Everywhere else the question does not arise: the notice is Windows-only,
-/// and the border style keeps answering to the environment as before.
+/// Windows 以外では、古いコンソールの判定をしない。枠線の形は環境変数だけで決まる。
 #[cfg(not(windows))]
 fn drawn_by_something_else() -> bool {
     false
 }
 
-/// Interface language for the key manual / help text. Japanese is the default;
-/// `cian.set_option("lang", "en")` switches to English.
+/// 画面の文言と説明書の言語である。初期値は日本語で、`cian.set_option("lang", "en")` で英語に変わる。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lang {
     Ja,
@@ -330,10 +271,8 @@ pub enum Lang {
 }
 
 impl Lang {
-    /// From the `lang` option. Japanese unless English is asked for: cian is
-    /// written in Japanese first, and an unset `lang` should give the people
-    /// it was written for their own language without a config file. (The Lua
-    /// layer already rejects values other than "ja"/"en".)
+    /// `lang` の設定から言語を決める。設定が無い場合は日本語とする。
+    /// "ja" と "en" 以外の値は、Lua の設定を読む側が先に断る。
     pub(crate) fn from_opt(opt: Option<&str>) -> Lang {
         match opt {
             Some("en") => Lang::En,
@@ -341,7 +280,7 @@ impl Lang {
         }
     }
 
-    /// Toggle to the other language.
+    /// もう一方の言語を返す。
     pub(crate) fn toggled(self) -> Lang {
         match self {
             Lang::En => Lang::Ja,
@@ -350,28 +289,16 @@ impl Lang {
     }
 }
 
-/// Pick the English or Japanese form of a fixed UI string.
+/// 画面の固定の文言から、`lang` の言語のほうを返す。画面に出す文言の書き方は、次の決まりに従う。
 ///
-/// # How cian talks
-///
-/// Every string that reaches a person goes through here, so the house style
-/// belongs here too. It was arrived at by measuring what the six hundred
-/// existing messages already did and settling the exceptions, not by decree.
-///
-/// * **English begins lower-case**, unless the first word is a name: `nothing
-///   to operate on`, but `AI returned no command`. A terminal tool's voice,
-///   the same as `ls` and `git`.
-/// * **Japanese is 敬体** — 「〜ます」「〜ません」. Never 常体.
-/// * **No full stop at the end**, in either language. Between two sentences,
-///   yes: 「未保存の変更があります。Ctrl+S で保存できます」, `unsaved changes.
-///   Ctrl+S saves` — the reader needs the break, but the line does not need a
-///   stop it will never be followed past. A test holds both languages to this.
-/// * **Two sentences, not a dash.** State what happened, then what can be done
-///   about it. `unsaved changes — Ctrl+S saves` reads as one breathless
-///   thought; `unsaved changes. Ctrl+S saves` is two clear ones.
-/// * **Never "for now", "not yet", "temporarily".** A limit is a fact about
-///   the tool, not an apology for it: `archives are read-only. copy extracts.`
-///   Saying nothing at all about a limit is worse — silence reads as a bug.
+/// * 英語は小文字で始める。`AI returned no command` のように、名前で始まる場合だけ大文字にする。
+/// * 日本語は敬体（「〜ます」「〜ません」）で書く。
+/// * どちらの言語も、末尾に句点を打たない。2つの文の間には打つ
+///   （「未保存の変更があります。Ctrl+S で保存できます」）。末尾の句点は試験が検査する。
+/// * 2つの事柄はダッシュでつながず、2文に分ける。起きたことを先に、利用者にできることを後に書く
+///   （`unsaved changes. Ctrl+S saves`）。
+/// * 制限は「今のところ」「まだ」「一時的に」を付けずに、仕様として書く
+///   （`archives are read-only. copy extracts`）。制限を書かないと、利用者が不具合と取り違える。
 pub(crate) fn tr(lang: Lang, en: &'static str, ja: &'static str) -> &'static str {
     match lang {
         Lang::En => en,
@@ -379,8 +306,8 @@ pub(crate) fn tr(lang: Lang, en: &'static str, ja: &'static str) -> &'static str
     }
 }
 
-/// Localize the known progress-operation labels (`start_op`'s first argument).
-/// Anything unrecognised (e.g. a directory path) is shown unchanged.
+/// 進み具合に出す処理の名前（`start_op` の最初の引数）を、画面の言語に直す。
+/// 表に無い名前は、ディレクトリのパスなどのため、変えずに返す。
 pub(crate) fn tr_op_label(lang: Lang, label: &str) -> String {
     if lang == Lang::En {
         return label.to_string();
@@ -398,7 +325,7 @@ pub(crate) fn tr_op_label(lang: Lang, label: &str) -> String {
     .to_string()
 }
 
-/// The "... and N more" overflow line, localized.
+/// 表示しきれない件数を伝える「... 他 N 件」の行を作る。
 pub(crate) fn tr_count(lang: Lang, more: usize) -> String {
     match lang {
         Lang::En => format!("  ... and {} more", more),
@@ -406,8 +333,8 @@ pub(crate) fn tr_count(lang: Lang, more: usize) -> String {
     }
 }
 
-/// Remappable normal-mode actions. Keys the user binds via `cian.set_keymap`
-/// resolve to one of these; the default key handling is otherwise untouched.
+/// キーに割り当てられる、一覧での操作である。`cian.set_keymap` で指定したキーが、いずれかの操作に結び付く。
+/// 指定の無いキーは、既定の割り当てのまま動作する。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     CursorDown,
@@ -426,9 +353,9 @@ pub enum Action {
     Shortcuts,
     Copy,
     Move,
-    /// Paste the file clipboard (Windows-style; also on Ctrl+V).
+    /// ファイルのクリップボードの中身を貼り付ける（Ctrl+V でも動作する）。
     Paste,
-    /// Cut the selection to the file clipboard (also on Ctrl+X).
+    /// 選択した項目を、切り取りとしてファイルのクリップボードに入れる（Ctrl+X でも動作する）。
     Cut,
     Delete,
     Rename,
@@ -436,9 +363,9 @@ pub enum Action {
     NewDir,
     OpenOther,
     OpenOtherTab,
-    /// Make the active pane show the other pane's directory (pull).
+    /// 操作中のペインを、反対のペインと同じディレクトリへ移す。
     SyncFromOther,
-    /// Make the other pane show the active pane's directory (push).
+    /// 反対のペインを、操作中のペインと同じディレクトリへ移す。
     SyncToOther,
     OpenExternal,
     CopyPath,
@@ -446,8 +373,7 @@ pub enum Action {
     MarkDown,
     MarkUp,
     InvertMarks,
-    /// Mark every file in this listing — or, in the viewer, select the whole
-    /// file. Which of the two is simply which is in front of you.
+    /// 一覧ではすべてのファイルをマークし、ビューアでは本文をすべて選択する。
     MarkAll,
     Visual,
     Command,
@@ -464,13 +390,11 @@ pub enum Action {
     NewTab,
     CloseTab,
     Manual,
-    /// Bound to a key to disable it — the key does nothing, shadowing whatever
-    /// default it would otherwise trigger.
+    /// キーを無効にする。割り当てたキーは、既定の動作も含めて何もしなくなる。
     Nop,
 }
 
-/// Map a Lua action name to an [`Action`]. Unknown names are reported as
-/// config errors rather than silently ignored.
+/// Lua に書いた操作の名前を [`Action`] に変換する。知らない名前には None を返し、呼び出し元が設定の誤りとして報告する。
 pub(crate) fn action_from_name(name: &str) -> Option<Action> {
     Some(match name {
         "cursor_down" => Action::CursorDown,
@@ -526,13 +450,8 @@ pub(crate) fn action_from_name(name: &str) -> Option<Action> {
     })
 }
 
-/// Parse a key spec from `cian.set_keymap` — `"x"`, `"alt+g"`, `"ctrl+f"`,
-/// `"shift+s"` — into the character and the modifiers to match on.
-///
-/// Shift is folded into the character rather than kept as a modifier: a
-/// terminal may or may not report Shift alongside an uppercase letter, and the
-/// uppercase letter already says everything the binding needs. Only Ctrl and
-/// Alt survive as modifiers, which are the two a terminal reports reliably.
+/// `cian.set_keymap` のキーの書き方（`"x"`・`"alt+g"`・`"ctrl+f"`・`"shift+s"`）を、文字と修飾キーに分ける。
+/// Shift は大文字に直す。大文字と一緒に Shift を伝えるかどうかが、端末によって異なるためである。
 pub(crate) fn parse_key_spec(spec: &str) -> Option<(char, crossterm::event::KeyModifiers)> {
     use crossterm::event::KeyModifiers;
     let spec = spec.trim();
@@ -554,7 +473,7 @@ pub(crate) fn parse_key_spec(spec: &str) -> Option<(char, crossterm::event::KeyM
     Some((c, mods))
 }
 
-/// Parse a user color spec: `#rrggbb`, `r,g,b`, or a named color.
+/// 設定に書いた色を読む。`#rrggbb`・`r,g,b`・色の名前の3通りを受け付ける。
 pub(crate) fn parse_color(s: &str) -> Option<Color> {
     let s = s.trim();
     if let Some(hex) = s.strip_prefix('#') {
@@ -597,9 +516,7 @@ pub(crate) fn parse_color(s: &str) -> Option<Color> {
     }
 }
 
-/// Resolve a Lua [`Theme`] into a concrete palette, collecting any invalid
-/// color specs as human-readable errors (the default is kept for those).
-/// Named palettes selectable with `cian.set_theme "<name>"`.
+/// `cian.set_theme "<名前>"` で選べる配色を、名前から返す。知らない名前には None を返す。
 pub(crate) fn theme_preset(name: &str) -> Option<ResolvedTheme> {
     Some(match name.trim().to_lowercase().replace([' ', '_'], "-").as_str() {
         "default" | "dark" => ResolvedTheme::DARK,
@@ -625,15 +542,16 @@ pub(crate) fn theme_preset(name: &str) -> Option<ResolvedTheme> {
     })
 }
 
-/// The preset name whose palette matches `t`, if any (so the picker and status
-/// bar can name the active theme). Compares by value since presets are `Copy`.
+/// `t` と同じ値を持つ配色の名前を返す。使っている配色の名前を、選択画面と状態行に出すために使う。
 pub(crate) fn theme_name_of(t: &ResolvedTheme) -> Option<&'static str> {
     THEME_NAMES.iter().copied().find(|n| theme_preset(n).as_ref() == Some(t))
 }
 
+/// Lua の配色の設定から、描画に使う配色を作る。
+/// 読めない色は既定の色のままにし、利用者に見せる誤りの文を2つ目の値で返す。
 pub(crate) fn resolve_theme(t: &cian_lua::Theme) -> (ResolvedTheme, Vec<String>) {
     let mut errors = Vec::new();
-    // Start from the named preset if one was chosen, else the dark default.
+    // 名前で選んだ配色があれば土台にし、無ければ既定の暗い配色を土台にする。
     let mut c = match &t.preset {
         Some(name) => theme_preset(name).unwrap_or_else(|| {
             errors.push(format!(
@@ -660,10 +578,9 @@ pub(crate) fn resolve_theme(t: &cian_lua::Theme) -> (ResolvedTheme, Vec<String>)
     (c, errors)
 }
 
-/// Resolve and install the theme + border style into the process-wide statics
-/// (call once, before drawing). Returns the non-fatal theme errors to report.
+/// 配色・枠線・Nerd Font の設定を、プロセス全体の変数に入れる。描画を始める前に1回だけ呼ぶ。
+/// 動作を止めない設定の誤りを返し、呼び出し元が画面に出す。
 pub(crate) fn install(theme: &cian_lua::Theme, borders: Option<&str>, nerd: bool) -> Vec<String> {
-    // Did anyone actually ask for these colours, or are they the ones cian
     let (resolved, errs) = resolve_theme(theme);
     set_theme(resolved);
     let _ = BORDERS.set(resolve_border_type(borders));

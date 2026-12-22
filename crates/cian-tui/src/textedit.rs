@@ -2,8 +2,7 @@
 
 use crate::*;
 
-/// Build a text-input popup with the caret at the end of the seeded text —
-/// where you want it for editing an existing name or path.
+/// 入力ダイアログを作る。既存の名前やパスをすぐ書き足せるように、カーソルは初期値の末尾に置く。
 pub(super) fn text_input(
     title: impl Into<String>,
     prompt: impl Into<String>,
@@ -21,8 +20,8 @@ pub(super) fn text_input(
     }
 }
 
-/// Byte offset of the `n`-th char, or the string's length past the end. Used to
-/// edit a `String` at a caret expressed as a char index (so CJK is handled).
+/// `char_idx` 番目の文字のバイト位置を返す。末尾を超える場合は文字列の長さを返す。
+/// 日本語を途中で切らないように、カーソルは文字数で数え、`String` の編集だけをバイトで行う。
 pub(super) fn char_byte(s: &str, char_idx: usize) -> usize {
     s.char_indices().nth(char_idx).map(|(b, _)| b).unwrap_or(s.len())
 }
@@ -39,7 +38,7 @@ pub(super) fn insert_char_at(buffer: &mut String, cursor: &mut usize, c: char) {
     *cursor += 1;
 }
 
-/// Delete the char before the caret (Backspace).
+/// カーソルの直前の1文字を削除する（Backspace）。
 pub(super) fn backspace_at(buffer: &mut String, cursor: &mut usize) {
     if *cursor == 0 {
         return;
@@ -50,7 +49,7 @@ pub(super) fn backspace_at(buffer: &mut String, cursor: &mut usize) {
     *cursor -= 1;
 }
 
-/// Delete the char at the caret (Delete).
+/// カーソルの位置の1文字を削除する（Delete）。
 pub(super) fn delete_at(buffer: &mut String, cursor: &mut usize) {
     let n = buffer.chars().count();
     if *cursor >= n {
@@ -61,10 +60,8 @@ pub(super) fn delete_at(buffer: &mut String, cursor: &mut usize) {
     buffer.replace_range(start..end, "");
 }
 
-/// Render a single-line field with a visible caret at `cursor`, masking the
-/// text with dots when it is a secret.
-/// Parse a chmod field: blank → no change `(None, None)`; a valid octal mode →
-/// `(Some(mode), None)`; anything else → `(None, Some(error))`.
+/// chmod の入力欄を読む。空欄は変更なしの `(None, None)`、8進数の権限は `(Some(mode), None)` を返す。
+/// 読めない値は `(None, Some(error))` を返す。
 pub(super) fn parse_chmod(s: &str) -> (Option<u32>, Option<String>) {
     let t = s.trim();
     if t.is_empty() {

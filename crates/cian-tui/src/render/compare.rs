@@ -28,15 +28,14 @@ pub(super) fn draw_dir_compare(
     let inner = popup_frame(f, area, w, h, title, "");
 
     let body_h = (inner.height.saturating_sub(1) as usize).max(1);
-    // Keep the cursor on screen.
+    // カーソルの行を画面の中に収める。
     keep_in_view(*cursor, scroll, body_h);
     let first = *scroll;
     let add = Color::Rgb(130, 225, 150);
     let del = Color::Rgb(255, 140, 145);
     let chg = Color::Rgb(240, 210, 120);
-    // Two columns with a marker between them, mirroring the file diff: a
-    // path sits on the side(s) it exists, so which tree has (or differs on)
-    // an entry is read straight down either column.
+    // 左右2列の間に印を置き、パスは存在する側の列に出す。
+    // どちらの側にあるか、中身が違うかを、列を縦に見て分かるようにするためである。
     let mid = 3usize;
     let col = (inner.width as usize).saturating_sub(mid) / 2;
     for (row, (i, e)) in entries.iter().enumerate().skip(first).take(body_h).enumerate() {
@@ -244,7 +243,7 @@ pub(super) fn draw_diff(
         })
         .collect();
 
-    // A binary comparison has no rows; say why rather than showing a void.
+    // バイナリの比較には行が無いため、空の画面にせず結果を文で示す。
     let body = if result.binary {
         vec![Line::from(Span::styled(
             if result.identical {
@@ -269,7 +268,7 @@ pub(super) fn draw_diff(
         m => format!("{}%", *scroll * 100 / m),
     };
     let fold_word = if *fold { tr(lang, "show all", "全表示") } else { tr(lang, "fold", "畳む") };
-    // A live `/` search prompt takes over the footer while typing.
+    // `/` の検索を入力している間は、下端に検索の文字を出す。
     let footer = if let Some(q) = find_input {
         format!(" /{}_ ", q)
     } else {
@@ -325,9 +324,7 @@ pub(super) fn draw_archive(
             Paragraph::new(Line::from(vec![
                 Span::styled(if sel { " ▸ " } else { "   " }, base),
                 Span::styled(
-                    // **桁で詰める。** `{:<w$}` は `truncate_middle` が桁で
-                    // 切ったものを**字**で詰め直すので、日本語のファイル名の
-                    // 行だけ後ろが右へ流れる（7351 の blame 欄と同じ形）。
+                    // 名前は桁で詰める。`{:<w$}` は字数で詰めるため、日本語の名前の行だけ大きさの欄が右へずれる。
                     pad_to(&truncate_middle(&m.name, name_w), name_w),
                     if m.is_dir {
                         base.fg(text_tone(FileKind::Directory.color(), row_bg(sel))).add_modifier(Modifier::BOLD)

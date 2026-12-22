@@ -3,15 +3,12 @@
 use super::*;
 
 impl App {
-    /// Re-read `init.lua` and apply everything that can change without a
-    /// restart: keymaps, options, SSH hosts and open handlers. The colour theme
-    /// and border style are installed once at startup (into set-once globals),
-    /// so a change to those is reported as needing a restart rather than being
-    /// silently ignored.
+    /// `init.lua` を読み直し、再起動の要らない設定（キー・オプション・SSH の接続先・開き方・配色）を反映する。
+    /// 枠線の種類は起動時に1回だけ決まるため、変わった場合は再起動が要ることを表示する。
     pub(crate) fn reload_config(&mut self) {
         let config = cian_lua::load();
 
-        // Rebuild the user keymap, validating action names as at startup.
+        // タブの幅を反映してから、利用者のキーの割り当てを作り直す。操作の名前は起動時と同じように検査する。
         if let Some(w) = config.options.tab_width {
             cian_core::viewer::set_tab_width(w);
         }
@@ -31,22 +28,21 @@ impl App {
         }
         self.keymap = keymap;
 
-        // Re-read macro.lua, count.lua and shortcuts too, so `:reload` picks them up.
+        // macro.lua・count.lua・ショートカットも読み直し、`:reload` で変更を反映する。
         let (macros, macro_error) = crate::macro_run::load_macros();
         self.macros = macros;
         self.macro_error = macro_error;
         self.count_opts = crate::count::load_count_opts();
         self.shortcuts = ShortcutStore::load_or_default();
-        // A hand-edited shortcuts.lua that fails to parse is otherwise loaded as
-        // "empty" in silence — surface it so an edit that "isn't reflected" is
-        // explained rather than swallowed.
+        // 書き間違いのある shortcuts.lua は、空として読み込まれる。
+        // 理由を表示しないと、編集が反映されない原因を利用者が確かめられない。
         if let Some(p) = cian_lua::config_read_path("shortcuts.lua").filter(|p| p.exists()) {
             if let Err(e) = cian_lua::shortcuts::load(&p) {
                 problems.push(format!("shortcuts.lua: {}", e));
             }
         }
 
-        // Live-applicable options.
+        // 再起動せずに変えられるオプションを反映する。
         self.lang = Lang::from_opt(config.options.lang.as_deref());
         self.menu_lang = match config.options.menu_lang.as_deref() {
             Some(s) => Lang::from_opt(Some(s)),
@@ -63,9 +59,8 @@ impl App {
             }
         }
 
-        // The theme can be swapped live, so apply whatever the file now resolves
-        // to. Borders still live in a set-once global (they change the glyphs the
-        // whole frame is built from), so those still need a restart.
+        // 配色は動作中に変えられるため、すぐに反映する。
+        // 枠線は画面全体の文字を決める値で、起動時に1回だけ設定するため、変更には再起動が要る。
         let (resolved, theme_errors) = resolve_theme(&config.theme);
         problems.extend(theme_errors);
         let wear = resolved;
@@ -74,10 +69,9 @@ impl App {
         let borders_changed =
             resolve_border_type(config.options.borders.as_deref()) != border_type();
 
-        // ssh hosts and on_open handlers come along with the replaced config.
+        // SSH の接続先とファイルの開き方は、設定を丸ごと入れ替えて反映する。
         self.config = config;
-        // Rebuild the AI request config too, and re-probe availability, so
-        // endpoint/model/api_base_url can be tuned with `:reload` alone.
+        // AI の設定も作り直し、使えるかを調べ直す。接続先とモデルを `:reload` だけで変えられるようにするためである。
         self.ai = crate::ai_config_from(&self.config);
         self.spawn_ai_probe();
 
@@ -96,8 +90,8 @@ impl App {
         }
     }
 
-    /// Open the whole-app theme gallery (`:theme` with no argument, or the menu).
-    /// The cursor starts on the active theme; moving it previews each preset live.
+    /// アプリ全体の配色の一覧を開く。引数の無い `:theme` とメニューから呼ぶ。
+    /// カーソルは今の配色から始まり、動かすと配色をその場で試せる。
     pub(crate) fn start_theme_picker(&mut self) {
         let current = theme();
         let cursor = theme_name_of(&current)
@@ -106,8 +100,8 @@ impl App {
         self.open_popup(Popup::ThemePicker { cursor, scope: ThemeScope::App { revert: current } });
     }
 
-    /// Open the gallery targeting a single file pane (0 = left, 1 = right). The
-    /// preview recolors just that pane; the rest of the app keeps its theme.
+    /// ファイルのペイン1つの配色の一覧を開く。0 が左、1 が右である。
+    /// 試した配色は選んだペインだけに反映し、ほかの部分の配色は変えない。
     pub(crate) fn start_pane_theme_picker(&mut self, side: usize) {
         let revert = self.pane_theme[side].clone();
         let cursor = revert
@@ -117,8 +111,7 @@ impl App {
         self.open_popup(Popup::ThemePicker { cursor, scope: ThemeScope::Pane { side, revert } });
     }
 
-    /// Move the gallery cursor by `delta` (wrapping) and preview that preset,
-    /// applying it to whichever target the gallery drives.
+    /// 一覧のカーソルを `delta` だけ動かし、選んだ配色を対象の範囲で試す。端まで進むと反対の端に戻る。
     pub(crate) fn theme_picker_move(&mut self, delta: isize) {
         if let Popup::ThemePicker { cursor, scope } = &mut self.popup {
             let n = THEME_NAMES.len() as isize;
@@ -134,11 +127,11 @@ impl App {
                 ThemeScope::Pane { side, .. } => self.pane_theme[*side] = Some(name.to_string()),
             }
         }
-        // The gallery previews live, so the colours behind it are already wrong.
+        // 配色を試すと、後ろのビューアの構文の色が合わなくなるため、計算した色を消す。
         self.drop_highlight_cache();
     }
 
-    /// Keep the previewed theme and close the gallery.
+    /// 試している配色に決め、一覧を閉じる。
     pub(crate) fn theme_picker_commit(&mut self) {
         if let Popup::ThemePicker { cursor, scope } = &self.popup {
             let name = THEME_NAMES[*cursor];
@@ -167,15 +160,12 @@ impl App {
         }
         self.popup = Popup::None;
         self.drop_highlight_cache();
-        // Back to the file it was picked over, if it was picked from there.
+        // ビューアから一覧を開いた場合は、元のファイルの表示に戻す。
         self.restore_viewer();
     }
 
-    /// Throw away the cached syntax colours.
-    ///
-    /// They are worked out against the page they will be drawn on, so a change
-    /// of theme makes every one of them wrong until they are computed again —
-    /// and the gallery previews live, so this happens on every keypress in it.
+    /// 計算して保存した構文の色を消す。構文の色は背景に合わせて計算するためである。
+    /// 配色を変えた後も残すと、新しい背景で読みにくい色が使われる。
     pub(crate) fn drop_highlight_cache(&mut self) {
         let clear = |p: &mut Popup| {
             if let Popup::Viewer { hl, .. } = p {
@@ -194,7 +184,7 @@ impl App {
         }
     }
 
-    /// Cancel the gallery: restore whatever the target had when it opened.
+    /// 配色の選択を取り消し、一覧を開く前の配色に戻す。
     pub(crate) fn theme_picker_cancel(&mut self) {
         if let Popup::ThemePicker { scope, .. } = &self.popup {
             match scope {
@@ -207,8 +197,7 @@ impl App {
         self.restore_viewer();
     }
 
-    /// Clear a pane's theme override so it follows the app theme again (the `x`
-    /// key in a pane-scoped gallery). A no-op for the app-scoped gallery.
+    /// ペインだけの配色を消し、アプリ全体の配色に従わせる。ペインの一覧の `x` で呼び、全体の一覧では何もしない。
     pub(crate) fn theme_picker_clear_pane(&mut self) {
         if let Popup::ThemePicker { scope: ThemeScope::Pane { side, .. }, .. } = &self.popup {
             let s = *side;
@@ -223,7 +212,7 @@ impl App {
         }
     }
 
-    /// `:theme <name>` — switch directly, no gallery.
+    /// `:theme <名前>` で、一覧を開かずに配色を切り替える。
     pub(crate) fn set_theme_by_name(&mut self, name: &str) {
         match theme_preset(name) {
             Some(t) => {
@@ -244,18 +233,13 @@ impl App {
         }
     }
 
-    // ------- Quit confirmation -------
+    // 終了の確認である。
     pub(crate) fn start_quit_confirm(&mut self) {
         self.open_popup(Popup::ConfirmQuit);
     }
 
-    /// Ask before opening another tab in this pane.
-    ///
-    /// F9 opened one on the spot, and a new tab looks almost exactly like the
-    /// old one — same directory, same listing — so nothing on screen says a
-    /// tab has appeared until there are several. Asking costs one keystroke
-    /// and makes the tab something that was decided rather than something that
-    /// happened.
+    /// ペインに新しいタブを開く前に確認する。新しいタブは元のタブと同じフォルダを表示する。
+    /// 確認が無いと、F9 を押し間違えてタブが増えたことを、利用者が画面から見分けられない。
     pub(crate) fn ask_new_tab(&mut self) {
         let side = match self.focused {
             FocusedPane::Shell => self.last_file_pane,
@@ -264,7 +248,7 @@ impl App {
         self.open_popup(Popup::ConfirmNewTab { side });
     }
 
-    /// Open the tab that [`ask_new_tab`](Self::ask_new_tab) asked about.
+    /// [`ask_new_tab`](Self::ask_new_tab) の確認の後に、タブを開く。
     pub(crate) fn open_new_tab(&mut self, side: FocusedPane) -> Result<()> {
         let tabs = match side {
             FocusedPane::Left => &mut self.left,
@@ -274,22 +258,19 @@ impl App {
         tabs.add_clone()
     }
 
-    /// Perform a confirmed close (shell split pane or file tab).
+    /// 確認の後に、対象のペイン・タブ・ファイルを閉じる。
     pub(crate) fn execute_close(&mut self, target: CloseTarget) {
         match target {
-            // Shrink the pane away first; the removal happens when the
-            // transition lands (or immediately if animation is off).
+            // ペインを縮めてから閉じる。アニメーションが無効の場合は、すぐに閉じる。
             CloseTarget::ShellPane => self.close_shell_pane_animated(),
             CloseTarget::ViewerFile => {
-                // Put the panel back before closing it: `close_viewer_file`
-                // works on what is in `popup`, and the dialog was standing
-                // where the panel had been.
+                // 閉じる前に、ビューアを `popup` に戻す。`close_viewer_file` は `popup` の中身を閉じるため、
+                // 戻さないと、ビューアの代わりに確認のダイアログが対象になる。
                 self.restore_viewer();
                 self.close_viewer_file();
             }
             CloseTarget::ShellTab => {
-                // The last tab taking the shell with it hands the focus back to
-                // the listing it was called from, rather than to nothing.
+                // 最後のタブを閉じてシェルが空になった場合は、フォーカスを元の一覧に戻す。
                 if self.shell.close_active() {
                     self.focus(self.last_file_pane);
                 }

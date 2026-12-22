@@ -5,15 +5,15 @@ use super::*;
     #[test]
     fn the_macro_launcher_opens_and_starts_a_run() {
         let (_d, mut app) = app_with(&["a.txt"]);
-        // Start from a known-empty set (the dev machine may have a real macro.lua).
+        // マクロを空にしてから始める。試験を実行する機械に、本物の macro.lua がある場合があるためである。
         app.macros.clear();
         app.macro_error = None;
-        // No macros defined → `@` explains rather than opening an empty menu.
+        // マクロが1つも無い場合、`@` は空のメニューを開かずに理由を表示する。
         app.handle_key(key('@')).unwrap();
         assert!(matches!(app.popup, Popup::None), "no empty menu");
         assert!(app.message.as_deref().unwrap_or("").contains("macro"));
 
-        // Inject a couple of macros (as if loaded from macro.lua).
+        // macro.lua から読んだ場合と同じ形で、マクロを2つ登録する。
         app.macros = cian_lua::macros::parse(
             r#"return {
                 { name = "First",  panes = { { cmd = "echo one" } } },
@@ -22,18 +22,18 @@ use super::*;
         )
         .unwrap();
 
-        // `@` now opens the launcher listing both names.
+        // `@` で一覧を開くと、2つの名前が並ぶ。
         app.handle_key(key('@')).unwrap();
         match &app.popup {
             Popup::Macros { names, cursor } => {
-                // Layout macros are tagged ▦ in the launcher (§ marks scripts).
+                // 一覧では、配置のマクロに ▦ を、スクリプトに § を付ける。
                 assert_eq!(names, &["▦ First".to_string(), "▦ Second".to_string()]);
                 assert_eq!(*cursor, 0);
             }
             _ => panic!("launcher did not open"),
         }
 
-        // Move to the second and run it: the run starts and focus moves to the shell.
+        // 2つ目を選んで実行すると、マクロが始まり、フォーカスがシェルへ移る。
         app.handle_key(key('j')).unwrap();
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert!(matches!(app.popup, Popup::None), "launcher closed on run");
@@ -41,11 +41,8 @@ use super::*;
         assert_eq!(app.focused, FocusedPane::Shell, "shell focused for the macro");
     }
 
-    /// F10 asks before it closes a shell tab.
-    ///
-    /// It was the one key in cian that could end a running shell with nothing
-    /// asked — while Shift+F10, which closes a single *pane* of that same tab,
-    /// stopped to ask. The bigger loss was the quieter one.
+    /// F10 がシェルのタブを閉じる前に確認を表示することを確かめる。
+    /// 確認が無いと、押し間違えただけで、タブの中で実行中のプログラムがすべて終わる。
     #[test]
     fn f10_asks_before_it_closes_a_shell_tab() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -56,7 +53,7 @@ use super::*;
             "F10 asked first, got {:?}",
             app.popup,
         );
-        // The dialog names what goes, and n backs out.
+        // 確認には閉じる対象の名前を表示し、`n` で取り消せる。
         let screen = render(&mut app, 100, 30).join("\n");
         let flat: String = screen.chars().filter(|c| !c.is_whitespace()).collect();
         assert!(flat.contains("shelltab"), "the dialog says what closes:\n{screen}");
@@ -64,17 +61,15 @@ use super::*;
         assert!(matches!(app.popup, Popup::None), "n kept the tab");
     }
 
-    /// Nothing is ever drawn over a frame, whatever is in it. A wide
-    /// character that will not fit before the border is left out — the border
-    /// is the thing that has to be right, and half a character is not one.
+    /// 全角の文字がパネルの枠線を上書きしないことを確かめる。
+    /// 枠線の手前に収まらない全角の文字は描かず、枠線を残す。
     #[test]
     fn a_wide_character_never_eats_the_border() {
-        // Names of every length around the pane's right edge, so one of them
-        // lands with a full-width character straddling it.
+        // ペインの右端の前後になる長さの名前を並べ、右端をまたぐ全角の文字を作る。
         let names: Vec<String> = (1..=30).map(|n| format!("{}.txt", "あ".repeat(n))).collect();
         let refs: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
         let (_d, mut app) = app_with(&refs);
-        // Past the "starting up" splash, which is drawn over both panes.
+        // 起動中の画面は両方のペインを覆うため、起動中の画面が消えた後の時刻にする。
         app.startup_at = std::time::Instant::now() - std::time::Duration::from_secs(30);
         let buf = render_buf(&mut app, 100, 40);
         for (name, r) in
@@ -91,12 +86,8 @@ use super::*;
             }
         }
 
-        // **The four corners too.** The loop above walks `r.y + 1 ..` — it
-        // skips the border *rows* on purpose (a title lives on the top one),
-        // and that gap is where the view switcher was rubbing out the right
-        // pane's `╮`: right-aligned to the pane's last column, its label's
-        // trailing space landed on the corner at every terminal width. The box
-        // read as open at the top right and nothing said so.
+        // 四隅の枠線も確かめる。上のループは、題名のある上の行と下の行を見ていない。
+        // 右上に寄せた表示の切り替えの末尾の空白が、`╮` を消す場合があるためである。
         for (name, r) in
             [("left", app.layout_rects.left), ("right", app.layout_rects.right)]
         {
@@ -115,8 +106,7 @@ use super::*;
             }
         }
 
-        // …and the shell panel, drawn by the terminal widget rather than by
-        // cian, with wide characters running exactly to its edge and past it.
+        // シェルのパネルは端末の部品が描くため、右端に達する全角の文字と、右端を越える全角の文字で別に確かめる。
         let dir = tempfile::tempdir().unwrap();
         let sh = cian_pty::default_shell();
         let session = cian_pty::PtySession::new(dir.path(), &sh, 24, 80).unwrap();
@@ -127,8 +117,7 @@ use super::*;
         let _ = render(&mut app, 100, 40);
         let cols = app.shell.cols as usize;
         if let Some(s) = app.shell.active_session() {
-            // Exactly to the edge, then one narrow character shifting the next
-            // line so a wide one straddles it.
+            // 1行目は右端で終わり、2行目は半角1文字の分だけずれて、全角の文字が右端をまたぐ。
             let text =
                 format!("{}\r\nx{}Z\r\n", "あ".repeat(cols / 2), "あ".repeat(cols / 2));
             s.parser().lock().unwrap().process(text.as_bytes());
@@ -146,8 +135,7 @@ use super::*;
         }
     }
 
-    /// A picture still draws when the terminal has no image protocol — the
-    /// half-block renderer is the fallback, and it has to actually run.
+    /// 画像の表示に対応していない端末でも、画像のプレビューを半角の升目の文字で描くことを確かめる。
     #[test]
     fn an_image_previews_without_a_terminal_protocol() {
         let dir = tempfile::tempdir().unwrap();
@@ -168,9 +156,8 @@ use super::*;
         assert!(painted > 20, "the picture is drawn: {painted} cells");
     }
 
-    /// The shell keeps what has gone past, with its colours, and can be
-    /// scrolled back through it. The parser was built with a scrollback of
-    /// zero, so a line leaving the top of the panel was simply gone.
+    /// シェルのパネルが、流れた行を色も含めて残し、さかのぼって表示できることを確かめる。
+    /// 残す行数を0にすると、パネルの上端から出た行を利用者が読めなくなる。
     #[test]
     fn the_shell_can_be_scrolled_back_through_what_went_past() {
         let dir = tempfile::tempdir().unwrap();
@@ -184,36 +171,34 @@ use super::*;
         assert!(!seen(&s).contains("line 100"), "the middle is not");
         assert_eq!(s.scrollback_pos(), 0, "and it is live");
 
-        // Back past the height of the screen — which used to panic, and is
-        // why cian briefly kept a plain-text history of its own.
+        // 画面の高さを超える行数をさかのぼっても、異常終了しない。
         assert_eq!(s.scroll_back(120), 120, "120 rows back");
         assert!(seen(&s).contains("line 72"), "which is up there:\n{}", seen(&s));
         assert!(!seen(&s).contains("line 200"), "the end has gone off the bottom");
 
-        // Forward again, and to the end.
+        // 下へ戻し、最後に末尾まで戻す。
         s.scroll_back(-60);
         assert_eq!(s.scrollback_pos(), 60);
         s.scroll_to_bottom();
         assert_eq!(s.scrollback_pos(), 0);
         assert!(seen(&s).contains("line 200"), "back to live output");
 
-        // It stops at both ends rather than running off them.
+        // 先頭と末尾で止まり、範囲の外へは動かない。
         s.scroll_back(-10);
         assert_eq!(s.scrollback_pos(), 0, "cannot scroll past the end");
         let far = s.scroll_back(isize::MAX / 2);
         assert!(far > 100 && far < 10_000, "clamped to what there is: {far}");
     }
 
-    /// The wheel over the shell scrolls it, and typing comes back to the end
-    /// — typing into a screen that is not the current one is how commands end
-    /// up somewhere nobody was looking.
+    /// シェルの上でホイールを回すと表示がさかのぼり、文字を入力すると末尾に戻ることを確かめる。
+    /// 戻らないと、利用者は入力したコマンドを画面で確かめられない。
     #[test]
     fn the_wheel_scrolls_the_shell_and_typing_returns_to_it() {
         use crossterm::event::MouseEventKind;
         let (_d, mut app) = app_with(&["a.txt"]);
         let _ = render(&mut app, 100, 30);
         let Some(s) = app.shell.active_session() else {
-            return; // no shell on this machine; the unit test above covers it
+            return; // シェルを起動できない環境では確かめない。さかのぼる処理は、上の試験が確かめている
         };
         s.parser().lock().unwrap().process(
             (1..=200).map(|i| format!("line {i}\r\n")).collect::<String>().as_bytes(),
@@ -232,11 +217,10 @@ use super::*;
         let at = app.shell.active_session().map(|s| s.scrollback_pos()).unwrap_or(0);
         assert_eq!(at, 6, "six rows back, three to a notch");
 
-        // …and the wheel does not steal the focus: reading is not choosing
-        // where to type.
+        // ホイールを回しても、フォーカスは一覧に残る。読むための操作で、入力先を変えないためである。
         assert_ne!(app.focused, FocusedPane::Shell, "focus stayed on the listing");
 
-        // Typing into the shell brings it back to live output.
+        // シェルに文字を入力すると、表示が末尾に戻る。
         app.focus(FocusedPane::Shell);
         app.handle_key(key('x')).unwrap();
         assert_eq!(
@@ -246,20 +230,8 @@ use super::*;
         );
     }
 
-    /// The shell can be selected from the keyboard, not only with a drag.
-    ///
-    /// `Shift+←` / `Shift+→` grow a selection by a cell, starting at the
-    /// shell's own cursor, and wrap across rows — see `next_cell` in `keys.rs`
-    /// for why the wrapping is the part that matters, and
-    /// `mod shell_selection_steps` beside it for the arithmetic.
-    ///
-    /// **The whole path cannot be driven from here.** There is no pty under a
-    /// unit test, so the shell has no tabs, no panes and no on-screen rect —
-    /// `app.shell.tabs` is empty — and a selection is a position inside a grid
-    /// that does not exist. What this pins is the other half of the rule: the
-    /// key only reaches the selection code when a full-screen program is *not*
-    /// holding the screen. End to end it is `scripts/tui-drive.py`, which runs
-    /// the real binary against a real shell.
+    /// シェルの Ctrl+C が、キーボードで作った選択範囲もコピーの対象にすることを確かめる。
+    /// 選択範囲を動かす計算は `keys.rs` の試験が、実際のシェルでの動作は `scripts/tui-drive.py` が確かめる。
     #[test]
     fn ctrl_c_copies_whatever_built_the_selection() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -272,24 +244,15 @@ use super::*;
             end: (2, 7),
             ready: true,
         };
-        // A keyboard selection and a finished drag are the same thing to the
-        // key that copies: `ready` is the only question it asks.
+        // Ctrl+C の処理は `ready` だけを見るため、キーボードの選択とドラッグの選択を同じに扱う。
         app.shell_sel = Some(sel);
         assert!(app.shell_ctrl_c_copies(), "Ctrl+C copies it");
         app.shell_sel = Some(ShellSel { ready: false, ..sel });
         assert!(!app.shell_ctrl_c_copies(), "a bare click is still not a selection");
     }
 
-    /// Ctrl+C in the shell copies when something is selected, and interrupts
-    /// when nothing is. Selecting output and reaching for Ctrl+C used to kill
-    /// whatever was running.
-    ///
-    /// The copy itself needs a live shell with text on it, so what is pinned
-    /// here is the decision and what the other branch sends. The first version
-    /// of this test asserted on the selection being cleared, which the handler
-    /// does to *every* keypress on its first line — so it passed with the
-    /// feature disabled, and the feature was in fact dead: the selection was
-    /// already gone by the time the branch looked at it.
+    /// シェルの Ctrl+C が、選択範囲があればコピーし、無ければ中断を送ることを確かめる。
+    /// コピーの判断と送る字だけを見る。選択範囲の消去はどのキーでも起きるため、消去を見ても確かめたことにならない。
     #[test]
     fn ctrl_c_in_the_shell_copies_a_selection_and_otherwise_interrupts() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -306,11 +269,11 @@ use super::*;
         assert!(!app.shell_ctrl_c_copies(), "nothing selected: Ctrl+C interrupts");
         app.shell_sel = Some(sel);
         assert!(app.shell_ctrl_c_copies(), "a finished drag: Ctrl+C copies");
-        // A press that never became a drag is not a selection.
+        // クリックしただけでドラッグしていない場合は、選択範囲として扱わない。
         app.shell_sel = Some(ShellSel { ready: false, ..sel });
         assert!(!app.shell_ctrl_c_copies(), "a bare click is not a selection");
 
-        // And what the interrupting branch actually sends.
+        // 中断する場合に、シェルへ送る字を確かめる。
         let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
         assert_eq!(
             crate::encode_key(ctrl_c, false),
@@ -342,7 +305,7 @@ use super::*;
         let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
         terminal.draw(|f| draw(f, &mut app)).unwrap();
         let (rows, cols) = (app.shell.rows, app.shell.cols);
-        // 次に描く下敷きへ印を入れる。塗り残した桁は、この印のまま残る。
+        // 次に描く下敷きへ印を入れる。塗り残した桁には、印がそのまま残る。
         {
             let buf = terminal.current_buffer_mut();
             for y in 0..h {
@@ -433,14 +396,13 @@ use super::*;
     fn shell_can_reach_the_command_line() {
         let (_d, mut app) = app_with(&["a.txt"]);
         app.focus(FocusedPane::Shell);
-        // Ctrl+Enter from the shell opens cian's `:` command line (typing `:`
-        // there would just go to the terminal).
+        // シェルでは `:` を入力しても端末に送られるため、Ctrl+Enter で cian のコマンド行を開く。
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL)).unwrap();
         assert_eq!(app.mode, Mode::Command);
         app.handle_key(code(KeyCode::Esc)).unwrap();
         assert_eq!(app.mode, Mode::Normal);
 
-        // The shell menu also offers it, for terminals that can't report Ctrl+Enter.
+        // Ctrl+Enter を送れない端末のために、シェルのメニューにも項目を載せる。
         app.open_context_menu(5, 5);
         let Popup::ContextMenu { items, .. } = &app.popup else { panic!("no menu") };
         assert!(items.contains(&MenuItem::CommandInput), "shell menu offers Command…");
@@ -453,16 +415,14 @@ use super::*;
         assert!(app.file_clip.is_none());
         app.open_context_menu(5, 5);
         let Popup::ContextMenu { items, .. } = &app.popup else { panic!("no menu") };
-        // Strip the optional launchers (present only when snippets/AI/macros are
-        // configured in the ambient config dir) so the core set is stable.
+        // 定型文・AI・マクロの項目は、試験を実行する機械の設定によって出るため、比べる前に除く。
         let core: Vec<MenuItem> = items
             .iter()
             .cloned()
             .filter(|i| !matches!(i, MenuItem::Snippets | MenuItem::AiMenu | MenuItem::Macros))
             .collect();
-        // No SSH hosts configured here, so Transfer ▸ is omitted. The zones:
-        // pane action (Paste), shell groups (Session / Window), the shared
-        // connect + appearance blocks, then the footer.
+        // SSH の接続先を設定していないため、「転送」の項目は出ない。
+        // 並びは、コマンド行と貼り付け、シェルの操作、接続と見た目、末尾の項目の順である。
         assert_eq!(
             core,
             vec![
@@ -484,7 +444,7 @@ use super::*;
     #[test]
     fn explain_error_without_a_shell_reports_it() {
         let (_d, mut app) = app_with(&["a.txt"]);
-        // Force AI on (mock) so we get past the config gate to the shell check.
+        // 模擬の AI を設定し、AI の設定の確認を通過させて、シェルの確認まで進める。
         app.ai = Some(cian_ai::AiConfig { auth_mode: "mock".into(), ..Default::default() });
         app.focus(FocusedPane::Shell);
         app.explain_shell_error();
@@ -497,21 +457,21 @@ use super::*;
         let (_d, mut app) = app_with(&["a.txt"]);
         app.focus(FocusedPane::Shell);
         app.open_context_menu(3, 3);
-        // Drill into Window ▸.
+        // 「Window ▸」のメニューを開く。
         app.run_menu_item(MenuItem::WindowMenu).unwrap();
         let Popup::ContextMenu { items, .. } = &app.popup else { panic!("no submenu") };
         assert!(items.contains(&MenuItem::ShellSplitLR));
         assert!(items.contains(&MenuItem::ShellSplitTB));
         assert!(items.contains(&MenuItem::ShellNewTab));
         assert!(items.contains(&MenuItem::ShellZoom));
-        // A single (unsplit) tab offers "close tab", not "close split".
+        // 分割していないタブでは「タブを閉じる」を出し、「分割を閉じる」は出さない。
         assert!(items.contains(&MenuItem::ShellCloseTab));
         assert!(!items.contains(&MenuItem::ShellCloseSplit));
         assert!(items.contains(&MenuItem::Back));
     }
 
-    /// …and with genuinely nothing chosen, it says so — about *something*,
-    /// not about a file, because a folder is now one of the things it takes.
+    /// 何も選んでいない場合に、選択を求めるメッセージを表示することを確かめる。
+    /// アップロードはフォルダも対象にするため、メッセージは対象をファイルに限定しない。
     #[test]
     fn an_empty_pane_has_nothing_to_upload() {
         let d = tempfile::tempdir().unwrap();
@@ -529,7 +489,7 @@ use super::*;
     #[test]
     fn the_log_prompt_asks_for_a_folder_when_a_shell_exists() {
         let (_d, mut app) = app_with(&["a.txt"]);
-        // No shell yet → it declines rather than opening a prompt.
+        // シェルがまだ無い場合は、入力欄を開かずに断る。
         app.start_log_prompt();
         assert!(matches!(app.popup, Popup::None));
         assert!(app.message.as_deref().unwrap().contains("no shell"));
@@ -565,8 +525,7 @@ use super::*;
     #[test]
     fn a_deferred_close_runs_when_its_transition_lands() {
         let (_d, mut app) = app_with(&["a.txt"]);
-        // Nothing to close, but the deferral machinery should still fire
-        // exactly once and then clear itself.
+        // 閉じるペインが無くても、アニメーションの後に回した処理が1回だけ動き、記録が消えることを確かめる。
         app.anim_then = Some(PendingClose::ShellPane);
         app.start_anim(AnimKind::Ratio {
             target: DividerTarget::Main,
@@ -580,14 +539,14 @@ use super::*;
         assert!(app.anim_then.is_none(), "deferred work must be consumed");
     }
 
-    /// Degenerate geometry must not panic (u16 underflow in seam maths).
+    /// 極端に小さい端末でも、描画が異常終了しないことを確かめる。境界の計算では u16 の桁あふれが起きやすい。
     #[test]
     fn rendering_survives_a_tiny_terminal() {
         let (_d, mut app) = app_with(&["a.txt"]);
         for (w, h) in [(1u16, 1u16), (2, 2), (4, 3), (10, 4), (1, 40), (40, 1)] {
             let _ = render(&mut app, w, h);
         }
-        // And with a popup open, which does its own rect maths.
+        // 自分で位置を計算するポップアップを開いた状態でも確かめる。
         app.open_manual();
         for (w, h) in [(1u16, 1u16), (3, 3), (12, 5)] {
             let _ = render(&mut app, w, h);
@@ -615,9 +574,9 @@ use super::*;
         app.handle_key(key('j')).unwrap();
         app.handle_key(code(KeyCode::Enter)).unwrap();
 
-        // The file panes keep their own (unset) backgrounds.
+        // ファイルのペインの背景色は、設定していないまま変わらない。
         assert!(app.pane_bg[0].is_none() && app.pane_bg[1].is_none());
-        // With no shell running there is no pane to color, and nothing panics.
+        // シェルが起動していない場合は、色を付けるペインが無く、異常終了もしない。
         assert!(app.shell.active_pane_bg().is_none());
     }
 
@@ -625,11 +584,11 @@ use super::*;
     fn the_shell_hints_mention_pane_switching_only_when_split() {
         let (_d, mut app) = app_with(&["a.txt"]);
         app.focus(FocusedPane::Shell);
-        // No panes yet: the key would do nothing, so it is not advertised.
+        // ペインがまだ無い間は、押しても何も起きないキーを案内しない。
         assert!(!key_hints(&app).iter().any(|(k, _)| *k == "S-F1/F2"));
     }
 
-    /// The nearest thing to dragging a file into a terminal.
+    /// ファイルをシェルへドラッグすると、ファイルのパスがシェルに入力されることを確かめる。
     #[test]
     fn dragging_onto_the_shell_types_the_paths() {
         let (_l, _r, mut app) = app_two_dirs(&["doc.txt"], &[]);
@@ -673,21 +632,20 @@ use super::*;
     #[test]
     fn bang_runs_in_the_shell_with_substitutions() {
         let (d, mut app) = app_with(&["target file.txt"]);
-        app.active_pane_mut().unwrap().cursor = 1; // the file (index 0 is `..`)
+        app.active_pane_mut().unwrap().cursor = 1; // 0番目は `..` のため、1番目のファイルを選ぶ
         run_cmd(&mut app, "!echo %f");
         assert_eq!(app.focused, FocusedPane::Shell, "hands over to the shell");
-        // No shell spawned in tests, so the command is queued verbatim.
+        // 試験ではシェルを起動しないため、コマンドは実行待ちとしてそのまま残る。
         let queued = app.pending_shell_input.clone().unwrap_or_default();
         assert!(queued.starts_with("echo "), "got {:?}", queued);
-        // The filename has a space, so it must be quoted as one argument.
+        // ファイル名に空白があるため、引用符で囲んで1つの引数にする。
         assert!(queued.contains("target file.txt"), "the file path is substituted: {:?}", queued);
         assert!(queued.contains('\''), "quoted because of the space: {:?}", queued);
         let _ = d;
     }
 
-    /// `:preview` borrows the shell panel for a cursor-follow preview: file
-    /// contents while a file pane has focus, the real shell as soon as the
-    /// shell takes focus — and the preview cache follows the cursor.
+    /// `:preview` がシェルのパネルに、カーソルの下のファイルの内容を表示することを確かめる。
+    /// シェルにフォーカスを移すとシェルの表示に戻り、カーソルを動かすと内容も変わる。
     #[test]
     fn preview_borrows_the_shell_panel_and_follows_the_cursor() {
         let d = tempfile::tempdir().unwrap();
@@ -706,7 +664,7 @@ use super::*;
         assert!(out.contains("preview-me"), "shows the cursor file's text");
         assert!(!out.contains("other-one"), "not the other file");
 
-        // Cursor moves → the preview follows.
+        // カーソルを動かすと、プレビューの内容も変わる。
         {
             let pane = app.active_pane_mut().unwrap();
             pane.cursor = pane.entries.iter().position(|e| e.name == "other.txt").unwrap();
@@ -714,24 +672,20 @@ use super::*;
         let out = render(&mut app, 110, 36).join("\n");
         assert!(out.contains("other-one"), "follows the cursor: {out}");
 
-        // Shell focus gets the real shell back.
+        // シェルにフォーカスを移すと、シェルの表示に戻る。
         app.focus(FocusedPane::Shell);
         let out = render(&mut app, 110, 36).join("\n");
         assert!(!out.contains("⌥ preview"), "shell focus shows the shell");
 
-        // And off means off, whatever has focus (the toggle flips on → off).
+        // プレビューを無効にすると、どのペインにフォーカスがあっても出ない。
         app.focus(FocusedPane::Left);
         app.toggle_preview();
         let out = render(&mut app, 110, 36).join("\n");
         assert!(!out.contains("⌥ preview"));
     }
 
-    /// シェルのタブ行のクリック範囲も**桁で測る。**
-    ///
-    /// 実測（120桁の pty）: 「日本語」のタブは 3..10 桁に描かれるのに、字数で
-    /// 測った当たり判定は 1..6 桁しかなく、**8・9・10 桁を叩くと隣のタブへ
-    /// 飛んだ**。ファイルのペインの見出し行は既に `width_of` で測っていて、ここだけ
-    /// 取り残されていた。
+    /// シェルのタブ行のクリックの範囲を、描いた桁の幅で測ることを確かめる。
+    /// 文字数で測ると範囲が半分になり、日本語の名前のタブをクリックしても隣のタブが開く。
     #[test]
     fn a_japanese_shell_tab_is_clickable_where_it_is_drawn() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -759,16 +713,13 @@ use super::*;
         let (_d, mut app) = app_with(&["a.txt"]);
         app.focus(FocusedPane::Shell);
         assert_eq!(app.main_pct, 60);
-        // With no inner split, Up grows the shell (files|shell divider up).
+        // シェルの中を分割していない場合、上の矢印はファイルとシェルの境界を上へ動かし、シェルを広げる。
         app.handle_key(ctrl_shift(KeyCode::Up)).unwrap();
         assert!(app.main_pct < 60, "shell grew: {}", app.main_pct);
     }
 
-    /// **All four arrows, not two.** With no inner split, Left/Right used to
- /// do nothing at all from the shell — reported as「シェル
-    /// パネルで Meta+Shift+矢印でウィンドウのサイズ変更ができなかった」. The outer
-    /// divider along the same axis is the answer, exactly as Up/Down already
-    /// had it.
+    /// シェルの中を分割していない場合に、左右の矢印が左右のペインの境界を動かすことを確かめる。
+    /// 動かす境界を決めておかないと、上下の矢印だけが動作し、左右の矢印では何も起きない。
     #[test]
     fn from_the_shell_left_right_move_the_pane_divider_when_there_is_no_split() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -781,20 +732,18 @@ use super::*;
         let wider = app.panes_pct;
         app.handle_key(ctrl_shift(KeyCode::Left)).unwrap();
         assert!(app.panes_pct < wider, "and shrank back");
-        // The other divider is not touched: one key, one axis.
+        // 左右の矢印は、ファイルとシェルの境界を動かさない。
         assert_eq!(app.main_pct, main_before, "files|shell stayed where it was");
     }
 
-    /// Right-click Paste in the shell must send text to the terminal, not try
-    /// to paste files as it does in a file pane.
+    /// シェルの右クリックのメニューの貼り付けが、ファイルではなく文字を端末に送ることを確かめる。
     #[test]
     fn shell_paste_sends_text_not_files() {
         let (_d, mut app) = app_with(&["a.txt"]);
         app.focus(FocusedPane::Shell);
         app.file_clip = None;
         app.run_menu_item(MenuItem::Paste).unwrap();
-        // Whatever the clipboard held, this took the shell text path — never
-        // the file path, whose messages talk about "files".
+        // ファイルの貼り付けのメッセージには「files」が入るため、「files」が無ければ文字の処理を通っている。
         let msg = app.message.clone().unwrap_or_default();
         assert!(!msg.contains("files"), "should not paste files in the shell: {:?}", msg);
     }
@@ -810,32 +759,31 @@ use super::*;
         ];
         let mut app = App::new(p.clone(), p, cfg).unwrap();
 
-        // Ctrl+Shift+Enter opens it from a file pane...
+        // ファイルのペインから、Ctrl+Shift+Enter で定型文の一覧を開く。
         let cse = KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL | KeyModifiers::SHIFT);
         app.handle_key(cse).unwrap();
         assert!(matches!(app.popup, Popup::Snippets { .. }), "Ctrl+Shift+Enter opens the launcher");
         app.popup = Popup::None;
 
-        // ...and also while the shell pane is focused (the whole point — a plain
-        // key there would go to the terminal instead).
+        // シェルにフォーカスがある場合も開く。修飾の無いキーは、端末に送られるため使えない。
         app.focused = FocusedPane::Shell;
         app.handle_key(cse).unwrap();
         assert!(matches!(app.popup, Popup::Snippets { .. }), "opens from the shell too");
         app.popup = Popup::None;
         app.focused = FocusedPane::Left;
 
-        // Opening lists all; typing filters by name/command.
+        // 開いた時点では全件を並べ、入力すると名前とコマンドで絞り込む。
         app.start_snippets();
         assert!(matches!(app.popup, Popup::Snippets { .. }), "launcher opens");
         assert_eq!(app.snippet_matches("").len(), 2);
         assert_eq!(app.snippet_matches("dang").len(), 1);
         assert_eq!(app.snippet_matches("ls").len(), 1, "matches command text too");
 
-        // A plain snippet is delivered and the picker closes.
+        // 確認の要らない定型文は、すぐに送って一覧を閉じる。
         app.send_snippet(0);
         assert!(!matches!(app.popup, Popup::ConfirmSnippet { .. }), "no confirm for a safe snippet");
 
-        // A confirm-flagged snippet routes through the confirmation.
+        // 確認を設定した定型文は、送る前に確認を表示する。
         app.send_snippet(1);
         match &app.popup {
             Popup::ConfirmSnippet { name, cmd, .. } => {
@@ -846,10 +794,8 @@ use super::*;
         }
     }
 
-    /// **同じ名前を1行に二度出さない。** シェルの `command not found: xyz` に
-    /// `xyz:` を被せていた。画面に出る言葉なので、読まないと気づけない。
-    /// 逆に終了コードしか返さない相手では、何が失敗したのかがこの行にしか
-    /// 無いので頭を残す。
+    /// シェルのメッセージにコマンド名がある場合、cian が同じ名前を重ねて付けないことを確かめる。
+    /// 終了コードしか無い場合は、何が失敗したかを示すために名前を付ける。
     #[test]
     fn a_failed_filter_names_the_command_only_when_the_shell_did_not() {
         use crate::viewer::filter_failure;
@@ -863,28 +809,27 @@ use super::*;
             filter_failure("tr a-z A-Z", "tr: missing operand", true),
             "tr: missing operand。何も変えていません"
         );
-        // 終了コードだけである。何が失敗したのかはここにしか無い
+        // 終了コードだけでは何が失敗したか分からないため、コマンド名を付ける
         assert_eq!(
             filter_failure("grep foo", "exit 1", true),
             "grep foo: exit 1。何も変えていません"
         );
     }
 
-    /// Ordinary pastes must still be pastes — the drop path only claims text
-    /// that is entirely real files, and never while something is being typed.
+    /// 通常の貼り付けを、ファイルのドロップとして扱わないことを確かめる。
+    /// ドロップとして扱うのは、全体が実在するパスで、文字の入力中ではない場合だけである。
     #[test]
     fn a_drop_never_steals_an_ordinary_paste() {
         let (_l, _r, mut app) = app_two_dirs(&["a.txt"], &[]);
         assert!(!app.accept_drop("just some words"), "prose is a paste");
 
-        // Even a real path, while a text field is open, belongs to the field.
+        // 入力欄を開いている間は、実在するパスでも入力欄に貼り付ける。
         let real = _l.path().join("a.txt").display().to_string();
         app.start_rename();
         assert!(!app.accept_drop(&real), "a text field keeps its paste");
         app.popup = Popup::None;
 
-        // And the shell keeps its own — dropping a file on a terminal to get
-        // its path onto the command line predates cian.
+        // シェルへの貼り付けも文字として扱う。端末にファイルを落とすと、コマンド行にパスが入るのが普通の動作である。
         app.focus(FocusedPane::Shell);
         assert!(!app.accept_drop(&real), "the shell keeps its paste");
     }
@@ -894,36 +839,30 @@ use super::*;
         let (_d, mut app) = app_with(&["a.txt"]);
         assert_eq!(app.shell.count(), 0);
 
-        // Focusing the shell must return immediately, leaving the spawn in
-        // flight rather than blocking the event loop on fork/exec.
+        // シェルの起動を待たずに、フォーカスの処理がすぐ戻ることを確かめる。待つと、起動中は画面全体が止まる。
         app.focus(FocusedPane::Shell);
         assert!(app.shell.is_starting(), "spawn should be pending, not resolved inline");
 
-        // The placeholder renders without a session present.
+        // シェルの起動が終わる前でも、起動中の表示を描ける。
         let out = render(&mut app, 100, 24).join("\n");
         assert!(out.contains("starting shell"), "expected placeholder; got:\n{}", out);
     }
 
-/// Who the advice about terminals is for. Not the window: it has no terminal,
-/// and it sets none of the variables a good terminal sets — so it looked like
-/// the worst one, and said so on every start.
+/// 端末を勧める案内の対象を確かめる試験である。
+/// ウィンドウ版は端末ではなく端末用の環境変数も無いため、変数だけで判断すると対象に入ってしまう。
 mod advice_is_for_terminals {
     use super::*;
 
     #[test]
     fn only_the_legacy_windows_console_is_told_about_itself() {
-        // (on Windows, host says it is a modern terminal)
+        // 引数は順に、Windows で動いているかと、新しい端末で動いているかである。
         assert!(wants_terminal_advice(true, false), "the case it exists for");
         assert!(!wants_terminal_advice(true, true), "Windows Terminal is fine");
         assert!(!wants_terminal_advice(false, false), "not a Windows problem");
     }
 
-    /// **The environment alone answered this wrongly.** Windows 11 hands a
-    /// console off to Windows Terminal without setting `WT_SESSION`, so a
-    /// real Windows Terminal was being told it was the legacy console and
-    /// sent to run `wt cian-tui` (seen in the virtual machine:
-    /// `WT_SESSION`, `WT_PROFILE_ID` and `TERM_PROGRAM` were all empty).
-    /// The window class is what actually distinguishes them.
+    /// 環境変数ではなくウィンドウのクラス名で、旧来のコンソールかどうかを判断することを確かめる。
+    /// Windows 11 は `WT_SESSION` を設定せずに Windows Terminal で開くため、変数では旧来のものと誤って判断する。
     #[test]
     fn the_window_class_says_which_console_is_drawing() {
         use crate::theme::host_is_legacy;

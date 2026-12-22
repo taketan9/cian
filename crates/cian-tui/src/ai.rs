@@ -1,22 +1,17 @@
-//! AI-backed actions on the App: chat, NL→command, junk detection, structure
-//! and rename suggestions, semantic search, commit-message drafting, error
-//! explanation, file summary — plus the duplicate-file scan that shares the
-//! same review-and-approve shape. Split out of lib.rs as an `impl App` block;
-//! it reaches the rest of App through `use super::*`.
+//! AI を使う操作を `App` に足す。会話・コマンドの提案・コミットメッセージの下書き・エラーや差分の説明である。
+//! AI の結果と同じく一覧を確かめてから実行する、重複ファイルの検査と名前の変更も置く。
 
 use super::*;
 
-/// A stored conversation. **The shape lives in `cian-core`** — there are two
-/// front ends and one `ai_history.json`, and two definitions of one file drift.
+/// 保存した会話の型。2つの前端が同じ `ai_history.json` を読み書きするため、定義は `cian-core` だけに置く。
 pub(crate) use cian_core::chatlog::Stored as StoredChat;
 
-/// Load the saved chat history (portable-aware), newest first.
+/// 保存した会話の履歴を新しい順に読み込む。設定と同じ場所（exe の隣を優先）から読む。
 pub(crate) fn restore_ai_history() -> Vec<StoredChat> {
     cian_core::chatlog::load(cian_lua::config_read_path("ai_history.json").as_deref())
 }
 
-/// Everything about a stored chat that only the terminal build cares about:
-/// which backend answers a follow-up, and what the window was called.
+/// 保存した会話のうち、端末版だけが使う情報を取り出す。続きの質問に答える AI とダイアログの題名である。
 pub(crate) trait StoredChatExt {
     fn made(mode: ChatMode, skin: ChatSkin, log: Vec<ChatMsg>) -> Self;
     fn mode(&self) -> ChatMode;
@@ -28,26 +23,22 @@ impl StoredChatExt for StoredChat {
     fn made(mode: ChatMode, skin: ChatSkin, log: Vec<ChatMsg>) -> Self {
         StoredChat { mode: mode.stored().to_string(), skin: Some(skin), log }
     }
-    /// Which backend answers a follow-up. An unrecognised name — a file
-    /// written by a build with a backend this one has not got — is read as the
-    /// local model rather than refused: a conversation you can still read is
-    /// the whole reason the name is stored as a name.
+    /// 続きの質問に答える AI を返す。使用中のビルドが知らない名前は、ローカルのモデルとして読む。
+    /// 読み込みを断ると、過去の会話を読み返せなくなるためである。
     fn mode(&self) -> ChatMode {
         ChatMode::from_stored(&self.mode)
     }
     fn log(&self) -> &[ChatMsg] {
         &self.log
     }
-    /// How the window looked, or the mode's default for entries saved before
-    /// skins existed.
+    /// ダイアログの見た目を返す。見た目の記録が無い会話には、AI の種類ごとの既定を使う。
     fn skin(&self) -> ChatSkin {
         self.skin.clone().unwrap_or_else(|| ChatSkin::of(self.mode()))
     }
 }
 
-/// Read up to the last `max_bytes` of a file as text. Logs grow at the end, so
-/// the tail is the part worth sending; a partial first line (from cutting mid
-/// file) is dropped so the model does not read a fragment as a whole entry.
+/// ファイルの末尾から最大 `max_bytes` バイトを文字列で読む。ログは末尾に新しい内容があるためである。
+/// 途中で切れた最初の行は除く。モデルが行の断片を1件の記録として読むためである。
 fn read_tail(path: &std::path::Path, max_bytes: u64) -> String {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut f) = std::fs::File::open(path) else { return String::new() };
@@ -65,10 +56,7 @@ fn read_tail(path: &std::path::Path, max_bytes: u64) -> String {
     s
 }
 
-/// Who the assistant is, prepended to every conversational (chat) system prompt.
-/// This is the local model configured in `cian.ai`, so it answers
-/// to "AI - simple" — the same name the menu and the transcript use. It refers
-/// to itself in the first person as「私」.
+/// 会話の指示文の先頭に付ける、AI の名乗りを返す。名前はメニューと会話の表示に合わせて「AI - simple」とする。
 fn persona() -> &'static str {
     "あなたはこの二画面ファイラ／ターミナル「cian」に組み込まれた AI アシスタントです。\
      あなたの名前は「AI - simple」。自分を指すときは常に一人称「私」を使い、\
@@ -77,8 +65,7 @@ fn persona() -> &'static str {
      always refer to yourself as「私」.)"
 }
 
-/// The viewer's selection as text, or the whole file when nothing is selected
-/// — the same rule the copy key follows.
+/// ビューアの選択範囲を文字列で返す。選択が無い場合は、コピーのキーと同じくファイル全体を返す。
 fn viewer_selection_text(p: &Popup) -> Option<String> {
     let Popup::Viewer { view, line, col, visual, anchor, .. } = p else { return None };
     let lines = &view.lines;
@@ -104,18 +91,12 @@ fn viewer_selection_text(p: &Popup) -> Option<String> {
 }
 
 impl App {
-    /// Is the AI helper configured and working? Returns the cached result of the
-    /// background probe (see [`Self::spawn_ai_probe`]); `false` until the probe
-    /// lands, so this NEVER blocks — the python `--check` can take seconds and
-    /// must not freeze the UI (e.g. when building the right-click menu).
+    /// AI を使えるかを返す。裏で調べた結果（[`Self::spawn_ai_probe`]）を読むだけで、結果が届くまでは `false` を返す。
+    /// python の `--check` は数秒かかり、待つと右クリックメニューを開く間に画面が止まるためである。
     pub(crate) fn ai_ready(&mut self) -> bool {
         let Some(cfg) = self.ai.as_ref() else { return false };
-        // No endpoint, no AI. There is no default for it any more — a site's
-        // gateway address is a site's business — so this is the ordinary case
-        // for anyone who has not set one, and it has to be a plain "not
-        // configured" rather than a connection that fails obscurely later.
-        // …except in mock mode, which answers offline and has nothing to
-        // reach for.
+        // 接続先が空の場合は未設定として扱う。既定の接続先は無く、呼び出すと原因の分かりにくい接続エラーになる。
+        // mock モードは接続せずに答えるため、接続先が無くても通す。
         if cfg.auth_mode != "mock"
             && cfg.endpoint.trim().is_empty()
             && cfg.api_base_url.trim().is_empty()
@@ -125,8 +106,8 @@ impl App {
         self.ai_ready.unwrap_or(false)
     }
 
-    /// Kick off the AI availability check on a worker thread. Called at startup
-    /// and after `:reload`; the result is installed by [`Self::poll_ai_probe`].
+    /// AI を使えるかの検査を別スレッドで始める。起動時と `:reload` の後に呼ぶ。
+    /// 結果は [`Self::poll_ai_probe`] が受け取る。
     pub(crate) fn spawn_ai_probe(&mut self) {
         self.ai_ready = None;
         self.ai_probe = None;
@@ -138,7 +119,7 @@ impl App {
         self.ai_probe = Some(rx);
     }
 
-    /// Install the AI probe's result once it lands. Returns true if it changed.
+    /// AI の検査の結果が届いていれば記録する。状態が変わった場合は true を返す。
     pub(crate) fn poll_ai_probe(&mut self) -> bool {
         let Some(rx) = &self.ai_probe else { return false };
         match rx.try_recv() {
@@ -156,18 +137,15 @@ impl App {
         }
     }
 
-    /// True during the brief startup window — while the AI probe is still
-    /// running, or for a short minimum — so a "starting up" splash can show.
-    /// Capped so it can never linger.
+    /// 起動中の表示を出す間は true を返す。起動から1.2秒間と、AI の検査が終わるまでである。
+    /// 検査が返らなくても表示が残り続けないように、6秒で打ち切る。
     pub(crate) fn is_starting_up(&self) -> bool {
         let e = self.startup_at.elapsed();
         e < std::time::Duration::from_secs(6)
             && (self.ai_probe.is_some() || e < std::time::Duration::from_millis(1200))
     }
 
-    /// Is an endpoint configured at all? Says what to add if not.
-    ///
-    /// Eleven entry points opened with these eight lines written out.
+    /// AI の設定があるかを返す。無い場合は、init.lua に足す内容を画面に出す。
     fn ai_configured(&mut self) -> bool {
         if self.ai.is_some() {
             return true;
@@ -181,7 +159,7 @@ impl App {
         false
     }
 
-    /// Configured *and* answering. The full guard every prompt opens with.
+    /// AI の設定があり、応答もできるかを返す。できない場合は理由を画面に出す。
     fn ai_available(&mut self) -> bool {
         if !self.ai_configured() {
             return false;
@@ -199,11 +177,8 @@ impl App {
         }
     }
 
-    /// Configured, reachable, and said so — with the reason on screen when not.
-    ///
-    /// Split out so `:ai <question>` asks the same two questions in the same
-    /// order as `:ai` alone: a chat that opens with the question already typed
-    /// is worse than a plain "not configured" if there is nothing behind it.
+    /// AI の会話を始められるかを返す。始められない場合は理由を画面に出す。
+    /// `:ai` と `:ai <質問>` の両方が使い、質問を入力した後で未設定と分かる動きを防ぐ。
     pub(crate) fn ai_ready_for_chat(&mut self) -> bool {
         if !self.ai_configured() {
             return false;
@@ -222,19 +197,14 @@ impl App {
         true
     }
 
-    /// A fresh, empty AI - simple chat — the menu's "Chat", and `Ctrl+N` from
-    /// inside a chat.
+    /// AI - simple の空の会話を開く。メニューの「チャット」と、会話の中の `Ctrl+N` が呼ぶ。
     pub(crate) fn new_ai_chat(&mut self) {
         let skin = ChatSkin::simple(tr(self.lang, "Chat", "チャット"));
         self.start_ai_chat_as(ChatMode::Ai, skin, Vec::new(), false);
     }
 
-    /// The same chat, with what was typed after `:ai` already in the box.
-    ///
-    /// **Typed, not sent.** `:ai この設定は何` opens the conversation with the
-    /// question waiting on Enter, so the last look at what is about to leave
-    /// the machine happens before it leaves — the same reason
-    /// [`Self::summarize_viewer`] is behind a key rather than a menu row.
+    /// `:ai` の後に書いた質問を入力欄に入れて、会話を開く。
+    /// 質問は送信しない。端末の外へ出る内容を、利用者が Enter の前に読み返せるようにするためである。
     pub(crate) fn new_ai_chat_with(&mut self, question: &str) {
         self.new_ai_chat();
         if let Popup::AiChat { input, .. } = &mut self.popup {
@@ -242,15 +212,13 @@ impl App {
         }
     }
 
-    /// Summarise the file open in the F3 viewer. Unlike the metadata-only
-    /// features, this sends the file's TEXT to the model (a content-egress
-    /// action), so it is gated behind an explicit key in the viewer. The reply
-    /// opens in the AI chat, where it can be read, selected and copied.
+    /// F3 ビューアで開いているファイルを要約し、返事を会話に出す。
+    /// ファイルの本文を外部へ送るため、ビューアで専用のキーを押した場合だけ実行する。
     pub(crate) fn summarize_viewer(&mut self) {
         if !self.ai_configured() {
             return;
         }
-        // Pull the decoded text and a name out of the viewer.
+        // ビューアから、ファイル名と復号した本文を取り出す。
         let (name, content) = if let Popup::Viewer { title, view, .. } = &self.popup {
             (title.clone(), view.lines.join("\n"))
         } else {
@@ -264,15 +232,13 @@ impl App {
             self.message = Some(tr(self.lang, "AI unavailable (python, packages, or sign-in)", "AI を利用できません（python・パッケージ・サインインのいずれか）").into());
             return;
         }
-        // Bound the payload: a summary rarely needs the whole of a large file,
-        // and an unbounded body would blow the token budget.
+        // 送る量に上限を置く。大きなファイルの全文を送ると、モデルのトークンの上限を超えるためである。
         let body = truncate_text_for_ai(&content, 24_000);
         let system = "You summarise a file's contents for a developer. Give a \
              short, plain-text summary: what it is, its purpose, and the key \
              points or structure. Be concise; no preamble, no markdown headings."
             .to_string();
-        // Open the chat with the request shown, so the reply lands in a place
-        // that can be scrolled, selected and copied — and followed up in.
+        // 依頼を載せた会話を先に開く。返事をスクロール・選択・コピーでき、続けて質問できるようにするためである。
         self.start_ai_chat_as(
             ChatMode::Ai,
             ChatSkin::simple(tr(self.lang, "Summarize this file", "このファイルを要約")),
@@ -282,14 +248,13 @@ impl App {
         self.ai_request(AiPurpose::Chat, system, body);
     }
 
-    /// Explain the error visible in the active shell pane. Sends the visible
-    /// terminal text (a content-egress action, hence an explicit command/menu
-    /// item), and opens the reply in the AI chat.
+    /// 使用中のシェルに見えているエラーを説明し、返事を会話に出す。
+    /// 端末の表示内容を外部へ送るため、コマンドかメニューで選んだ場合だけ実行する。
     pub(crate) fn explain_shell_error(&mut self) {
         if !self.ai_configured() {
             return;
         }
-        // Grab the visible screen of the active shell pane.
+        // 使用中のシェルの、画面に見えている文字を取り出す。
         let screen = self.shell.active_session().and_then(|s| {
             s.parser().lock().ok().map(|p| p.screen().contents())
         });
@@ -297,7 +262,7 @@ impl App {
             self.message = Some(tr(self.lang, "no shell here", "ここにシェルがありません").into());
             return;
         };
-        // Collapse the trailing blank rows a terminal screen is padded with.
+        // 端末の画面の下を埋めている空行を除く。
         let text = screen.trim_end().to_string();
         if text.is_empty() {
             self.message = Some(tr(self.lang, "nothing on the shell to explain", "シェルに説明する内容がありません").into());
@@ -318,9 +283,8 @@ impl App {
         self.ai_request(AiPurpose::Chat, system, body);
     }
 
-    /// Explain the diff currently on screen (a two-file diff or a folder
-    /// compare): what changed and the likely intent, grouped rather than line by
-    /// line. Reuses the same text the copy/save actions produce.
+    /// 表示中の差分（2つのファイルまたはフォルダの比較）を AI に説明させる。変更の内容と意図をまとめて答えさせる。
+    /// 差分の文は、コピーと保存に使うものと同じである。
     pub(crate) fn explain_diff(&mut self) {
         if !self.ai_configured() {
             return;
@@ -349,9 +313,7 @@ impl App {
         self.ai_request(AiPurpose::Chat, system, body);
     }
 
-    /// Triage the selected file as a log: from its tail, surface the errors that
-    /// matter, a rough timeline, and the most likely cause / next check. Aimed
-    /// at the RHEL/AIX/Oracle logs this is built for.
+    /// 選んだファイルをログとして AI に調べさせる。末尾を送り、主なエラー・時系列・原因の候補・次の確認を答えさせる。
     pub(crate) fn triage_log(&mut self) {
         if !self.ai_configured() {
             return;
@@ -369,7 +331,7 @@ impl App {
             self.message = Some(tr(self.lang, "AI unavailable (python, packages, or sign-in)", "AI を利用できません（python・パッケージ・サインインのいずれか）").into());
             return;
         }
-        // A log's meaning is at its end — read the tail, not the head.
+        // ログは新しい記録が末尾にあるため、先頭ではなく末尾を読む。
         let tail = read_tail(&path, 16_000);
         if tail.trim().is_empty() {
             self.message = Some(tr(self.lang, "that file is empty", "そのファイルは空です").into());
@@ -385,14 +347,8 @@ impl App {
         self.ai_request(AiPurpose::Chat, system, tail);
     }
 
-    /// Ask the local model about what is selected in the viewer — or about the
-    /// whole file when nothing is.
-    ///
-    /// Three questions, because they are the three a file open in front of you
-    /// raises: is this written well, what does this command do, and what is
-    /// wrong with this code. The viewer steps aside rather than closing, and
-    /// comes back when the chat does — the question is *about* the file, and
-    /// the file may have unsaved edits in it.
+    /// ビューアの選択範囲を AI に質問する。選択が無い場合はファイル全体を送る。質問は文章・コマンド・コードの3種類である。
+    /// ビューアは閉じずに退避し、会話の後に戻す。未保存の編集が残っている場合があるためである。
     pub(crate) fn ai_over_viewer(&mut self, kind: AiOverText) {
         let Some(text) = self.viewer_return.as_deref().and_then(viewer_selection_text) else {
             self.message = Some(tr(self.lang, "nothing to ask about", "対象がありません").into());
@@ -404,8 +360,7 @@ impl App {
             self.restore_viewer();
             return;
         }
-        // A model has a limit and a selection may be a whole file; the head is
-        // the part that says what the thing is.
+        // モデルの入力の上限を超えないように、先頭だけを送る。先頭には何のファイルかが書かれている場合が多い。
         let text: String = text.chars().take(16_000).collect();
         let (system, title) = match kind {
             AiOverText::Writing => (
@@ -441,12 +396,8 @@ impl App {
         self.ai_request(AiPurpose::Chat, system.to_string(), text);
     }
 
-    /// Does the shell's visible output look like it just ended in an error?
-    ///
-    /// A heuristic — cian has no shell-integration marks, so it cannot read an
-    /// exit code — used only to *offer* an explanation (a hint chip), never to
-    /// act. Kept to strong signatures on the last few non-empty lines so routine
-    /// output does not keep the nudge lit. Off entirely when AI is unconfigured.
+    /// シェルの表示が、エラーで終わったように見えるかを返す。終了コードを読めないため、末尾の6行をエラーの決まった文と比べる。
+    /// 判定は説明を勧める表示にだけ使う。AI が未設定の場合は false を返す。
     pub(crate) fn shell_error_detected(&self) -> bool {
         if self.ai.is_none() {
             return false;
@@ -483,13 +434,11 @@ impl App {
         SIGNS.iter().any(|s| tail.contains(s))
     }
 
-    /// Precondition facts to feed the model: the `cian.ai_context{...}` facts
-    /// from init.lua, plus the connected server's `notes` when the active shell
-    /// is on a known SSH host. Empty when nothing is configured.
+    /// モデルに渡す環境の情報を返す。init.lua の `cian.ai_context{...}` と、接続中の SSH サーバーの `notes` である。
+    /// どちらも無い場合は空の文字列を返す。
     pub(crate) fn ai_context_block(&self) -> String {
         let mut facts: Vec<String> = self.config.ai_context.clone();
-        // The server the active shell is logged into, matched to a configured
-        // host so its recorded OS / middleware / versions can be handed over.
+        // 使用中のシェルの接続先を設定のホストと照合し、記録してある OS・ミドルウェア・版を渡す。
         if let Some(host) = self.shell.active_title().and_then(|t| host_from_title(&t)) {
             for h in &self.config.ssh_hosts {
                 if h.host == host || h.name == host {
@@ -511,20 +460,17 @@ impl App {
         s
     }
 
-    /// Fire an AI request on a worker thread, tagged with what to do with the
-    /// reply. Only one runs at a time.
+    /// AI への依頼を別スレッドで送り、返事の使い道を記録する。同時に送る依頼は1つだけである。
     pub(crate) fn ai_request(&mut self, purpose: AiPurpose, system: String, user: String) {
         let Some(cfg) = self.ai.clone() else { return };
-        // Prepend the user's environment facts so every purpose benefits.
+        // 環境の情報を先頭に付け、どの使い道の依頼にも渡す。
         let context = self.ai_context_block();
         let system = if context.is_empty() {
             system
         } else {
             format!("{}\n{}", context, system)
         };
-        // Give the conversational replies a consistent identity. Only for chat:
-        // the structured purposes (rename / search / organize / commit) must
-        // return parseable output, and a persona instruction would loosen that.
+        // 名乗りは会話にだけ付ける。ほかの使い道は返事をプログラムが読み取るため、名乗りの指示が入ると形式が崩れる。
         let system = if matches!(purpose, AiPurpose::Chat) {
             format!("{}\n{}", persona(), system)
         } else {
@@ -534,8 +480,7 @@ impl App {
             self.message = Some(tr(self.lang, "AI is busy", "AI は処理中です").into());
             return;
         }
-        // Pasted images ride along with a chat turn only: the structured
-        // purposes parse the reply and have no user-visible place to attach one.
+        // 貼り付けた画像は会話にだけ付ける。ほかの使い道には、画像を添付する画面が無い。
         let images: Vec<String> = if matches!(purpose, AiPurpose::Chat) {
             std::mem::take(&mut self.chat_attachments)
                 .iter()
@@ -544,9 +489,7 @@ impl App {
         } else {
             Vec::new()
         };
-        // The conversation, for a chat turn only. The structured purposes
-        // parse what comes back, and an earlier turn in the request is an
-        // earlier turn's shape in the answer.
+        // 会話の場合だけ過去のやり取りを付ける。ほかの使い道に付けると、返事が過去の答えの形式に引きずられる。
         let prior = if matches!(purpose, AiPurpose::Chat) {
             std::mem::take(&mut self.chat_prior)
         } else {
@@ -562,18 +505,15 @@ impl App {
         self.ai_job = Some(AiJob { rx, purpose });
     }
 
-    /// Open a chat popup wearing the default look for its backend.
-    ///
-    /// Only the tests reach for this now — everything in the program opens a
-    /// chat with a title of its own through [`start_ai_chat_as`](Self::start_ai_chat_as).
+    /// AI の種類ごとの既定の見た目で会話を開く。試験だけが使う。
+    /// 本体は題名を付けて [`start_ai_chat_as`](Self::start_ai_chat_as) で開く。
     #[cfg(test)]
     pub(crate) fn start_ai_chat(&mut self, mode: ChatMode, log: Vec<ChatMsg>, pending: bool) {
         self.start_ai_chat_as(mode, ChatSkin::of(mode), log, pending);
     }
 
-    /// Open a chat popup, first tucking the current conversation (if it has an
-    /// answer in it) into the history so switching or restarting never loses it.
-    /// `skin` names the window and says who is answering — see [`ChatSkin`].
+    /// 会話を開く。開く前に、答えのある今の会話を履歴へ移し、切り替えで失われないようにする。
+    /// `skin` はダイアログの題名と、答える AI の表示を決める（[`ChatSkin`]）。
     pub(crate) fn start_ai_chat_as(
         &mut self,
         mode: ChatMode,
@@ -582,10 +522,8 @@ impl App {
         pending: bool,
     ) {
         self.archive_current_ai_chat();
-        // A fresh conversation starts with no attachments and no memory: an
-        // image pasted for the old one, or the turns it was made of, must not
-        // leak into this one. `chat_prior` can still be set here — a send that
-        // found no AI configured, or a busy one, leaves it behind.
+        // 前の会話の画像とやり取りを消し、新しい会話の依頼に混ざらないようにする。
+        // AI が未設定か処理中で送れなかった場合は、`chat_prior` に前の会話が残っている。
         self.chat_attachments.clear();
         self.chat_prior.clear();
         self.open_popup(Popup::AiChat {
@@ -599,8 +537,7 @@ impl App {
         });
     }
 
-    /// Snapshot the open chat into `ai_history` (newest first, deduped) if it
-    /// holds at least one answer. A no-op otherwise.
+    /// 答えが1つ以上ある会話を、`ai_history` の先頭に保存する。最新の履歴と同じ内容の場合は保存しない。
     pub(crate) fn archive_current_ai_chat(&mut self) {
         if let Popup::AiChat { log, mode, skin, .. } = &self.popup {
             if log.iter().any(|m| !m.user) {
@@ -613,10 +550,8 @@ impl App {
         }
     }
 
-    /// Persist the chat history so it survives a restart. Portable-aware (beside
-    /// `init.lua`, or next to the executable). NOTE: this writes the full
-    /// conversation text — including RAG answers — to `ai_history.json` in
-    /// plaintext; failures are silent.
+    /// 会話の履歴を `ai_history.json` に保存する。場所は設定と同じ（`init.lua` の隣か exe の隣）である。
+    /// 会話の全文を平文で書き、書き込みに失敗しても通知しない。
     pub(crate) fn save_ai_history(&self) {
         cian_core::chatlog::save(
             cian_lua::config_write_path("ai_history.json").as_deref(),
@@ -624,13 +559,13 @@ impl App {
         );
     }
 
-    /// A one-line title for a stored conversation — its first question.
+    /// 保存した会話の1行の題名を返す。最初の質問を使う。
     pub(crate) fn ai_history_title(log: &[ChatMsg]) -> String {
         cian_core::chatlog::title_of(log)
     }
 
-    /// `Ctrl+R` in the chat: archive the current conversation, then show the
-    /// history picker. With nothing to show, say so instead of an empty box.
+    /// 会話で `Ctrl+R` を押したときに、今の会話を保存してから履歴の一覧を開く。
+    /// 履歴が無い場合は、空の一覧を開かずに通知を出す。
     pub(crate) fn open_ai_history(&mut self) {
         self.archive_current_ai_chat();
         if self.ai_history.is_empty() {
@@ -641,11 +576,10 @@ impl App {
         self.open_popup(Popup::AiHistory { cursor: 0 });
     }
 
-    /// Reopen the conversation at `i` as the live chat.
+    /// 履歴の `i` 番目の会話を開き直す。
     pub(crate) fn load_ai_conversation(&mut self, i: usize) {
         let Some(c) = self.ai_history.get(i) else { return };
-        // Reopened as it was: same backend for follow-ups, same name and colour,
-        // so a reopened conversation is shown the way it was.
+        // 答える AI・題名・色も、保存したときと同じ状態に戻す。
         self.open_popup(Popup::AiChat {
             input: String::new(),
             log: c.log().to_vec(),
@@ -657,7 +591,7 @@ impl App {
         });
     }
 
-    /// Forget the stored conversation at `i`.
+    /// 履歴の `i` 番目の会話を削除する。
     pub(crate) fn delete_ai_conversation(&mut self, i: usize) {
         if i < self.ai_history.len() {
             self.ai_history.remove(i);
@@ -668,7 +602,7 @@ impl App {
         }
     }
 
-    /// Add to the answer being written in the chat, or start one.
+    /// 書きかけの答えに文字を足す。答えがまだ無い場合は新しく始める。
     pub(crate) fn append_ai_answer(&mut self, text: &str) {
         if let Popup::AiChat { log, scroll, .. } = &mut self.popup {
             match log.last_mut() {
@@ -679,12 +613,11 @@ impl App {
         }
     }
 
-    /// First-Esc behaviour in the chat: stop a running answer and leave the
-    /// chat open. Returns true if it cancelled something; false means nothing
-    /// was in flight (so Esc closes).
+    /// 会話での1回目の Esc は、答えの待ち受けだけを止めて会話を残す。
+    /// 止めた場合は true を返す。待っている答えが無ければ false を返し、呼び出し元が会話を閉じる。
     pub(crate) fn cancel_ai_pending(&mut self) -> bool {
         if self.ai_job.is_some() {
-            // The python worker may keep running, but stop waiting on it.
+            // python の処理は続く場合があるが、答えは受け取らない。
             self.ai_job = None;
             self.append_ai_answer(&format!("\n⚠ {}", tr(self.lang, "cancelled", "中断しました")));
             if let Popup::AiChat { pending, scroll, .. } = &mut self.popup {
@@ -696,7 +629,7 @@ impl App {
         false
     }
 
-    /// Send the typed chat line to the model.
+    /// 入力した質問をモデルに送る。
     pub(crate) fn send_ai_message(&mut self) {
         let (question, mode, prior) =
             if let Popup::AiChat { input, log, pending, scroll, mode, .. } = &mut self.popup {
@@ -705,8 +638,7 @@ impl App {
                     return;
                 }
                 input.clear();
-                // Taken before the new question joins the transcript, so it is
-                // the conversation *so far* — see [`App::chat_prior`].
+                // 新しい質問を足す前に取り出す。過去のやり取りに同じ質問が二重に入るのを防ぐ（[`App::chat_prior`]）。
                 let prior: Vec<cian_ai::Turn> = log
                     .iter()
                     .map(|m| cian_ai::Turn { user: m.user, text: m.for_model().to_string() })
@@ -729,7 +661,7 @@ impl App {
         }
     }
 
-    /// Open the "describe a command" prompt (if AI is available).
+    /// AI を使える場合に、コマンドの説明を入力する欄を開く。
     pub(crate) fn start_ai_shell_prompt(&mut self) {
         if !self.ai_available() {
             return;
@@ -742,19 +674,14 @@ impl App {
         ));
     }
 
-    /// Ask the model for a shell command that does what `description` says, then
-    /// show it for review before it touches the prompt.
+    /// `description` の内容を行うコマンドをモデルに提案させる。シェルに入れる前に確認のダイアログを出す。
     pub(crate) fn start_ai_shell_cmd(&mut self, description: &str) {
         let description = description.trim().to_string();
         if description.is_empty() {
             return;
         }
-        // Where will this command actually run? The active shell may be
-        // local, or already logged into a server over SSH — the command must
-        // suit THAT system (AIX `ls` vs Windows `dir`, and never an
-        // ssh-wrapped one). The three signals and the sentence they build are
-        // `cian_core::shellwhere`, shared with the window build, which had
-        // none of them and wrote PowerShell for Linux servers.
+        // コマンドを実行する環境を調べる。シェルが SSH の先にいる場合は、接続先の OS に合うコマンドが要る。
+        // 判定と指示文は `cian_core::shellwhere` にあり、ウィンドウ版と共用する。
         let screen = self
             .shell
             .active_session()
@@ -762,14 +689,13 @@ impl App {
         let title = self.shell.active_title();
         let target =
             cian_lua::describe_shell(&self.config.ssh_hosts, title.as_deref(), screen.as_deref(), &self.shell_cmd_name());
-        // No `ai_context_block()` here: `ai_request` prepends it already, and
-        // appending it too sent the same paragraph twice.
+        // `ai_context_block()` は `ai_request` が付ける。両方で付けると、同じ文を2回送ることになる。
         let system = cian_core::aiprompt::cmd(&target);
         self.message = Some(tr(self.lang, "asking AI for a command…", "AI にコマンドを問い合わせ中…").into());
         self.ai_request(AiPurpose::ShellCommand { description: description.clone() }, system, description);
     }
 
-    /// Open the "not quite — more like this" prompt over a proposed command.
+    /// 提案されたコマンドに対し、直したい点を入力する欄を開く。
     pub(crate) fn start_ai_shell_refine_prompt(&mut self) {
         let Popup::AiShellConfirm { command, description } = &self.popup else { return };
         self.open_popup(text_input(
@@ -787,18 +713,12 @@ impl App {
         ));
     }
 
-    /// Ask again, with the first answer and what was wrong with it in hand.
-    ///
-    /// The whole exchange goes back rather than just the correction: a model
-    /// told only "shorter" has nothing to make shorter. What comes back lands
-    /// in the same review popup, so this can be done as many times as it takes
-    /// — and each round keeps the ones before it, so the model is reading the
-    /// conversation rather than the last sentence of it.
+    /// 前の提案と直したい点を添えて、もう一度提案させる。直したい点だけを送ると、モデルは何を直すのか分からない。
+    /// 結果は同じ確認のダイアログに出る。何度でも繰り返せ、前の回の内容も残る。
     pub(crate) fn start_ai_shell_refine(&mut self, description: &str, rejected: &str, note: &str) {
         let note = note.trim();
         if note.is_empty() {
-            // Nothing said — put the command back rather than asking the model
-            // to guess at what silence meant.
+            // 直したい点が空の場合は、モデルに送らず元のコマンドの確認に戻す。
             self.open_popup(Popup::AiShellConfirm {
                 command: rejected.to_string(),
                 description: description.to_string(),
@@ -814,15 +734,14 @@ impl App {
         self.start_ai_shell_cmd(&combined);
     }
 
-    /// Draft a commit message from the staged diff of the active pane's repo,
-    /// then show it editable before committing. Silent-ish when AI is off, and
-    /// helpful when the stage is empty (the common "forgot to `git add`" case).
+    /// ステージ済みの差分からコミットメッセージの下書きを作り、コミットの前に編集できる形で出す。
+    /// 何もステージされていない場合は、`git add` が要ることを通知する。
     pub(crate) fn start_ai_commit_message(&mut self) {
         if !self.ai_configured() {
             return;
         }
         let Some(dir) = self.cwd() else { return };
-        // Not in a repo at all?
+        // git のリポジトリの外では、差分を取得できない。
         let Some(diff) = cian_core::git::staged_diff(&dir) else {
             self.message = Some(tr(self.lang, "not a git repository", "git リポジトリではありません").into());
             return;
@@ -836,15 +755,14 @@ impl App {
             return;
         }
         let stat = cian_core::git::staged_stat(&dir).unwrap_or_default();
-        // Keep the payload bounded: a huge diff would blow the token budget and
-        // rarely improves the message. The stat line still names every file.
+        // 送る量に上限を置き、モデルのトークンの上限を超えないようにする。全部のファイル名は stat の行に残る。
         let diff = truncate_diff_for_ai(&diff, 12_000);
         let system = cian_core::aiprompt::COMMIT.to_string();
         self.message = Some(tr(self.lang, "asking AI to draft a commit message…", "AI にコミットメッセージを作成させています…").into());
         self.ai_request(AiPurpose::CommitMessage { dir, stat }, system, diff);
     }
 
-    /// Run the checked renames in place, then reload and report.
+    /// チェックした名前の変更を実行し、一覧を読み直して結果を出す。
     pub(crate) fn apply_rename_plan(&mut self) {
         let renames: Vec<(PathBuf, String)> = if let Popup::RenameReview { items, .. } = &self.popup {
             items.iter().filter(|it| it.selected).map(|it| (it.path.clone(), it.new.clone())).collect()
@@ -858,7 +776,7 @@ impl App {
         self.popup = Popup::None;
         let mut report = OpReport::default();
         for (src, new) in &renames {
-            // Skip if the target already exists, rather than clobbering it.
+            // 同じ名前のファイルがある場合は、上書きせずに飛ばす。
             if src.parent().map(|p| p.join(new).exists()).unwrap_or(false) {
                 report.skipped += 1;
                 continue;
@@ -873,14 +791,14 @@ impl App {
         self.show_op_report(&report);
     }
 
-    /// Scan the active pane's tree for byte-identical files on a worker thread.
+    /// ペインのフォルダより下で、内容が同じファイルを別スレッドで探す。
     pub(crate) fn start_dupes(&mut self) {
         if self.dupes_job.is_some() {
             self.message = Some(tr(self.lang, "a duplicate scan is already running", "重複スキャンは既に実行中です").into());
             return;
         }
         let Some(root) = self.cwd() else { return };
-        // Collect files recursively, bounded so a giant tree cannot run away.
+        // 下の階層までファイルを集める。フォルダが大きすぎても終わるように、件数に上限を置く。
         const CAP: usize = 20_000;
         let cancel = std::sync::Arc::new(AtomicBool::new(false));
         let mut files: Vec<PathBuf> = Vec::new();
@@ -915,7 +833,7 @@ impl App {
         self.dupes_job = Some(rx);
     }
 
-    /// Drain the duplicate scan; when it finishes, open the review popup.
+    /// 重複の検査の結果を受け取り、終わっていれば確認の一覧を開く。
     pub(crate) fn poll_dupes_job(&mut self) -> bool {
         let Some(rx) = &self.dupes_job else { return false };
         let groups = match rx.try_recv() {
@@ -931,8 +849,7 @@ impl App {
             self.message = Some(tr(self.lang, "no duplicate files found", "重複ファイルは見つかりませんでした").into());
             return true;
         }
-        // Flatten into rows: the first file of each group is the keeper (left
-        // unchecked); the rest are pre-checked for deletion.
+        // 一覧の行にする。組の最初のファイルは残すためチェックを外し、ほかのファイルは削除のためチェックを付ける。
         let mut items = Vec::new();
         for (g, group) in groups.iter().enumerate() {
             for (i, path) in group.iter().enumerate() {
@@ -950,10 +867,8 @@ impl App {
         true
     }
 
-    /// Hand what the open review has checked — the redundant copies of a
-    /// duplicate — to the normal delete confirmation, so
-    /// removal goes through the same trash/permanent path (and its own y/Enter
-    /// approval) as any other delete. Never straight to disk from here.
+    /// 一覧でチェックした重複ファイルを、通常の削除の確認に渡す。直接は削除しない。
+    /// ゴミ箱と完全削除の選択と、実行前の確認を、ほかの削除と同じにするためである。
     pub(crate) fn confirm_review_deletion(&mut self) {
         let targets = match &self.popup {
             Popup::DupeReview { items, .. } => checked_paths(items),
@@ -966,7 +881,7 @@ impl App {
         self.open_popup(Popup::ConfirmDelete { targets });
     }
 
-    /// Commit the staged changes with the (possibly edited) drafted message.
+    /// ステージ済みの変更を、下書きのメッセージ（編集した場合は編集後）でコミットする。
     pub(crate) fn commit_with_drafted_message(&mut self) {
         let (dir, message) = if let Popup::CommitMessage { dir, buffer, .. } = &self.popup {
             (dir.clone(), buffer.trim().to_string())
@@ -982,7 +897,7 @@ impl App {
             Ok(()) => {
                 let subject = message.lines().next().unwrap_or("").to_string();
                 self.message = Some(format!("✔ committed: {}", truncate(&subject, 60)));
-                // The stage is now clean; refresh the markers.
+                // ステージが空になったため、git の印を取り直す。
                 self.invalidate_git();
             }
             Err(e) => {
@@ -997,7 +912,7 @@ impl App {
         }
     }
 
-    /// The shell program's base name, for the command-generation prompt.
+    /// コマンドの提案の指示文に使う、シェルの実行ファイル名を返す。
     pub(crate) fn shell_cmd_name(&self) -> String {
         std::path::Path::new(self.shell.command())
             .file_name()
@@ -1005,8 +920,7 @@ impl App {
             .unwrap_or_else(|| "sh".into())
     }
 
-    /// Copy the chat: the selected transcript lines if a range is selected,
-    /// otherwise the whole of the last assistant reply.
+    /// 会話をコピーする。選択がある場合は選択した行、無い場合は最後の答えの全文を使う。
     pub(crate) fn copy_ai_text(&mut self) {
         let text = if let Popup::AiChat { log, sel, .. } = &self.popup {
             match sel {
@@ -1037,9 +951,8 @@ impl App {
         }
     }
 
-    /// Paste into the chat: an image on the clipboard becomes an attachment,
-    /// anything else becomes text. Splitting those onto two keys made the user
-    /// classify their own clipboard before pressing anything.
+    /// クリップボードの内容を会話に貼り付ける。画像は添付し、ほかは文字として入れる。
+    /// 1つのキーで両方を扱い、利用者が中身の種類を確かめなくても貼り付けられるようにする。
     pub(crate) fn paste_into_chat(&mut self) {
         let has_image = self.clipboard.as_mut().map(|cb| cb.get_image().is_ok()).unwrap_or(false);
         if has_image {
@@ -1052,11 +965,8 @@ impl App {
         }
     }
 
-    /// Attach the image on the system clipboard to the open chat (Alt+V), so a
-    /// screenshot can be asked about. Written out as a PNG under the temp dir
-    /// because the helper wants a file path:
-    /// and the Simple AI helper base64s it into the request. Alt rather than
-    /// Ctrl/Cmd+V — the terminal claims those for pasting text.
+    /// クリップボードの画像を会話に添付する（Alt+V）。補助プログラムがパスで受け取るため、一時フォルダに PNG で書き出す。
+    /// Ctrl+V と Cmd+V は、端末が文字の貼り付けに使うため割り当てない。
     pub(crate) fn attach_clipboard_image(&mut self) {
         let Some(cb) = self.clipboard.as_mut() else {
             self.message = Some(tr(self.lang, "no clipboard", "クリップボードなし").into());
@@ -1080,9 +990,7 @@ impl App {
             self.message = Some(tr(self.lang, "cannot write temp file", "一時ファイルを作れません").into());
             return;
         }
-        // Named off the monotonic clock rather than a per-question index: the
-        // list is emptied on send, so an index would reuse the name of a file
-        // the helper may still be reading out of the temp dir.
+        // 名前には起動からの経過時間を使う。番号は送信のたびに 1 へ戻り、補助プログラムが読んでいる画像を上書きするためである。
         let path = dir.join(format!("paste-{}.png", self.startup_at.elapsed().as_nanos()));
         if buf.save(&path).is_err() {
             self.message = Some(tr(self.lang, "cannot write temp file", "一時ファイルを作れません").into());
@@ -1096,7 +1004,7 @@ impl App {
         });
     }
 
-    /// Drain the AI worker and route the reply by its purpose.
+    /// AI の返事を受け取り、使い道ごとの処理に渡す。
     pub(crate) fn poll_ai_job(&mut self) -> bool {
         let Some(job) = &self.ai_job else { return false };
         let result = match job.rx.try_recv() {
@@ -1158,15 +1066,14 @@ mod ai_history_tests {
                     ChatMsg::ai("a1\nline"),
                 ],
             ),
-            // A window with a title of its own — the AI actions that name what
-            // they did rather than just "Chat".
+            // 種類ごとの既定と違う題名を持つ会話
             StoredChat::made(
                 ChatMode::Ai,
                 ChatSkin { title: "AI - Rename".into(), simple: true },
                 vec![ChatMsg::you("q2")],
             ),
         ];
-        // Serialize exactly as save_ai_history does, then read back as restore does.
+        // `save_ai_history` と同じ形で書き出し、読み込みと同じ形で読み戻す。
         let json = serde_json::to_string(&stored).unwrap();
         let back: Vec<StoredChat> = serde_json::from_str(&json).unwrap();
         assert_eq!(back, stored, "mode and transcript survive a round trip");
@@ -1174,8 +1081,8 @@ mod ai_history_tests {
         assert_eq!(back[1].skin().title, "AI - Rename");
     }
 
-    /// History written before skins existed still loads, falling back to the
-    /// backend's default look.
+    /// 見た目の記録が無い履歴も読め、AI の種類ごとの既定の見た目になることを確かめる。
+    /// 失敗すると、利用者は古い履歴を開けない。
     #[test]
     fn a_skinless_stored_chat_falls_back_to_its_mode() {
         let json = r#"[{"mode":"Ai","log":[{"user":true,"text":"q"}]}]"#;

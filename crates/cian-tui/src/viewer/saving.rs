@@ -3,23 +3,13 @@
 use super::*;
 
 impl App {
-    /// Write the edited buffer back to disk in the file's own encoding.
+    /// 編集した内容を、ファイルの元の文字コードでディスクに書き戻す。
     pub(crate) fn save_viewer_file(&mut self) {
         self.save_viewer_file_forced(false)
     }
 
-    /// The same, with `force` meaning "yes, even though it changed".
-    ///
-    /// **A save used to write regardless.** Everything about *how* to write
-    /// was carried faithfully — the encoding, the byte-order mark, the line
-    /// endings — and nothing asked whether the thing about to be written over
-    /// was still the thing that had been read. Two people editing one file on
-    /// a shared drive both saved, and the second erased the first without a
-    /// word, because nothing had looked.
-    ///
-    /// Refused rather than merged: cian is not a merge tool, and guessing on
-    /// top of somebody else's writing is worse than stopping. `:w!` is how to
-    /// mean it anyway, which is the spelling the hands here already know.
+    /// 開いた後にディスクのファイルが変わっていれば、保存を断る。ほかの人の編集を通知なしに消さないためである。
+    /// `force`（`:w!`）の場合は、変わっていても上書きする。
     pub(crate) fn save_viewer_file_forced(&mut self, force: bool) {
         if !force {
             let clash = match &self.popup {
@@ -101,8 +91,8 @@ impl App {
         self.reupload_remote(path);
     }
 
-    /// Close whatever is open, jump the active pane to `path`'s folder, and put
-    /// the cursor on it. Shared by the viewer and image preview's Shift+Enter.
+    /// 開いているものを閉じ、使用中のペインを `path` のフォルダへ移して、カーソルを合わせる。
+    /// ビューアと画像のプレビューの Shift+Enter が使う。
     pub(crate) fn reveal_path_in_pane(&mut self, path: &std::path::Path) {
         let Some(dir) = path.parent().map(|p| p.to_path_buf()) else { return };
         self.popup = Popup::None;
@@ -118,9 +108,8 @@ impl App {
         self.message = Some(format!("→ {}", path.display()));
     }
 
-    /// Ctrl+n / Ctrl+N in the viewer: preview the next/previous grep hit
-    /// directly, keeping the stashed results in step. A no-op unless the viewer
-    /// was opened from a grep result.
+    /// ビューアの Ctrl+n / Ctrl+N：grep の次または前の一致を直接開き、退避した結果の一覧のカーソルも合わせる。
+    /// grep の結果から開いた場合だけ動作する。
     pub(crate) fn viewer_grep_step(&mut self, forward: bool) {
         let hit = {
             let Some(back) = self.find_return.as_mut() else {
@@ -132,7 +121,7 @@ impl App {
             if n == 0 {
                 return;
             }
-            // Step to the next/previous hit that has a line (a content match).
+            // 行番号を持つ（内容が一致した）次または前の結果へ進む。
             let mut idx = *cursor;
             let mut found = None;
             for _ in 0..n {
@@ -156,7 +145,7 @@ impl App {
                 .file_name()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_else(|| hit.rel.display().to_string());
-            // open_viewer_at replaces the popup but leaves `find_return` intact.
+            // `open_viewer_at` はダイアログを入れ替えるが、`find_return` は残す。
             self.open_viewer_at(&hit.path, &name, lineno.saturating_sub(1));
             self.message = Some(if self.lang == Lang::Ja {
                 format!("{}  （Ctrl+n/N で次と前、Esc で一覧）", hit.rel.display())
@@ -166,10 +155,8 @@ impl App {
         }
     }
 
-    /// Ctrl+Z / Ctrl+Y — the same two steps `u` and `Ctrl+R` take, under the
-    /// names the rest of the world uses for them. Both work while reading,
-    /// while editing and over a selection, because "put that back" is not a
-    /// thing anyone wants to change modes for.
+    /// Ctrl+Z / Ctrl+Y：`u` と `Ctrl+R` と同じ取り消しとやり直しを行う。
+    /// モードを切り替えなくても使えるように、閲覧中・編集中・選択中のどれでも動作する。
     pub(crate) fn viewer_undo(&mut self) {
         self.viewer_history_step(true);
     }
@@ -188,8 +175,7 @@ impl App {
                 let step = if back { undo_step } else { redo_step };
                 moved = step(undo, redo, &mut view.lines, line, col, goal, dirty);
                 if moved {
-                    // The buffer changed shape under it: the highlight is
-                    // stale and a selection describes lines that may be gone.
+                    // 行の数や内容が変わるため、古い色分けと、無い行を指すおそれのある選択を消す。
                     hl.clear();
                     *visual = None;
                 }
@@ -206,18 +192,15 @@ impl App {
         }
     }
 
-    /// Ctrl+C / Ctrl+X over the file. With a selection they take it; without
-    /// one they take the line the cursor is on, which is what every editor
-    /// with these keys does and what makes them usable without first
-    /// selecting anything.
+    /// Ctrl+C / Ctrl+X：選択した範囲をコピーまたは切り取る。
+    /// 選択が無い場合はカーソルの行を対象にし、選択の操作をしなくても使えるようにする。
     pub(crate) fn viewer_clip_copy(&mut self, cut: bool) {
         if cut && !matches!(self.popup, Popup::Viewer { editable: true, .. }) {
             self.message =
                 Some(tr(self.lang, "this file cannot be edited", "このファイルは編集できません").into());
             return;
         }
-        // No selection: make one over this line, so copy and cut both have
-        // something to act on and the highlight shows what was taken.
+        // 選択が無い場合はカーソルの行を選択する。コピーと切り取りの対象を揃え、取った範囲を画面に示すためである。
         let made = if matches!(self.popup, Popup::Viewer { visual: None, .. }) {
             if let Popup::Viewer { visual, anchor, line, .. } = &mut self.popup {
                 *anchor = (*line, 0);
@@ -227,8 +210,7 @@ impl App {
         } else {
             false
         };
-        // A copy ends the visual gesture, which for a cut is one step too
-        // early: the delete that follows is the half that needs it.
+        // コピーは選択を解除する。切り取りでは続く削除が選択を使うため、先に控えておく。
         let held = match &self.popup {
             Popup::Viewer { visual, .. } => *visual,
             _ => None,
@@ -238,34 +220,22 @@ impl App {
             if let Popup::Viewer { visual, .. } = &mut self.popup {
                 *visual = held;
             }
-            // Notepad's char-wise selection is half-open, and `d` is not — so
-            // the cut takes its own exclusive delete, the same one that runs
-            // when a keystroke replaces a selection. Otherwise Ctrl+X removed
-            // one character more than Ctrl+C had just copied.
+            // メモ帳式の文字の選択は終わりの文字を含まず、`d` は含む。
+            // `d` を使うとコピーより1文字多く消えるため、終わりを含まない削除を使う。
             if self.notepad_keys()
                 && matches!(self.popup, Popup::Viewer { visual: Some(ViewVisual::Char), .. })
             {
                 self.delete_viewer_selection();
                 return;
             }
-            // `d` over the selection: that delete knows about line-, char- and
-            // block-wise selections, and about the undo step each of them owes.
-            //
-            // Handed to the operator directly, not fed back into the top of the
-            // dispatcher. Going in at the top meant going past the layers above
-            // it — including the one that gives every key to the editor while
-            // it is taking text — so a Ctrl+X pressed in insert mode came back
-            // round as a plain `d` and was *typed into the file*. The copy
-            // happened, the cut never did, and the file grew a letter. The `d`
-            // is an implementation detail of the cut; it has no business being
-            // re-read as input.
+            // `d` の処理を直接呼び、行・文字・矩形の選択の削除と取り消しの記録を任せる。
+            // キーの受付から入れ直すと、編集中は `d` が文字としてファイルに入力される。
             let _ = self.viewer_edit_operator(KeyEvent::new(
                 KeyCode::Char('d'),
                 KeyModifiers::NONE,
             ));
         } else if made {
-            // A copy leaves the file as it was, so the selection it borrowed
-            // goes away again.
+            // コピーではファイルが変わらないため、対象を示す目的で付けた選択を解除する。
             if let Popup::Viewer { visual, .. } = &mut self.popup {
                 *visual = None;
             }
@@ -281,32 +251,23 @@ impl App {
                 String::new()
             } else {
                 match visual {
-                    // No selection: copy the whole file, as before.
+                    // 選択が無い場合は、ファイル全体をコピーする。
                     None => lines.join("\n"),
-                    // With the trailing newline, because whole lines were
-                    // taken: it is what tells a paste to put them back as
-                    // whole lines, and what every other program expects of a
-                    // line copied to the clipboard.
+                    // 行の選択には末尾の改行を付ける。貼り付けのときに、行として入れるかを改行の有無で決めるためである。
                     Some(ViewVisual::Line) => {
                         let (a, b) = (anchor.0.min(*line), anchor.0.max(*line).min(n - 1));
                         lines[a..=b].join("\n") + "\n"
                     }
                     Some(ViewVisual::Char) => {
-                        // Order the two endpoints, then take an inclusive
-                        // char-wise span across the lines between them.
+                        // 両端を前から後ろの順に並べ、間の文字を終わりの文字も含めて取り出す。
                         let (s, e) = order_pos((anchor.0, anchor.1), (*line, *col));
-                        // …except that notepad's far end is one *past* the
-                        // last selected character, where vi's is the last one
-                        // itself. Stepped back so a copy takes exactly what
-                        // was highlighted. See `delete_viewer_selection`.
+                        // メモ帳式では、終わりの位置が最後に選んだ文字の1つ後ろになる。1つ戻し、色の付いた範囲と同じ文字を取る。
                         match if notepad { back_one_char(lines, s, e) } else { Some(e) } {
                             Some(e) => viewer_charwise(lines, s, e),
                             None => String::new(),
                         }
                     }
-                    // Through the block itself, so a copy takes exactly what
-                    // the highlight showed and `d` would have cut — this used
-                    // to count characters while they counted columns.
+                    // 矩形の計算を表示と `d` と共用し、色の付いた範囲と同じ文字を取る。文字数で数えると、全角の行でずれる。
                     Some(ViewVisual::Block) => {
                         let b = cian_core::textops::Block::between(lines, *anchor, (*line, *col));
                         cian_core::textops::block_text(lines, b).join("\n")
@@ -322,18 +283,14 @@ impl App {
         }
         self.set_yank(text);
         self.message = Some(self.copied_message());
-        // A copy ends the visual gesture; leave the viewer open.
+        // コピーの後は選択を解除し、ビューアは開いたままにする。
         if let Popup::Viewer { visual, .. } = &mut self.popup {
             *visual = None;
         }
     }
 
-    /// Toggle the rendered Markdown preview.
-    ///
-    /// The preview is a *full* viewer — cursor, visual selection, `/` search
-    /// and the mouse all work over the rendered document — so this only flips
-    /// the flag and resets the cursor; the render swaps `view.lines` in and
-    /// out around it.
+    /// Markdown の整形した表示と元の文を切り替える。整形した表示でも、カーソル・選択・検索・マウスを使える。
+    /// 表示の行の入れ替えは描画の処理が行い、切り替えではフラグとカーソルだけを変える。
     pub(crate) fn toggle_markdown_preview(&mut self) {
         let mut is_md = false;
         if let Popup::Viewer {
@@ -341,10 +298,7 @@ impl App {
         } = &mut self.popup
         {
             is_md = true;
-            // Where you were, in the file's own line numbers — the one thing
-            // both sides agree on. Going back to the source that is the
-            // answer; going into the preview it is a wish, granted by the
-            // render once it has built the map between the two.
+            // 元の文の行番号で位置を引き継ぐ。整形した表示の行は描画のときに決まるため、行番号を `md_seek` に渡しておく。
             let src = crate::render::src_line(md_map, *line);
             *preview = !*preview;
             let on = *preview;
@@ -368,17 +322,8 @@ impl App {
         }
     }
 
-    /// `p` / `P`: put the clipboard into the buffer, after the cursor or
-    /// before it.
-    ///
-    /// Text that ends in a newline came from whole lines, so it goes back as
-    /// whole lines — below the cursor for `p`, above it for `P`. That is vi's
-    /// distinction, and the one that makes "copy these three lines, paste them
-    /// there" land where meant rather than in the middle of a word.
-    /// "copied", and — only when there is a clipboard that *refused* it — what
-    /// that means. A machine with no clipboard service at all (a headless
-    /// box, a bare SSH session) is not having a problem: `p` pastes from
-    /// cian's own copy there and always has.
+    /// コピーした後の通知の文を返す。システムのクリップボードが断った場合だけ、`p` で貼れることを書き足す。
+    /// SSH の先などでクリップボードが無い環境では、cian の中のコピーを `p` で貼れるため、書き足さない。
     pub(super) fn copied_message(&self) -> String {
         if self.yank_on_clipboard || self.clipboard.is_none() {
             return tr(self.lang, "copied", "コピーしました").into();
@@ -391,9 +336,8 @@ impl App {
         .into()
     }
 
-    /// Remember `text` as what was last copied, and offer it to the system
-    /// clipboard. Whether the clipboard took it is remembered too — see
-    /// `yank_on_clipboard`.
+    /// `text` を最後のコピーとして記録し、システムのクリップボードにも入れる。
+    /// 入ったかどうかは `yank_on_clipboard` に記録し、貼り付けのときにどちらを使うかを決める。
     pub(crate) fn set_yank(&mut self, text: String) {
         self.yank_on_clipboard = match self.clipboard.as_mut() {
             Some(cb) => cb.set_text(text.clone()).is_ok(),
@@ -403,13 +347,8 @@ impl App {
     }
 
     pub(crate) fn paste_into_viewer(&mut self, before: bool) {
-        // The system clipboard first, so something copied in another program
-        // pastes here; cian's own yank when there is none, so copy-and-paste
-        // within a file still works where no clipboard service exists.
-        //
-        // …unless the clipboard refused what was last copied here, in which
-        // case it is holding something older and cian's own copy is the one
-        // that was asked for.
+        // ほかのアプリでコピーした文も貼れるように、システムのクリップボードを先に使う。
+        // クリップボードが無いか前回のコピーを断った場合は、古い内容を貼らないように cian の中のコピーを使う。
         let from_os = self
             .clipboard_text()
             .filter(|t| !t.is_empty())
@@ -423,18 +362,12 @@ impl App {
         self.put_text_in_viewer(&text, before);
     }
 
-    /// Put `text` into the file at the cursor, as `p` / `P` would.
-    ///
-    /// Also where a terminal paste lands (Cmd/Ctrl+V): it arrives as one event
-    /// carrying the whole text, and going through here means one edit and one
-    /// repaint rather than the text being typed in a character at a time.
+    /// `p` / `P` と同じ規則で、`text` をカーソルの位置に入れる。端末からの貼り付け（Cmd+V / Ctrl+V）も使う。
+    /// 全文を1回の編集として入れるため、取り消しも描き直しも1回で済む。
     pub(crate) fn put_text_in_viewer(&mut self, text: &str, before: bool) {
         let text = text.replace("\r\n", "\n");
-        // Whole lines or a run of characters? `p` on a copied *line* puts it on
-        // its own line, which is the distinction that makes vi's paste land
-        // where meant. In the editor there is no such question: the caret is
-        // what everything is relative to, and a trailing newline is a line
-        // break to type, not an instruction to push whole lines above.
+        // 改行で終わる文は行として入れる。コピーした行を、単語の途中ではなく別の行に貼るためである。
+        // 編集中はカーソルの位置が基準のため、末尾の改行も文字として入れる。
         let editing = matches!(self.popup, Popup::Viewer { editing: true, .. });
         let linewise = !editing && text.ends_with('\n');
         let parts: Vec<String> = if linewise {
@@ -442,10 +375,8 @@ impl App {
         } else {
             text.split('\n').map(str::to_string).collect()
         };
-        // Not into a binary file. What is on screen there is a hex *rendering*
-        // of the bytes, not the bytes; text pushed into it would be saved as
-        // whatever that rendering parses back to. Hex editing is overwrite-
-        // only for the same reason — the size must not change.
+        // バイナリには貼り付けない。画面の16進の表示に文字を入れると、表示を読み戻した誤った内容で保存される。
+        // 16進の編集も、大きさを変えないように上書きだけを受け付ける。
         if matches!(&self.popup, Popup::Viewer { view, .. } if view.kind == cian_core::viewer::ViewKind::Binary)
         {
             self.message = Some(
@@ -464,8 +395,7 @@ impl App {
             if view.lines.is_empty() {
                 view.lines.push(String::new());
             }
-            // A file with nothing in it has no line to paste *after*: the text
-            // becomes the file, rather than landing under a blank first line.
+            // 空のファイルでは、貼った文をファイルの先頭に置く。後ろに置くと、1行目に空行が残る。
             let blank_file = view.lines.len() == 1 && view.lines[0].is_empty();
             let at = (*line).min(view.lines.len() - 1);
             if linewise {
@@ -474,14 +404,14 @@ impl App {
                     view.lines.insert(put + i, p.clone());
                 }
                 if blank_file {
-                    view.lines.pop(); // the line that was standing in for nothing
+                    view.lines.pop(); // 空のファイルを表していた空行を除く
                 }
                 *line = put;
                 *col = 0;
                 *goal = 0;
             } else {
                 let chars: Vec<char> = view.lines[at].chars().collect();
-                // `p` goes after the character the cursor is on; `P` at it.
+                // `p` はカーソルの文字の後ろに、`P` は前に入れる。
                 let cut = (*col + usize::from(!before && !chars.is_empty())).min(chars.len());
                 let head: String = chars[..cut].iter().collect();
                 let tail: String = chars[cut..].iter().collect();

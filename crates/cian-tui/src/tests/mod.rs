@@ -3,10 +3,34 @@ use crate::ai::StoredChatExt;
     use ratatui::backend::TestBackend;
     use ratatui::widgets::BorderType;
 
-    /// The active theme lives in a process-wide global, so tests that mutate or
-    /// assert on it must not run concurrently with each other. They all take this
-    /// lock first.
+    /// 使用中のテーマは、プロセス全体で1つの変数にある。並行して走る試験が互いの色を変えないように、
+    /// テーマを変える試験と色を確かめる試験は、先に `THEME_LOCK` を取る。
     static THEME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// 端末版のソースのファイルを、下のフォルダも含めて返す。画面に出る文と字を調べる試験が使う。
+    /// 試験のファイルは除く。文や字の見本を持つが、cian が画面に出すものではないためである。
+    fn screen_sources() -> Vec<std::path::PathBuf> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut dirs = vec![root.clone()];
+        let mut files = Vec::new();
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).expect("the source directory") {
+                let path = entry.expect("a source file").path();
+                if path.is_dir() {
+                    if path != root.join("tests") {
+                        dirs.push(path);
+                    }
+                } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                    files.push(path);
+                }
+            }
+        }
+        // ファイルを取りこぼすと、試験は何も調べずに成功する。フォルダごとに1つは含むことを確かめる。
+        for sub in ["actions", "render", "viewer"] {
+            assert!(files.iter().any(|f| f.starts_with(root.join(sub))), "no source read from {sub}/");
+        }
+        files
+    }
 
     fn key(c: char) -> KeyEvent {
         KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)
@@ -15,8 +39,7 @@ use crate::ai::StoredChatExt;
         KeyEvent::new(k, KeyModifiers::NONE)
     }
 
-    /// Close the file the viewer is reading, the way it closes: `:q` — Esc
-    /// peels state and stops, as it does in vi.
+    /// `:q` でビューアを閉じる。Esc は状態を1つ戻すだけで、vi と同じくファイルを閉じない。
     fn quit_viewer(app: &mut App) {
         for k in [':', 'q'] {
             app.handle_key(key(k)).unwrap();
@@ -24,7 +47,7 @@ use crate::ai::StoredChatExt;
         app.handle_key(code(KeyCode::Enter)).unwrap();
     }
 
-    /// Close it and throw away unsaved edits.
+    /// `:q!` でビューアを閉じ、保存していない編集を破棄する。
     fn quit_viewer_discarding(app: &mut App) {
         for k in [':', 'q', '!'] {
             app.handle_key(key(k)).unwrap();
@@ -32,10 +55,8 @@ use crate::ai::StoredChatExt;
         app.handle_key(code(KeyCode::Enter)).unwrap();
     }
 
-    /// An app rooted at a temp dir containing `names`.
-    /// A default config that asks for English, which is what the assertions
-    /// in this file read. cian's own default is Japanese — see
-    /// `the_interface_is_japanese_unless_asked`.
+    /// 表示を英語にした既定の設定を返す。試験が照合する文言が英語のためである。
+    /// cian の既定は日本語で、`the_interface_is_japanese_unless_asked` が確かめる。
     fn en_config() -> cian_lua::Config {
         let mut c = cian_lua::Config::default();
         c.options.lang = Some("en".into());
@@ -89,11 +110,12 @@ use crate::ai::StoredChatExt;
         app.active_pane_mut().unwrap().cursor = at;
     }
 
+    /// `names` のファイルを入れた一時フォルダを、両方のペインで開いた App を返す。
     fn app_with(names: &[&str]) -> (tempfile::TempDir, App) {
         app_with_keymaps(names, Vec::new())
     }
 
-    /// Like `app_with`, but with the `lang` option set.
+    /// `app_with` と同じ App を、`lang` の設定を指定して作る。
     fn app_with_lang(names: &[&str], lang: &str) -> (tempfile::TempDir, App) {
         let dir = tempfile::tempdir().unwrap();
         for n in names {
@@ -106,7 +128,7 @@ use crate::ai::StoredChatExt;
         (dir, app)
     }
 
-    /// Like `app_with`, but with `cian.set_keymap` overrides applied.
+    /// `app_with` と同じ App を、`cian.set_keymap` の割り当てを加えて作る。
     fn app_with_keymaps(names: &[&str], keymaps: Vec<(&str, String)>) -> (tempfile::TempDir, App) {
         let dir = tempfile::tempdir().unwrap();
         for n in names {
@@ -119,12 +141,8 @@ use crate::ai::StoredChatExt;
         (dir, app)
     }
 
-    /// Spin the op-job worker to completion (bulk copy/zip/extract run threaded).
-    ///
-    /// **待つ長さは 10 秒とする。** 2 秒（400 回 × 5ms）では、ほかの試験と
-    /// 並んで走る混んだ機械で `op job did not finish` と失敗する。ここで見て
-    /// いるのは「仕事が終わるか」であって「2 秒で終わるか」ではない。秒数を
-    /// 基準にした検査は、遅い機械で誤った失敗を報告する。
+    /// 裏で動く処理（まとめてのコピー・圧縮・展開）が終わるまで待つ。上限は約10秒とする。
+    /// 確かめるのは終わるかどうかであり、上限が短いと、負荷の高い機械で誤って失敗するためである。
     fn drain_op_job(app: &mut App) {
         for _ in 0..2000 {
             if app.op_job.is_none() {
@@ -136,16 +154,14 @@ use crate::ai::StoredChatExt;
         panic!("op job did not finish");
     }
 
-    /// Draw, wait out the settle a heavy preview asks for, and draw again —
-    /// what holding still in front of one actually does.
+    /// 描画し、重いプレビューの読み込みを待ち、もう一度描く。利用者がカーソルを止めて待つ操作と同じである。
     fn settled(app: &mut App, w: u16, h: u16) -> ratatui::buffer::Buffer {
-        // Two waits, and they are different: the first is the cursor resting
-        // long enough for a heavy file to be read at all, the second is the
-        // decoder thread finishing. Frames in between draw "reading…".
+        // 待つものは2つある。カーソルが止まって読み込みが始まるまでと、復号のスレッドが終わるまでである。
+        // 途中の画面には「reading…」が出る。
         for _ in 0..40 {
             let buf = render_buf(app, w, h);
             if app.preview_wanted.is_none() && app.preview_decode.is_none() {
-                // One more, now that whatever arrived can be drawn.
+                // 届いた結果を描くため、もう一度描画する。
                 return render_buf(app, w, h);
             }
             drop(buf);
@@ -154,7 +170,7 @@ use crate::ai::StoredChatExt;
         render_buf(app, w, h)
     }
 
-    /// Drive a running file scan to its end, the way the main loop would.
+    /// ファイルの走査を、主ループと同じ呼び方で終わるまで進める。
     fn drain_file_scan(app: &mut App) {
         for _ in 0..2000 {
             if app.file_scan.is_none() {
@@ -166,17 +182,15 @@ use crate::ai::StoredChatExt;
         panic!("the walk never finished");
     }
 
-    /// Render and hand back the raw buffer, for checking colors.
+    /// 描画し、色を確かめられるように元のバッファを返す。
     fn render_buf(app: &mut App, w: u16, h: u16) -> ratatui::buffer::Buffer {
         let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
         terminal.draw(|f| draw(f, app)).unwrap();
         terminal.backend().buffer().clone()
     }
 
-    /// Render `app` onto a `w`x`h` test terminal and return the text of each row.
-    /// Render, and hand back the cell under the viewer's cursor with its
-    /// colours — the only way to catch "the character is there but painted the
-    /// same shade as the block behind it".
+    /// 描画し、ビューアのカーソルの下にある文字と、文字色・背景色を返す。
+    /// 文字が背景と同じ色で描かれ、読めなくなる不具合を検出するためである。
     fn cursor_cell(app: &mut App, w: u16, h: u16) -> (String, Color, Color) {
         let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
         terminal.draw(|f| draw(f, app)).unwrap();
@@ -192,6 +206,7 @@ use crate::ai::StoredChatExt;
         (c.symbol().to_string(), c.fg, c.bg)
     }
 
+    /// `app` を `w`x`h` の試験用の端末に描き、各行の文字を返す。
     fn render(app: &mut App, w: u16, h: u16) -> Vec<String> {
         let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
         terminal.draw(|f| draw(f, app)).unwrap();
@@ -207,8 +222,8 @@ use crate::ai::StoredChatExt;
             .collect()
     }
 
-    /// Click the centre of the first popup zone matching `want`, after a render
-    /// has registered the zones. Returns false if no such zone exists.
+    /// `want` に一致する最初の押下範囲の中央をクリックする。範囲は描画のときに登録される。
+    /// 範囲が無い場合は false を返す。
     fn click_zone(app: &mut App, want: ZoneKind) -> bool {
         let hit = app.popup_zones.iter().find(|z| z.kind == want).map(|z| z.rect);
         match hit {
@@ -228,7 +243,7 @@ use crate::ai::StoredChatExt;
         MouseEvent { kind, column: col, row, modifiers: KeyModifiers::NONE }
     }
 
-    /// Grab a divider, drag it, release. Returns the app for further asserts.
+    /// 境界線をつかみ、`to` まで動かして離す。
     fn drag_divider(app: &mut App, target: DividerTarget, to: (u16, u16)) {
         let d = app
             .dividers
@@ -236,8 +251,7 @@ use crate::ai::StoredChatExt;
             .copied()
             .find(|d| d.target == target)
             .unwrap_or_else(|| panic!("no divider for {:?} in {:?}", target, app.dividers));
-        // Grab the middle of the seam, not its very corner — the corner shares
-        // a cell with a tab label, which now wins the click.
+        // 境界線の中央をつかむ。角はタブの名前と同じセルにあり、クリックがタブへ渡るためである。
         let grab = (d.zone.x + d.zone.width / 2, d.zone.y + d.zone.height / 2);
         app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), grab.0, grab.1));
         assert!(app.drag.is_some(), "grabbing the seam should start a drag");
@@ -246,7 +260,7 @@ use crate::ai::StoredChatExt;
         assert!(app.drag.is_none(), "releasing should end the drag");
     }
 
-    /// An app with two *different* directories, one per pane.
+    /// 左右のペインで別のディレクトリを開いた App を返す。
     fn app_two_dirs(
         left: &[&str],
         right: &[&str],
@@ -299,7 +313,7 @@ use crate::ai::StoredChatExt;
         (dir, app)
     }
 
-    /// Wait for the search worker to finish, draining as it goes.
+    /// 検索のスレッドが終わるまで、結果を受け取りながら待つ。
     fn drain_find(app: &mut App) {
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(5) {
@@ -324,9 +338,8 @@ use crate::ai::StoredChatExt;
         d
     }
 
-    /// Wait until a branch view / panelize has installed its flat listing.
-    /// `drain_find` cannot be used: routing to a pane releases the job the moment
-    /// it completes, so there is no lingering `done` for it to observe.
+    /// 階層を平らにした一覧がペインに入るまで待つ。
+    /// ペインに入れる検索は終わると同時に消え、`drain_find` では `done` を確認できないためである。
     fn drain_until_flat(app: &mut App) {
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(5) {
@@ -339,7 +352,7 @@ use crate::ai::StoredChatExt;
         panic!("branch view did not build");
     }
 
-    /// Two panes, one file each, both cursors on the first entry.
+    /// 左右のペインに1つずつファイルを置き、カーソルを先頭に置いた App を返す。
     fn two_panes_with(
         a: &str,
         b: &str,
@@ -353,7 +366,7 @@ use crate::ai::StoredChatExt;
         (l, r, app)
     }
 
-    /// Wait for a background file operation to finish.
+    /// 裏で動くファイルの操作が終わるまで待つ。
     fn drain_op(app: &mut App) {
         for _ in 0..200 {
             if app.op_job.is_none() { break; }
@@ -362,7 +375,7 @@ use crate::ai::StoredChatExt;
         }
     }
 
-    /// Run a `:`-command as if it were typed and Enter pressed.
+    /// `:` のコマンドを入力し、Enter を押下した場合と同じ処理を走らせる。
     fn run_cmd(app: &mut App, line: &str) {
         app.set_command_line(line);
         app.mode = Mode::Command;
@@ -370,34 +383,29 @@ use crate::ai::StoredChatExt;
     }
 
     // ---- 画面の幅は桁で測る ----
-    //
-    // **どちらも日本語でしか出ない。** 英語なら字数と桁数が同じなので、
-    // `chars().count()` で作った枠はぴったり合う。実際に見つかったのは
- // 端末版を本物の pty で動かしたときである。
+    // 字数で測った枠は、英語では桁数と一致するが、日本語では崩れる。
 
-    // ---- keyboard pane resize ----
+    // ---- キーボードでのペインの大きさの変更 ----
 
     fn ctrl_shift(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::CONTROL | KeyModifiers::SHIFT)
     }
 
-    // ---- editing, confirms, search, history refinements ----
+    // ---- 編集・確認・検索・履歴 ----
 
-    /// Open note.txt ("alpha…delta") in the viewer, cursor on line 0.
+    /// note.txt に `lines` を書いてビューアで開き、カーソルを 0 行目に置く。
     fn viewer_on(lines: &str) -> (tempfile::TempDir, App) {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join("note.txt"), lines).unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
-        // No system clipboard: these tests run in parallel on one machine and
-        // would otherwise yank and paste through the *developer's* clipboard,
-        // reading each other's copies. cian's own yank is the path that has to
-        // work anyway — it is what a machine over SSH has.
+        // OS のクリップボードを使わない。並行して走る試験が、互いのコピーと開発者のクリップボードを読むためである。
+        // SSH 先の機械と同じく、cian の中のコピーだけで動くことも確かめられる。
         app.clipboard = None;
         app.active_pane_mut().unwrap().cursor =
             app.active_pane().unwrap().entries.iter().position(|e| e.name == "note.txt").unwrap();
-        // Enter opens the panel where the file was listed; F12 gives it the
-        // window, which is the shape most of these tests are about.
+        // Enter は一覧のあったペインの中にビューアを開く。
+        // 多くの試験は全体に広げた形を確かめるため、F12 で広げる。
         app.handle_key(code(KeyCode::Enter)).unwrap();
         app.handle_key(code(KeyCode::F(12))).unwrap();
         let _ = render(&mut app, 100, 30);
@@ -411,7 +419,7 @@ use crate::ai::StoredChatExt;
         }
     }
 
-    /// A zip with a small tree, for the archive-browse tests.
+    /// 書庫の中を移動する試験のために、小さな階層を持つ zip を作る。
     fn make_browse_zip(dir: &std::path::Path) -> PathBuf {
         use std::io::Write;
         let path = dir.join("bundle.zip");
@@ -429,7 +437,7 @@ use crate::ai::StoredChatExt;
         path
     }
 
-    /// Drive the viewer with a sequence of plain-char keys.
+    /// `s` の文字を1つずつキーとしてビューアへ送る。
     fn vkeys(app: &mut App, s: &str) {
         for c in s.chars() {
             app.handle_key(key(c)).unwrap();

@@ -2,19 +2,17 @@
 
 use super::*;
 
-    /// The ☁ column appears only where a sync client left placeholders, and
-    /// the badge lands on the placeholder rows. A real placeholder needs a
-    /// sync client, so the flag is set directly — the detection itself is
-    /// covered in `cian_core::cloud`.
+    /// ☁ の列は、クラウド上だけにあるファイルを含む一覧にだけ出し、印は該当する行にだけ付ける。
+    /// 本物を作るには同期ソフトが要るため、`cloud` を直接立てる。検出は `cian_core::cloud` の試験が確かめる。
     #[test]
     fn the_cloud_column_shows_only_where_placeholders_are() {
         let (_d, mut app) = app_with(&["local.txt", "onedrive.txt"]);
-        // An ordinary folder pays nothing for the feature.
+        // 普通のディレクトリでは、列を出さない。
         let plain = render(&mut app, 100, 20).join("\n");
         assert!(!plain.contains('☁'), "no cloud column in a plain folder");
 
         {
-            // Set on the visible listing: a reload would re-stat and clear it.
+            // 表示中の一覧に直接立てる。読み直すと、ファイルを調べ直して値が消えるためである。
             let pane = app.active_pane_mut().unwrap();
             for e in pane.entries.iter_mut() {
                 if e.name == "onedrive.txt" {
@@ -30,8 +28,8 @@ use super::*;
         assert!(!local_row.contains('☁'), "local file not badged: {local_row}");
     }
 
-    /// The preview refuses a placeholder rather than downloading it just
-    /// because the cursor came to rest there — unless the toggle says otherwise.
+    /// プレビューが、クラウド上だけにあるファイルを読まないことを確かめる。設定で許した場合は読む。
+    /// 読んでしまうと、カーソルを置いただけでダウンロードが始まる。
     #[test]
     fn preview_refuses_a_cloud_placeholder() {
         let (_d, mut app) = app_with(&["cloudy.txt"]);
@@ -53,7 +51,7 @@ use super::*;
         assert!(out.contains("F3"), "and names the way to see it anyway: {out}");
         assert!(!out.contains("secret contents"), "the file was not read");
 
-        // Opting in makes the preview read it like any other file.
+        // 設定で許すと、普通のファイルと同じように読む。
         cian_core::cloud::set_include(true);
         app.preview = None;
         let out = render(&mut app, 110, 30).join("\n");
@@ -61,36 +59,31 @@ use super::*;
         assert!(out.contains("secret contents"), "opt-in reads it: {out}");
     }
 
-    /// The panel's frame goes quiet when the keyboard is somewhere else — a
-    /// panel that keeps its mode colour while the keys go elsewhere looks
-    /// live and is not.
+    /// ビューアの枠が、キー入力を受けていない間は控えめな色になることを確かめる。
+    /// 色が変わらないと、入力がビューアに届くと利用者が取り違える。
     #[test]
     fn the_panels_frame_says_whether_it_has_the_keyboard() {
-        // Reads the active theme, which lives in a process-wide global that
-        // other tests swap. Without the lock this passes until the machine is
-        // parallel enough to run one of them at the same moment — which is
-        // what a CI runner with more cores than a laptop is.
+        // 配色はプロセス全体の変数で、ほかの試験も入れ替える。
+        // ロックを取らないと、同時に走った試験が配色を変え、色の比較が不定期に失敗する。
         let _g = THEME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (_d, mut app) = app_with(&["a.txt"]);
         app.handle_key(code(KeyCode::Enter)).unwrap();
         let buf = render_buf(&mut app, 120, 30);
         let f = app.viewer_frame;
         let border = buf[(f.x, f.y)].fg;
-        app.handle_key(code(KeyCode::Tab)).unwrap(); // focus the listing beside it
+        app.handle_key(code(KeyCode::Tab)).unwrap(); // 横の一覧へ移る。
         let buf = render_buf(&mut app, 120, 30);
         let quiet = buf[(f.x, f.y)].fg;
         assert_ne!(border, quiet, "the frame changed colour when it lost the keyboard");
         assert_eq!(quiet, crate::theme::theme().border, "…to the colour an unfocused pane wears");
     }
 
-    /// A heavy file is read once the cursor stops on it, not on the way past.
-    /// Reading happens mid-frame, so a slow decode is time taken out of the
-    /// interface — holding an arrow key down a folder of photographs used to
-    /// decode every one of them in turn.
+    /// 重いファイルは、カーソルが止まってから読むことを確かめる。読み込みは描画の途中で行うため、
+    /// 通り過ぎるたびに読むと、写真のフォルダで矢印キーを押し続けたときに画面が止まる。
     #[test]
     fn a_heavy_preview_waits_for_the_cursor_to_settle() {
         let dir = tempfile::tempdir().unwrap();
-        // Big enough to count as heavy, and a picture besides.
+        // 重いファイルと判定される大きさの画像である。
         image::RgbImage::from_pixel(400, 400, image::Rgb([90, 140, 200]))
             .save(dir.path().join("big.png"))
             .unwrap();
@@ -102,14 +95,14 @@ use super::*;
             pane.cursor = pane.entries.iter().position(|e| e.name == name).unwrap();
         };
 
-        app.preview_on = true;   // 既定は切。この検査はプレビューそのものを見る
-        // A small text file is read at once, as it always was.
+        app.preview_on = true;   // プレビューは既定で切のため、入れてから試す。
+        // 小さいテキストは、待たずに読む。
         go(&mut app, "small.txt");
         let out = render(&mut app, 100, 30).join("\n");
         assert!(out.contains("plain and quick"), "read straight away:\n{out}");
 
-        // The picture is not — the first frame after moving onto it leaves it
-        // alone, and asks for another frame so it is not waiting on a key.
+        // 画像はすぐには読まない。カーソルを移した直後の描画では読まずに、次の描画を予約する。
+        // 予約が無いと、次のキー入力まで画像が出ない。
         go(&mut app, "big.png");
         let _ = render(&mut app, 100, 30);
         assert!(app.preview_wanted.is_some(), "waiting for the cursor to settle");
@@ -118,7 +111,7 @@ use super::*;
             "and has not read it yet",
         );
 
-        // …and once it has settled, it is read.
+        // カーソルが止まると読む。
         std::thread::sleep(std::time::Duration::from_millis(200));
         let _ = render(&mut app, 100, 30);
         assert!(app.preview_wanted.is_none(), "the wait is over");
@@ -128,9 +121,8 @@ use super::*;
         );
     }
 
-    /// Decoding a picture happens off the drawing thread. Several megabytes of
-    /// PNG is unpacked whole before anything can be scaled, and doing that
-    /// mid-frame stopped the cursor dead on every large image.
+    /// 画像の展開を、描画とは別のスレッドで行うことを確かめる。
+    /// 描画の途中で展開すると、大きい画像の上でカーソルが止まる。
     #[test]
     fn a_picture_is_decoded_off_the_drawing_thread() {
         let dir = tempfile::tempdir().unwrap();
@@ -142,10 +134,8 @@ use super::*;
         let pane = app.active_pane_mut().unwrap();
         pane.cursor = pane.entries.iter().position(|e| e.name == "big.png").unwrap();
 
-        // Past the settle, the frame that starts the read hands the work to a
-        // thread rather than doing it. A picture this small may land before
-        // the next frame, so what is pinned is that the frame *while* it is
-        // being read says so rather than sitting blank.
+        // カーソルが止まった後の描画が、展開を別スレッドに渡す。小さい画像は次の描画までに終わる場合があるため、
+        // 展開が続いている場合だけ、空の画面ではなく読み込み中と表示することを確かめる。
         std::thread::sleep(std::time::Duration::from_millis(200));
         let _ = render(&mut app, 100, 30);
         if app.preview_decode.is_some() {
@@ -156,8 +146,7 @@ use super::*;
             );
         }
 
-        // When it lands, the picture is drawn — and nothing decodes again for
-        // the same file.
+        // 展開が終わると画像を描き、同じファイルを2回展開しない。
         let buf = settled(&mut app, 100, 30);
         let sh = app.layout_rects.shell;
         let painted = (sh.y + 1..sh.y + sh.height - 1)
@@ -169,8 +158,8 @@ use super::*;
         assert!(app.preview_decode.is_none(), "and it is not read a second time");
     }
 
-    /// `:gfx` steps through the ways of drawing a picture — the way out when
-    /// a terminal advertises a protocol and then draws nothing with it.
+    /// `:image` で、画像を描く方式を順に切り替えられることを確かめる。端末が方式を名乗っても
+    /// 画像が出ない場合に、利用者が別の方式を選ぶ手段である。
     #[test]
     fn image_walks_the_ways_of_drawing_a_picture() {
         let dir = tempfile::tempdir().unwrap();
@@ -181,7 +170,7 @@ use super::*;
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
         cursor_on(&mut app, "shot.png");
 
-        // Whatever the terminal offered, the picture draws.
+        // 端末がどの方式を答えても、画像を描く。
         let painted = |app: &mut App| {
             let buf = settled(app, 100, 30);
             let sh = app.layout_rects.shell;
@@ -192,20 +181,15 @@ use super::*;
         };
         assert!(painted(&mut app) > 20, "a picture to begin with");
 
-        // `:gfx` walks the ways of drawing one: auto → iterm2 → kitty →
-        // sixel → half-blocks → auto. A terminal can be wrong about itself,
-        // so naming a protocol is one keystroke away.
-        //
-        // The choice is remembered in the real state file, which belongs to
-        // whoever is running the tests — so it is put back afterwards.
+        // 自動・iTerm2・Kitty・Sixel・半角ブロックの順に切り替わり、自動へ戻る。
+        // 選んだ方式は、試験を実行した人の状態ファイルに保存されるため、終わった後に元の値へ戻す。
         let before = crate::state_get("images");
         let mut seen = Vec::new();
         for _ in 0..5 {
             app.command_buffer = "image".into();
             app.run_command();
             seen.push(app.message.clone().unwrap_or_default());
-            // Whichever it lands on, a picture is drawn: with no terminal
-            // protocol here, every step falls back to half-blocks.
+            // 試験の環境には端末の画像の機能が無いため、どの方式でも半角ブロックで描く。
             assert!(painted(&mut app) > 20, "still a picture: {:?}", app.message);
         }
         let _ = crate::state_set("images", before.as_deref().unwrap_or("auto"));
@@ -216,15 +200,12 @@ use super::*;
         );
     }
 
-    /// The same, in Japanese, which is where it actually broke. The box grew by
-    /// `chars().count() / cols` — but a Japanese character is two columns wide,
-    /// so a sentence that needed two rows was told it needed none and the rest
-    /// fell off the bottom. It only ever looked right because the test above
-    /// types ASCII.
+    /// 長い日本語を入力しても、入力欄に全体が表示されることを確かめる。
+    /// 高さを字数で計算すると、全角の字の幅が2桁あるため行が足りず、末尾が見えなくなる。
     #[test]
     fn a_long_japanese_prompt_is_visible_in_full() {
         let (_d, mut app) = app_with(&["a.txt"]);
-        // 60 characters — 120 columns — in a box whose inner width is 92.
+        // 内側の幅が 92 桁の入力欄に、60字（120桁）を入れる。
         let head = "先頭がここ";
         let tail = "末尾はここ";
         let long = format!("{head}{}{tail}", "あいうえおかきくけこ".repeat(5));
@@ -237,17 +218,14 @@ use super::*;
             select_all: false,
         };
         let screen = render(&mut app, 100, 30).join("\n");
-        // A wide character occupies two cells, and the test backend hands back
-        // one symbol per cell — so the screen reads "先 頭", not "先頭". The
-        // blanks are the rendering, not the text; drop them before comparing.
+        // 全角の字は2セルを使い、画面から読むと「先 頭」のように空白が入る。空白を除いてから比べる。
         let flat: String = screen.chars().filter(|c| !c.is_whitespace()).collect();
         assert!(flat.contains(head), "the start is there:\n{screen}");
         assert!(flat.contains(tail), "and the end, which used to be cut off:\n{screen}");
     }
 
-    /// Shift+Enter is a newline in the fields that take a paragraph, and stays
-    /// "submit" in the ones that do not — a filename with a newline in it is a
-    /// mistake, not a feature.
+    /// Shift+Enter が、文章を書く入力欄では改行になり、1行の入力欄では確定になることを確かめる。
+    /// 1行の入力欄で改行すると、ファイル名に改行が入る。
     #[test]
     fn shift_enter_is_a_newline_only_where_a_paragraph_belongs() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -269,16 +247,16 @@ use super::*;
             }
             other => panic!("the prompt should still be open, got {other:?}"),
         }
-        // Both rows are drawn, not just the one the caret is on.
+        // カーソルのある行だけでなく、2行とも描く。
         let screen = render(&mut app, 100, 30).join("\n");
         let flat: String = screen.chars().filter(|c| !c.is_whitespace()).collect();
         assert!(flat.contains("ログを"), "first row:\n{screen}");
         assert!(flat.contains("まとめる"), "second row:\n{screen}");
-        // And plain Enter still submits.
+        // Enter だけを押すと確定する。
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert!(!matches!(app.popup, Popup::TextInput { .. }), "Enter submitted");
 
-        // A rename field is one line by nature: Shift+Enter submits it.
+        // 名前の変更の入力欄は1行のため、Shift+Enter で確定する。
         let (_d, mut app) = app_with(&["a.txt"]);
         app.popup = Popup::TextInput {
             title: " rename ".into(),
@@ -295,9 +273,8 @@ use super::*;
         );
     }
 
-    /// F3 gave the panel the whole window, which is what F12 does. One key for
-    /// that is enough, and F3 is the listings' — it opens a file in the other
-    /// pane.
+    /// F3 がビューアを画面全体に広げないことを確かめる。拡大は F12 だけが行い、
+    /// F3 は一覧でファイルを反対のペインに開くキーとして使う。
     #[test]
     fn f3_is_not_a_second_way_to_fill_the_window() {
         let (_d, mut app) = app_with(&["a.txt", "b.log"]);
@@ -306,11 +283,11 @@ use super::*;
         app.handle_key(code(KeyCode::F(3))).unwrap();
         assert!(!app.zoomed, "F3 does not zoom the panel");
 
-        // F12 still does.
+        // F12 は拡大する。
         app.handle_key(code(KeyCode::F(12))).unwrap();
         assert!(app.zoomed, "F12 does");
 
-        // And it is not offered along the bottom any more.
+        // 下のキーの案内にも、F3 による拡大を出さない。
         app.handle_key(code(KeyCode::F(12))).unwrap();
         let rows = render(&mut app, 120, 30);
         let bottom = rows[rows.len().saturating_sub(2)].clone();
@@ -320,17 +297,15 @@ use super::*;
         );
     }
 
-    /// cian is written in Japanese first: with no `lang` in the config the
-    /// interface is Japanese, and `lang = "en"` is what asks for English.
-    /// (It was the other way round, which meant the people it was written
-    /// for had to configure their own language.)
+    /// `lang` の設定が無い場合は日本語で、`lang = "en"` の場合は英語で表示することを確かめる。
+    /// 既定が英語になると、日本語の利用者が設定ファイルを書くまで画面を読めない。
     #[test]
     fn the_interface_is_japanese_unless_asked() {
         let (_d, app) = app_with_lang(&["a.txt"], "ja");
         assert_eq!(app.lang, Lang::Ja);
         assert_eq!(app.menu_lang, Lang::Ja, "and the menus follow it");
 
-        // The real default: nothing set at all.
+        // 設定が1つも無い場合である。
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("a.txt"), b"").unwrap();
         let p = dir.path().to_path_buf();
@@ -338,25 +313,22 @@ use super::*;
             App::new(p.clone(), p, cian_lua::Config::default()).unwrap();
         assert_eq!(app.lang, Lang::Ja, "no config, Japanese");
         assert_eq!(app.menu_lang, Lang::Ja);
-        // Wide characters take two cells, so the rendered rows read "名 前";
-        // the spacing is the terminal's, not the string's.
+        // 全角の字は2セルを使い、画面から読むと「名 前」のように空白が入るため、空白を除く。
         let screen: String =
             render(&mut app, 120, 30).join("\n").chars().filter(|c| *c != ' ').collect();
         assert!(screen.contains("名前"), "the listing is in Japanese:\n{screen}");
 
-        // And English is one option away.
+        // 英語は、設定1つで選べる。
         let (_d, app) = app_with_lang(&["a.txt"], "en");
         assert_eq!(app.lang, Lang::En);
     }
 
-    /// A message must be readable on a narrow terminal, where the status
-    /// chips it shares a row with would otherwise push it off the edge — the
-    /// reason `:keys`, "unknown command" and every other answer appeared to
-    /// do nothing at all.
+    /// 幅の狭い端末でも、メッセージが状態行から押し出されないことを確かめる。
+    /// 押し出されると、`:key` や知らないコマンドの答えが見えず、何も起きなかったように見える。
     #[test]
     fn a_message_is_never_the_thing_that_falls_off_the_status_line() {
         let d = tempfile::tempdir().unwrap();
-        // A long path, so the chips have plenty to say.
+        // パスを長くして、状態行の表示を多くする。
         let deep = d.path().join("a-fairly-long-directory-name").join("and-another-one-here");
         std::fs::create_dir_all(&deep).unwrap();
         std::fs::write(deep.join("f.txt"), "x\n").unwrap();
@@ -370,12 +342,12 @@ use super::*;
             assert!(screen.contains("showing every key"), "at {w} columns the answer is off screen");
         }
 
-        // …and the report it turns on is readable too.
+        // `:key` で表示を始めたキーの報告も読める。
         app.handle_key(key('j')).unwrap();
         let screen = render(&mut app, 60, 24).join("\n");
         assert!(screen.contains("key: Char('j')"), "the key report is off screen: {screen}");
 
-        // An unknown command says so rather than appearing to do nothing.
+        // 知らないコマンドは、知らないと表示する。
         app.mode = Mode::Command;
         app.command_buffer = "nosuchcommand".into();
         app.run_command();
@@ -383,14 +355,14 @@ use super::*;
         assert!(screen.contains("unknown command"), "{screen}");
     }
 
-    /// A BOM'd file wears a badge in the viewer, and `:nobom` strips UTF-8
-    /// BOMs while refusing to touch UTF-16 ones.
+    /// BOM のあるファイルにビューアが印を出し、`:nobom` が UTF-8 の BOM だけを除くことを確かめる。
+    /// UTF-16 の BOM を除くと、文字コードを判定できなくなってファイルが読めなくなる。
     #[test]
     fn bom_badge_and_nobom_strip() {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join("bommed.txt"), b"\xEF\xBB\xBFhello\n").unwrap();
         std::fs::write(d.path().join("plain.txt"), b"hello\n").unwrap();
-        // UTF-16LE with BOM: FF FE + "hi" in LE code units.
+        // BOM 付きの UTF-16LE である。FF FE の後に "hi" を置く。
         std::fs::write(d.path().join("wide.txt"), b"\xFF\xFEh\x00i\x00").unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
@@ -403,7 +375,7 @@ use super::*;
         assert!(out.contains("UTF-8 BOM"), "the badge shows: {out}");
         app.handle_key(code(KeyCode::Esc)).unwrap();
 
-        // Mark all three and strip.
+        // 3つともマークして、BOM を除く。
         {
             let pane = app.active_pane_mut().unwrap();
             for i in 0..pane.entries.len() {
@@ -427,7 +399,7 @@ use super::*;
     #[test]
     fn f3_on_an_image_opens_the_half_block_preview() {
         let (d, mut app) = app_with(&[]);
-        // A small PNG in the pane's directory.
+        // ペインのディレクトリに、小さい PNG を置く。
         let mut img = image::RgbImage::new(20, 12);
         for px in img.pixels_mut() {
             *px = image::Rgb([30, 160, 90]);
@@ -437,10 +409,10 @@ use super::*;
         app.active_pane_mut().unwrap().cursor =
             app.active_pane().unwrap().entries.iter().position(|e| e.name == "pic.png").unwrap();
 
-        // F3 opens the image preview, not the hex/text viewer.
+        // F3 は、文字のビューアではなく画像のダイアログを開く。
         app.handle_key(code(KeyCode::F(3))).unwrap();
         assert!(matches!(app.popup, Popup::ImageView { .. }), "image preview opened, got {:?}", app.popup);
-        // Rendering decodes and caches a thumbnail sized to the box.
+        // 描画のときに、枠の大きさに合わせて縮小した画像を作って保存する。
         let _ = render(&mut app, 80, 24);
         match &app.popup {
             Popup::ImageView { shown: Some((_, _, t)), error: None, .. } => {
@@ -449,12 +421,12 @@ use super::*;
             }
             other => panic!("no cached thumbnail: {:?}", other),
         }
-        // Esc closes.
+        // Esc で閉じる。
         app.handle_key(code(KeyCode::Esc)).unwrap();
         assert!(matches!(app.popup, Popup::None));
     }
 
-    /// The status line shows the repo's branch when the pane is in one.
+    /// ペインが git のリポジトリの中にある場合に、状態行へブランチの名前が出ることを確かめる。
     #[test]
     fn the_status_line_shows_the_git_branch() {
         let d = tempfile::tempdir().unwrap();
@@ -470,46 +442,44 @@ use super::*;
         let mut app = App::new(dir.clone(), dir, en_config()).unwrap();
         let screen = render(&mut app, 120, 30).join("\n");
         assert!(screen.contains("trunk"), "branch shown in the status line:\n{screen}");
-        // And on the frame after that. The status is lifted out of `app` for
-        // the length of a frame rather than copied (see `App::take_git`), so a
-        // path that forgets to put it back would show the branch once and then
-        // look like a directory that is not in a repository at all.
+        // 次の描画でも表示する。git の状態は描画の間だけ `app` から取り出すため（`App::take_git` を参照）、
+        // 戻し忘れると、2回目からリポジトリの外と同じ表示になる。
         let again = render(&mut app, 120, 30).join("\n");
         assert!(again.contains("trunk"), "still there on the next frame:\n{again}");
     }
 
-    /// Stage / unstage / discard through the app on a real throwaway repo.
+    /// 一時的なリポジトリで、ステージ・取り消し・破棄が選択したファイルに働くことを確かめる。
     #[test]
     fn git_stage_unstage_and_discard_operate_on_the_selection() {
         let Some((_d, dir)) = git_repo(&[["core.autocrlf", "false"]]) else {
             eprintln!("no git; skipping");
             return;
         };
-        // Commit an initial file so we have a tracked file to modify/discard.
+        // 変更と破棄を試せるように、最初のファイルをコミットしておく。
         std::fs::write(dir.join("tracked.txt"), "one\n").unwrap();
         std::process::Command::new("git").arg("-C").arg(&dir).args(["add", "."]).status().unwrap();
         std::process::Command::new("git").arg("-C").arg(&dir).args(["commit", "-qm", "init"]).status().unwrap();
         std::fs::write(dir.join("tracked.txt"), "one\ntwo\n").unwrap();
 
         let mut app = App::new(dir.clone(), dir.clone(), en_config()).unwrap();
-        let _ = render(&mut app, 100, 40); // computes git status
-        // Cursor onto tracked.txt (index 0 is `..`).
+        let _ = render(&mut app, 100, 40); // git の状態を読み込む。
+        // tracked.txt にカーソルを合わせる。先頭の行は `..` である。
         let idx = app.active_pane().unwrap().entries.iter()
             .position(|e| e.name == "tracked.txt").unwrap();
         app.active_pane_mut().unwrap().cursor = idx;
 
-        // Stage: the worktree change becomes staged.
+        // ステージすると、作業ツリーの変更がステージ済みになる。
         app.git_stage();
         let st = cian_core::git::status(&dir).unwrap();
         assert_eq!(st.mark_for(&dir.join("tracked.txt")), Some(cian_core::git::GitMark::Staged));
 
-        // Unstage: back to a plain worktree modification.
-        app.git_stage(); // (re-stage to ensure state)
+        // 取り消すと、作業ツリーの変更に戻る。
+        app.git_stage(); // ステージ済みの状態にそろえる。
         app.git_unstage();
         let st = cian_core::git::status(&dir).unwrap();
         assert_eq!(st.mark_for(&dir.join("tracked.txt")), Some(cian_core::git::GitMark::Modified));
 
-        // Discard: confirm dialog, then the change is gone.
+        // 破棄は、確認のダイアログを出してから変更を消す。
         let _ = render(&mut app, 100, 40);
         app.active_pane_mut().unwrap().cursor = idx;
         app.git_discard_prompt();
@@ -519,25 +489,23 @@ use super::*;
             "worktree change reverted");
     }
 
-    /// And on the screen: the widest entry there is, whole, at a width that
-    /// used to cut it.
+    /// 説明書の最も長い項目が、狭い画面でも末尾まで表示されることを確かめる。
+    /// 途中で切れると、利用者が説明の終わりを読めない。
     #[test]
     fn the_widest_entry_arrives_whole() {
         let widest = crate::manual_lines(&HashMap::new(), Lang::Ja)
             .into_iter()
             .max_by_key(|l| crate::util::width(l))
             .expect("the manual has entries");
-        // Its last few characters: the part a cut takes away first.
+        // 切れたときに最初に失われる、末尾の数字分の字を取り出す。
         let tail: String = widest.chars().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect();
         for (w, h) in [(80, 30), (100, 24), (140, 40)] {
             let (_d, mut app) = app_with_lang(&["a.txt"], "ja");
             app.handle_key(key('?')).unwrap();
-            // Page down through the whole thing looking for the ending.
+            // 末尾の字が出るまで、説明書を下へ送る。
             let mut found = false;
             for _ in 0..40 {
-                // A 全角 character is two cells and the second comes back as
-                // a space, so the rendered row reads "リ ッ ク". Compare
-                // without the spaces.
+                // 全角の字は2セルを使い、画面から読むと「リ ッ ク」のように空白が入るため、空白を除いて比べる。
                 let bare = tail.replace(' ', "");
                 if render(&mut app, w, h)
                     .iter()
@@ -552,9 +520,8 @@ use super::*;
         }
     }
 
-    /// Wrapping loses nothing and invents nothing: the rows put back together
-    /// are the line that went in, and the continuations line up under the
-    /// description rather than back at the margin.
+    /// 折り返した行をつなぐと元の行に戻り、2行目から後が説明の桁にそろうことを確かめる。
+    /// そろわないと、続きの行が別の項目に見える。
     #[test]
     fn a_wrapped_entry_still_reads_as_one_entry() {
         let line = "  Shift+P     選択をクリップボードへ（Finder/エクスプローラに貼り付けられます）";
@@ -576,8 +543,7 @@ use super::*;
         assert_eq!(rebuilt, line, "nothing was lost and nothing added");
     }
 
-    /// English breaks at a space when there is one to hand; Japanese has no
-    /// spaces to break at and breaks where the width runs out.
+    /// 英語は空白の位置で折り返し、空白の無い日本語は幅が足りなくなった位置で折り返すことを確かめる。
     #[test]
     fn wrapping_prefers_a_space_but_does_not_need_one() {
         let rows = crate::util::wrap_words("copy the marked files to the other pane", 20);
@@ -585,8 +551,7 @@ use super::*;
             assert!(!r.starts_with(' ') || r.is_empty(), "no row opens on a space: {r:?}");
             assert!(crate::util::width(r) <= 20);
         }
-        // The break's own space stays where it was, so the rows put back
-        // together are the text that went in.
+        // 折り返した位置の空白も残るため、行をつなぐと元の文に戻る。
         assert_eq!(rows.concat(), "copy the marked files to the other pane");
 
         let jp = crate::util::wrap_words("マークしたファイルを反対のペインへコピーします", 20);
@@ -597,23 +562,15 @@ use super::*;
         assert_eq!(jp.concat(), "マークしたファイルを反対のペインへコピーします");
     }
 
-    /// **One question, one Yes.** A dialog raised by a failure gets to offer
-    /// the thing most likely to help, on the key everybody presses — not two
-    /// answers on two letters, where the useful one is the letter only
-    /// somebody who already knows the problem would find.
-    ///
-    /// The order is the point: `robocopy /B` first, because an ACL that does
-    /// not name you is what a cian already started as administrator can
-    /// actually get past; elevation only *after* that has been tried, because
-    /// the one thing it fixes is cian not being administrator at all — which
-    /// robocopy will have just said out loud.
+    /// コピーを断られた後のダイアログが、助けになる見込みの高い方法を1つだけ Yes で勧めることを確かめる。
+    /// 管理者でも ACL に阻まれるため `robocopy /B` を先に勧め、権限を上げる方法は失敗した後にだけ勧める。
     #[test]
     fn a_refused_copy_offers_robocopy_first_and_elevation_only_after() {
         let (d, mut app) = app_with(&["a.rs"]);
         let targets = vec![d.path().join("a.rs")];
         let dest = d.path().join("dest");
 
-        // What the op-done handler builds on the first refusal.
+        // 最初に断られたときに、処理の終わりで作るダイアログである。
         app.open_popup(crate::transfer_retry_popup(
             PendingOp::Copy,
             targets.clone(),
@@ -630,10 +587,10 @@ use super::*;
             !screen.contains("elevated") && !screen.contains("UAC"),
             "elevation is not on the first offer:\n{screen}",
         );
-        // The answer already given is carried, and said.
+        // 先に答えた「スキップ」を引き継ぎ、画面にも出す。
         assert!(screen.contains("already there are skipped"), "the skip choice is kept:\n{screen}");
 
-        // And the second offer, which only exists because the first was tried.
+        // 2つ目の提案は、1つ目が失敗した後にだけ出す。
         app.open_popup(crate::transfer_retry_popup(
             PendingOp::Copy,
             targets,
@@ -658,7 +615,7 @@ use super::*;
         // 同じ姿をもう一度描いても、塗り直しは要らない。
         terminal.draw(|f| draw(f, &mut app)).unwrap();
         assert!(!app.full_repaint, "姿が変わっていないのに塗り直しています");
-        // `:` を押すと下の行が1行増え、その上の枠が1行ずれる。
+        // `:` を押すと下の行が1行増え、上にある枠が1行ずれる。
         app.mode = Mode::Command;
         terminal.draw(|f| draw(f, &mut app)).unwrap();
         assert!(app.full_repaint, "下の行が1行増えたのに塗り直していません");
@@ -668,8 +625,8 @@ use super::*;
         assert!(app.full_repaint, "下の行が1行減ったのに塗り直していません");
     }
 
-    /// A long cwd in the pane title is shortened from the middle: the tail is
-    /// what identifies a path, and clipping at the border lost exactly that.
+    /// 見出しの長いパスを、末尾を残して途中で省くことを確かめる。
+    /// 末尾が切れると、どのディレクトリを開いているかが分からない。
     #[test]
     fn title_keeps_the_tail_of_a_long_path() {
         let d = tempfile::tempdir().unwrap();
@@ -685,15 +642,14 @@ use super::*;
         assert!(title.contains("destination"), "the identifying tail survives: {title}");
     }
 
-    /// The visible-window optimization must render the same rows ratatui would:
-    /// the cursor stays on screen and far-away rows are excluded.
+    /// 件数の多い一覧で、画面に入る行だけを描いても、カーソルの行と前後が表示されることを確かめる。
     #[test]
     fn big_directory_windows_to_the_cursor() {
         let d = tempfile::tempdir().unwrap();
         for i in 0..500 {
             std::fs::write(d.path().join(format!("file_{i:04}.rs")), b"x").unwrap();
         }
-        // The right pane opens an empty dir so only the left column shows file_*.
+        // 右のペインは空のディレクトリにして、file_* の行を左だけに出す。
         let empty = tempfile::tempdir().unwrap();
         let config = en_config();
         let mut app = App::new(d.path().to_path_buf(), empty.path().to_path_buf(), config).unwrap();
@@ -708,14 +664,13 @@ use super::*;
 
     #[test]
     fn the_status_and_hints_default_to_english_and_switch_to_japanese() {
-        // Default is English.
+        // `app_with` の設定は英語である。
         let (_d, mut app) = app_with(&["a.txt"]);
         let en = render(&mut app, 110, 40).join("\n");
         assert!(en.contains("items") && en.contains("help"), "English chrome:\n{en}");
 
-        // lang=ja renders the chrome in Japanese. A wide (CJK) glyph occupies
-        // two cells, so the row reconstruction inserts a space after each; strip
-        // spaces before matching the words.
+        // `lang=ja` では画面の文言が日本語になる。全角の字は2セルを使い、
+        // 画面から読むと空白が入るため、空白を除いて比べる。
         let flat = |app: &mut App| render(app, 110, 40).join("\n").replace(' ', "");
         let (_d2, mut ja) = app_with_lang(&["a.txt"], "ja");
         let screen = flat(&mut ja);
@@ -748,7 +703,7 @@ use super::*;
         let _ = render(&mut app, 100, 40);
         app.open_context_menu(5, 5);
 
-        // Walk to the last entry and activate it with the keyboard.
+        // 最後の項目までキーボードで移り、実行する。
         let Popup::ContextMenu { items, .. } = &app.popup else { panic!("no menu") };
         let steps = items.len() - 1;
         for _ in 0..steps {
@@ -761,10 +716,8 @@ use super::*;
         assert!(screen.contains("key manual"), "manual should be on screen");
     }
 
-    /// Both directions must actually travel. The un-zoom used to read the
-    /// focused pane's rect out of `layout_rects`, which by then described the
-    /// *zoomed* layout — so `from` and `to` were both the full window and the
-    /// transition, while running, moved nothing.
+    /// 拡大と、元に戻すときの両方で、枠が動くことを確かめる。拡大中の `layout_rects` は拡大後の配置を持つため、
+    /// 戻すときに読むと、始点と終点が同じになって動きが出ない。
     #[test]
     fn zoom_animates_in_both_directions() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -781,8 +734,7 @@ use super::*;
         assert!(to.width > from.width && to.height > from.height, "{:?} -> {:?}", from, to);
         app.finish_anim();
 
-        // Rendering while zoomed overwrites layout_rects with the zoomed
-        // layout — the exact condition that broke the way back.
+        // 拡大中に描いて、`layout_rects` を拡大後の配置に書き換える。
         let _ = render(&mut app, 100, 40);
 
         app.toggle_zoom();
@@ -816,7 +768,7 @@ use super::*;
         let _ = render(&mut app, 100, 40);
         app.panes_pct = 30;
         let _ = render(&mut app, 100, 40);
-        // 30% of a 100-wide window, give or take rounding.
+        // 幅 100 桁の 30% である。端数の丸めの分だけ幅を許す。
         assert!(
             (28..=32).contains(&app.layout_rects.left.width),
             "got {}",
@@ -828,12 +780,12 @@ use super::*;
     fn the_status_bar_drops_the_sort_indicator_but_keeps_the_counts() {
         let (_d, mut app) = app_with_lang(&["a.txt"], "en");
         let screen = render(&mut app, 100, 40).join("\n");
-        // The sort chip was removed; the item/mark counts stay.
+        // 並べ替えの印は状態行に出さず、件数とマークの数を出す。
         assert!(!screen.contains("name ▲"), "the sort indicator should be gone:\n{}", screen);
         assert!(screen.contains("items"));
         assert!(screen.contains("marks"));
 
-        // Sorting still works even though it is no longer shown here.
+        // 状態行に印が無くても、並べ替えは動作する。
         app.apply_sort_key(SortKey::Modified);
         assert_eq!(app.active_pane().unwrap().sort.key, SortKey::Modified);
     }
@@ -845,7 +797,7 @@ use super::*;
         assert!(normal.contains("sort"), "normal hints missing:\n{}", normal);
         assert!(normal.contains("filter"));
 
-        // Visual mode advertises a different, shorter set.
+        // ビジュアルモードでは、別の短い案内を出す。
         app.visual_start();
         let visual = render(&mut app, 110, 40).join("\n");
         assert!(visual.contains("extend"), "visual hints missing:\n{}", visual);
@@ -863,13 +815,12 @@ use super::*;
 
         let screen = render(&mut app, 110, 40).join("\n");
         assert!(!screen.contains("? help"), "hints should be hidden");
-        // The row it would have used goes back to the listing.
+        // 案内を消した行は、一覧の表示に使う。
         assert!(screen.contains("a.txt"));
     }
 
-    /// The bottom rows are claimed one at a time, so a row must only be
-    /// consumed by a bar that is actually drawn. Getting that wrong shifts
-    /// everything below it down by one and blanks the last line.
+    /// どのモードでも、状態行が画面の最後の行に出ることを確かめる。
+    /// 描かない行の分まで場所を取ると、下の行が1行ずつずれて最後の行が空になる。
     #[test]
     fn the_status_bar_sits_on_the_last_row_in_every_mode() {
         let (_d, mut app) = app_with_lang(&["a.txt"], "en");
@@ -878,17 +829,15 @@ use super::*;
         assert!(normal[39].contains("items"), "status row: {:?}", normal[39]);
         assert!(normal[38].contains("help"), "hints above it: {:?}", normal[38]);
 
-        // Filter mode adds a prompt row above the hints; the status bar must
-        // still be the bottom line.
+        // 絞り込みでは案内の上に入力の行が増えるが、状態行は最後の行のまま動かない。
         app.handle_key(key('/')).unwrap();
         let filtering = render(&mut app, 110, 40);
         assert!(filtering[39].contains("items"), "status row: {:?}", filtering[39]);
         assert!(filtering[37].contains("filter /"), "prompt row: {:?}", filtering[37]);
     }
 
-    /// `? help` is the way out of not knowing any other key, so a narrow
-    /// window must drop something else. Adding one hint used to push it off
-    /// the end.
+    /// 幅の狭い画面でも `? help` の案内が残ることを確かめる。
+    /// ほかのキーを知らない利用者が説明書を開く手がかりのため、狭い場合は別の案内を先に省く。
     #[test]
     fn the_help_hint_survives_a_narrow_window() {
         let (_d, mut app) = app_with_lang(&["a.txt"], "en");
@@ -898,7 +847,7 @@ use super::*;
         }
     }
 
-    /// A short window drops the hints rather than squeezing the listing out.
+    /// 高さの足りない画面では、案内を消して一覧の行を残すことを確かめる。
     #[test]
     fn a_short_window_drops_the_hints() {
         let (_d, mut app) = app_with_lang(&["a.txt"], "en");
@@ -927,22 +876,20 @@ use super::*;
         assert_eq!(at.1, left.y + 1 + 2, "on the cursor's row");
     }
 
-    /// Rounded corners are missing from several stock console fonts, so
-    /// Windows font-links only the corners and the frame looks a few pixels
-    /// out at each one. Square corners are in every font.
+    /// 丸い角の字が無いフォントを使う環境で、四角い角を選ぶことを確かめる。
+    /// 字が無いと Windows が角だけを別のフォントで描き、枠の角がずれて見える。
     #[test]
     fn border_corners_fall_back_to_square_where_fonts_lack_the_rounded_ones() {
-        // An explicit setting always wins, on every platform.
+        // 設定で指定した形は、どの OS でも優先する。
         assert_eq!(resolve_border_type(Some("plain")), BorderType::Plain);
         assert_eq!(resolve_border_type(Some("square")), BorderType::Plain);
         assert_eq!(resolve_border_type(Some("rounded")), BorderType::Rounded);
         assert_eq!(resolve_border_type(Some("  Rounded  ")), BorderType::Rounded);
-        // An unrecognised value falls through to the automatic choice rather
-        // than failing; a bad config should not cost you your borders.
+        // 知らない値は、失敗にせず自動の選択に任せる。設定の誤りで枠線が消えないようにするためである。
         let auto = resolve_border_type(None);
         assert_eq!(resolve_border_type(Some("nonsense")), auto);
 
-        // Unix terminals handle the rounded set.
+        // Windows 以外では、丸い角を使う。
         #[cfg(not(windows))]
         assert_eq!(auto, BorderType::Rounded);
     }
@@ -959,9 +906,8 @@ use super::*;
         assert_eq!(round, border_type() == BorderType::Rounded);
     }
 
-    /// Names are often Japanese here, and CJK characters take two cells. Using
-    /// the character count to pad pushed everything after a Japanese name two
-    /// columns right and off the edge.
+    /// 幅の計算と空白の補充を、字数ではなく桁数で行うことを確かめる。
+    /// 全角の字は2桁を使うため、字数で計算すると、日本語の名前の後ろの列が右へずれる。
     #[test]
     fn width_and_padding_count_cells_not_characters() {
         assert_eq!(width("work"), 4);
@@ -970,39 +916,29 @@ use super::*;
 
         assert_eq!(width(&pad_to("社内Wiki", 12)), 12);
         assert_eq!(width(&pad_to("work", 12)), 12);
-        // Already at or past the target: left alone rather than truncated.
+        // 指定の幅を超えている場合は、切らずにそのまま返す。
         assert_eq!(pad_to("work", 2), "work");
     }
 
-    /// The same lesson, for the other half of a column. `truncate` counted
-    /// characters while `pad_to` counted cells, so a Japanese filename in the
-    /// file pane was cut to 28 characters — 56 columns — and shoved the size
-    /// and date columns off the right edge.
+    /// 文字を切る処理も、字数ではなく桁数で数えることを確かめる。
+    /// 字数で切ると、日本語のファイル名が幅の2倍になり、大きさと日付の列が画面の外へ出る。
     #[test]
     fn truncation_counts_cells_too_so_columns_line_up() {
         assert_eq!(truncate("report.txt", 20), "report.txt", "shorter than the budget: untouched");
-        // A wide character cannot always land exactly on the budget (five of
-        // them plus the ellipsis is 11 of 12), so the guarantee is "no wider" —
-        // which is why `fit` pads afterwards rather than trusting the cut.
+        // 全角の字では、指定の幅ちょうどに切れない場合がある。`truncate` が保証するのは幅を超えないことだけで、
+        // 足りない分は `fit` が空白で補う。
         assert!(width(&truncate("第四四半期の報告書.txt", 12)) <= 12, "never wider than asked");
         assert!(truncate("第四四半期の報告書.txt", 12).ends_with('…'), "marked as cut");
-        // A budget that cannot fit even one wide character still holds the line.
+        // 全角の1字も入らない幅でも、幅を超えない。
         assert_eq!(truncate("日本語", 1), "…");
 
-        // What the file pane actually does: every name occupies the same width,
-        // whatever script it is written in.
+        // 一覧では、名前の文字の種類に関係なく、列の幅が同じになる。
         for name in ["report_final.txt", "第四四半期の報告書.txt", "設計メモ.md", "a"] {
             assert_eq!(width(&fit(name, 12)), 12, "column width for {name}");
         }
 
-        // **`truncate_middle` のほうの組も同じである。** パレット・書庫・`:du`・
-        // `git log` の4つは `format!("{:<w$}", truncate*(…), w = …)` で書かれて
-        // いて、**切るのは桁・詰めるのは字**という食い違いを持っていた
- // `{:<w$}` は `{:<14}` と同じで字で詰めるのに、
-        // `scripts/widths.py` は数字の形しか見ていなかったので素通りしていた。
-        //
-        // ここで押さえるのは組の約束である。「切ってから詰めたものは、ちょうど
-        // その桁」。呼び出し側がこの組を通っているかは `widths.py` が見る。
+        // `truncate_middle` で切って `pad_to` で補った場合も、指定の幅ちょうどになる。`{:<w$}` は字数で補うため使わない。
+        // 呼び出し側が `pad_to` を使っているかは、`scripts/widths.py` が検査する。
         for name in ["deploy.log", "第四四半期の報告書.txt", "会議メモ.txt", "ｶﾞｷﾞｸﾞ"] {
             assert_eq!(
                 width(&pad_to(&truncate_middle(name, 12), 12)),
@@ -1011,7 +947,7 @@ use super::*;
             );
         }
 
-        // 混ざっていても同じである。半角カナ・その濁点（0桁）・全角・半角英数である。
+        // 半角カナ・半角の濁点・全角・半角英数が混ざっていても、幅は同じである。
         assert_eq!(width(&fit("ｱｲｳ ｶﾞｷﾞ あaＡ1 の長い名前", 16)), 16);
     }
 
@@ -1022,20 +958,19 @@ use super::*;
         app.focus(FocusedPane::Left);
         app.open_context_menu(5, 5);
         let Popup::ContextMenu { items, .. } = &app.popup else { panic!("no menu") };
-        // Top level carries the groups + Shortcuts; the old flat entries now
-        // live one level down.
+        // 最初のメニューにはグループとショートカットを置き、個別の項目は1段下に置く。
         for want in [MenuItem::InspectMenu, MenuItem::ViewMenu, MenuItem::Shortcuts] {
             assert!(items.contains(&want), "{:?} missing from {:?}", want, items);
         }
-        // Attributes / Hash are under Inspect ▸; Show-hidden is under View ▸.
+        // 属性とチェックサムは「調べる」に、隠しファイルの表示は「表示」にある。
         let inspect = app.submenu_children(MenuItem::InspectMenu).unwrap();
         assert!(inspect.contains(&MenuItem::Attributes) && inspect.contains(&MenuItem::Hash));
         let view = app.submenu_children(MenuItem::ViewMenu).unwrap();
         assert!(view.contains(&MenuItem::HiddenToggle));
     }
 
-    /// `M` opens the context menu on every terminal (Shift+Enter can't be
-    /// distinguished from Enter on e.g. macOS Terminal.app).
+    /// `M` で右クリックのメニューが開くことを確かめる。
+    /// Shift+Enter と Enter を区別して送らない端末でも、メニューを開けるようにするためである。
     #[test]
     fn m_key_opens_the_context_menu() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -1043,20 +978,14 @@ use super::*;
         app.focus(FocusedPane::Left);
         app.handle_key(KeyEvent::new(KeyCode::Char('M'), KeyModifiers::SHIFT)).unwrap();
         assert!(matches!(app.popup, Popup::ContextMenu { .. }), "M opened the menu");
-        // Also works when the terminal doesn't tag the uppercase char with SHIFT.
+        // 大文字に SHIFT を付けて送らない端末でも開く。
         app.popup = Popup::None;
         app.handle_key(KeyEvent::new(KeyCode::Char('M'), KeyModifiers::NONE)).unwrap();
         assert!(matches!(app.popup, Popup::ContextMenu { .. }), "M works without a SHIFT tag too");
     }
 
-    /// The copy confirmation has to say what the two answers are *about*.
-    ///
-    /// `y` skips the duplicates and `a` overwrites them, and until this landed
-    /// the popup listed the sources and the destination and nothing else — so
-    /// the choice between those two was made without knowing whether there
-    /// were duplicates at all, let alone which. Checked on the rendered screen
-    /// rather than on the field, because a count nobody can see is not an
-    /// answer to that.
+    /// コピーの確認に、コピー先に同じ名前があるファイルの数と名前が出ることを確かめる。
+    /// 出ないと、利用者は重複の有無を知らずに、スキップ（`y`）と上書き（`a`）を選ぶことになる。
     #[test]
     fn the_copy_confirmation_says_which_files_are_already_there() {
         let (_l, _r, mut app) =
@@ -1071,8 +1000,7 @@ use super::*;
 
         let screen = render(&mut app, 100, 40).join("\n");
         assert!(screen.contains("2 of them are already there"), "the count is not on screen:\n{screen}");
-        // The colliding rows are marked, and marked ones are listed first —
-        // a collision at position twenty is exactly the one worth showing.
+        // 重複するファイルには印を付け、先に並べる。後ろに並べると、件数の多い一覧で見えなくなる。
         for name in ["clash.txt", "also.txt"] {
             assert!(
                 screen.lines().any(|l| l.contains('↑') && l.contains(name)),
@@ -1085,8 +1013,7 @@ use super::*;
         );
     }
 
-    /// The other half: with no collisions the popup says nothing about them.
-    /// A line that always appears cannot be read as a warning.
+    /// 重複が無い場合は、重複の行を出さないことを確かめる。いつも出ると、警告として読まれなくなる。
     #[test]
     fn a_copy_with_no_collisions_says_nothing_about_them() {
         let (_l, _r, mut app) = app_two_dirs(&["a.txt"], &["b.txt"]);
@@ -1097,14 +1024,12 @@ use super::*;
         assert!(!screen.contains('↑'), "nothing to mark");
     }
 
-    /// Moving off an image asks the main loop for a full terminal clear.
-    /// Terminal graphics are painted outside the cell buffer, so without it
-    /// the picture stays on screen over the next file — which looked exactly
-    /// like "the file after a png has no preview".
+    /// 画素で描いた画像から離れるときだけ、端末の画面全体を消すことを確かめる。
+    /// 端末の画像はセルの外に描かれるため、消さないと次のファイルの表示に画像が重なって残る。
     #[test]
     fn leaving_an_image_preview_clears_only_when_it_drew_pixels() {
         let d = tempfile::tempdir().unwrap();
-        // A real 2x2 PNG, plus a text file to move onto.
+        // 2x2 の PNG と、次に移るテキストのファイルを置く。
         let png: &[u8] = &[0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A,0,0,0,0x0D,0x49,0x48,0x44,0x52,
             0,0,0,2,0,0,0,2,8,2,0,0,0,0xFD,0xD4,0x9A,0x73,0,0,0,0x16,0x49,0x44,0x41,0x54,
             0x78,0x9C,0x62,0xF8,0xCF,0xC0,0,0,0x03,0x01,0x01,0,0x18,0xDD,0x8D,0xB0,
@@ -1113,7 +1038,7 @@ use super::*;
         std::fs::write(d.path().join("after.txt"), "plain text after the picture\n").unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
-        app.preview_on = true;   // 既定は切
+        app.preview_on = true;   // プレビューは既定で切である。
 
         let go = |app: &mut App, name: &str| {
             let pane = app.active_pane_mut().unwrap();
@@ -1121,13 +1046,10 @@ use super::*;
         };
         go(&mut app, "pic.png");
         let _ = render(&mut app, 100, 30);
-        app.full_clear = false; // ignore anything the first frame asked for
+        app.full_clear = false; // 最初の描画が立てた値を消す。
 
-        // Onto the text file. A wipe is only owed when the picture was drawn
-        // with the terminal's own protocol — those pixels are not in the cell
-        // buffer ratatui diffs against. Half-blocks are ordinary cells, and
-        // wiping for them costs a full repaint of the window on every step
-        // through a folder of images, which showed as a black flash.
+        // 半角ブロックは普通のセルのため、画面全体を消さなくても次の描画で置き換わる。
+        // 消すと、画像のフォルダを1つ進むたびに画面全体を描き直し、黒くちらつく。
         go(&mut app, "after.txt");
         let out = render(&mut app, 100, 30).join("\n");
         assert_eq!(
@@ -1137,13 +1059,13 @@ use super::*;
         );
         assert!(out.contains("plain text after"), "and the text is drawn: {out}");
 
-        // A steady text preview asks for nothing at all.
+        // テキストのプレビューを続けて描く間は、画面を消さない。
         app.full_clear = false;
         let _ = render(&mut app, 100, 30);
         assert!(!app.full_clear, "a steady text preview asks for no clears");
     }
 
-    /// A directory under the cursor previews as its listing.
+    /// カーソルがディレクトリにある場合に、中の一覧をプレビューすることを確かめる。
     #[test]
     fn preview_lists_a_directory() {
         let d = tempfile::tempdir().unwrap();
@@ -1160,22 +1082,18 @@ use super::*;
         assert!(out.contains("inside.txt"), "directory listing shown: {out}");
     }
 
-    /// ポップアップのボタンは**描かれた桁数**の枠に入る。
-    ///
-    /// `[ コピー ]` は7字だが10桁。字数で作った枠に入れると ratatui が7桁で
-    /// 切って `[ コピ` になる。押せる幅も同じ枠なので、
-    /// 見えているボタンの右半分が押せていなかった。
+    /// ダイアログのボタンの枠が、字数ではなく描いた桁数の幅になることを確かめる。`[ コピー ]` は7字で10桁である。
+    /// 字数で作ると、`[ コピ` で切れて表示され、ボタンの右側を押しても動作しない。
     #[test]
     fn a_popup_button_is_as_wide_as_it_is_drawn() {
         let (_d, mut app) = app_with(&["a.txt"]);
         app.lang = Lang::Ja;
         app.open_popup(Popup::Notice { lines: vec!["ためし".into()] });
         let _ = render_buf(&mut app, 100, 30);
-        // **枠そのものを見る、描かれた字ではなく。** 画面を文字列にすると
-        // 全角の2セル目が空白で戻るので、`contains("[ コピー ]")` は正しく
-        // 描けていても外れる。押せる範囲は枠で決まるので、枠を測る。
+        // 画面の文字ではなく、押せる範囲を決める枠の幅を測る。
+        // 画面から読んだ文字には全角の字の後ろに空白が入り、`[ コピー ]` と一致しないためである。
         let widths: Vec<u16> = app.popup_zones.iter().map(|z| z.rect.width).collect();
-        // `[ コピー ]` は7字・10桁（`[`+空白+全角3つ+空白+`]`）。`[ 閉じる ]` も同じである。
+        // `[ コピー ]` と `[ 閉じる ]` は、どちらも7字で10桁である。
         assert_eq!(widths, vec![10, 10], "字数(7)ではなく桁数(10)で測ること");
     }
 
@@ -1194,9 +1112,7 @@ use super::*;
         std::fs::write(d.path().join("sub").join("deep.txt"), "content\n").unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
-        // Open the file, then Shift+Enter for the viewer's menu, and take the
-        // item that reveals it. (Shift+Enter used to reveal it directly; it is
-        // the keyboard's right-click now, and revealing moved into the menu.)
+        // ファイルを開き、Shift+Enter でビューアのメニューを出して、ファイルの場所を表示する項目を選ぶ。
         app.open_viewer_at(&d.path().join("sub").join("deep.txt"), "deep.txt", 0);
         let _ = render(&mut app, 100, 30);
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT)).unwrap();
@@ -1217,12 +1133,8 @@ use super::*;
         assert_eq!(pane.selected().map(|e| e.name.as_str()), Some("deep.txt"));
     }
 
-/// What a frame costs, on this machine, in a directory big enough to fill the
-/// pane. Not an assertion — "fast enough" is not something a test can decide —
-/// but a number that can be taken before and after a change to the drawing
-/// path, which is the only way to tell tuning from fiddling.
-///
-///     cargo test --release -p cian-tui -- --ignored frame_cost --nocapture
+/// 多くのファイルを表示したときの、1回の描画の時間を測る。合否は判定せず、描画の処理を変える前後で比べる。
+/// `cargo test --release -p cian-tui -- --ignored frame_cost --nocapture` で実行する。
 mod frame_cost {
     use super::*;
 
@@ -1236,13 +1148,11 @@ mod frame_cost {
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
 
-        // Warm: the first frame pays for whatever is lazily built.
+        // 最初の描画で作るものがあるため、測る前に描いておく。
         for _ in 0..20 {
             let _ = render(&mut app, 200, 60);
         }
-        // The minimum of many runs, not the mean: a laptop's scheduler adds
-        // time and never removes it, so the fastest run is the closest thing to
-        // what the code actually costs.
+        // 平均ではなく最小の時間を使う。ほかの処理は時間を増やすだけのため、最小の値が実際の負荷に最も近い。
         let cost = |app: &mut App, w: u16, h: u16| {
             let mut best = std::time::Duration::MAX;
             for _ in 0..30 {
@@ -1254,8 +1164,7 @@ mod frame_cost {
             }
             best
         };
-        // Two heights, so the fixed cost of a frame can be told apart from what
-        // each row of the listing costs.
+        // 高さを2通りで測り、描画の固定の時間と、一覧の1行ごとの時間を分ける。
         let tall = cost(&mut app, 200, 60);
         let short = cost(&mut app, 200, 14);
         eprintln!("frame_cost: {tall:?} per frame, 200x60, two panes of 2000 files");
@@ -1264,8 +1173,7 @@ mod frame_cost {
         let tall_np = cost(&mut app, 200, 60);
         eprintln!("frame_cost: {tall_np:?} 200x60 with no preview panel");
 
-        // The same window, the same everything, with almost nothing to list:
-        // the difference is what the rows themselves cost.
+        // 同じ大きさの画面で、ファイルがほとんど無い場合を測る。差が、一覧の行にかかる時間である。
         let e = tempfile::tempdir().unwrap();
         for i in 0..3 {
             std::fs::write(e.path().join(format!("f{i}.txt")), b"x").unwrap();
@@ -1281,13 +1189,8 @@ mod frame_cost {
     }
 }
 
-/// The spinner turns, and turns in glyphs the window can actually draw.
-///
-/// The window draws with one font and no fallback, and the Japanese Nerd Fonts
-/// it looks for have no braille block — so a braille spinner was ten frames of
-/// the same missing glyph there, which is a spinner that does not spin. Hence
-/// both halves of this: that the frame changes with time, and that it stays out
-/// of U+2800.
+/// 処理中の印が、時間とともに変わり、点字の字（U+2800 から）を使わないことを確かめる。
+/// 日本語の Nerd Font には点字の字が無く、使うと同じ代わりの字が続いて、止まって見える。
 mod the_spinner_turns {
     use crate::render::spinner_frame;
 
@@ -1311,42 +1214,25 @@ mod the_spinner_turns {
     }
 }
 
-/// Everything cian draws has to exist in the font that draws it.
-///
-/// The window loads one font and has no fallback chain, so a character that
-/// font does not have is not substituted, it is *blank* — and a blank is
-/// indistinguishable from a bug. These are the ones HackGen Console NF (and
-/// the Nerd Fonts beside it) turned out not to have: emoji, braille, and a
-/// handful of stray dingbats. Checked against the source rather than against
-/// the font, because the font is not on the machine that runs the tests.
+/// cian が描く字が、使うフォントに含まれることを確かめる。フォントに無い字は空白に見え、不具合と区別できない。
+/// 試験を実行する機械にフォントが無い場合もあるため、フォントではなくソースの字を調べる。
 mod the_window_can_draw_what_cian_writes {
-    /// Found missing by walking the cmap of every font on the machine cian is
-    /// written on. Replaced, in that order, with § ↑ ↓ ▣ ⇦ ↻ ◈ ◆.
+    /// HackGen Console NF などの Nerd Font に無い字である。代わりに § ↑ ↓ ▣ ⇦ ↻ ◈ ◆ を使う。
     const ABSENT: &[char] = &['⚙', '👍', '👎', '📎', '⌫', '⏳', '✦', '🔑'];
 
     #[test]
     fn no_glyph_the_font_lacks_reaches_the_screen() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut bad = Vec::new();
-        for entry in std::fs::read_dir(&dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().and_then(|e| e.to_str()) != Some("rs") {
-                continue;
-            }
-            // This file names them in order to forbid them.
-            if path.file_name().and_then(|n| n.to_str()) == Some("tests.rs") {
-                continue;
-            }
+        for path in super::screen_sources() {
             for (n, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
-                // A comment is not drawn, and the reasoning is worth keeping
-                // in the words of the thing it is about.
+                // コメントは画面に描かないため、調べない。
                 if line.trim_start().starts_with("//") {
                     continue;
                 }
                 for c in line.chars() {
                     let missing = ABSENT.contains(&c)
-                        || ('\u{2800}'..='\u{28FF}').contains(&c) // braille
-                        || c >= '\u{1F000}'; // emoji
+                        || ('\u{2800}'..='\u{28FF}').contains(&c) // 点字
+                        || c >= '\u{1F000}'; // 絵文字
                     if missing {
                         let name = path.file_name().unwrap().to_string_lossy().into_owned();
                         bad.push(format!("{name}:{} draws {c:?}", n + 1));
@@ -1358,21 +1244,17 @@ mod the_window_can_draw_what_cian_writes {
     }
 }
 
-/// The desktop views say how far down the listing they are.
-///
-/// They said it in grey on grey — a │ thumb on a │ track, one shade apart —
-/// which was reported as there being no scrollbar at all, and the grid did not
-/// say it at all. Both draw a solid block now, and the grid's is clickable and
-/// answers the wheel.
+/// 一覧のスクロールの位置を示すバーの試験である。
+/// バーが無いと、一覧のどのあたりを見ているかが利用者に分からない。
 mod the_desktop_views_show_where_they_are {
     use super::*;
 
-    /// Enough files that a page cannot hold them.
+    /// 1画面に収まらない数のファイル名を作る。
     fn plenty() -> Vec<String> {
         (0..200).map(|i| format!("file{i:03}.txt")).collect()
     }
 
-    /// Every symbol the frame drew, as one string.
+    /// 描いた画面のすべての字を、1つの文字列にして返す。
     fn painted(app: &mut App, w: u16, h: u16) -> String {
         let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
         terminal.draw(|f| draw(f, app)).unwrap();
@@ -1383,7 +1265,7 @@ mod the_desktop_views_show_where_they_are {
             .collect()
     }
 
-    /// …and the classic view's is still exactly its border.
+    /// 一覧のバーが、枠線と同じ1桁の幅で描かれることを確かめる。
     #[test]
     fn the_classic_bar_is_still_the_border_it_is_drawn_on() {
         let names = plenty();
@@ -1396,17 +1278,13 @@ mod the_desktop_views_show_where_they_are {
 
 }
 
-/// Switching the language switches the menu too.
-///
-/// It did not: the menu and the manual read `menu_lang`, the switch moved
-/// `lang`, and "Switch to English" left the menu it had just been chosen from
-/// in Japanese.
+/// 画面の言語を切り替えると、メニューと説明書の言語も切り替わることを確かめる。
+/// メニューは `menu_lang` を読むため、`lang` だけを変えると、メニューが前の言語のまま残る。
 mod switching_language_switches_the_menu {
     use super::*;
 
-    /// The menu as one string, with the padding taken out — a 全角 character
-    /// occupies two cells and the second of them is blank, so the text read
-    /// back off the screen has a space inside every Japanese word.
+    /// メニューの文字を、空白を除いた1つの文字列で返す。
+    /// 全角の字は2セルを使い、画面から読むと字の間に空白が入るためである。
     fn menu_says(app: &mut App) -> String {
         app.open_context_menu(5, 5);
         let text: String =
@@ -1438,7 +1316,7 @@ mod switching_language_switches_the_menu {
     #[test]
     fn a_language_named_in_init_lua_keeps_its_menu() {
         let (_d, mut app) = app_with_lang(&["a.txt"], "en");
-        // As `cian.set_option("menu_lang", "ja")` would leave it.
+        // `cian.set_option("menu_lang", "ja")` を設定した状態にする。
         app.menu_lang = Lang::Ja;
         app.menu_lang_pinned = true;
         app.run_menu_item(MenuItem::Lang).unwrap();
@@ -1447,15 +1325,8 @@ mod switching_language_switches_the_menu {
     }
 }
 
-/// 空白の無い長い一語があっても、**メッセージの続きが消えない**。
-///
-/// 300 文字の名前でファイルを作ろうとしたとき、メッセージに出るのは `touch` の
-/// 4文字だけで、対象のパスも断られた理由（`File name too long`）も見えなかった。
-/// 高さは `wrap_input`（どこででも折る）で数え、描くほうは ratatui の `Wrap`
-/// （空白でしか折らない）に任せていたので、**測ったものと描くものが違った**。
-/// 折れない一語は、どこにも置けずに消える。
-///
-/// 意地の悪い名前の全件検査（`sweep.py --names`）で出た。
+/// 空白の無い長い語があっても、メッセージの続きが表示されることを確かめる。空白だけで折り返すと、
+/// 長い語の後ろのパスや断られた理由が画面から消える。高さの計算と描画は、同じ位置で折り返す必要がある。
 #[test]
 fn a_notice_with_one_very_long_word_still_shows_the_rest() {
     let (_d, mut app) = app_with(&["a.txt"]);
@@ -1466,6 +1337,6 @@ fn a_notice_with_one_very_long_word_still_shows_the_rest() {
     let screen = render(&mut app, 100, 30).join("\n");
     assert!(screen.contains("File name too long"), "理由が出ていない:\n{screen}");
     assert!(screen.contains("touch /tmp/"), "何をしようとしたかが出ていない:\n{screen}");
-    // 長い一語も、折られて出ている（丸ごと消えていない）。
+    // 長い語も折り返して表示する。
     assert!(screen.contains("xxxxxxxxxx"), "折れた一語が出ていない:\n{screen}");
 }

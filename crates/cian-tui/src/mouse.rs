@@ -1,31 +1,22 @@
-//! Mouse handling: routing clicks/drags/scroll to the viewer, AI chat, review
-//! popups, the context menu, panes and borders, plus the popup hit-zone and
-//! row-cursor helpers. Split out of lib.rs as an `impl App` block.
+//! マウスの操作を、ビューア・AI の会話・確認の一覧・メニュー・ペイン・境界線に振り分ける。
+//! ポップアップのクリックの範囲と、一覧のカーソルを動かす処理も置く。
 use super::*;
 
 impl App {
-    // ------- Mouse -------
-    /// One mouse event.
+    /// マウスのイベントを1つ処理する。
     pub(crate) fn handle_mouse(&mut self, ev: MouseEvent) {
-        // The mirror follows a double-click into a folder as well as an Enter
-        // — see `handle_key` for why it is measured here rather than at every
-        // place that moves a pane.
+        // ダブルクリックでフォルダに入った場合も、もう一方のペインを連動させる。
+        // ペインを動かす箇所が多いため、イベントの前後の位置を比べて動いたかを調べる。
         let was = self.mirror_anchor();
         self.handle_mouse_inner(ev);
         self.mirror_follow(was);
     }
 
-    /// Whether the pointer is over the viewer panel's own frame.
-    ///
-    /// Purely geometric — it does not ask whether the panel is docked, because
-    /// one caller wants the answer for a floating one too. Written once because
-    /// three places ask it and they have to agree: two carried a copy each and
-    /// the third had none, which is how a right-click inside a docked panel
-    /// ended up being answered by the pane behind it.
+    /// マウスがビューアのパネルの枠の中にあるかを返す。ペインに収めた表示かどうかは調べない。
+    /// 呼び出し元ごとに判定が違うと、パネルの上の右クリックを後ろのペインが処理してしまう。
     fn pointer_over_panel(&self, col: u16, row: u16) -> bool {
         let hit = |r: Rect| hit_rect(r, col, row);
-        // Split in two, the panel is both halves — `viewer_frame` only
-        // describes the one the keyboard is on.
+        // 左右に分けている場合は両方の枠を調べる。`viewer_frame` は、キー入力を受ける側の枠だけを持つためである。
         hit(self.viewer_frame)
             || (self.viewer_split.is_some()
                 && (hit(self.viewer_half_rects[0]) || hit(self.viewer_half_rects[1])))
@@ -680,8 +671,8 @@ impl App {
         }
     }
 
-    /// The zone under the pointer, if any. Later zones win, so a small button
-    /// drawn on top of a wider row is reachable.
+    /// マウスの下にあるクリックの範囲を返す。後から登録した範囲を優先する。
+    /// 広い行の上に重ねた小さいボタンを、行より先に押せるようにするためである。
     pub(crate) fn zone_at(&self, col: u16, row: u16) -> Option<ZoneKind> {
         self.popup_zones
             .iter()
@@ -693,8 +684,7 @@ impl App {
             .map(|z| z.kind)
     }
 
-    /// Point the active popup's list cursor at `i`. A no-op for popups that have
-    /// no cursor (confirm dialogs, notices).
+    /// 開いているポップアップの一覧のカーソルを `i` 番目に動かす。カーソルの無いポップアップでは何もしない。
     pub(crate) fn set_popup_cursor(&mut self, i: usize) {
         match &mut self.popup {
             Popup::GrepReplace(plan) => plan.cursor = i,
@@ -721,23 +711,8 @@ impl App {
         }
     }
 
-    /// Drive the on-screen popup with the mouse: the wheel scrolls, a click on a
-    /// registered zone replays the keystroke it stands for so all the existing
-    /// popup key handling does the real work.
-    /// A click clean outside the popup closes it. Returns whether it did.
-    ///
-    /// What every menu on every desktop does, and what cian's own context menu
-    /// already did — but only that one, and only in the classic view, so in the
-    /// desktop views a popup could be clicked *past* and stayed open behind
-    /// whatever the click had done instead.
-    ///
-    /// It closes and does nothing else: the click is spent on the dismissal
-    /// rather than passed through to the listing underneath. A dialog asking
-    /// whether to overwrite must never be answered by a click aimed somewhere
-    /// else — which is why this sends Esc, the answer that is always "no".
-    ///
-    /// The editor panel is not one of these. It is a place to be, not a
-    /// question to answer, and it has a ✕ and `:q` for leaving.
+    /// ポップアップの外の左クリックで Esc を送って閉じ、閉じたかを返す。クリックは後ろの一覧に渡さない。
+    /// Esc を使うのは、確認に「はい」と答えないためである。ビューアは `:q` か ✕ で閉じるため対象にしない。
     fn click_dismissed_popup(&mut self, ev: MouseEvent) -> bool {
         if !matches!(ev.kind, MouseEventKind::Down(MouseButton::Left)) {
             return false;
@@ -745,16 +720,14 @@ impl App {
         if matches!(self.popup, Popup::None | Popup::Viewer { .. }) {
             return false;
         }
-        // Where the popup is, as the frame that drew it left it. No frame, no
-        // opinion — better to leave the popup alone than to guess.
+        // 描画の処理が記録したポップアップの範囲を使う。範囲の記録が無い場合は、推測で閉じずに残す。
         let Some(ink) = crate::render::popup_ink() else { return false };
         let (col, row) = (ev.column, ev.row);
         let inside = hit_rect(ink, col, row);
         if inside {
             return false;
         }
-        // The menu keeps a stack of the levels it was opened through; a click
-        // outside dismisses all of them, not one.
+        // メニューは開いた階層を積んでいるため、外側のクリックでは全部の階層を閉じる。
         self.menu_stack.clear();
         let esc = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
         let _ = self.handle_popup_key(esc);
@@ -765,11 +738,10 @@ impl App {
         let (col, row) = (ev.column, ev.row);
         let synth = |code| KeyEvent::new(code, KeyModifiers::NONE);
         match ev.kind {
-            // The wheel moves the cursor / scroll of whatever is open; every
-            // list and scroll popup accepts Down/Up.
+            // ホイールは上下の矢印キーに置き換える。一覧も長い文も、上下の矢印キーで動くためである。
             MouseEventKind::ScrollDown => return self.handle_popup_key(synth(KeyCode::Down)),
             MouseEventKind::ScrollUp => return self.handle_popup_key(synth(KeyCode::Up)),
-            // Hovering (or dragging over) a row highlights it, as the menu does.
+            // マウスを重ねた行とドラッグ中の行を、メニューと同じように強調する。
             MouseEventKind::Moved | MouseEventKind::Drag(MouseButton::Left) => {
                 if let Some(ZoneKind::SelectRow(i)) = self.zone_at(col, row) {
                     self.set_popup_cursor(i);
@@ -783,9 +755,8 @@ impl App {
                 Some(ZoneKind::Char(c)) => return self.handle_popup_key(synth(KeyCode::Char(c))),
                 Some(ZoneKind::Enter) => return self.handle_popup_key(synth(KeyCode::Enter)),
                 Some(ZoneKind::Esc) => return self.handle_popup_key(synth(KeyCode::Esc)),
-                // A click in dead space inside the popup does nothing; a click
-                // right outside it is ignored too, so a mis-aimed click never
-                // silently confirms a destructive dialog.
+                // ポップアップの中の何も無い所をクリックしても、何もしない。
+                // 押し間違いで、削除などの確認に「はい」と答えないためである。
                 None => {}
             },
             _ => {}
@@ -793,24 +764,15 @@ impl App {
         Ok(())
     }
 
-    /// Act on the selected entry as Enter would: enter a directory, or read a
-    /// file in the viewer. Inside an archive the rows are members, and Enter
-    /// navigates or views them; on an archive file, Enter goes in.
-    ///
-    /// Enter reads rather than launching. Looking at a file is what one does
-    /// with it a hundred times a day and handing it to another program is what
-    /// one does occasionally — and the viewer can be left with Esc, while an
-    /// application that opens by accident has to be found and closed.
-    /// Ctrl+Enter is the launch, and `x` where a terminal keeps Ctrl.
+    /// 選んだ項目を Enter と同じように開く。フォルダと書庫には入り、ファイルはビューアで読む。
+    /// アプリの起動は Ctrl+Enter か `x` で行う。誤って起動すると、利用者がアプリを探して閉じる手間を負うためである。
     pub(crate) fn activate_selected(&mut self) -> Result<()> {
         if self.in_archive() {
             self.archive_activate();
             return Ok(());
         }
-        // A remote pane navigates over the network. Without this, a double
-        // click on a remote directory fell through to `Pane::enter_selected`,
-        // which reads the row's path *on this disk* — and a server's
-        // `/var/log` is not a directory here, so the click did nothing.
+        // リモートのペインでは接続先のフォルダを開く。`Pane::enter_selected` は手元のディスクのパスとして読む。
+        // 手元に無い `/var/log` などを渡すと、クリックしても何も起きない。
         if self.active_pane().map(|p| p.is_remote()).unwrap_or(false) {
             self.remote_pane_enter();
             return Ok(());
@@ -825,9 +787,8 @@ impl App {
             Some((false, path)) if cian_core::archive::is_archive(&path) => {
                 self.enter_archive(path, String::new());
             }
-            // Enter reads it *here*: the same viewer, docked in the pane
-            // whose listing it replaces, with everything it can do. F3 and
-            // Shift+Tab open the same file over the whole window instead.
+            // Enter では、一覧のあったペインの中にビューアを開く。
+            // F3 と Shift+Tab は、同じファイルを画面全体に開く。
             Some((false, _)) => {
                 let here = self.focused;
                 self.look_inside();
@@ -841,12 +802,8 @@ impl App {
         Ok(())
     }
 
-    /// Resolve a finished drag.
-    ///
-    /// Dropping onto the other file pane transfers; onto the shell it types
-    /// the paths, which is the closest thing to dragging a file into a
-    /// terminal. Anything else — including a press and release in place, which
-    /// is just a click — does nothing.
+    /// ファイルのドラッグを終える。もう一方のペインでは転送の確認を開き、シェルではパスを入力する。
+    /// 動かさずに離した場合と、元のペインで離した場合は何もしない。
     pub(crate) fn finish_file_drag(&mut self, over: Option<FocusedPane>, mods: KeyModifiers) {
         let Some(drag) = self.file_drag.take() else { return };
         if !drag.moved {
@@ -863,8 +820,7 @@ impl App {
                     .iter()
                     .map(|p| {
                         let s = p.display().to_string();
-                        // Quote only when needed, so the common case stays
-                        // something you would have typed yourself.
+                        // 空白を含むパスだけを引用符で囲む。空白が無ければ、手で入力する形と同じにするためである。
                         if s.contains(' ') { format!("\"{}\"", s) } else { s }
                     })
                     .collect();
@@ -888,8 +844,7 @@ impl App {
                     FocusedPane::Right => self.right.active_ref().cwd.clone(),
                     FocusedPane::Shell => return,
                 };
-                // Shift means move, matching what every other file manager
-                // does with a modifier on a drag.
+                // Shift を押しながらのドラッグは移動、押さない場合はコピーとする。ほかのファイラーと同じ割り当てである。
                 let op = if mods.contains(KeyModifiers::SHIFT) {
                     PendingOp::Move
                 } else {
@@ -900,32 +855,27 @@ impl App {
         }
     }
 
-    // ------- Transitions -------
+    // 画面の切り替えのアニメーションである。
 
     pub(crate) fn anim_enabled(&self) -> bool {
         !self.anim_dur.is_zero()
     }
 
-    /// Toggle full-window zoom of the focused surface, animating between the
-    /// surface's pane rect and the whole layout area.
+    /// フォーカスのある領域の全画面の表示を切り替え、元の範囲と画面全体の間をアニメーションでつなぐ。
     pub(crate) fn toggle_zoom(&mut self) {
-        // The full area is the union of everything currently laid out; derived
-        // rather than stored so it stays right at any window size. While
-        // zoomed this is just the focused surface, which already fills it.
+        // 画面全体の範囲は、並んでいる領域を合わせて求める。保存した値は、ウィンドウの大きさが変わると合わなくなる。
+        // 全画面の間はフォーカスのある領域が全体を占めるため、同じ計算で求まる。
         let full = union_rect(
             union_rect(self.layout_rects.left, self.layout_rects.right),
             self.layout_rects.shell,
         );
         if self.zoomed {
-            // Shrink back into where the surface came from. Taken from
-            // `zoom_return` because `layout_rects` now describes the zoomed
-            // layout; reading the focused pane's rect here would give the full
-            // area again, making the transition a no-op.
+            // 元の位置へ縮める。位置は `zoom_return` から取る。
+            // 全画面の間の `layout_rects` は画面全体を指すため、使うとアニメーションの前後が同じ範囲になる。
             let back = self.zoom_return.take();
             self.zoomed = false;
             if let Some(back) = back {
-                // A resize while zoomed can leave the remembered rect outside
-                // the window; snapping is better than flying in from nowhere.
+                // 全画面の間にウィンドウの大きさが変わり、元の位置が画面の外になった場合は、アニメーションをせずに戻す。
                 let fits = back.x + back.width <= full.x + full.width
                     && back.y + back.height <= full.y + full.height;
                 if fits && back.width > 0 && full.width > 0 {
@@ -946,10 +896,9 @@ impl App {
         }
     }
 
-    /// Maximize the active shell pane, or restore it, animating the pane out of
-    /// (or back into) its slot the way full-window zoom animates.
+    /// 選択中のシェルのペインを最大化するか元に戻し、元の位置との間をアニメーションでつなぐ。
     pub(crate) fn toggle_pane_zoom_animated(&mut self) {
-        // The shell panel's inner area (inside its border).
+        // シェルのパネルの、枠線の内側の範囲である。
         let s = self.layout_rects.shell;
         let full = Rect::new(
             s.x.saturating_add(1),
@@ -958,7 +907,7 @@ impl App {
             s.height.saturating_sub(2),
         );
         if self.shell.zoom_pane {
-            // Restoring: shrink back into the slot stashed on the way in.
+            // 元に戻す場合は、最大化したときに記録した位置へ縮める。
             let back = self.pane_zoom_return.take();
             self.shell.zoom_pane = false;
             if let Some(back) = back {
@@ -967,7 +916,7 @@ impl App {
                 }
             }
         } else {
-            // Maximizing: grow from the active pane's current slot.
+            // 最大化する場合は、選択中のペインの今の位置から広げる。
             let slot = self.active_shell_leaf_rect();
             self.shell.zoom_pane = true;
             if let Some(slot) = slot {
@@ -979,8 +928,7 @@ impl App {
         }
     }
 
-    /// The on-screen rect of the active shell split pane, from the last frame's
-    /// captured leaf rects.
+    /// 選択中のシェルのペインの画面上の範囲を、直前の描画で記録した範囲から返す。
     pub(crate) fn active_shell_leaf_rect(&self) -> Option<Rect> {
         let tab = self.shell.active;
         let leaf = self.shell.tabs.get(tab).map(|t| t.active)?;
@@ -994,7 +942,7 @@ impl App {
         self.anim = Some(Anim { kind, start: Instant::now(), dur: self.anim_dur });
     }
 
-    /// What the renderer should override this frame.
+    /// 描画の処理が、アニメーション中に置き換えて使う値を返す。
     pub(crate) fn anim_override(&self) -> AnimOverride {
         match self.anim {
             Some(a) => match a.kind {
@@ -1014,9 +962,8 @@ impl App {
         }
     }
 
-    /// Land the current transition now, applying any deferred work. Called
-    /// when the timer expires and whenever the user presses a key, so input is
-    /// never held up waiting for an animation.
+    /// 動いているアニメーションをすぐに終え、後に回した処理を行う。時間が来たときと、キーが押されたときに呼ぶ。
+    /// キーでも終えるのは、利用者の入力をアニメーションの終わりまで待たせないためである。
     pub(crate) fn finish_anim(&mut self) {
         if self.anim.take().is_none() {
             return;
@@ -1026,7 +973,7 @@ impl App {
         }
     }
 
-    /// Perform a close that was deferred until its shrink animation finished.
+    /// 縮むアニメーションの後に回していた、閉じる処理を行う。
     pub(crate) fn apply_pending_close(&mut self, close: PendingClose) {
         match close {
             PendingClose::ShellPane => {
@@ -1039,9 +986,8 @@ impl App {
         }
     }
 
-    /// Begin closing the active shell split pane, shrinking it away first.
-    /// Falls back to closing immediately when animation is off or the pane is
-    /// the only one in its tab (nothing to shrink into).
+    /// 選択中のシェルのペインを、縮めてから閉じる。
+    /// アニメーションが無効の場合と、タブにペインが1つしか無い場合は、すぐに閉じる。
     pub(crate) fn close_shell_pane_animated(&mut self) {
         let parent = self
             .shell
@@ -1060,7 +1006,7 @@ impl App {
                     Some(Node::Split { ratio, .. }) => *ratio,
                     _ => 50,
                 };
-                // Drive the closing child's share to nothing.
+                // 閉じるペインの割合を0まで動かす。
                 let to = if is_first { 0 } else { 100 };
                 self.anim_then = Some(PendingClose::ShellPane);
                 self.start_anim(AnimKind::Ratio {
@@ -1073,13 +1019,12 @@ impl App {
         }
     }
 
-    /// Briefly highlight `pane` to show an operation landed there.
+    /// 操作の結果が入ったペインを、短い間だけ強調する。
     pub(crate) fn flash(&mut self, pane: FocusedPane) {
         self.flash = Some((pane, Instant::now()));
     }
 
-    /// How lit `pane` currently is, 1.0 right after a flash fading to 0.0.
-    /// Returns 0.0 once the flash has expired.
+    /// `pane` の強調の強さを返す。強調した直後が 1.0 で、時間とともに下がり、終わると 0.0 になる。
     pub(crate) fn flash_level(&self, pane: FocusedPane) -> f32 {
         let Some((p, at)) = self.flash else { return 0.0 };
         if p != pane {
@@ -1093,32 +1038,23 @@ impl App {
         }
     }
 
-    /// Whether a flash is still running and the UI should keep repainting.
+    /// 強調が続いていて、画面を描き直す必要があるかを返す。
     pub(crate) fn flash_active(&self) -> bool {
         self.flash.map(|(_, at)| at.elapsed().as_secs_f32() < FLASH_SECS).unwrap_or(false)
     }
 
-    /// Which `pane_bg` slot a file pane uses.
+    /// ファイルのペインが使う `pane_bg` の番号を返す。
     pub(crate) fn bg_slot(pane: FocusedPane) -> Option<usize> {
         match pane {
             FocusedPane::Left => Some(0),
             FocusedPane::Right => Some(1),
-            // The shell's background lives on the split pane itself.
+            // シェルの背景色は、分割したペインのそれぞれが持つ。
             FocusedPane::Shell => None,
         }
     }
 
-    /// Make the shell split pane under the pointer the active one.
-    ///
-    /// Without this, clicking a pane focuses the panel but leaves the previous
-    /// pane active, so anything acting on "the active pane" targets the wrong
-    /// half of a split.
-    /// Copy the current shell selection's text to the clipboard, reading it
-    /// from the pane's terminal grid.
-    /// Put the surface a scrollbar belongs to at the point on it that was
-    /// grabbed. The thumb's own height is taken off the track first, so
-    /// dragging it to the bottom lands on the last page rather than a page
-    /// past it.
+    /// スクロールバーをつかんだ位置まで、表示を動かす。
+    /// 1画面分の行数を全体から引いて計算する。引かないと、下端まで動かしたときに最後のページを越えてしまう。
     pub(crate) fn scroll_to_fraction(&mut self, what: crate::ScrollWhat, col: u16, row: u16) {
         let Some(t) = self.scroll_tracks.iter().copied().find(|t| t.what == what) else { return };
         let vertical = t.rect.height > 1;
@@ -1134,8 +1070,7 @@ impl App {
                 self.focus(id);
                 if let Some(p) = self.active_pane_mut() {
                     p.scroll = pos.min(max);
-                    // The cursor comes with it: a listing whose cursor is off
-                    // screen answers the next keypress somewhere invisible.
+                    // カーソルも表示の範囲に動かす。範囲の外に残すと、次のキーが画面に見えない項目に作用する。
                     p.cursor = p.cursor.clamp(p.scroll, (p.scroll + t.shown).saturating_sub(1));
                     p.cursor = p.cursor.min(p.entries.len().saturating_sub(1));
                 }
@@ -1170,13 +1105,11 @@ impl App {
         else {
             return;
         };
-        // Order the two ends so start is before end in reading order.
+        // 選択の両端を、上から下、左から右の順に並べる。
         let (a, b) = (sel.anchor, sel.end);
         let (start, endp) = if (a.0, a.1) <= (b.0, b.1) { (a, b) } else { (b, a) };
-        // `contents_between` stops *before* its end column, while the
-        // highlight covers the cell the pointer is on — so the last character
-        // of a selection was shown as taken and then not copied. One past it
-        // is what the eye was promised.
+        // `contents_between` は終わりの桁を含まないため、1桁先を渡す。
+        // 渡さないと、強調した範囲の最後の1文字がコピーされない。
         let text = match session.parser().lock() {
             Ok(p) => p.screen().contents_between(
                 start.0,
@@ -1212,17 +1145,14 @@ impl App {
             FocusedPane::Right => self.layout_rects.right,
             FocusedPane::Shell => return,
         };
-        // The list starts two rows in: the top border, then the column header.
+        // 一覧は、上の枠線と列の見出しの2行の下から始まる。
         let Some(offset) = row.checked_sub(rect.y + 2) else { return };
         if offset >= rect.height.saturating_sub(3) {
             return;
         }
         let Some(p) = self.active_pane_mut() else { return };
-        // The window the listing is actually showing — the pane keeps it, so
-        // this is a lookup rather than a guess. It used to be derived from
-        // the cursor with a formula that assumed the cursor was on the last
-        // visible row, which is what made a click land somewhere else and
-        // then scroll the file to the bottom of the pane.
+        // 表示の先頭の行は、ペインが持つ値を使う。カーソルの位置から推測すると、
+        // クリックした行と違う項目を選び、表示も動いてしまう。
         let idx = p.scroll + offset as usize;
         if idx < p.entries.len() {
             p.cursor = idx;

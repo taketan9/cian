@@ -1,15 +1,5 @@
-//! Browsing an archive as a folder (`Enter` on a zip/tar): the pane switches
-//! to a synthetic listing of the members under a directory inside the
-//! archive. Navigation mirrors a real directory — `Enter`/`l` descends, the
-//! `..` row (or `h`) climbs, and climbing past the root lands back on the
-//! archive file itself. `F3` extracts the member to a temp file and opens the
-//! normal viewer on it; copying to the other pane extracts.
-//!
-//! Member rows are [`cian_core::Entry`]s with a *synthetic* path — the
-//! archive's path joined with the member path, which does not exist on disk.
-//! That is the same trick the SFTP pane uses, and like there, operations that
-//! would touch the path are either mapped to archive equivalents here or
-//! refused with a message. This phase is read-only; zip writing is next.
+//! 書庫（zip・tar）の中をフォルダのように表示し、移動・閲覧・取り出しを行う。zip は中の追加・削除・改名もできる。
+//! 行の [`cian_core::Entry`] のパスは書庫のパスと中の名前をつないだもので、ディスク上には無い。
 
 use std::path::{Path, PathBuf};
 
@@ -17,14 +7,11 @@ use cian_core::archive::Member;
 
 use crate::{theme::Lang, tr, App, Pane};
 
-// The two pure ones live in cian-core: the GUI's engine browses the same zips,
-// and two front ends disagreeing about what is inside one would be strange.
+// 書庫の一覧を作る関数は cian-core に置く。ウィンドウ版と同じ書庫で違う一覧を出さないためである。
 use cian_core::archive::{archive_rows, members_under};
 
-/// Members are listed once per archive and kept while browsing inside it —
-/// tar.gz listing decompresses the whole stream, which must not happen per
-/// keystroke. Invalidated by mtime, so an archive rebuilt underneath is
-/// noticed on the next navigation.
+/// 書庫の中の一覧を保持する。tar.gz は一覧を取るだけで全体の展開が要り、キー操作のたびに読むと遅いためである。
+/// 書庫の更新日時が変わった場合は、次の移動で読み直す。
 pub(crate) struct ArchiveCache {
     pub path: PathBuf,
     mtime: Option<std::time::SystemTime>,
@@ -32,7 +19,7 @@ pub(crate) struct ArchiveCache {
 }
 
 impl App {
-    /// The cached member list for `archive`, (re)read when missing or stale.
+    /// `archive` の中の一覧を返す。保持していない場合と、更新日時が変わった場合は読み直す。
     fn archive_members(&mut self, archive: &Path) -> Result<Vec<Member>, String> {
         let mtime = std::fs::metadata(archive).ok().and_then(|m| m.modified().ok());
         if let Some(c) = &self.archive_cache {
@@ -46,7 +33,7 @@ impl App {
         Ok(members)
     }
 
-    /// `Enter` on an archive file: browse into it (at `sub`, `""` = root).
+    /// 書庫のファイルで `Enter` を押すと、書庫の中を表示する。`sub` は書庫の中のフォルダで、空は最上位を表す。
     pub(crate) fn enter_archive(&mut self, archive: PathBuf, sub: String) {
         let members = match self.archive_members(&archive) {
             Ok(m) => m,
@@ -65,8 +52,7 @@ impl App {
         }
     }
 
-    /// Climb one level inside the archive; past the root, leave it and put
-    /// the cursor back on the archive file.
+    /// 書庫の中で1つ上のフォルダへ移る。最上位にいる場合は書庫を出て、書庫のファイルにカーソルを置く。
     pub(crate) fn archive_go_up(&mut self) {
         let Some((archive, sub)) =
             self.active_pane().and_then(|p| p.archive_view()).map(|(a, s)| (a.to_path_buf(), s.to_string()))
@@ -74,7 +60,7 @@ impl App {
             return;
         };
         if sub.is_empty() {
-            // Leave: back to the real directory, cursor on the archive.
+            // 書庫を出て、書庫のあるフォルダを表示する。
             let dir = archive.parent().map(|p| p.to_path_buf());
             let name = archive.file_name().map(|s| s.to_string_lossy().into_owned());
             if let (Some(dir), Some(p)) = (dir, self.active_pane_mut()) {
@@ -87,7 +73,7 @@ impl App {
             }
             return;
         }
-        // "a/b/" → "a/"; "a/" → "".
+        // "a/b/" は "a/" に、"a/" は "" にする。
         let parent = sub
             .trim_end_matches('/')
             .rsplit_once('/')
@@ -95,7 +81,7 @@ impl App {
             .unwrap_or_default();
         let child = sub.trim_end_matches('/').rsplit('/').next().map(|s| s.to_string());
         self.enter_archive(archive, parent);
-        // Land on the directory we just left, as real navigation does.
+        // 通常のフォルダの移動と同じく、出てきたフォルダにカーソルを置く。
         if let (Some(child), Some(p)) = (child, self.active_pane_mut()) {
             if let Some(i) = p.entries.iter().position(|e| e.name == child) {
                 p.cursor = i;
@@ -103,9 +89,8 @@ impl App {
         }
     }
 
-    /// `Enter` on a row inside the archive: descend into a directory, or view
-    /// a file member (same as F3 — there is no OS association for something
-    /// that exists only inside an archive).
+    /// 書庫の中の行で `Enter` を押すと、フォルダなら中へ移り、ファイルなら F3 と同じくビューアで開く。
+    /// 書庫の中のファイルはディスク上に無く、OS の関連付けでは開けないためである。
     pub(crate) fn archive_activate(&mut self) {
         let Some((archive, sub)) =
             self.active_pane().and_then(|p| p.archive_view()).map(|(a, s)| (a.to_path_buf(), s.to_string()))
@@ -124,8 +109,7 @@ impl App {
         }
     }
 
-    /// F3 on a member: extract it to a temp file and open the normal viewer —
-    /// text, image, office, whatever it turns out to be.
+    /// 書庫の中のファイルを一時フォルダに取り出し、通常のビューアで開く。
     pub(crate) fn archive_view_member(&mut self, archive: &Path, member: &str) {
         const MAX_VIEW: u64 = 64 * 1024 * 1024;
         let size = self
@@ -150,7 +134,7 @@ impl App {
             ).into());
             return;
         }
-        // A per-process temp dir; one subdir per view keeps names collision-free.
+        // 一時フォルダの名前にプロセス番号と通し番号を入れ、同じ名前のファイルを続けて開いても重ならないようにする。
         static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dest =
@@ -158,7 +142,7 @@ impl App {
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let mut sink = |_: &cian_core::progress::Progress| {};
         let mut ctl = cian_core::progress::Ctl { cancel: &cancel, on_progress: &mut sink };
-        // Strip the member's own directory so the temp file is dest/<basename>.
+        // 書庫の中のフォルダの部分を除き、一時フォルダの直下に置く。
         let strip = member.rsplit_once('/').map(|(h, _)| format!("{h}/")).unwrap_or_default();
         let report = cian_core::archive::extract(
             archive,
@@ -183,20 +167,14 @@ impl App {
             archive.file_name().map(|s| s.to_string_lossy()).unwrap_or_default(),
             member
         );
-        // Remember where this came from, so saving puts it back rather than
-        // leaving the edit in a temp file.
+        // 取り出し元の書庫と名前を記録する。保存した内容を、一時ファイルではなく書庫に書き戻すためである。
         self.arc_edits
             .insert(path.clone(), (archive.to_path_buf(), member.to_string()));
         self.open_viewer_at(&path, &title, 0);
     }
 
-    /// Put an edited member back into its archive.
-    ///
-    /// The member is dropped and the edited file added under the same name —
-    /// which is what `zip_modify` already does safely, writing a whole new
-    /// archive beside the old one and swapping it in only on success. An edit
-    /// that cannot be written back has to say so loudly: the temp file still
-    /// holds the work, and the archive is what the user thinks they saved.
+    /// 編集したファイルを、同じ名前で書庫に書き戻す。`zip_modify` は、新しい書庫を作り終えてから元と入れ替える。
+    /// 失敗した場合は、編集した内容が残る一時ファイルの場所を返す。利用者が書庫に保存できたと取り違えないためである。
     pub(crate) fn write_back_to_archive(&mut self, temp: &Path) -> Option<String> {
         let (archive, member) = self.arc_edits.get(temp)?.clone();
         let prefix = member.rsplit_once('/').map(|(h, _)| format!("{h}/")).unwrap_or_default();
@@ -218,15 +196,14 @@ impl App {
                 temp.display(),
             )),
             None => {
-                self.archive_cache = None; // the listing has a new size and time
+                self.archive_cache = None; // 一覧の大きさと日時が変わるため、読み直す
                 None
             }
         }
     }
 
-    /// Copy the marked members (or the cursor's) out to `dest`, extracting
-    /// relative to the directory being browsed. Runs on the op worker with
-    /// progress, like any transfer.
+    /// 印を付けた行（無ければカーソルの行）を、表示しているフォルダを起点にした形で `dest` へ取り出す。
+    /// ほかの転送と同じく、別のスレッドで実行して進み具合を表示する。
     pub(crate) fn archive_copy_out(&mut self, dest: PathBuf) {
         let Some((archive, sub)) =
             self.active_pane().and_then(|p| p.archive_view()).map(|(a, s)| (a.to_path_buf(), s.to_string()))
@@ -234,7 +211,7 @@ impl App {
             return;
         };
         let Some(pane) = self.active_pane() else { return };
-        // Selected rows → member prefixes (dirs expand to everything under).
+        // 選んだ行を書庫の中の名前にする。フォルダは、下にある全部の名前に広げる。
         let picked = picked_members(pane, &sub);
         if picked.is_empty() {
             self.message = Some(tr(self.lang, "nothing selected", "選択がありません").into());
@@ -259,16 +236,15 @@ impl App {
                 return;
             }
         };
-        // Extract relative to the browsed directory, so copying `c/` from
-        // inside `a/b/` produces dest/c/…, not dest/a/b/c/….
+        // 表示しているフォルダを起点にする。`a/b/` で `c/` を取り出した結果を、dest/a/b/c/ ではなく dest/c/ にするためである。
         self.start_extract_stripped(archive, members, dest, sub);
     }
 }
 
 
 impl App {
-    /// Queue the zip mutation on the op worker; the archive panes refresh
-    /// when it lands (see [`App::refresh_archive_panes`]).
+    /// zip の変更を別のスレッドで実行する。終わった後に、書庫を表示しているペインを更新する
+    /// （[`App::refresh_archive_panes`]）。
     pub(crate) fn run_zip_modify(
         &mut self,
         archive: PathBuf,
@@ -289,8 +265,7 @@ impl App {
         });
     }
 
-    /// The other pane wants these files inside the zip this pane browses:
-    /// show what is about to happen, then do it on `y`.
+    /// 反対側のペインのファイルを zip に追加する。確認のダイアログで `y` を押した後に呼ばれる。
     pub(crate) fn confirm_zip_add(&mut self) -> anyhow::Result<()> {
         if let crate::Popup::ConfirmZipAdd { archive, sub, sources } = &self.popup {
             let (archive, sub, sources) = (archive.clone(), sub.clone(), sources.clone());
@@ -309,8 +284,8 @@ impl App {
         Ok(())
     }
 
-    /// Delete inside the archive: expand the picked rows to their members and
-    /// confirm. Deletion rewrites the zip, so it always asks.
+    /// 書庫の中の選んだ行を削除する前に、フォルダを中の名前に広げて確認のダイアログを出す。
+    /// zip を書き換える操作のため、確認を省かない。
     pub(crate) fn archive_delete(&mut self) {
         let Some((archive, sub)) = self
             .active_pane()
@@ -348,8 +323,8 @@ impl App {
         self.popup = crate::Popup::ConfirmZipDelete { archive, members, shown };
     }
 
-    /// Modifying only works for zip-family archives; tar would need a full
-    /// re-pack and stays read-only. Encrypted zips are refused by the core.
+    /// zip 形式の書庫かを確かめ、違う場合は変更できないことを表示する。
+    /// tar の変更は全体の作り直しが要るため、参照のみとする。
     pub(crate) fn require_zip_writable(&mut self, archive: &Path) -> bool {
         let name = archive.to_string_lossy().to_lowercase();
         let zip_like = [".zip", ".jar", ".xpi", ".whl", ".epub"].iter().any(|e| name.ends_with(e));
@@ -363,8 +338,7 @@ impl App {
         zip_like
     }
 
-    /// F2 inside the archive: rename the member (or directory) under the
-    /// cursor. A directory rename rewrites every member beneath it.
+    /// F2 で、カーソルの行の改名を始める。フォルダの場合は、下にある全部の名前を書き換える。
     pub(crate) fn archive_rename_start(&mut self) {
         let Some((archive, sub)) = self
             .active_pane()
@@ -393,7 +367,7 @@ impl App {
         );
     }
 
-    /// Apply a member rename typed into the F2 prompt.
+    /// F2 の入力欄で確定した名前に変える。
     pub(crate) fn finish_zip_rename(
         &mut self,
         archive: PathBuf,
@@ -428,8 +402,8 @@ impl App {
         self.run_zip_modify(archive, Vec::new(), pairs, Vec::new(), String::new());
     }
 
-    /// After a zip op lands: re-list and rebuild any pane still browsing the
-    /// archive, clamping to the nearest directory that still exists.
+    /// zip の変更が終わった後に、書庫を表示しているペインの一覧を作り直す。
+    /// 表示していたフォルダが無くなった場合は、残っている一番近い上のフォルダを表示する。
     pub(crate) fn refresh_archive_panes(&mut self) {
         use crate::FocusedPane;
         self.archive_cache = None;
@@ -444,7 +418,7 @@ impl App {
             let members = match self.archive_members(&archive) {
                 Ok(m) => m,
                 Err(_) => {
-                    // The archive itself is gone: fall back to its directory.
+                    // 書庫のファイルが無くなった場合は、書庫のあったフォルダを表示する。
                     if let Some(dir) = archive.parent().map(|p| p.to_path_buf()) {
                         let _ = self.side_pane_mut(side).jump_to(dir);
                     }
@@ -485,24 +459,21 @@ fn picked_members(pane: &Pane, sub: &str) -> Vec<(String, bool)> {
 mod tests {
     use super::*;
 
-// The two pure ones live in cian-core: the GUI's engine browses the same
-// zips, and two front ends disagreeing about what is inside one would be a
-// strange thing to ship.
+// 書庫の一覧を作る関数は cian-core に置く。ウィンドウ版と同じ書庫で違う一覧を出さないためである。
 use cian_core::archive::{archive_rows, members_under};
 
     fn m(name: &str, is_dir: bool, size: u64) -> Member {
         Member { name: name.to_string(), is_dir, size, compressed: 0 }
     }
 
-    /// The listing contract: direct children only, implied directories shown,
-    /// dirs before files, `..` first.
+    /// 直下の行だけを出し、名前だけから分かるフォルダも出すことを確かめる。順は `..`・フォルダ・ファイルである。
     #[test]
     fn rows_show_direct_children_with_implied_dirs() {
         let members = vec![
             m("top.txt", false, 3),
             m("a/", true, 0),
             m("a/b.txt", false, 1),
-            m("a/c/d.txt", false, 2), // `a/c/` never appears explicitly
+            m("a/c/d.txt", false, 2), // `a/c/` の行は書庫の中に無い
             m("z.txt", false, 9),
         ];
         let arc = Path::new("/tmp/x.zip");
@@ -518,7 +489,7 @@ use cian_core::archive::{archive_rows, members_under};
             inside,
             vec![
                 ("..".to_string(), true),
-                ("c".to_string(), true), // implied by a/c/d.txt
+                ("c".to_string(), true), // a/c/d.txt の名前から分かるフォルダである
                 ("b.txt".to_string(), false),
             ]
         );

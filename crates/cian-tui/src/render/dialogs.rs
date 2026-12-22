@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// The duplicate-file review: files grouped by identical content, a checkbox
-/// per copy (the keeper of each group left unchecked). Enter deletes the checked.
+/// 重複したファイルの一覧を、中身が同じ組ごとにまとめて描く。Enter はチェックしたファイルを削除する。
+/// 各組の残す1件は、チェックを外した状態で表示する。
 pub(super) fn draw_dupe_review(f: &mut Frame, area: Rect, app: &mut App) {
     let lang = app.lang;
     let width: u16 = 96u16.min(area.width.saturating_sub(2));
@@ -39,7 +39,7 @@ pub(super) fn draw_dupe_review(f: &mut Frame, area: Rect, app: &mut App) {
         keep_in_view(*cursor, scroll, body_h);
         for (i, it) in items.iter().enumerate().skip(*scroll).take(body_h) {
             let sel = i == *cursor;
-            // A group-change gets a subtle "#N" tag so the groups read apart.
+            // 組の先頭の行に「#N」を付け、組の境目が分かるようにする。
             let group_start = i == 0 || items.get(i.wrapping_sub(1)).map(|p| p.group != it.group).unwrap_or(true);
             let checkbox = if it.selected { "[x] " } else { "[ ] " };
             let box_c = if it.selected { theme().mark_fg } else { Color::Rgb(120, 120, 140) };
@@ -64,8 +64,8 @@ pub(super) fn draw_dupe_review(f: &mut Frame, area: Rect, app: &mut App) {
     f.render_widget(Paragraph::new(rows), inner);
 }
 
-/// The bulk-rename review: a checkbox per proposed rename showing `old → new`.
-/// Enter renames the checked files in place.
+/// 一括リネームの候補を、チェックボックスと「旧 → 新」の行で描く。
+/// Enter はチェックしたファイルを改名する。
 pub(super) fn draw_rename_review(f: &mut Frame, area: Rect, app: &mut App) {
     let lang = app.lang;
     let width: u16 = 92u16.min(area.width.saturating_sub(2));
@@ -121,21 +121,8 @@ pub(super) fn draw_rename_review(f: &mut Frame, area: Rect, app: &mut App) {
     f.render_widget(Paragraph::new(rows), inner);
 }
 
-/// The frame nearly every popup wears: a centred `w`×`h` box, cleared, bordered
-/// in the accent colour, with `title` along the top and `footer` along the
-/// bottom. Returns the inner area to draw into.
-///
-/// Pass `""` for a title or footer the popup does not want — an empty one draws
-/// nothing. The handful of popups that need something else (their own anchor
-/// rect, a filled background, a tighter margin) still build their own block;
-/// this is the common case, not a mandate.
-/// Keep `cursor` inside the `body_h` rows that start at `scroll`.
-///
-/// Ten copies of this existed and they did not agree: some guarded on
-/// `body_h > 0` and some did not. Without the guard a zero-height body makes
-/// `cursor >= scroll + 0` true the moment the cursor is at or past the scroll,
-/// and the list scrolls to `cursor + 1` — past the end of something that has no
-/// room to show a row in the first place.
+/// `cursor` の行を、`scroll` から始まる `body_h` 行の中に収める。
+/// 高さが 0 の場合は送らない。送ると、一覧がカーソルの次の行まで進むためである。
 pub(super) fn keep_in_view(cursor: usize, scroll: &mut usize, body_h: usize) {
     if cursor < *scroll {
         *scroll = cursor;
@@ -144,6 +131,8 @@ pub(super) fn keep_in_view(cursor: usize, scroll: &mut usize, body_h: usize) {
     }
 }
 
+/// 多くのダイアログが使う枠を中央に描き、中身を描く範囲を返す。`title` は上端、`footer` は下端に出す。
+/// 題や下端の説明が要らない場合は `""` を渡す。別の余白や位置が要るダイアログは、自分で枠を描く。
 pub(super) fn popup_frame<'a>(
     f: &mut Frame,
     area: Rect,
@@ -155,8 +144,8 @@ pub(super) fn popup_frame<'a>(
     popup_frame_in(f, area, w, h, title, footer, text_tone(theme().accent, theme().popup_bg))
 }
 
-/// The same frame in a chosen colour — for the AI - simple windows, which wear
-/// [`AI_SIMPLE`] instead of the theme accent.
+/// `popup_frame` と同じ枠を、指定した色で描く。
+/// 簡易 AI のダイアログは、テーマの強調色ではなく [`AI_SIMPLE`] を使うためである。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn popup_frame_in<'a>(
     f: &mut Frame,
@@ -169,9 +158,8 @@ pub(super) fn popup_frame_in<'a>(
 ) -> Rect {
     let rect = centered_rect(w, h, area);
     clear_popup(f, rect);
-    // `Clear` empties the cells; it does not colour them. Without a surface
-    // of its own a dialog shows the terminal's background, which is no
-    // theme's — the one place the palette never reached.
+    // `Clear` は文字を消すだけで、色を付けない。
+    // 背景色を指定しないと、テーマの色ではなく端末の背景色が見えるためである。
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(border_type())
@@ -206,9 +194,8 @@ pub(super) fn draw_popup(
     active: bool,
     tracks: &mut Vec<crate::ScrollTrack>,
 ) {
-    // Every popup with a shape of its own draws itself. The rest — the
-    // confirm/notice dialogs, which differ only in their wording — fall through
-    // to the one renderer they share.
+    // 専用の形を持つダイアログは、それぞれの関数が描く。
+    // 文言だけが違う確認とメッセージのダイアログは、`draw_simple_dialog` がまとめて描く。
     match popup {
         Popup::ThemePicker { .. } => draw_theme_picker(f, area, popup, lang),
         Popup::Manual { .. } => draw_manual(f, area, popup, lang),
@@ -244,19 +231,16 @@ pub(super) fn draw_popup(
     }
 }
 
-/// The directory every one of `paths` is in, when they share one.
-///
-/// `None` as soon as two of them differ — a drop from the desktop can carry
-/// files from anywhere, and there the full path is the only honest label.
+/// `paths` のすべてが同じディレクトリにある場合に、共通のディレクトリを返す。
+/// 1つでも違えば `None` を返す。別々の場所のファイルは、フルパスで示さないと区別できないためである。
 pub(super) fn common_parent(paths: &[PathBuf]) -> Option<PathBuf> {
     let mut it = paths.iter().map(|p| p.parent());
     let first = it.next().flatten()?;
     it.all(|p| p == Some(first)).then(|| first.to_path_buf())
 }
 
-/// The confirm/notice dialogs, which differ only in their text: each supplies
-/// a title, body lines and a footer hint, and they share one frame, one body
-/// paragraph and one button row.
+/// 文言だけが違う、確認とメッセージのダイアログを描く。
+/// 種類ごとの題・本文・下端の説明を、共通の枠とボタンの行に入れる。
 pub(super) fn draw_simple_dialog(
     f: &mut Frame,
     area: Rect,

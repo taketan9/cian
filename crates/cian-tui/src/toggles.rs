@@ -1,43 +1,39 @@
-//! The UI-toggles menu (`T` / `:toggle`): one place to flip the handful of
-//! live on/off settings, inspired by AstroNvim's `<Leader>u`. Each row shows its
-//! current state and toggles in place, so the menu stays open for several flips.
+//! 表示や動作のオン・オフを切り替えるメニューである（`T` と `:toggle`）。各行に現在の状態を表示する。
+//! 切り替えてもメニューを閉じない。続けて複数の設定を変えられるようにするためである。
 
 use super::*;
 
-/// One switch in the toggles menu.
+/// 切り替えのメニューの1項目である。
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum ToggleId {
-    /// Show dotfiles in the panes.
+    /// ペインに隠しファイルを表示する。
     Dotfiles,
-    /// Broadcast keyboard input to every shell pane in the tab.
+    /// キー入力を、タブの中のすべてのシェルのペインへ送る。
     Sync,
-    /// Ring the bell / post a desktop toast when a long job finishes.
+    /// 時間のかかる処理が終わったときに、ベルとデスクトップの通知を出す。
     Notify,
-    /// Re-read and checksum-verify files after an SFTP transfer.
+    /// SFTP の転送の後にファイルを読み直し、チェックサムを照合する。
     Verify,
-    /// Cursor-follow preview in the shell panel's area.
+    /// カーソル位置のファイルを、シェルのパネルの場所にプレビューする。
     Preview,
-    /// Let sweeps read cloud placeholders (and so download them).
+    /// 一括処理が、クラウド上にだけあるファイルも読む。読むとダウンロードが始まる。
     ReadCloud,
-    /// Interface language (English ↔ Japanese).
+    /// 画面の言語（英語と日本語）を切り替える。
     Lang,
-    /// Which grammar the built-in editor answers to: vim ↔ notepad.
+    /// 内蔵エディタのキー操作（vim と notepad）を切り替える。
     EditStyle,
 }
 
 impl App {
-    /// Open the toggles menu (`T` / `:toggles`).
+    /// 切り替えのメニューを開く（`T` と `:toggles`）。
     pub(crate) fn start_toggles(&mut self) {
-        // A panel open beside the listing steps aside rather than being
-        // written over — `T` reaches this from a listing while the panel is
-        // still the thing in `self.popup`, so without this the switches ate
-        // the open file, unsaved edits and all. Same fault the manual and the
-        // context menu had; see `stash_viewer`.
+        // `self.popup` へ直接代入せず、`open_popup` で開く。一覧の横に開いたパネルを退避させるためである。
+        // 直接代入すると、パネルで編集中のファイルが未保存の変更ごと失われる（`stash_viewer` を参照）。
         self.open_popup(Popup::Toggles { cursor: 0 });
     }
 
-    /// The rows shown in the menu: `(id, label, state text, on?)`. `on` drives
-    /// the accent so an enabled switch reads at a glance.
+    /// メニューに出す行を `(id, 名前, 状態の文字, オンか)` で返す。
+    /// オンの行は強調色で描き、状態を見分けられるようにする。
     pub(crate) fn toggle_rows(&self) -> Vec<(ToggleId, String, String, bool)> {
         let ja = self.lang == Lang::Ja;
         let onoff = |b: bool| {
@@ -64,10 +60,8 @@ impl App {
             ),
             (
                 ToggleId::ReadCloud,
-                // **印を先頭に置かない。** 他の行のラベルは `│   ` の次から
-                // 始まるのに、この行だけ ☁ のぶん2桁ぶん右にずれていて、
- // メニューの左端がここだけ揃っていなかった（指摘）。
-                // 英語は文の中に入っているので最初から揃っている。
+                // ☁ はラベルの先頭に置かない。先頭に置くと、絵文字の幅だけ字の始まりが右へずれ、
+                // メニューの左端がほかの行とそろわなくなる。
                 tr(self.lang, "Read ☁ cloud-only files", "クラウド上（☁）のファイルも読む").into(),
                 onoff(cian_core::cloud::include()),
                 cian_core::cloud::include(),
@@ -78,10 +72,8 @@ impl App {
                 if ja { "日本語".into() } else { "English".into() },
                 ja,
             ),
-            // Named by what it *is*, not by on/off: neither of the two is the
-            // absence of the other, and "Editor: off" would say nothing. The
-            // accent goes to vim because that is the one this switch is a
-            // departure from.
+            // 2つの値はどちらも「オフ」ではないため、オン・オフではなく名前で状態を示す。
+            // 強調色は vim のときに付ける。
             (
                 ToggleId::EditStyle,
                 tr(self.lang, "Editor keys", "エディタのキー操作").into(),
@@ -96,7 +88,7 @@ impl App {
         ]
     }
 
-    /// Move the menu cursor by `delta`, clamped.
+    /// メニューのカーソルを `delta` だけ動かす。先頭と末尾を超えない。
     pub(crate) fn toggles_move(&mut self, delta: isize) {
         let n = self.toggle_rows().len();
         if let Popup::Toggles { cursor } = &mut self.popup {
@@ -106,7 +98,7 @@ impl App {
         }
     }
 
-    /// Flip the highlighted switch, leaving the menu open.
+    /// 選択中の設定を切り替える。メニューは開いたままにする。
     pub(crate) fn toggles_apply(&mut self) {
         let cursor = match self.popup {
             Popup::Toggles { cursor } => cursor,
@@ -121,10 +113,8 @@ impl App {
                 self.message = Some(if on {
                     tr(self.lang, "⇄ input synchronize ON", "⇄ シンクロ入力 ON").into()
                 } else if !was {
-                    // It refused rather than turned off. `set_broadcast` will
-                    // not switch on with nothing to synchronise *to*, and said
-                    // so by staying off — which from the menu is indis-
-                    // tinguishable from the key not working at all.
+                    // シェルのペインが1つしか無いと、`toggle_broadcast` はオンにならない。
+                    // 理由を表示しないと、キーが動作しなかった場合と区別できない。
                     tr(
                         self.lang,
                         "input sync needs two or more shell panes. Shift+F8 / Shift+F9 to split one",
@@ -135,10 +125,8 @@ impl App {
                     tr(self.lang, "input synchronize off", "シンクロ入力 OFF").into()
                 });
             }
-            // These two changed a value and said nothing, so the only sign
-            // anything had happened was the row's own state text — which is
-            // easy to miss when the eye is on the key you just pressed. Every
-            // other switch here reports; these now do too.
+            // 通知と照合の切り替えも、結果をメッセージで表示する。
+            // 行の状態の文字が変わるだけでは、切り替わったことを見落とすためである。
             ToggleId::Notify => {
                 let cur = self.notify_runtime.or(self.config.options.notify).unwrap_or(true);
                 self.notify_runtime = Some(!cur);
@@ -170,9 +158,7 @@ impl App {
             }
             ToggleId::Preview => {
                 self.toggle_preview();
-                // It turned on, but there is nowhere for it to appear: the
-                // preview draws in the shell panel's area, and this view has
-                // no shell panel. Without this the switch reads as broken.
+                // プレビューはシェルのパネルの場所に描く。パネルが無い場合は、オンにしても表示されない理由を伝える。
                 if self.preview_on && !self.has_shell_panel() {
                     self.message = Some(
                         tr(
@@ -195,7 +181,7 @@ impl App {
                     tr(self.lang, "sweeps skip cloud-only files", "一括処理はクラウド上のファイルを飛ばします").into()
                 });
             }
-            // The whole interface, menus included — see `MenuItem::Lang`.
+            // メニューも含めて、画面全体の言語を切り替える（`MenuItem::Lang` を参照）。
             ToggleId::Lang => {
                 self.lang = self.lang.toggled();
                 if !self.menu_lang_pinned {
@@ -206,12 +192,8 @@ impl App {
         }
     }
 
-    /// Swap the editor's grammar, and say which one is on now.
-    ///
-    /// Shared by the three ways in: `T` in the listings, the panel's own menu
-    /// (the only one reachable once the editor has the keyboard, since `T` is
-    /// a vi motion there and a character in the other grammar), and
-    /// `:vim` / `:notepad`.
+    /// エディタのキー操作をもう一方へ切り替え、切り替えた後の種類を表示する。`T` とパネルのメニューと
+    /// `:vim`・`:notepad` が共用する。エディタの中では `T` が移動や文字の入力になり、`T` では切り替えられない。
     pub(crate) fn flip_edit_style(&mut self) {
         self.set_edit_style(match self.edit_style {
             crate::EditStyle::Vim => crate::EditStyle::Notepad,
@@ -219,10 +201,8 @@ impl App {
         });
     }
 
-    /// `:notepad`, `:editstyle vim|notepad`, or either with no argument to
-    /// flip. Shared by the file pane's command line and the editor's own,
-    /// because the editor is where you are when you reach for this and the
-    /// two must not drift.
+    /// `:notepad` と `:editstyle vim|notepad` を実行する。引数が無い場合は、もう一方へ切り替える。
+    /// ファイルのペインとエディタのコマンド行が共用し、受け付ける書き方の食い違いを防ぐ。
     pub(crate) fn edit_style_command(&mut self, verb: &str, arg: &str) {
         if verb == "notepad" || verb == "plain" {
             self.set_edit_style(crate::EditStyle::Notepad);
@@ -244,11 +224,8 @@ impl App {
 
     pub(crate) fn set_edit_style(&mut self, to: crate::EditStyle) {
         self.edit_style = to;
-        // A file already open changes grammar under the cursor, which is the
-        // point of flipping this while one is: the switch is reached for
-        // *because* the editor is not behaving the way the hands expect.
-        // Notepad is always typing, so a panel that was sitting in normal mode
-        // starts taking text.
+        // 開いているファイルにも、すぐに新しいキー操作を適用する。notepad は常に入力を受け付けるため、
+        // vim のノーマルモードだったパネルは、切り替えた直後から文字を入力できる。
         self.sync_edit_style();
         self.message = Some(match self.edit_style {
             crate::EditStyle::Vim => tr(

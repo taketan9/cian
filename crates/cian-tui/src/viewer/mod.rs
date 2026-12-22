@@ -1,7 +1,4 @@
-//! The F3 viewer's own key handling and actions: vim-style motion and visual
-//! selection, incremental search stepping, encoding re-decode, reveal-in-pane,
-//! grep-hit stepping, and copying the selection. Split out of lib.rs as an
-//! `impl App` block.
+//! F3 のビューアのキー操作と機能（vim 式の移動と選択・検索・文字コードの切り替え・grep の一致の移動など）を持つ。
 use super::*;
 
 mod keys;
@@ -96,31 +93,13 @@ impl ViewerOpen {
     }
 }
 
-/// The two-character sequences that leave insert mode — vim's oldest custom
-/// mapping (`inoremap jj <Esc>`), which enough hands have that it is closer to
-/// a convention than a preference.
-///
-/// Three of them rather than one, because on a Japanese keyboard the two keys
-/// that produce them are the same two keys. With the IME on, `jj` commits as
-/// the full-width `ｊｊ`; and if the second j arrives while the first is still
-/// being composed, the IME hands over `っｊ` — the sokuon it builds from a
-/// doubled consonant. All three are somebody pressing j twice, and only the
-/// ASCII one is what vim itself would ever see.
-///
-/// The window build keeps the same list (`gui/renderer/viewer.js`, `const JJ`).
+/// 挿入モードを抜ける2文字の並びである。vim の `inoremap jj <Esc>` と同じ操作である。ウィンドウ版は `const JJ` に持つ。
+/// IME がオンの場合、j を2回押すと、確定の仕方で全角の `ｊｊ` か促音の `っｊ` が届くため、3つを受け付ける。
 pub(crate) const JJ_ESCAPES: [&str; 3] = ["jj", "ｊｊ", "っｊ"];
 
 
-/// Pull the contents of each ```mermaid ...``` fenced block out of `source`.
-/// Push an undo snapshot, bounding what the stack can hold: 100 steps, and
-/// oldest-first eviction once the retained buffers pass ~32MB (a viewer file
-/// is capped at 4MB, so a burst of whole-file edits cannot pile up memory).
-/// One step back through the buffer's history, and the same step forward.
-///
-/// They are one pair of functions rather than two bodies because they are the
-/// same move in opposite directions: pop from one stack, push what was there
-/// onto the other, and the cursor follows the snapshot. `false` means the
-/// stack was empty and nothing moved — the caller says so.
+/// 取り消しを1段進める。`undo` から1つ取り出して戻し、戻す前の本文とカーソルを `redo` に積む。
+/// 取り消す記録が無い場合は何も変えず `false` を返す。
 fn undo_step(
     undo: &mut Vec<ViewerSnap>,
     redo: &mut Vec<ViewerSnap>,
@@ -136,12 +115,12 @@ fn undo_step(
     *line = snap.line.min(lines.len().saturating_sub(1));
     *col = snap.col;
     *goal = *col;
-    // The stack bottom is the buffer as loaded, so an emptied stack means we
-    // are back at the original.
+    // `undo` の底は読み込んだ時の本文のため、空になれば未保存の変更は無い。
     *dirty = !undo.is_empty();
     true
 }
 
+/// 取り消した変更を1段やり直す。動きは [`undo_step`] の逆で、やり直す記録が無い場合は `false` を返す。
 fn redo_step(
     undo: &mut Vec<ViewerSnap>,
     redo: &mut Vec<ViewerSnap>,
@@ -161,29 +140,8 @@ fn redo_step(
     true
 }
 
-/// Record the buffer before an edit. Taking `redo` as well is the point: an
-/// edit made after an undo forks the history, and vim throws the branch that
-/// was undone away rather than leaving a "forward" that no longer leads
-/// anywhere.
-/// Keep the cursor's line on screen.
-///
-/// A free function taking the two fields rather than a method, because every
-/// caller is already inside the `&mut self.popup` borrow and cannot call one.
-/// It was written out at each of the six of them, which is how the seventh
-/// would have drifted from the rest.
-/// Keep the cursor roughly where it sat on screen when the view changes
-/// under it: a third of the way down, rather than snapping to the top.
-/// ビューアの `:` が答える語。**一覧側の `:` から回すためにある。**
-///
-/// ウィンドウ版の `:` はパネルが一つなので、`:sort` も `:blame` も一覧から打てる。端末版は
-/// ビューアの中の `:` にしか無く、「ウィンドウ版では打てるのに端末では打てない」が43語
-/// あった。機能はどちらにもあるので、**打つ場所を揃える**:
-/// 一覧の `:` でこれらを受けたら、開いているビューアへそのまま渡す。
-///
-/// この表と下の `run_substitute` の分岐は**一致していなければならない**。
-/// `viewer_verbs_are_all_answered` が、語ごとに viewer.rs の中を確かめている。
-/// **機能ごとに1行**。同じ行に並ぶのは同じことをする綴りで、行が分かれて
-/// いれば別の機能である。`names.py` がこの形で「本名と別名」を読む。
+/// 一覧の `:` で打たれた場合に、開いているビューアへ渡す語である。1行が1つの機能で、同じ行の語は別名である。
+/// `run_substitute` の分岐と一致させる（試験 `viewer_verbs_are_all_answered` が確かめる）。形は `names.py` も読む。
 pub(crate) const VIEWER_VERBS: &[&[&str]] = &[
     &["sort"],
     &["rsort"],
@@ -204,45 +162,28 @@ pub(crate) const VIEWER_VERBS: &[&[&str]] = &[
     &["ruler", "cross"],
     &["mermaid", "diagram"],
     &["summary", "summarise", "summarize"],
-    // `render` だけである。`preview` `source` `md` は**一覧の `:` では別の意味**
-    // （カーソル追従プレビュー・init.lua 再読込・mkdir）なので、ビューアの中
-    // でしか通さない。ウィンドウ版も同じ割り当てだ。
+    // `preview`・`source`・`md` は入れない。一覧の `:` では別の機能（プレビュー・設定の再読込・mkdir）を指すためである。
     &["render"],
 ];
 
-/// ビューアがこの語を答えるか。
+/// `verb` がビューアの `:` で動く語かを返す。
 pub(crate) fn viewer_answers(verb: &str) -> bool {
     VIEWER_VERBS.iter().any(|g| g.contains(&verb))
 }
 
-/// Which stretch of the file a `!` filter was pointed at.
+/// `!` のフィルターに渡す範囲である。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FilterScope {
-    /// `:%!cmd` — the whole file.
+    /// `:%!cmd` はファイル全体を渡す。
     All,
-    /// `:.!cmd` — the line the cursor is on.
+    /// `:.!cmd` はカーソルの行を渡す。
     Line,
-    /// `:'<,'>!cmd` — the v/V selection.
+    /// `:'<,'>!cmd` は v か V で選択した範囲を渡す。
     Selection,
 }
 
-/// Read a filter off the viewer's command line: the range, then the command.
-///
-/// **Only the three spellings a hand types.** vi accepts arbitrary line
-/// ranges (`:12,30!sort`); those are not here because nothing in cian's viewer
-/// numbers lines for the typing hand, and a range that cannot be seen is a
-/// range that gets typed wrong. A bare `:!cmd` is deliberately absent too:
-/// that one means "run and show me" in vi, and in cian it already means
-/// something else at the pane's command line.
-/// 失敗した filter の一行である。
-///
-/// **頭にコマンドを足すのは、相手が名乗っていないときだけである。** シェルの
-/// `command not found: xyz` に `xyz:` を被せると、同じ名前が1行に二度出る。
-/// 逆に終了コードしか返さない相手（`grep` が1を返して何も報告しないなど）では、
-/// **何が失敗したのかがこの行にしか無い**ので足す。
-///
-/// 見るのは最初の語だけである。シェルが名乗るのはプログラム名で、引数までは
-/// 繰り返さない。
+/// 失敗したフィルターの説明を1行で作る。`why` に最初の語（プログラム名）が無い場合だけ、頭にコマンドを足す。
+/// シェルの `command not found: xyz` に足すと名前が重なり、`grep` の終了コードだけでは何の失敗か分からない。
 pub(crate) fn filter_failure(line: &str, why: &str, ja: bool) -> String {
     let named = line
         .split_whitespace()
@@ -260,6 +201,8 @@ pub(crate) fn filter_failure(line: &str, why: &str, ja: bool) -> String {
     }
 }
 
+/// ビューアの `:` の入力を、範囲とコマンドに分ける。範囲は `%`・`.`・`'<,'>` の3つだけを受け付ける。
+/// 行番号の範囲は扱わない。範囲の無い `:!cmd` は、一覧の `:` で別の機能を指すため受け付けない。
 pub(crate) fn split_filter(cmd: &str) -> Option<(FilterScope, &str)> {
     for (prefix, scope) in [
         ("'<,'>!", FilterScope::Selection),
@@ -276,10 +219,13 @@ pub(crate) fn split_filter(cmd: &str) -> Option<(FilterScope, &str)> {
     None
 }
 
+/// 表示を切り替えたときに、カーソルの行より上に残す行数を返す。カーソルが画面の上端に付かないようにする。
 fn scroll_margin(_old_scroll: usize, line: usize) -> usize {
     line.min(6)
 }
 
+/// カーソルの行が画面に入るように `scroll` を直す。
+/// 呼び出し側が `&mut self.popup` を借用中のため、メソッドではなく関数にする。
 fn clamp_scroll(line: usize, scroll: &mut usize, body_h: usize) {
     if line < *scroll {
         *scroll = line;
@@ -288,6 +234,8 @@ fn clamp_scroll(line: usize, scroll: &mut usize, body_h: usize) {
     }
 }
 
+/// 編集の前の本文を取り消しの記録に積み、やり直しの記録を空にする。取り消した後に編集すると、やり直す先が無くなる。
+/// 記録は100段・約32MBを上限とし、古い方から削除する。大きいファイルの編集でメモリーを使い切らないためである。
 fn push_viewer_undo(
     undo: &mut Vec<ViewerSnap>,
     redo: &mut Vec<ViewerSnap>,
@@ -305,10 +253,8 @@ fn push_viewer_undo(
     }
 }
 
-// moved to `cian_core::mermaid::extract_blocks` — the window wants the same
-// extractor, and two of them would drift the first time a fence style changed.
+// Mermaid の囲みの抽出とページの生成は `cian_core::mermaid` が持つ。ウィンドウ版と同じ結果にするためである。
 
-// `mermaid_html` moved to `cian_core::mermaid::page`.
 
 #[cfg(test)]
 mod mermaid_tests {

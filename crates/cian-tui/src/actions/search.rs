@@ -3,7 +3,7 @@
 use super::*;
 
 impl App {
-    // ------- Recursive search -------
+    // ------- 階層を下る検索 -------
     pub(crate) fn start_find_prompt(&mut self) {
         self.open_popup(text_input(
                 "find (recursive)",
@@ -13,7 +13,7 @@ impl App {
             ));
     }
 
-    /// The synced libraries from `init.lua`, as the core wants them.
+    /// `init.lua` の同期ライブラリの設定を、`cian-core` が受け取る形に変える。
     pub(super) fn sync_maps(&self) -> Vec<cian_core::office::SyncMap> {
         self.config
             .sharepoint
@@ -25,8 +25,8 @@ impl App {
             .collect()
     }
 
-    /// The file under the cursor, its document kind, and its address in the
-    /// cloud — everything the two Office commands need, or a reason why not.
+    /// カーソルの下の文書のパス・種類・クラウドの URL を返す。
+    /// Office の2つのコマンドが使えない場合は、理由を返す。
     pub(super) fn office_target(&self) -> Result<(std::path::PathBuf, cian_core::office::Doc, String), String> {
         let path = self
             .active_pane()
@@ -49,15 +49,13 @@ impl App {
         Ok((path, doc, url))
     }
 
-    /// Whether the two Office entries would do anything here.
+    /// Office の2つのコマンドを、カーソルの下のファイルに使えるかを返す。
     pub(crate) fn office_target_ok(&self) -> bool {
         self.office_target().is_ok()
     }
 
-    /// `:office` — hand the *cloud* copy to the desktop application.
-    ///
-    /// Not the synced local file: opening that gets a copy to reconcile later,
-    /// while the `ofe|u|` URI is what makes check-out and co-authoring work.
+    /// `:office` の処理で、クラウド上の文書を Office のアプリで開く。
+    /// 同期した手元のファイルではなく `ofe|u|` の URI を渡すのは、チェックアウトと共同編集を使うためである。
     pub(crate) fn open_in_office(&mut self) {
         let (_, doc, url) = match self.office_target() {
             Ok(t) => t,
@@ -82,11 +80,8 @@ impl App {
         }
     }
 
-    /// `:officelink` — write a `.url` shortcut to the cloud copy.
-    ///
-    /// The thing to paste into a mail or a ticket: it points at the library
-    /// rather than at one machine's sync folder, so it still works for whoever
-    /// receives it.
+    /// `:officelink` の処理で、クラウド上の文書を指す `.url` のショートカットを作る。
+    /// 手元の同期フォルダではなくライブラリを指すため、メールなどで受け取った人も開ける。
     pub(crate) fn write_office_link(&mut self) {
         let (path, _, url) = match self.office_target() {
             Ok(t) => t,
@@ -114,10 +109,8 @@ impl App {
         }
     }
 
-    /// Mark everything here — or, in the viewer, select the whole file.
-    ///
-    /// One action for both, because "select all" is one idea and which of the
-    /// two it means is simply which one is in front of you.
+    /// ビューアではファイル全体を選択し、一覧ではすべての項目をマークする。
+    /// 同じ「すべて選択」の操作のため、手前にある方を対象にする。
     pub(crate) fn mark_all(&mut self) {
         if matches!(self.popup, Popup::Viewer { .. }) {
             let mut n = 0usize;
@@ -141,8 +134,7 @@ impl App {
         }
         let mut n = 0usize;
         if let Some(p) = self.active_pane_mut() {
-            // `..` is not a file; marking it would put the parent directory
-            // into every operation the marks are for.
+            // `..` はマークしない。マークすると、コピーや削除の対象に親ディレクトリが入るためである。
             for e in p.entries.iter().filter(|e| !e.is_parent) {
                 p.marks.insert(e.path.clone());
                 n += 1;
@@ -164,11 +156,8 @@ impl App {
             ));
     }
 
-    /// `r` in the grep results: ask what the matched text should become.
-    ///
-    /// The pattern is not asked for again — it is the one that produced the
-    /// list on screen, and re-typing it is the easiest way to replace
-    /// something other than what you are looking at.
+    /// grep の結果で `r` を押下した場合に、置き換える文字を尋ねる。
+    /// 検索の文字は結果を出したものを使う。入力し直すと、表示中の一覧と違う箇所を置き換えるおそれがあるためである。
     pub(crate) fn start_grep_replace(&mut self) -> Result<()> {
         let Some(job) = self.find_job.as_ref() else { return Ok(()) };
         if job.mode != cian_core::search::Mode::Content {
@@ -177,8 +166,7 @@ impl App {
             return Ok(());
         }
         let pattern = job.query.clone();
-        // One entry per file, in the order the grep reached them: a file with
-        // twenty matching lines is still one file to open and rewrite.
+        // 一致した行が複数あってもファイルは1つとし、grep が見つけた順に並べる。
         let mut paths: Vec<PathBuf> = Vec::new();
         if let Popup::FindResults { hits, .. } = &self.popup {
             for h in hits {
@@ -201,13 +189,10 @@ impl App {
         Ok(())
     }
 
-    /// Build the preview: read every matched file and work out the exact lines
-    /// that would change. Still nothing written.
+    /// 一致したファイルを読み、変わる行の一覧を作って見せる。ファイルにはまだ書き込まない。
     pub(crate) fn build_grep_replace(&mut self, paths: Vec<PathBuf>, pattern: &str, with: &str) {
-        // The grep already decided what `pattern` means — a bare needle is a
-        // case-insensitive substring, `/re/` a regex — so reuse its matcher
-        // rather than re-parsing through `s/old/new/` and risking a different
-        // answer to the one the user is looking at.
+        // 検索の文字は grep と同じ `Matcher` で解釈する。
+        // 別の書式として読み直すと、表示中の一覧と違う箇所に一致する場合がある。
         let matcher = match cian_core::search::Matcher::parse(pattern) {
             Ok(m) => m,
             Err(e) => {
@@ -223,8 +208,7 @@ impl App {
             matcher,
             replacement: cian_core::substitute::unescape(with),
             confirm: false,
-            // Every occurrence: a grep hit is a line, and replacing only the
-            // first match on a line that has three is never what was meant.
+            // 1行に一致が複数ある場合は、すべてを置き換える。
             global: true,
         };
         let (changes, skipped) = cian_core::grepedit::plan(&paths, &sub);
@@ -248,7 +232,7 @@ impl App {
         })));
     }
 
-    /// Enter on the preview: write the checked lines and report what happened.
+    /// Enter の処理で、チェックした行を書き込み、結果を表示する。
     pub(crate) fn commit_grep_replace(&mut self) -> Result<()> {
         let Popup::GrepReplace(plan) = std::mem::replace(&mut self.popup, Popup::None) else {
             return Ok(());
@@ -276,29 +260,25 @@ impl App {
         Ok(())
     }
 
-    /// Walk the tree below the focused pane on a worker thread.
+    /// 使用中のペインのディレクトリより下を、別のスレッドで検索する。
     pub(crate) fn start_find(&mut self, needle: &str, mode: cian_core::search::Mode) {
         self.begin_find(needle, mode, None);
     }
 
-    /// Flatten the focused pane's whole subtree into that pane — "branch view".
-    /// It reuses the search walker (an empty name query matches everything) and
-    /// routes the result into the pane instead of a popup. Pressing it again on
-    /// a flat pane leaves the view (handled by the caller).
+    /// 使用中のペインに、下の階層のファイルをすべて平らに並べる（ブランチ表示）。
+    /// 空の名前で検索し、結果をダイアログではなくペインに入れる。
     pub(crate) fn start_branch_view(&mut self) {
         let label = tr(self.lang, "branch", "ブランチ").to_string();
         self.begin_find("", cian_core::search::Mode::Name, Some(label));
     }
 
-    /// Shared worker spawn for [`start_find`] and [`start_branch_view`]. With
-    /// `to_pane` set, the streamed hits accumulate in the (hidden) results popup
-    /// and are panelized into the active pane when the walk completes.
+    /// [`Self::start_find`] と [`Self::start_branch_view`] が共用する、検索のスレッドを始める処理である。
+    /// `to_pane` がある場合は、結果をダイアログにためておき、終わった時点でペインに移す。
     pub(super) fn begin_find(&mut self, needle: &str, mode: cian_core::search::Mode, to_pane: Option<String>) {
-        self.find_return = None; // a fresh search invalidates any stashed list
+        self.find_return = None; // 新しい検索を始めると、控えていた前の結果は使わない。
         let Some(root) = self.cwd() else { return };
-        // `/re/` compiles to a regex; anything else is a literal substring. A
-        // bad pattern stops here with its reason — searching for the wrong
-        // thing silently would be worse.
+        // `/re/` は正規表現、ほかは文字どおりの部分一致として読む。
+        // 誤った正規表現は理由を表示して止め、意図と違う検索をしない。
         let mut query = match cian_core::search::Query::parse(needle, mode) {
             Ok(q) => q,
             Err(e) => {
@@ -335,10 +315,8 @@ impl App {
         self.open_popup(Popup::FindResults { hits: Vec::new(), cursor: 0, scroll: 0 });
     }
 
-    /// Load a set of search hits into the active pane as a flat listing so the
-    /// normal cursor, marks and file operations act on them. Shared by branch
-    /// view (all files) and "panelize" from the grep results (`files_only`
-    /// off — keep whatever matched, one row per path).
+    /// 検索の結果をペインに平らに並べ、通常のカーソル・マーク・ファイル操作の対象にする。
+    /// `files_only` を外すとディレクトリも残す。どちらも1つのパスを1行にする。
     pub(crate) fn panelize_active(
         &mut self,
         label: String,
@@ -351,7 +329,7 @@ impl App {
             if files_only && h.is_dir {
                 continue;
             }
-            // One row per file: a content grep reports every matching line.
+            // 中身の grep は一致した行ごとに結果を返すため、ファイルごとに1行へまとめる。
             if !seen.insert(h.path.clone()) {
                 continue;
             }
@@ -368,7 +346,7 @@ impl App {
         self.message = Some(format!("{} {}", n, tr(self.lang, "entries", "件")));
     }
 
-    /// `b`: toggle branch view for the focused pane.
+    /// `b` の処理で、使用中のペインのブランチ表示を切り替える。
     pub(crate) fn toggle_branch_view(&mut self) {
         if self.active_pane().map(|p| p.is_flat()).unwrap_or(false) {
             if let Some(p) = self.active_pane_mut() {
@@ -379,7 +357,7 @@ impl App {
         self.start_branch_view();
     }
 
-    /// Collect whatever the search has produced. Returns true to repaint.
+    /// 検索のスレッドから届いた結果を受け取る。画面の描き直しが必要な場合に true を返す。
     pub(crate) fn poll_find_job(&mut self) -> bool {
         let Some(job) = &mut self.find_job else { return false };
         let mut changed = false;
@@ -408,8 +386,7 @@ impl App {
                 hits.extend(batch);
             }
         }
-        // A branch view routes its walk into the pane, not the popup: once the
-        // walk finishes, panelize the accumulated hits and drop the popup.
+        // ブランチ表示では、検索が終わった時点で、たまった結果をペインに移してダイアログを閉じる。
         let finished_to_pane = self
             .find_job
             .as_ref()
@@ -425,27 +402,24 @@ impl App {
                 }
             };
             self.stop_find();
-            // Branch view lists files only — a flat listing of folders is not
-            // what "flatten the tree" means.
+            // ブランチ表示にはファイルだけを並べ、ディレクトリは入れない。
             self.panelize_active(label, &hits, true);
             changed = true;
         }
         changed
     }
 
-    /// Go to the highlighted result: into the directory, or onto the file.
+    /// 選んだ結果へ移る。ディレクトリなら中に入り、ファイルなら名前にカーソルを置く。
     pub(crate) fn open_find_hit(&mut self) -> Result<()> {
         let Popup::FindResults { hits, cursor, .. } = &self.popup else { return Ok(()) };
         let Some(hit) = hits.get(*cursor).cloned() else { return Ok(()) };
 
-        // A grep hit (content match) opens the viewer right on the matched
-        // line — the whole reason you grepped. The results list is stashed so
-        // Esc from the viewer returns to it, for scanning hit after hit. A name
-        // match just navigates to the file.
+        // 中身の一致は、一致した行をビューアで開く。Esc で一覧に戻り、続けて結果を見られるように、一覧を控える。
+        // 名前の一致は、ファイルのあるディレクトリへ移るだけにする。
         if let Some((lineno, _)) = &hit.line {
             let results = std::mem::replace(&mut self.popup, Popup::None);
             self.find_return = Some(Box::new(results));
-            self.stop_find(); // freeze the list; the stash already holds the hits
+            self.stop_find(); // 検索を止める。届いた結果は控えの一覧に入っている。
             let name = hit
                 .path
                 .file_name()
@@ -484,10 +458,9 @@ impl App {
         }
     }
 
-    // ------- Jump to a typed path -------
+    // ------- 入力したパスへの移動 -------
     pub(crate) fn start_jump_path(&mut self) {
-        // Seed with the current directory: most jumps are edits of where you
-        // already are, and it doubles as a reminder of the expected form.
+        // 今のディレクトリを初めから入れておく。近くへ移ることが多く、入力の形式の見本にもなるためである。
         let here = self.active_pane().map(|p| p.cwd.display().to_string()).unwrap_or_default();
         self.open_popup(text_input(
                 "go to path",
@@ -497,7 +470,7 @@ impl App {
             ));
     }
 
-    /// Enter a typed directory, or open a typed file with its usual program.
+    /// 入力したパスがディレクトリなら中に入り、ファイルなら関連付けたアプリで開く。
     pub(crate) fn finish_jump_path(&mut self, raw: &str) -> Result<()> {
         let raw = raw.trim();
         if raw.is_empty() {
@@ -520,8 +493,8 @@ impl App {
             self.message = Some(format!("→ {}", path.display()));
             return Ok(());
         }
-        // A file: put the cursor on it in its own directory, then open it the
-        // same way Enter would — including any init.lua on_open handler.
+        // ファイルのあるディレクトリでカーソルを置いてから、Enter と同じ処理で開く。
+        // `init.lua` の `on_open` も呼ばれる。
         if let Some(parent) = path.parent().map(|p| p.to_path_buf()) {
             if let Some(p) = self.active_pane_mut() {
                 let _ = p.jump_to(parent);
@@ -534,8 +507,7 @@ impl App {
         Ok(())
     }
 
-    /// Open the context menu beside the highlighted entry, as though it had
-    /// been right-clicked.
+    /// カーソルの下の項目の横に、右クリックと同じメニューを開く。
     pub(crate) fn open_menu_at_cursor(&mut self) {
         let rect = match self.focused {
             FocusedPane::Left => self.layout_rects.left,
@@ -545,8 +517,7 @@ impl App {
         if rect.width == 0 || rect.height == 0 {
             return;
         }
-        // Anchor on the cursor's row so the menu appears next to what it acts
-        // on, the same as a right-click would.
+        // 対象の項目の横に出るように、メニューの位置をカーソルの行に合わせる。
         let view_h = rect.height.saturating_sub(2);
         let offset = self
             .active_pane()
@@ -559,11 +530,9 @@ impl App {
         self.open_context_menu(rect.x + 4, row);
     }
 
-    // ------- Manual -------
+    // ------- キー一覧 -------
     pub(crate) fn open_manual(&mut self) {
-        // Reading the keys is a question about the window, not a request to
-        // close whatever is open in it. A panel docked beside the listing steps
-        // aside and comes back when the manual does. See `stash_viewer`.
+        // ペインの横に開いているビューアは閉じず、キー一覧を閉じると元に戻る（`stash_viewer` を参照）。
         self.open_popup(Popup::Manual { lines: manual_lines(&self.keymap, self.menu_lang), scroll: 0 });
     }
 }

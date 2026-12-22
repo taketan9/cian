@@ -18,7 +18,7 @@ pub(super) fn draw_palette(
     };
     let inner = popup_frame(f, area, w, h, title, "");
 
-    // Row 0 is the live query; the list fills the rest above the footer.
+    // 最初の行に入力中の語を出し、残りの行に一覧を出す。
     f.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled("› ", accent_on_popup()),
@@ -45,8 +45,7 @@ pub(super) fn draw_palette(
             Paragraph::new(Line::from(vec![
                 Span::styled(if sel { " ▸ " } else { "   " }, base),
                 Span::styled(
-                    // `fit` は「桁で切って桁で詰める」ひと組である。label は `tr()`
-                    // を通るので、日本語では**必ず**ずれていた。
+                    // `fit` は桁の幅で切り、桁の幅まで空白で埋める。日本語の名前でも、右の説明の列がそろう。
                     fit(&it.label, label_w),
                     base.fg(if sel {
                         readable_on(theme().selected_bg)
@@ -93,7 +92,7 @@ pub(super) fn draw_disk_usage(
 
     let body_h = inner.height.saturating_sub(1) as usize;
     keep_in_view(*cursor, scroll, body_h);
-    // Bars scale to the biggest child, so the space hog fills the bar.
+    // 棒の長さは、最も大きい項目を基準にする。
     let max = entries.first().map(|e| e.size).unwrap_or(0).max(1);
     let bar_w = 18usize;
     for (row, (i, e)) in entries.iter().enumerate().skip(*scroll).take(body_h).enumerate() {
@@ -177,12 +176,8 @@ pub(super) fn draw_git_log(
         .take(body_h)
         .map(|(i, c)| {
             let sel = i == *cursor;
-            // **桁で切って、桁で詰める。** ここは二重に崩れていた。
-            // `chars().take(author_w)` が**字**で切り（14字の日本語は 28桁）、
-            // そのうえ `{:<aw$}` が**字**で詰め直す。blame 欄（7351）は同じ形を
-            // 直してあったのに、ここまで届いていなかった。
-            // hash と date は英数字なので桁＝字だが、`pad_to` に揃えておく。
-            // 同じ行の中で二つの単位が混ざっているほうが、あとで読み違える。
+            // 作者名は桁の幅で切り、桁の幅まで空白で埋める。文字数で切ると、日本語の名前の行だけ列がずれる。
+            // ハッシュと日付は英数字だけだが、同じ行の測り方をそろえるため `pad_to` を使う。
             let author = fit(&c.author, author_w);
             let subject = truncate(&c.subject, subj_w);
             let line = format!(
@@ -268,7 +263,7 @@ pub(super) fn draw_sort_picker(
             } else {
                 Style::default().fg(readable_on(theme().popup_bg))
             };
-            // The shortcut letter doubles as the mnemonic.
+            // 並べ替えのキーの文字を、案内としても表示する。
             let hint = match k {
                 SortKey::Name => "n",
                 SortKey::Size => "s",
@@ -356,7 +351,7 @@ pub(super) fn draw_color_picker(
         .enumerate()
         .map(|(i, (name, color))| {
             let sel = i == *cursor;
-            // A swatch of the actual color, so the name is not the only cue.
+            // 色の名前だけに頼らずに選べるように、実際の色の見本を付ける。
             let swatch = Span::styled(
                 "  ",
                 Style::default().bg(color.unwrap_or(Color::Rgb(16, 16, 20))),

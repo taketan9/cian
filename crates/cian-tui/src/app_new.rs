@@ -4,8 +4,7 @@ use crate::*;
 
 impl App {
     pub fn new(left: PathBuf, right: PathBuf, config: Config) -> Result<Self> {
-        // Build the keymap from user overrides (invalid action names are
-        // validated and reported separately in `run`).
+        // 利用者の設定からキーの割り当て表を作る。無効な操作名は読み飛ばし、`run` が別に検査して報告する。
         let mut keymap: HashMap<(char, KeyModifiers), Action> = HashMap::new();
         for (spec, name) in &config.keymaps {
             if let (Some(k), Some(a)) = (crate::theme::parse_key_spec(spec), action_from_name(name)) {
@@ -17,12 +16,10 @@ impl App {
             .shell
             .clone()
             .unwrap_or_else(cian_pty::default_shell);
-        // Honour the show_hidden option on the initial panes (it defaults to
-        // true, cian's long-standing behaviour).
+        // `show_hidden` の設定を最初のペインにも適用する。設定が無い場合は、隠しファイルを表示する。
         let show_hidden = config.options.show_hidden.unwrap_or(true);
-        // both panes usually open on the same folder (no arguments, a
-        // fresh session) — read it once. Two different folders are read side
-        // by side; each read is mostly waiting on stat.
+        // 2つのペインが同じフォルダを開く場合は、1回だけ読んでコピーする。
+        // 違うフォルダは並行して読む。読み込みの時間は、ほとんどがファイル情報の応答待ちのためである。
         let same = std::fs::canonicalize(&left).ok().is_some_and(|l| std::fs::canonicalize(&right).ok() == Some(l));
         let (mut left_pane, mut right_pane) = if same {
             let l = Pane::new(left)?;
@@ -79,14 +76,10 @@ impl App {
             yank: None,
             arc_edits: std::collections::HashMap::new(),
             key_probe: false,
-            message_fresh: false,
             kbd_enhanced: false,
             ime_warned: false,
             notepad_typing: false,
-            // Vim unless a machine says otherwise. cian's editor is vi-shaped
-            // and the person who reached for cian in the first place is very
-            // likely to want that; the other grammar is for the colleague they
-            // hand it to.
+            // 設定が無い場合は Vim 式にする。cian のエディタの操作は vi を基本にしているためである。
             edit_style: config
                 .options
                 .edit_style
@@ -157,7 +150,7 @@ impl App {
                 config.options.animation_ms.unwrap_or(DEFAULT_ANIM_MS),
             ),
             show_key_hints: config.options.key_hints.unwrap_or(true),
-            // `theme::install` has already set the active theme from the config.
+            // `theme::install` が、設定のテーマを先に適用している。
             transfer_limit: config.options.transfer_limit.as_deref().and_then(parse_rate),
             theme_name: theme_name_of(&theme()).unwrap_or("custom").to_string(),
             lang: Lang::from_opt(config.options.lang.as_deref()),
@@ -191,14 +184,8 @@ impl App {
             gfx_failed: false,
             show_ws: true,
             show_ruler: true,
-            // **Off unless asked for, in both front ends.** The window has
-            // said so from the start ("reading every file the cursor passes
-            // over is a lot of disk for a feature you want on the ten seconds
-            // you are looking for something"), and this said the opposite —
-            // so the same init.lua, with nothing written in it, gave two
-            // different windows. his call: match the window.
-            // `:preview` and the T menu turn it on, and `cian.set_option
-            // ("preview", true)` makes that the default again.
+            // 設定が無い場合はプレビューを表示しない。カーソルが通るファイルを毎回読むと、ディスクの読み込みが増える。
+            // ウィンドウ版と既定を揃え、同じ init.lua で起動時の画面が変わらないようにする。
             preview_on: config.options.preview.unwrap_or(false),
             preview: None,
             preview_gfx: None,

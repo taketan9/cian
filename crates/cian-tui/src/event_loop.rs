@@ -2,9 +2,8 @@
 
 use crate::*;
 
-/// Suspend the TUI, run the external editor attached to the real terminal on
-/// the queued file, then restore the alternate screen and reload. cian owns the
-/// terminal here, so this is where the leave/enter dance belongs.
+/// 予約されたファイルを外部のエディタで開く。cian の画面を閉じて端末をエディタに渡し、
+/// エディタが終了したら、画面を元に戻して一覧を読み直す。
 pub(super) fn suspend_and_edit<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()> {
     let Some(edit) = app.pending_edit.take() else { return Ok(()) };
     let Some(cmd) = edit::resolve_editor(&app.config) else {
@@ -16,19 +15,17 @@ pub(super) fn suspend_and_edit<B: Backend>(terminal: &mut Terminal<B>, app: &mut
         return Ok(());
     };
 
-    // Hand the terminal back to a normal cooked state for the editor.
+    // 端末を通常の入力の状態に戻してから、エディタに渡す。
     let mut out = io::stdout();
     disable_raw_mode()?;
     let _ = execute!(out, PopKeyboardEnhancementFlags);
     execute!(out, DisableBracketedPaste, DisableMouseCapture, LeaveAlternateScreen)?;
 
-    // `Command::new`, deliberately, where everything else in cian uses
-    // `proc::quiet`: this is the one program cian starts *for* the user on the
-    // terminal they are looking at, and vim needs the console it inherits.
-    // Denying it one would open the editor into nowhere.
+    // ほかの起動と違い、`proc::quiet` ではなく `Command::new` を使う。
+    // vim は cian の端末を引き継いで動くため、端末を渡さないとエディタの画面が表示されない。
     let status = Command::new(&cmd[0]).args(&cmd[1..]).arg(&edit.path).status();
 
-    // Take it back and rebuild the screen.
+    // 端末をエディタから受け取り、cian の画面を作り直す。
     enable_raw_mode()?;
     execute!(out, EnterAlternateScreen, EnableMouseCapture, EnableBracketedPaste)?;
     let _ = execute!(
@@ -55,18 +52,18 @@ pub(super) fn suspend_and_edit<B: Backend>(terminal: &mut Terminal<B>, app: &mut
 
     match &edit.kind {
         edit::EditKind::File { title, reopen_viewer } => {
-            // The file may have changed on disk; refresh the panes and, if the
-            // edit came from the viewer, re-open it on the (changed) file.
+            // エディタがファイルを書き換えた場合があるため、両方のペインを読み直す。
+            // ビューアから開いた場合は、書き換えた後のファイルでビューアを開き直す。
             app.reload_both();
-            // If it was fetched from a remote pane, push the edit back up.
+            // リモートのペインから取得したファイルの場合は、編集した内容をサーバーへ送る。
             app.reupload_remote(&edit.path);
             if *reopen_viewer {
                 app.open_viewer_at(&edit.path, title, 0);
             }
         }
         edit::EditKind::BulkRename { dir, names } => {
-            // Only apply a list the editor saved and exited zero from; `:cq`
-            // (non-zero) is the escape hatch and cancels the whole batch.
+            // 一覧を保存し、終了コード 0 で終えた場合だけ改名する。
+            // 利用者は `:cq`（0 以外で終了）で、一括リネーム全体を中止できる。
             if matches!(&status, Ok(s) if s.success()) {
                 app.finish_editor_rename(&edit.path, dir, names);
             } else {
@@ -79,8 +76,7 @@ pub(super) fn suspend_and_edit<B: Backend>(terminal: &mut Terminal<B>, app: &mut
     Ok(())
 }
 
-/// The first line of an error chain — the status line has one row, and the
-/// `Caused by:` tail belongs in the log.
+/// エラーの1行目だけを返す。状態行は1行しか無いため、`Caused by:` 以降の原因はログに書く。
 pub(super) fn first_line(e: &anyhow::Error) -> String {
     e.to_string().lines().next().unwrap_or_default().to_string()
 }
@@ -159,15 +155,11 @@ fn drain_events(app: &mut App) -> Result<bool> {
 
 pub(super) fn run_loop<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()> {
     let mut needs_redraw = true;
-    // 起動の表示が前の frame に出ていたか。**時計で消える絵は、誰かが塗り
-    // 直さないと消えない。**
+    // 直前の描画に、起動の表示が出ていたかを持つ。時間が過ぎた表示を消すには、もう一度描く必要がある。
     let mut splash_was_on = false;
     loop {
-        // **起動の表示は時計で出ている。** 塗り直しは入力・大きさの変化・
-        // シェルの出力でしか起きないので、何も触らずにいると**6秒で消える
- // はずの表示が、最初の打鍵まで画面に残り続けた**（
-        // 仮想環境の Windows で確認）。起動したばかりに見えるのではなく、
-        // **固まっているように見える。**
+        // 起動の表示は時間で消えるため、表示中と消えた直後は、入力が無くても描き直す。
+        // 描き直さないと、最初のキー入力まで表示が残り、cian が停止したように見える。
         let splash_now = app.is_starting_up();
         if splash_now || splash_was_on {
             needs_redraw = true;
@@ -178,10 +170,8 @@ pub(super) fn run_loop<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) ->
             paint_frame(terminal, app)?;
             needs_redraw = false;
         }
-        // Short timeout so live shell output is picked up promptly; we only
-        // actually repaint when something changed (input, resize, or new
-        // shell output), so the loop stays cheap when idle. While a transition
-        // or flash is running we tick faster so the motion stays smooth.
+        // 待ち時間を短くして、シェルの出力を早く画面に出す。描くのは変化があった場合だけのため、負荷は小さい。
+        // 動きの途中とファイル操作・AI の処理中は、表示が滑らかに進むよう間隔を約半分にする。
         let tick = if app.anim.is_some()
             || app.flash.is_some()
             || app.op_job.is_some()
@@ -194,10 +184,8 @@ pub(super) fn run_loop<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) ->
         if event::poll(Duration::from_millis(tick))? {
             needs_redraw |= drain_events(app)?;
         }
-        // An edit request suspends the TUI, runs the editor, and restores.
-        // Ahead of `tick_background` rather than in the middle of it: it is
-        // the one step that needs the terminal, and the background pollers
-        // it displaced only read channels, so their order does not matter.
+        // エディタの予約があれば、cian の画面を閉じてエディタを実行し、終わったら画面を戻す。
+        // 端末を使う処理のため、端末に触れない `tick_background` には入れず、先に実行する。
         if app.pending_edit.is_some() {
             suspend_and_edit(terminal, app)?;
             needs_redraw = true;

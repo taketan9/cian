@@ -1,6 +1,5 @@
-//! The fuzzy pickers: a **command palette** (`C` / `:palette`) over the
-//! commands, and a **fuzzy jump** (`Z` / `:jump`) over recently-visited
-//! directories and bookmarks. Both share [`cian_core::fuzzy`] for ranking.
+//! あいまい検索の選択画面を持つ。コマンドの一覧（`C` と `:palette`）と、移動先の一覧（`Z` と `:jump`）である。
+//! ファイルの検索（`:files`）と最近のファイルも同じ画面を使い、並べ替えは [`cian_core::fuzzy`] で行う。
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -9,26 +8,20 @@ use std::sync::Arc;
 
 use super::*;
 
-/// How many paths the walk carries back at a time. Small enough that the first
-/// of them lands within a frame or two of the picker opening, large enough
-/// that a fast local tree is not a channel benchmark.
+/// 検索のスレッドが一度に渡すパスの件数である。小さいほど、最初の結果が画面に出るまでが短い。
+/// 小さすぎると、速いディスクで受け渡しの回数が増えて遅くなる。
 const FILE_SCAN_BATCH: usize = 512;
 
-/// Where the walk gives up. It is not there to keep the picker responsive any
-/// more — the walk is off the main loop now — but ranking every row against
-/// every keystroke does cost something, and a tree this size is one to narrow
-/// rather than to scroll.
+/// 検索を打ち切る件数である。1字入力するたびに全部の行を並べ替えるため、件数が増えるほど入力が遅くなる。
 const FILE_SCAN_CAP: usize = 50_000;
 
-/// The file finder's tree walk, in flight while its picker is already open.
+/// ファイルの検索の状態である。選択画面を開いたまま、別スレッドがディレクトリをたどる。
 pub(crate) struct FileScan {
     rx: std::sync::mpsc::Receiver<FileBatch>,
-    /// Set when the picker closes, so the walk stops rather than reading a
-    /// network drive to the end for a list nobody will see.
+    /// 選択画面を閉じたときに立て、検索を止める。止めないと、ネットワークのドライブを最後まで読み続ける。
     cancel: Arc<AtomicBool>,
     root: PathBuf,
-    /// Paths already in the picker — the recent files went in before the walk
-    /// started, and the walk will find them again.
+    /// 選択画面に出したパスである。最近のファイルは検索より先に出すため、同じ行を重ねて出さないようにする。
     seen: HashSet<PathBuf>,
 }
 
@@ -37,8 +30,8 @@ enum FileBatch {
     Done { capped: bool, count: usize },
 }
 
-/// The commands the palette offers, as `(verb, description, takes_arg)`. Kept a
-/// curated list (not every alias) so the picker stays scannable.
+/// コマンドの一覧に出す `(名前, 説明, 引数を取るか)` の表である。
+/// 別名は載せない。行が増えて、一覧から探しにくくなるためである。
 #[rustfmt::skip]
 pub(crate) fn command_list() -> &'static [(&'static str, (&'static str, &'static str), bool)] {
     &[
@@ -90,16 +83,11 @@ pub(crate) fn command_list() -> &'static [(&'static str, (&'static str, &'static
 }
 
 impl App {
-    /// Open the command palette (`C` / `:palette`).
+    /// コマンドの一覧を開く（`C` と `:palette`）。
     pub(crate) fn start_command_palette(&mut self) {
         let ja = self.lang == Lang::Ja;
- // **使うときだけ生えてくる**。`cian.ai{}` を書いていない
-        // 機械では、この一覧の先頭に AI が6つ並んでいた。いちばんよく開く
-        // パネルの、いちばん上に、その機械では何もできないものが。打てば今までどおり
-        // 「未設定です」と答えるので、経路は塞いでいない。
-        //
-        // `ai_configured()` ではなく `self.ai` を直に見るのは、あれが画面に
-        // メッセージを出す関数だからである。一覧を組み立てるだけで状態行が変わる。
+        // `cian.ai{}` の設定が無い場合は、AI のコマンドを一覧に出さない。名前を入力した場合は未設定と表示する。
+        // `ai_configured()` はメッセージを出す関数で、一覧を開くだけで状態行が変わるため使わない。
         let has_ai = self.ai.is_some();
         let items: Vec<PaletteItem> = command_list()
             .iter()
@@ -114,8 +102,7 @@ impl App {
         self.open_palette(PaletteKind::Commands, items);
     }
 
-    /// Open the fuzzy jump picker (`Z` / `:jump`): recent directories from
-    /// both panes' history, plus bookmarked folders, deduped.
+    /// 移動先の一覧を開く（`Z` と `:jump`）。両方のペインの最近のディレクトリとショートカットを、重複を除いて並べる。
     pub(crate) fn start_fuzzy_jump(&mut self) {
         let mut seen = std::collections::HashSet::new();
         let mut items = Vec::new();
@@ -127,7 +114,7 @@ impl App {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| s.clone());
             items.push(PaletteItem { label: name, detail: format!("{}  {}", tag, s), value: s, takes_arg: false });
         };
-        // Recent directories from both panes (most recent first).
+        // 両方のペインの最近のディレクトリを、新しい順に加える。
         for tabs in [&self.left, &self.right] {
             let pane = tabs.active_ref();
             push(&mut items, &mut seen, &pane.cwd, "•");
@@ -135,7 +122,7 @@ impl App {
                 push(&mut items, &mut seen, p, "recent");
             }
         }
-        // Bookmarked folders (shortcuts whose target is a directory).
+        // ショートカットのうち、ディレクトリを指すものを加える。
         for sc in bookmark_dirs(&self.shortcuts.entries) {
             push(&mut items, &mut seen, &sc, "bookmark");
         }
@@ -146,8 +133,8 @@ impl App {
         self.open_palette(PaletteKind::Jump, items);
     }
 
-    /// Record a file just opened in the viewer for the recent-files list. Skips
-    /// the temp copies of remote files (they aren't real local files to reopen).
+    /// ビューアで開いたファイルを、最近のファイルの先頭に記録する。
+    /// サーバーのファイルの一時的なコピーは除く。後から開き直しても、元のファイルではないためである。
     pub(crate) fn note_recent_file(&mut self, path: &std::path::Path) {
         if path.components().any(|c| c.as_os_str() == "cian-remote") {
             return;
@@ -158,12 +145,11 @@ impl App {
         self.recent_files.truncate(50);
     }
 
-    /// `:files` — a live fuzzy finder over the files under the active pane. The
-    /// empty-query list leads with the recently-opened files, then the tree.
+    /// `:files` で、操作中のペインの下にあるファイルを検索する。
+    /// 入力が空の間は、最近開いたファイルを先に、検索で見つけたファイルを後に並べる。
     pub(crate) fn start_file_finder(&mut self) {
         let Some(root) = self.cwd() else { return };
-        // The recently-opened files are a short list already in memory, so the
-        // picker opens on them at once.
+        // 最近のファイルはメモリにあるため、検索を待たずに選択画面を開ける。
         let mut seen: HashSet<PathBuf> = HashSet::new();
         let items: Vec<PaletteItem> = self
             .recent_files
@@ -175,16 +161,8 @@ impl App {
         self.start_file_scan(root, seen, FILE_SCAN_CAP);
     }
 
-    /// Walk the tree on a worker, sending files back in batches.
-    ///
-    /// This used to run to completion on the main loop before the picker drew
-    /// a single row: on a deep tree or a network drive, opening the finder
-    /// meant waiting for it with no sign that anything was happening. Every
-    /// other slow thing in cian is a worker polled each frame, and this is
-    /// that — the picker is usable from the first keystroke and the rest of
-    /// the tree arrives underneath.
-    /// `cap` is where the walk gives up; the tests hand it a small one rather
-    /// than making fifty thousand files.
+    /// 別スレッドでディレクトリをたどり、見つけたファイルをまとめて送る。`cap` 件で打ち切る。
+    /// 描画のスレッドでたどると、深い階層やネットワークのドライブで、選択画面が開くまで操作できなくなる。
     fn start_file_scan(&mut self, root: PathBuf, seen: HashSet<PathBuf>, cap: usize) {
         let (tx, rx) = std::sync::mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -201,7 +179,7 @@ impl App {
                 count += 1;
                 if batch.len() >= FILE_SCAN_BATCH && tx.send(FileBatch::More(std::mem::take(&mut batch))).is_err()
                 {
-                    // The picker closed; nobody is listening any more.
+                    // 選択画面が閉じて受け取り手がいないため、検索を止める。
                     return false;
                 }
                 count < cap
@@ -209,18 +187,17 @@ impl App {
             if !batch.is_empty() {
                 let _ = tx.send(FileBatch::More(batch));
             }
-            // `gather_files` returns false when the callback stopped it. A
-            // cancelled walk says nothing; one the cap stopped has to say so.
+            // `gather_files` は、途中で止めた場合に false を返す。
+            // 件数の上限で止めた場合だけ利用者に伝え、選択画面を閉じて止めた場合は伝えない。
             let capped = !complete && !worker_cancel.load(Ordering::Relaxed);
             let _ = tx.send(FileBatch::Done { capped, count });
         });
         self.file_scan = Some(FileScan { rx, cancel, root, seen });
     }
 
-    /// Take whatever the walk has found since the last frame into the open
-    /// picker. Returns true if anything changed on screen.
+    /// 前の描画の後に見つかったファイルを、選択画面に加える。画面が変わる場合に true を返す。
     pub(crate) fn poll_file_scan(&mut self) -> bool {
-        // Typing into it, or leaving it, both end the walk's usefulness.
+        // ファイルの選択画面が閉じているか、別の画面に変わっている場合は、検索を止める。
         if !matches!(self.popup, Popup::Palette { kind: PaletteKind::File, .. }) {
             self.stop_file_scan();
             return false;
@@ -254,49 +231,46 @@ impl App {
         }
         if let Some((capped, count)) = finished {
             self.file_scan = None;
-            // A walk that stopped at the cap used to say nothing at all, so a
-            // file that existed simply was not in the list and the finder
-            // looked wrong rather than full.
+            // 上限で打ち切ったことを伝える。伝えないと、一覧に無いファイルを利用者が「存在しない」と判断する。
             if capped {
                 self.message = Some(match self.lang {
                     Lang::En => format!("first {count} files. narrow the folder to see the rest"),
                     Lang::Ja => format!("{count} 件で打ち切りました。ディレクトリを絞ると残りも見られます"),
                 });
             } else if matches!(&self.popup, Popup::Palette { items, .. } if items.is_empty()) {
-                // Nothing here at all. Better to say so than to leave an empty
-                // picker open for the user to type into.
+                // ファイルが1つも無い場合は、空の選択画面を残さずに閉じて、理由を表示する。
                 self.popup = Popup::None;
                 self.message = Some(tr(self.lang, "no files here", "ファイルがありません").into());
             }
         }
         if added > 0 {
-            // Rank what arrived against whatever has been typed so far.
+            // 入力済みの文字に合わせて、加わった行も含めて並べ直す。
             self.palette_refilter_keeping_cursor();
             return true;
         }
         finished.is_some()
     }
 
-    /// The two hooks the tests drive the walk through: an empty picker, and a
-    /// walk with a cap small enough to reach without making the files.
+    /// 試験のために、空の選択画面を開く。
     #[cfg(test)]
     pub(crate) fn open_palette_for_test(&mut self) {
         self.open_palette(PaletteKind::File, Vec::new());
     }
 
+    /// 試験のために、小さい上限で検索を始める。上限の数だけファイルを作らずに、打ち切りを確かめられる。
     #[cfg(test)]
     pub(crate) fn start_file_scan_for_test(&mut self, root: PathBuf, cap: usize) {
         self.start_file_scan(root, HashSet::new(), cap);
     }
 
-    /// Drop the walk and ask the worker to stop.
+    /// 検索の状態を消し、検索のスレッドに停止を伝える。
     pub(crate) fn stop_file_scan(&mut self) {
         if let Some(scan) = self.file_scan.take() {
             scan.cancel.store(true, Ordering::Relaxed);
         }
     }
 
-    /// `:recent` — just the recently-opened files.
+    /// `:recent` で、最近開いたファイルだけを並べる。
     pub(crate) fn start_recent_files(&mut self) {
         let root = self.cwd().unwrap_or_default();
         let items: Vec<PaletteItem> = self
@@ -313,20 +287,15 @@ impl App {
     }
 
     fn open_palette(&mut self, kind: PaletteKind, items: Vec<PaletteItem>) {
-        // Any walk still out belongs to the picker being replaced. `:recent`
-        // opens the same kind of picker as the finder, so without this a walk
-        // left over from an `//` closed in the same breath would pour the
-        // whole tree into the list of files you have actually opened.
+        // 置き換える前の選択画面の検索を止める。`:recent` は `:files` と同じ種類の選択画面を使うため、
+        // 止めないと、前の検索で見つかったファイルが最近のファイルの一覧に混ざる。
         self.stop_file_scan();
         let shown = (0..items.len()).collect();
         self.open_popup(Popup::Palette { kind, query: String::new(), items, shown, cursor: 0, scroll: 0 });
     }
 
-    /// Re-rank without losing the row under the cursor.
-    ///
-    /// The file finder ranks again every time the walk hands back a batch, and
-    /// the plain refilter puts the cursor back at the top — which, while rows
-    /// are still arriving, means the highlight will not stay where it is put.
+    /// 選択中の行を保ったまま並べ直す。検索の結果が届くたびに呼ぶ。
+    /// `palette_refilter` はカーソルを先頭へ戻すため、結果が届く間は行を選べなくなる。
     pub(crate) fn palette_refilter_keeping_cursor(&mut self) {
         let Popup::Palette { shown, cursor, .. } = &self.popup else { return };
         let on = shown.get(*cursor).copied();
@@ -337,7 +306,7 @@ impl App {
         }
     }
 
-    /// Re-rank the picker's rows against the current query (called on every edit).
+    /// 入力した文字に合わせて行を並べ直し、カーソルを先頭へ戻す。文字を編集するたびに呼ぶ。
     pub(crate) fn palette_refilter(&mut self) {
         if let Popup::Palette { query, items, shown, cursor, scroll, .. } = &mut self.popup {
             let labels = items.iter().map(|it| it.label.as_str());
@@ -347,7 +316,7 @@ impl App {
         }
     }
 
-    /// Move the picker's cursor by `delta`, clamped.
+    /// 選択画面のカーソルを `delta` だけ動かす。先頭と末尾を超えない。
     pub(crate) fn palette_move(&mut self, delta: isize) {
         if let Popup::Palette { shown, cursor, .. } = &mut self.popup {
             if shown.is_empty() {
@@ -358,7 +327,7 @@ impl App {
         }
     }
 
-    /// Act on the highlighted row: run the command / prefill it, or jump.
+    /// 選択中の行を実行する。コマンドは実行するか入力欄に入れ、ディレクトリとファイルはペインで表示する。
     pub(crate) fn palette_accept(&mut self) {
         let (kind, value, takes_arg) = {
             let Popup::Palette { kind, items, shown, cursor, .. } = &self.popup else { return };
@@ -374,11 +343,11 @@ impl App {
                 }
             }
             PaletteKind::File => {
-                // Reveal the file: jump the pane to its folder, cursor on it.
+                // ペインをファイルのあるディレクトリへ移し、ファイルにカーソルを合わせる。
                 self.reveal_path_in_pane(&PathBuf::from(value));
             }
             PaletteKind::Commands if takes_arg => {
-                // Prefill command mode so the argument can be typed.
+                // 引数を入力できるように、コマンド行に名前を入れて開く。
                 self.set_command_line(format!("{} ", value));
                 self.mode = Mode::Command;
             }
@@ -390,7 +359,7 @@ impl App {
     }
 }
 
-/// The directory targets among the flat list of bookmarks (nested groups walked).
+/// ショートカットの一覧から、ディレクトリを指すものを取り出す。入れ子のグループの中も調べる。
 fn bookmark_dirs(entries: &[Shortcut]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     fn walk(list: &[Shortcut], out: &mut Vec<PathBuf>) {
@@ -409,8 +378,7 @@ fn bookmark_dirs(entries: &[Shortcut]) -> Vec<PathBuf> {
     out
 }
 
-/// Build a picker row for a file, labelled by its path relative to `root` (so
-/// the fuzzy match sees the folders too) with the full path as the value.
+/// ファイルの行を作る。`root` からの相対パスを見出しにして、フォルダの名前でも検索できるようにする。
 fn file_item(path: &std::path::Path, root: &std::path::Path, tag: &str) -> PaletteItem {
     let rel = path.strip_prefix(root).unwrap_or(path);
     let full = path.display().to_string();
@@ -418,8 +386,8 @@ fn file_item(path: &std::path::Path, root: &std::path::Path, tag: &str) -> Palet
     PaletteItem { label: rel.display().to_string(), detail, value: full, takes_arg: false }
 }
 
-/// Walk `dir` recursively, calling `cb` for each file. `cb` returns false to
-/// stop the whole walk (used to cap the count). Skips VCS metadata directories.
+/// `dir` を下の階層までたどり、ファイルごとに `cb` を呼ぶ。`cb` が false を返すと全体を止める。
+/// `.git` などのバージョン管理のディレクトリは調べない。
 fn gather_files(dir: &std::path::Path, cb: &mut dyn FnMut(&std::path::Path) -> bool) -> bool {
     let Ok(rd) = std::fs::read_dir(dir) else { return true };
     for entry in rd.flatten() {

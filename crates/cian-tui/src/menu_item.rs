@@ -2,93 +2,89 @@
 
 use crate::*;
 
-/// An entry in the right-click menu.
+/// 右クリックのメニューの1項目である。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum MenuItem {
     Copy,
     Cut,
-    /// Enter cian's `:` command line (shell menu — the shell can't type `:`).
+    /// cian の `:` のコマンド行を開く。シェルでは `:` がシェルへ渡るため、メニューから開けるようにする。
     CommandInput,
-    /// Shell paste (send the clipboard to the PTY).
+    /// クリップボードの文字を、シェルの PTY へ送る。
     Paste,
-    /// File-clipboard paste into the focused pane (Ctrl+V).
+    /// ファイルのクリップボードの中身を、操作中のペインに貼り付ける（Ctrl+V）。
     PasteHere,
     CopyToOther,
     MoveToOther,
     CopyToPath,
     Delete,
     Rename,
-    /// Open the selection in the editor in a new shell tab.
+    /// 選択したファイルを、新しいシェルのタブのエディタで開く。
     EditTab,
     Background,
-    /// Open the theme gallery (#8) for the whole app.
+    /// 画面全体の配色のギャラリーを開く。
     ThemePick,
-    /// Open the theme gallery for just the active file pane (#8).
+    /// 操作中のファイルのペインだけに適用する、配色のギャラリーを開く。
     ThemePickPane,
-    /// OS-native actions group (#9).
+    /// OS の機能でファイルを開く・表示する項目をまとめたメニューである。
     OsMenu,
-    /// Open the selection with its default app (the OS "Open" verb).
+    /// 選択したファイルを、OS の既定のアプリで開く。
     OpenDefault,
-    /// Show the OS "Open with…" application picker.
+    /// OS の「プログラムから開く」の選択画面を出す。
     OpenWithOs,
-    /// Hand the cloud copy of a synced Office document to the desktop app.
+    /// 同期している Office の文書の、クラウド側の原本をデスクトップのアプリで開く。
     OfficeOpen,
-    /// Write a `.url` shortcut pointing at the cloud copy.
+    /// クラウド側の原本を指す `.url` のショートカットを作る。
     OfficeLink,
-    /// Reveal the selection in the OS file manager.
+    /// 選択したファイルの場所を、OS のファイルマネージャーで表示する。
     RevealInOs,
-    /// Open the OS properties / Get-Info panel.
+    /// OS のプロパティ（情報）の画面を開く。
     PropertiesOs,
     HiddenToggle,
     Attributes,
     Hash,
     Compare,
     Ssh,
-    /// Send the selected file(s) to a server over SFTP.
+    /// 選択したファイルを、SFTP でサーバーへ送る。
     ScpUpload,
-    /// Fetch a file from a server over SFTP into this pane.
+    /// SFTP でサーバーのファイルを、操作中のペインに受け取る。
     ScpDownload,
-    /// Begin recording this shell pane's output to a log file.
+    /// シェルのペインの出力を、記録ファイルに書き始める。
     StartLog,
-    /// Stop the recording running on this shell pane.
+    /// シェルのペインの出力の記録を止める。
     StopLog,
-    /// Cycle the encoding the shell output is decoded with.
+    /// シェルの出力を読む文字コードを切り替える。
     Encoding,
-    /// Toggle the interface language (English ↔ Japanese).
+    /// 画面の言語（英語と日本語）を切り替える。
     Lang,
-    /// Open the AI chat.
+    /// AI との会話を開く。
     AiChat,
-    /// Generate a shell command from a description (shell pane).
+    /// 説明の文から、AI がシェルのコマンドを作る。
     AiShellCmd,
-    /// Explain the error shown in the shell pane.
+    /// シェルのペインに出たエラーを、AI が説明する。
     AiExplainError,
-    /// Over the viewer's selection: tidy the prose, explain the command, or
-    /// review the code. The three things a file open in front of you is
-    /// usually wanted for.
-    /// Jump the pane to this file's folder, cursor on it.
+    /// 開いているファイルの場所をペインに表示し、ファイルにカーソルを合わせる。
     RevealInPane,
+    /// 次の3つは、ビューアで選択した範囲を AI に渡す。
+    /// 文章の推敲・コマンドの説明・コードの点検である。
     AiWriting,
     AiCommandHelp,
     AiCodeFix,
-    /// Draft a git commit message from the staged diff.
+    /// ステージした差分から、AI が git のコミットメッセージの案を作る。
     AiCommit,
-    /// Triage the selected file as a log (errors, timeline, likely cause).
+    /// 選択したファイルを記録ファイルとして AI が調べる。エラー・時系列・原因の見込みを示す。
     AiTriageLog,
-    /// Find duplicate files by content (not AI).
+    /// 中身が同じファイルを探す。AI は使わない。
     FindDupes,
-    /// Summarise the file being read (`:summary`).
+    /// 表示しているファイルを AI が要約する（`:summary`）。
     ViewerSummary,
-    /// Blame gutter — who last changed each line (`:blame`).
+    /// 各行を最後に変更した人を、左の欄に表示する（`:blame`）。
     ViewerBlame,
-    /// Force a text encoding (`:enc`).
+    /// 文字コードを指定して読み直す（`:enc`）。
     ViewerEncoding,
-    /// Open the file's mermaid diagrams in a browser (`:mermaid`).
+    /// ファイルの中の mermaid の図をブラウザで開く（`:mermaid`）。
     ViewerMermaid,
-    /// The line-transform family, which had a `:` command each and no other
-    /// way in. **In notepad style there is no command line**, so `:sort`
-    /// existed for a vim hand and did not exist at all for the other — and the
-    /// grammar that could reach them is the default, which is why nobody
-    /// noticed.
+    /// 行を変換する項目のメニューである。各項目は `:` のコマンドと同じ処理を実行する。
+    /// notepad のキー操作には `:` のコマンド行が無いため、メニューが無いと行の変換を呼び出せない。
     ViewerLineMenu,
     ViewerSort,
     ViewerRsort,
@@ -101,131 +97,122 @@ pub(super) enum MenuItem {
     ViewerReindent,
     ViewerLf,
     ViewerCrlf,
-    /// Open the file in the external editor (`:edit`).
+    /// ファイルを外部のエディタで開く（`:edit`）。
     ViewerEdit,
-    /// Write the panel's file. `Ctrl+S` everywhere, and here too — notepad
-    /// style has no `:w` to fall back on.
+    /// パネルのファイルを保存する（`Ctrl+S`）。notepad のキー操作には `:w` が無いため、メニューにも置く。
     ViewerSave,
-    /// Flip the editor between vim keys and notepad keys.
-    ///
-    /// Also on `T` in the listings — but `T` is a vi motion once the panel
-    /// has the keyboard, and a character once notepad style does, so from
-    /// inside the editor this menu is how it is reached.
+    /// エディタのキー操作（vim と notepad）を切り替える。
+    /// エディタの中では `T` が vi の移動や文字の入力になるため、メニューから切り替えられるようにする。
     ViewerEditStyle,
-    /// Open the toggles menu (`T` / `:toggle`).
-    ///
-    /// The switches live behind a single letter that is easy to have never
-    /// found. Right-click is where people look for "what can this do", so the
-    /// menu carries a way in rather than leaving `T` as the only one.
+    /// 切り替えのメニューを開く（`T` と `:toggle`）。
+    /// `T` を知らない利用者も、右クリックから切り替えの一覧を開けるようにするためである。
     TogglesMenu,
-    /// Close the panel, throwing away unsaved edits. `:q!` in vim style; in
-    /// notepad style there is no command line, so this is the only way past
-    /// the refusal that guards a dirty file.
+    /// 未保存の変更を保存せずに、パネルを閉じる（vim の `:q!`）。
+    /// notepad のキー操作にはコマンド行が無く、変更のあるファイルを保存せずに閉じる手段がほかに無い。
     ViewerCloseDiscard,
-    /// Open a server in this pane over SFTP (`:remote` / remote pane).
+    /// SFTP で、サーバーのディレクトリを操作中のペインに開く（`:remote`）。
     RemotePane,
-    /// Disk-usage breakdown of the current folder (`:du`).
+    /// 現在のディレクトリの容量の内訳を表示する（`:du`）。
     DiskUsage,
-    /// A submenu grouping the git actions (stage / unstage / discard).
+    /// git の操作（ステージ・取り消し・破棄など）をまとめたメニューである。
     GitMenu,
-    /// `git add` the selection.
+    /// 選択した項目に `git add` を実行する。
     GitStage,
-    /// `git reset HEAD` the selection.
+    /// 選択した項目に `git reset HEAD` を実行する。
     GitUnstage,
-    /// `git checkout --` the selection (discard worktree changes).
+    /// 選択した項目に `git checkout --` を実行し、作業ツリーの変更を破棄する。
     GitDiscard,
-    /// The commit log (repo, or the selected file's history).
+    /// コミットの履歴を表示する。対象はリポジトリ全体か、選択したファイルである。
     GitHistory,
-    /// The selected file's working-tree diff vs HEAD.
+    /// 選択したファイルの、作業ツリーと HEAD の差分を表示する。
     GitDiff,
     GitCommit,
-    /// A submenu grouping the svn actions (add / revert / update / commit …).
+    /// svn の操作（追加・破棄・更新・コミットなど）をまとめたメニューである。
     SvnMenu,
-    /// `svn add` the selection.
+    /// 選択した項目に `svn add` を実行する。
     SvnAdd,
-    /// `svn revert` the selection (discard local changes).
+    /// 選択した項目に `svn revert` を実行し、手元の変更を破棄する。
     SvnRevert,
-    /// `svn resolve --accept working` the selection.
+    /// 選択した項目に `svn resolve --accept working` を実行する。
     SvnResolve,
-    /// The selected file's working-copy diff vs BASE.
+    /// 選択したファイルの、作業コピーと BASE の差分を表示する。
     SvnDiff,
-    /// The commit log (working copy, or the selected file's history).
+    /// コミットの履歴を表示する。対象は作業コピー全体か、選択したファイルである。
     SvnLog,
-    /// `svn update` the working copy.
+    /// 作業コピーに `svn update` を実行する。
     SvnUpdate,
-    /// `svn commit` the selection (prompts for a message).
+    /// 選択した項目に `svn commit` を実行する。メッセージは入力欄で受け取る。
     SvnCommit,
-    /// Put the selection on the system clipboard as real file references, so
-    /// Finder / Explorer can paste them (`Shift+P`).
+    /// 選択した項目を、ファイルとして OS のクリップボードに入れる（`Shift+P`）。
+    /// Finder やエクスプローラーに貼り付けられる。
     CopyFileRef,
-    /// Pattern-based bulk rename of the marked files (`:renamepattern`).
+    /// マークしたファイルの名前を、パターンでまとめて変える（`:renamepattern`）。
     BulkRename,
-    /// Rename by editing a list of names in the editor (`:renamelist`).
+    /// 名前の一覧をエディタで書き換えて、ファイルの名前を変える（`:renamelist`）。
     EditorRename,
-    /// Open the command-snippet launcher (`:snip`).
+    /// コマンドのスニペットの一覧を開く（`:snip`）。
     Snippets,
-    /// Open the layout-macro launcher (`@` / `:macro`).
+    /// 画面の配置のマクロの一覧を開く（`@` と `:macro`）。
     Macros,
-    /// Open the shortcuts / bookmarks menu (the `s` key).
+    /// ショートカットの一覧を開く（`s` キー）。
     Shortcuts,
-    /// A submenu grouping the compress-to-archive actions.
+    /// 圧縮の項目をまとめたメニューである。
     CompressMenu,
-    /// Compress the selection to a `.zip`.
+    /// 選択した項目を `.zip` に圧縮する。
     CompressZip,
-    /// Compress the selection to a password-protected `.zip`.
+    /// 選択した項目を、パスワード付きの `.zip` に圧縮する。
     CompressZipEnc,
-    /// Compress the selection to a `.tar.gz`.
+    /// 選択した項目を `.tar.gz` に圧縮する。
     CompressTarGz,
-    /// Extract the archive under the cursor into a fresh sub-folder.
+    /// カーソル位置の書庫を、新しく作るサブフォルダに展開する。
     Extract,
-    /// Count files/steps under the selection (`:count`).
+    /// 選択した範囲のファイル数とステップ数を数える（`:count`）。
     Count,
-    /// A submenu grouping the AI actions.
+    /// AI の項目をまとめたメニューである。
     AiMenu,
-    /// A submenu grouping the file-transfer actions.
+    /// ファイルの転送の項目をまとめたメニューである。
     SendMenu,
-    /// A submenu grouping the shell window actions (splits, tabs, zoom).
+    /// シェルの分割・タブ・拡大の項目をまとめたメニューである。
     WindowMenu,
-    /// A submenu grouping the less-common file actions (copy/move to other
-    /// pane, copy to a path, bulk rename).
+    /// 使う頻度の低いファイルの操作をまとめたメニューである。
+    /// 反対のペインへのコピーと移動・指定先へのコピー・まとめてのリネームを置く。
     FileMenu,
-    /// A submenu grouping archive actions (compress ▸, extract here).
+    /// 書庫の圧縮と展開の項目をまとめたメニューである。
     ArchiveMenu,
-    /// A submenu grouping the read-only "inspect" actions (attributes, hash,
-    /// compare, count, find duplicates).
+    /// ファイルを変えずに調べる項目をまとめたメニューである。属性・チェックサム・比較・計数・重複の検出を置く。
     InspectMenu,
-    /// A submenu grouping view/misc actions (show hidden, language, copy path).
+    /// 表示に関する項目をまとめたメニューである。
     ViewMenu,
-    /// A submenu grouping the shell session actions (logging, encoding).
+    /// シェルの記録と文字コードの項目をまとめたメニューである。
     SessionMenu,
-    /// Copy the selection's path text to the system clipboard (the `p` key).
+    /// 選択した項目のパスの文字を、OS のクリップボードに入れる（`p` キー）。
     CopyPathText,
-    /// Split the active shell tab left/right (S-F8).
+    /// シェルのタブを左右に分割する（S-F8）。
     ShellSplitLR,
-    /// Split the active shell tab top/bottom (S-F9).
+    /// シェルのタブを上下に分割する（S-F9）。
     ShellSplitTB,
-    /// Open a new shell tab (F9).
+    /// シェルの新しいタブを開く（F9）。
     ShellNewTab,
-    /// Close the active shell split pane (S-F10).
+    /// 操作中のシェルの分割ペインを閉じる（S-F10）。
     ShellCloseSplit,
-    /// Close the active shell tab (F10).
+    /// 操作中のシェルのタブを閉じる（F10）。
     ShellCloseTab,
-    /// Zoom the shell surface (F12).
+    /// シェルを画面全体に拡大する（F12）。
     ShellZoom,
-    /// Start broadcasting input to every pane in the active shell tab.
+    /// キー入力を、操作中のシェルのタブのすべてのペインへ送り始める。
     SyncStart,
-    /// Stop broadcasting input.
+    /// キー入力をすべてのペインへ送るのを止める。
     SyncStop,
-    /// Add/remove the focused pane from the sync group (subset of panes).
+    /// 操作中のペインを、キー入力を同時に送る対象に加えるか外す。
     SyncMember,
-    /// Goes back up from a submenu to its parent.
+    /// 子のメニューから親のメニューへ戻る。
     Back,
     Quit,
     Manual,
 }
 
 impl MenuItem {
-    /// Group items open a submenu instead of acting; this is their marker.
+    /// 選ぶと子のメニューを開く項目かを返す。
     pub(super) fn is_group(self) -> bool {
         matches!(
             self,
@@ -250,8 +237,8 @@ impl MenuItem {
         match self {
             MenuItem::Copy => tr(lang, "Copy  (Ctrl+C)", "コピー  (Ctrl+C)"),
             MenuItem::Cut => tr(lang, "Cut  (Ctrl+X)", "切り取り  (Ctrl+X)"),
-            // File clipboard paste (Ctrl+V); the shell's Paste is a different
-            // action (send to the PTY) and keeps its own :paste hint below.
+            // `PasteHere` はファイルのクリップボードを貼り付ける。
+            // `Paste` はシェルの PTY へ文字を送る別の操作のため、`:paste` の案内を付けて区別する。
             MenuItem::PasteHere => tr(lang, "Paste  (Ctrl+V)", "貼り付け  (Ctrl+V)"),
             MenuItem::Paste => tr(lang, "Paste  (:paste)", "貼り付け  (:paste)"),
             MenuItem::CommandInput => tr(lang, "Command  (Ctrl+Enter)", "コマンド入力  (Ctrl+Enter)"),
@@ -302,8 +289,7 @@ impl MenuItem {
             MenuItem::StopLog => tr(lang, "Stop session log  ●", "セッションログ停止  ●"),
             MenuItem::Encoding => tr(lang, "Text encoding  (e)", "文字コード  (e)"),
             MenuItem::Quit => tr(lang, "Quit cian  (q)", "cian を終了  (q)"),
-            // Labelled with the language it switches *to*, so the action is
-            // clear whichever language the menu is currently in.
+            // 切り替えた後の言語で書く。現在の言語が読めない利用者にも、選ぶと何が起きるかを伝えるためである。
             MenuItem::Lang => match lang {
                 Lang::En => "日本語に切替",
                 Lang::Ja => "Switch to English",
@@ -362,9 +348,7 @@ impl MenuItem {
             MenuItem::Snippets => tr(lang, "Snippets  (:snip)", "スニペット  (:snip)"),
             MenuItem::Macros => tr(lang, "Macros  (@)", "マクロ  (@)"),
             MenuItem::Shortcuts => tr(lang, "Shortcuts  (s)", "ショートカット  (s)"),
-            // The two AI backends read as one family, named for the model behind
-            // "simple" is the local model configured in cian.ai
-            // is the bridge to the VS Code server.
+            // `simple` は、`cian.ai` で設定したモデルを使う AI の項目であることを示す。
             MenuItem::AiMenu => tr(lang, "AI - simple ▸", "AI - simple ▸"),
             MenuItem::SendMenu => tr(lang, "Transfer ▸", "転送 ▸"),
             MenuItem::WindowMenu => tr(lang, "Window ▸", "ウィンドウ ▸"),
@@ -375,7 +359,7 @@ impl MenuItem {
             MenuItem::TogglesMenu => tr(lang, "Switches…  (T)", "トグル…  (T)"),
             MenuItem::SessionMenu => tr(lang, "Session ▸", "セッション ▸"),
             MenuItem::CopyPathText => tr(lang, "Copy path text  (p)", "パスをコピー  (p)"),
-            // 貼り付け先は、この OS のファイル管理ソフトの名前で言う。
+            // 貼り付け先は、実行中の OS のファイルマネージャーの名前で書く。
             MenuItem::CopyFileRef => tr(lang, FILER_MENU_EN, FILER_MENU_JA),
             MenuItem::ShellSplitLR => tr(lang, "Split left / right  (S-F8)", "左右に分割  (S-F8)"),
             MenuItem::ShellSplitTB => tr(lang, "Split top / bottom  (S-F9)", "上下に分割  (S-F9)"),

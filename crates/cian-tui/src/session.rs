@@ -1,8 +1,5 @@
-//! Remembering where you were: the two panes' directories and which had focus,
-//! saved on quit and restored next launch (when cian is started with no path
-//! arguments). Per-user and portable-aware — it lives beside `init.lua`
-//! (`session.json`), or next to the executable in portable mode. Nothing
-//! sensitive is stored, just directory paths.
+//! 終了時に、左右のペインのフォルダとフォーカスのある側を `session.json` に保存し、次の起動で復元する。
+//! 引数にパスが無い起動だけで復元する。保存先は `init.lua` と同じ場所で、フォルダのパス以外は書かない。
 
 use std::path::PathBuf;
 
@@ -12,11 +9,11 @@ use crate::{App, FocusedPane};
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Session {
-    /// The left pane's directory.
+    /// 左のペインで開いていたフォルダである。
     left: String,
-    /// The right pane's directory.
+    /// 右のペインで開いていたフォルダである。
     right: String,
-    /// Whether the right pane (rather than the left) had focus.
+    /// 右のペインにフォーカスがあったかを表す。false は左を表す。
     #[serde(default)]
     focused_right: bool,
 }
@@ -26,11 +23,11 @@ impl Session {
         let p = PathBuf::from(s);
         p.is_dir().then_some(p)
     }
-    /// The left directory, if it still exists.
+    /// 左のフォルダを返す。フォルダが既に無い場合は `None` を返す。
     pub(crate) fn left_dir(&self) -> Option<PathBuf> {
         Self::dir(&self.left)
     }
-    /// The right directory, if it still exists.
+    /// 右のフォルダを返す。フォルダが既に無い場合は `None` を返す。
     pub(crate) fn right_dir(&self) -> Option<PathBuf> {
         Self::dir(&self.right)
     }
@@ -39,8 +36,7 @@ impl Session {
     }
 }
 
-/// Load the saved session (portable-aware), or `None` if there is none / it is
-/// unreadable.
+/// 保存してある `session.json` を読む。ファイルが無い場合と、読めない場合は `None` を返す。
 pub(crate) fn restore() -> Option<Session> {
     let path = cian_lua::config_read_path("session.json").filter(|p| p.exists())?;
     let text = std::fs::read_to_string(path).ok()?;
@@ -48,8 +44,8 @@ pub(crate) fn restore() -> Option<Session> {
 }
 
 impl App {
-    /// Write the current pane directories and focus to `session.json`. Called on
-    /// quit; failures are silent (a missing session just means a default start).
+    /// 左右のペインのフォルダとフォーカスの側を、終了時に `session.json` へ書く。
+    /// 書けなくても通知しない。次の起動が初期のフォルダで始まるだけのためである。
     pub(crate) fn save_session(&self) {
         let Some(path) = cian_lua::config_write_path("session.json") else { return };
         let s = Session {
@@ -87,7 +83,7 @@ mod tests {
 
     #[test]
     fn a_missing_focus_field_defaults_to_left() {
-        // Forward-compatibility: an older/hand-written file without the field.
+        // `focused_right` の無いファイル（古い版や手書き）も読め、左にフォーカスを置くことを確かめる。
         let s: Session = serde_json::from_str(r#"{"left":"/a","right":"/b"}"#).unwrap();
         assert!(!s.focused_right());
     }

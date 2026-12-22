@@ -2,27 +2,12 @@
 
 use crate::*;
 
-/// How wide the key column is, in display columns — one number for both key
-/// lists, so the two halves of the manual line up with each other.
-///
-/// It is a constant rather than the widest entry because the widest entry is
-/// not fixed: keys the user bound in `init.lua` are appended to the built-in
-/// ones, and a column that moved when somebody rebound a key would be a
-/// different manual on every machine. `manual_key_column_is_wide_enough`
-/// keeps the built-in table inside it; anything wider (a user's long list)
-/// simply takes its one space and runs on.
+/// キーの列の幅（表示桁）である。2つのキー一覧の説明の列を揃えるため、同じ値を使う。
+/// 最長のキーに合わせると、利用者が `init.lua` でキーを変えるたびに列の位置が動く。
 pub(super) const MANUAL_KEY_COLS: usize = 19;
 
-/// One row of a key list: the keys, then the description at column
-/// `MANUAL_KEY_COLS + 3`, always.
-///
-/// **A key string wider than the column takes a line of its own** and the
-/// description follows on the next, indented to the same place. Six of the
-/// 291 rows are that wide (`wheel / Shift+PgUp / Shift+↑` is 28 columns), and
-/// widening the column for them would spend nine blank columns on the other
-/// 285 — while running the description on after a single space, which is what
-/// happened before, is the ragged edge itself. This is what a man page does
-/// with a long option, for the same reason.
+/// キー一覧の1行を作る。キーの後に、`MANUAL_KEY_COLS + 3` 桁の位置から説明を置く。
+/// 列より長いキーは1行を使い、説明を次の行に置く。同じ行に続けると、説明の列がずれるためである。
 pub(super) fn manual_row(keys: &str, desc: &str, out: &mut Vec<String>) {
     if util::width(keys) > MANUAL_KEY_COLS {
         out.push(format!("  {}", keys));
@@ -32,8 +17,7 @@ pub(super) fn manual_row(keys: &str, desc: &str, out: &mut Vec<String>) {
     }
 }
 
-/// One row of the manual: the built-in key(s), the remappable action they run
-/// (if any), and what it does, in English and Japanese.
+/// マニュアルの1行である。初めから割り当てたキー、変更できる場合の操作、英語と日本語の説明を持つ。
 pub(super) struct ManualEntry {
     keys: &'static str,
     action: Option<Action>,
@@ -74,8 +58,8 @@ pub(super) const FILER_MENU_JA: &str = "ファイルをコピー。エクスプ�
 #[cfg(not(windows))]
 pub(super) const FILER_MENU_JA: &str = "ファイルをコピー。Finder に貼り付け  (Shift+P)";
 
-/// この OS のファイル管理ソフトの名前である。Windows はエクスプローラー、
-/// macOS は Finder であり、キー一覧はそちらの名前で言う。
+/// 使用中の OS のファイル管理ソフトの名前を、キー一覧に使う。
+/// Windows はエクスプローラー、macOS は Finder である。
 #[cfg(windows)]
 pub(super) const FILER_DRAG_KEY: &str = "drag in from Explorer";
 
@@ -372,9 +356,8 @@ fn manual_shell() -> ManualSection {
     )
 }
 
-/// The manual's contents, grouped into sections. Entries carrying an [`Action`]
-/// are remappable, so [`manual_lines`] can append whatever extra keys the user
-/// bound to them in `init.lua`.
+/// マニュアルの章と項目を返す。[`Action`] を持つ項目のキーは変更できる。
+/// 利用者が `init.lua` で割り当てたキーは、[`manual_lines`] が書き足す。
 pub(super) fn manual_sections() -> Vec<ManualSection> {
     vec![
         manual_general(),
@@ -515,24 +498,8 @@ const VIEWER_LINES: &[Row] = &[
     (":reindent", "one indent ladder for the whole file", "インデントを揃える"),
     (":g/re/d", "delete every line that matches (:v/re/d keeps them)", "一致した行を削除（:v/re/d は一致だけ残す）"),
 ];
-/// Render the manual in `lang`, folding in the user's `init.lua` key overrides.
-///
-/// A user-bound key is appended to the action's built-in keys, matching what
-/// the running app does (a binding replaces its default; extra aliases show up
-/// here so the manual and the keyboard agree).
-/// The manual, keeping only the lines that mention the viewer.
-///
-/// `?` inside a file should answer "what can I do *here*", and the whole
-/// manual — every file operation, every transfer, every SSH key — buries that
-/// answer among four screens of things this window cannot do.
-/// `?` in the viewer: the keys of *this* window, grouped the way vi's own
-/// quick reference is — by what you are doing, not by where the code puts
-/// them.
-///
-/// Written out rather than filtered out of the whole manual. That filter
-/// matched on the word "viewer", so it produced whatever happened to mention
-/// it — `:nobom` under a heading called "move" — and missed every key that
-/// did not, which was most of them.
+/// ビューアの `?` に出すキー一覧を作る。操作の目的ごとに章を分ける。
+/// 全体のマニュアルから「viewer」の語で抜き出すと、語を含まないキーが漏れるため、専用の表を使う。
 pub(crate) fn viewer_manual_lines(lang: Lang) -> Vec<String> {
     let sections: &[((&str, &str), &[Row])] = &[
         (("The usual shortcuts", "おなじみのショートカット"), VIEWER_SHORTCUTS),
@@ -561,9 +528,7 @@ pub(crate) fn viewer_manual_lines(lang: Lang) -> Vec<String> {
             manual_row(keys, if lang == Lang::Ja { j } else { e }, &mut out);
         }
     }
-    // 最後の2行も同じ経路を通す。手で空白を置いていたので、この2行だけ説明が
-    // 他と違う桁から始まっていた。一覧の末尾は目が行くところで、そこが
-    // ずれていると全体がずれて見える。
+    // 最後の2行も `manual_row` で作る。手で空白を入れると、説明の列がほかの行とずれる。
     out.push(String::new());
     manual_row(
         "Esc",
@@ -594,7 +559,7 @@ pub fn manual_lines(keymap: &HashMap<(char, KeyModifiers), Action>, lang: Lang) 
         for e in entries {
             let mut keys = e.keys.to_string();
             if let Some(action) = e.action {
-                // Extra keys the user bound to this action, sorted for stability.
+                // 利用者が割り当てたキーを書き足す。並びが毎回変わらないように、名前の順に並べる。
                 let mut extra: Vec<String> = keymap
                     .iter()
                     .filter(|(_, a)| **a == action)
@@ -621,8 +586,7 @@ pub fn manual_lines(keymap: &HashMap<(char, KeyModifiers), Action>, lang: Lang) 
     out
 }
 
-/// Plain-text manual for `cian -man`, using the user's own config so the keys
-/// it lists match the keys that will actually work — and its `lang` option.
+/// `cian -man` が出すマニュアルの文を返す。利用者の設定を読み、実際に動作するキーと `lang` の言語で書く。
 pub fn manual_text() -> String {
     let config = cian_lua::load();
     let mut keymap: HashMap<(char, KeyModifiers), Action> = HashMap::new();

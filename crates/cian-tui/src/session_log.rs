@@ -3,19 +3,18 @@
 use crate::*;
 
 impl App {
-    /// Ask where to write this shell pane's session log. The file name is
-    /// generated on submit from the time and the pane's host.
+    /// シェルの出力の記録先フォルダを尋ねる。ファイル名は、確定した時刻とペインのホスト名から作る。
     pub(super) fn start_log_prompt(&mut self) {
         if self.shell.active_session().is_none() {
             self.message = Some(tr(self.lang, "no shell here to log", "記録するシェルがここにありません").into());
             return;
         }
-        // Seed with a sensible directory: the focused file pane's, else home.
+        // 入力欄の初期値は、最後にフォーカスのあったファイルペインのフォルダにする。
         let seed = self
             .last_file_pane_cwd()
             .map(|p| p.display().to_string())
             .unwrap_or_default();
-        // Preview the generated file name so it is clear what lands in the dir.
+        // ファイル名の形を入力の前に見せる。指定したフォルダに何ができるかを利用者が分かるようにするためである。
         let host = self
             .shell
             .active_title()
@@ -25,12 +24,8 @@ impl App {
         self.open_popup(text_input("session log — folder", &prompt, seed, InputKind::LogDir));
     }
 
-    /// `:shellname` — say what this shell tab is for.
-    ///
-    /// A strip reading `shell 1 | shell 2 | shell 3` is a strip you have to
-    /// open every tab to read, and the reason there is a second tab is always
-    /// that the first is busy with something in particular. Empty puts the
-    /// number back.
+    /// `:shellname` で、シェルのタブに用途の名前を付ける。番号だけでは、開かないと中身を見分けられないためである。
+    /// 空で確定した場合は番号の表示に戻す。
     pub(super) fn start_shell_name_prompt(&mut self) {
         if self.shell.count() == 0 {
             self.message = Some(tr(self.lang, "no shell here to name", "名前を付けるシェルがありません").into());
@@ -47,8 +42,8 @@ impl App {
         ));
     }
 
-    /// Start logging the active shell pane into `dir`, building the file name
-    /// from the timestamp and the pane's host (e.g. `20260723_140501_myhost.log`).
+    /// 今のシェルの出力の記録を、フォルダ `dir` で始める。
+    /// ファイル名は時刻とホスト名で作る（例: `20260723_140501_myhost.log`）。
     pub(super) fn start_session_log(&mut self, dir: &str) {
         let dir = expand_path(dir.trim());
         if !dir.is_dir() {
@@ -59,8 +54,7 @@ impl App {
             });
             return;
         }
-        // Host from the pane's title (`user@host: cwd`), sanitized; a plain
-        // "shell" when the shell set no title.
+        // ホスト名はペインの題名（`user@host: cwd`）から取る。シェルが題名を付けていない場合は「shell」にする。
         let host = self
             .shell
             .active_title()
@@ -104,8 +98,7 @@ impl App {
         }
     }
 
-    /// Any shell pane currently recording, across all tabs? Drives the pulsing
-    /// border and the keep-repainting-while-logging tick.
+    /// どれかのタブに記録中のシェルがあるかを返す。枠の明滅と、記録中に描き直しを続ける判定に使う。
     pub(super) fn any_logging(&self) -> bool {
         self.shell.tabs.iter().any(|t| {
             t.nodes.iter().any(|n| {
@@ -114,8 +107,8 @@ impl App {
         })
     }
 
-    /// The file pane a file-oriented action should use: the focused one, or —
-    /// when the shell has focus — the last file pane that did.
+    /// ファイル操作の対象にするペインを返す。
+    /// シェルにフォーカスがある場合は、最後にフォーカスのあったファイルペインを返す。
     pub(super) fn effective_file_pane(&self) -> &Pane {
         let tabs = match self.focused {
             FocusedPane::Left => &self.left,
@@ -128,7 +121,7 @@ impl App {
         tabs.active_ref()
     }
 
-    /// The last-focused file pane's directory, for seeding prompts.
+    /// 最後にフォーカスのあったファイルペインのフォルダを返す。入力欄の初期値に使う。
     pub(super) fn last_file_pane_cwd(&self) -> Option<PathBuf> {
         let tabs = match self.last_file_pane {
             FocusedPane::Right => &self.right,

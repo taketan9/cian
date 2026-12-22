@@ -2,10 +2,8 @@
 
 use super::*;
 
-    /// A click puts the cursor on the row that was clicked and leaves the
-    /// view where it is. The window used to be derived from the cursor with a
-    /// formula that put the cursor on the *last* visible row, so clicking a
-    /// file scrolled it to the bottom of the pane.
+    /// クリックした行にカーソルが移り、一覧がスクロールしないことを確かめる。
+    /// スクロールの位置をカーソルから計算し直すと、クリックしたファイルがペインの下端へ動いてしまう。
     #[test]
     fn a_click_lands_on_the_row_and_does_not_scroll() {
         let names: Vec<String> = (0..80).map(|i| format!("f{i:03}.txt")).collect();
@@ -16,13 +14,13 @@ use super::*;
         let left = app.layout_rects.left;
 
         assert_eq!(app.left.active_ref().scroll, 0, "the top of the list");
-        // The fifth row of the listing.
+        // 一覧の5行目をクリックする。
         app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), left.x + 4, left.y + 6));
         let p = app.left.active_ref();
         assert_eq!(p.scroll, 0, "the view did not move");
         assert_eq!(p.cursor, 4, "and the cursor is on the row that was clicked");
 
-        // Scrolling down and clicking again still lands where it was aimed.
+        // 下へスクロールした後のクリックでも、狙った行にカーソルが移ることを確かめる。
         for _ in 0..30 {
             app.handle_key(key('j')).unwrap();
         }
@@ -50,9 +48,8 @@ use super::*;
         assert!(app.active_pane().unwrap().cursor < after, "wheel up moved it back up");
     }
 
-    /// Dragging inside a pane only moves the cursor. It used to rubber-band
-    /// the marks, which fought the deliberate marking Space and visual mode
-    /// already do — and turned every slightly-shaky click into a reshuffle.
+    /// ペインの中のドラッグが、カーソルの移動だけを行うことを確かめる。
+    /// 印を付けると、手がぶれたクリックのたびに、Space やビジュアルモードで付けた印が変わってしまう。
     #[test]
     fn dragging_inside_a_pane_only_moves_the_cursor() {
         let (_l, _r, mut app) = app_two_dirs(&["a.txt", "b.txt", "c.txt"], &[]);
@@ -70,10 +67,10 @@ use super::*;
         let (_d, mut app) = app_with(&["a.rs", "b.rs"]);
         app.start_sort_picker();
         assert!(matches!(app.popup, Popup::SortPicker { .. }));
-        // Render so the row hit-zones are registered, then click the 3rd entry.
+        // 描画してクリックできる範囲を登録し、3番目の行をクリックする。
         let _ = render(&mut app, 100, 40);
         assert!(click_zone(&mut app, ZoneKind::SelectRow(2)), "row zone present");
-        // A pick closes the picker and applies that key.
+        // 選ぶとダイアログが閉じ、選んだ並べ替えが適用される。
         assert!(matches!(app.popup, Popup::None), "picker closed after a click");
         assert_eq!(app.active_pane().unwrap().sort.key, SortKey::ALL[2]);
     }
@@ -84,7 +81,7 @@ use super::*;
         app.start_quit_confirm();
         assert!(matches!(app.popup, Popup::ConfirmQuit));
         let _ = render(&mut app, 100, 40);
-        // The "No" button cancels without quitting.
+        // 「No」のボタンは、終了せずにダイアログを閉じる。
         assert!(click_zone(&mut app, ZoneKind::Esc), "No button present");
         assert!(matches!(app.popup, Popup::None));
         assert!(!app.should_quit);
@@ -106,8 +103,8 @@ use super::*;
         assert_eq!(*scroll, 2, "two wheel notches scrolled two lines");
     }
 
-    /// Regression: the manual is ~50 lines, far taller than a normal terminal.
-    /// Every line must be reachable by scrolling rather than silently clipped.
+    /// 端末の高さより長いマニュアルを、最後の章までスクロールして表示できることを確かめる。
+    /// 届かないと、後ろの章のキーを利用者が調べられない。
     #[test]
     fn manual_scrolls_to_reveal_its_last_section() {
         let (_d, mut app) = app_with_lang(&["a.txt"], "en");
@@ -120,7 +117,7 @@ use super::*;
             "the last section cannot already fit on a 24-row terminal"
         );
 
-        // G jumps to the bottom; the final section must now be on screen.
+        // G で末尾へ移ると、最後の章が画面に出る。
         app.handle_key(key('G')).unwrap();
         let bottom = render(&mut app, 100, 24).join("\n");
         assert!(
@@ -135,16 +132,15 @@ use super::*;
         let (_d, mut app) = app_with(&["a.txt"]);
         app.handle_key(key('?')).unwrap();
 
-        // Scrolling up at the top is a no-op, not an underflow panic.
+        // 先頭でさらに上へスクロールしても何も起きず、引き算の桁あふれで異常終了しない。
         for _ in 0..5 {
             app.handle_key(key('k')).unwrap();
         }
         let Popup::Manual { scroll, .. } = &app.popup else { panic!("expected manual") };
         assert_eq!(*scroll, 0);
 
-        // Paging past the end settles on the last page after a render, and
-        // stays there. The end is wherever the renderer puts it — the entries
-        // are wrapped to the popup's width, so it is not the count of them.
+        // 末尾を越えて送っても、描画の後に最後のページで止まることを確かめる。
+        // 項目はダイアログの幅で折り返すため、最後の位置は項目の数ではなく描画の結果で決まる。
         for _ in 0..50 {
             app.handle_key(key('d')).unwrap();
         }
@@ -164,7 +160,7 @@ use super::*;
         let _ = render(&mut app, 100, 40);
         assert_eq!(app.panes_pct, 50);
 
-        // Drag the left/right seam to roughly a quarter of the width.
+        // 左右のペインの境目を、画面の幅の約4分の1の位置へドラッグする。
         drag_divider(&mut app, DividerTarget::Panes, (25, 10));
         assert!(
             (20..=30).contains(&app.panes_pct),
@@ -172,7 +168,7 @@ use super::*;
             app.panes_pct
         );
 
-        // The rendered rects must follow.
+        // 描画したペインの幅も、ドラッグの結果と一致する。
         let _ = render(&mut app, 100, 40);
         assert!(
             app.layout_rects.left.width < app.layout_rects.right.width,
@@ -185,7 +181,7 @@ use super::*;
         let (_d, mut app) = app_with(&["a.txt"]);
         let _ = render(&mut app, 100, 40);
 
-        // Drag far past the left edge; the pane must keep a usable width.
+        // 画面の左端を越えてドラッグしても、ペインに使える幅が残る。
         drag_divider(&mut app, DividerTarget::Panes, (0, 10));
         assert_eq!(app.panes_pct, MIN_SPLIT_PCT);
 
@@ -228,8 +224,8 @@ use super::*;
         assert!(matches!(app.popup, Popup::ContextMenu { .. }));
     }
 
-    /// Right-clicking a row must select the file actually drawn on that row,
-    /// including after the list has scrolled.
+    /// 右クリックで、画面でポインタの下に描かれているファイルが選ばれることを確かめる。
+    /// スクロールした後にずれると、利用者は見ているものと違うファイルをメニューで操作してしまう。
     #[test]
     fn right_click_selects_the_row_under_the_pointer_when_scrolled() {
         let names: Vec<String> = (0..60).map(|i| format!("f{:02}.txt", i)).collect();
@@ -241,7 +237,7 @@ use super::*;
         let rect = app.layout_rects.left;
         let view_h = rect.height.saturating_sub(2);
 
-        // Every combination of scroll position and clicked row must agree.
+        // スクロールの位置とクリックする行の、全部の組み合わせを調べる。
         for cursor in [0usize, 5, 20, 45, 59] {
             for off in 0..view_h.min(8) {
                 if let Some(p) = app.active_pane_mut() {
@@ -278,8 +274,7 @@ use super::*;
         let _ = render(&mut app, 100, 40);
         app.focus(FocusedPane::Left);
         let rect = app.layout_rects.left;
-        // Clicking past the last entry must leave the cursor where it was
-        // rather than jumping somewhere arbitrary.
+        // 行をクリックすると、クリックした行にカーソルが移ることを先に確かめる。
         app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Right), rect.x + 3, rect.y + 2));
         assert_eq!(app.active_pane().unwrap().cursor, 0);
         app.popup = Popup::None;
@@ -288,7 +283,7 @@ use super::*;
         assert_eq!(app.active_pane().unwrap().cursor, 1);
         app.popup = Popup::None;
 
-        // A row inside the pane but past the last entry: stay put.
+        // ペインの中でも、最後の行より下をクリックした場合はカーソルが動かない。
         let before = app.active_pane().unwrap().cursor;
         let blank = rect.y + rect.height - 3;
         assert!(blank > rect.y + 3, "test needs a pane taller than the listing");
@@ -297,20 +292,19 @@ use super::*;
         assert_eq!(app.active_pane().unwrap().cursor, before, "empty space must not move it");
         app.popup = Popup::None;
 
-        // The pane's own border row is not a list row either.
+        // ペインの枠の行も、一覧の行としては扱わない。
         app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Right), rect.x + 3, rect.y));
         assert_eq!(app.active_pane().unwrap().cursor, before, "the border must not move it");
     }
 
-    /// Clicking a split must act on the pane under the pointer. Without this,
-    /// right-clicking the left half of a split colored the right half —
-    /// whichever happened to be active.
+    /// 分割したシェルで、クリックした側のペインが選ばれることを確かめる。
+    /// 選ばれないと、左の側の右クリックで変えた色が、フォーカスのある別の側に付いてしまう。
     #[test]
     fn clicking_a_split_selects_the_pane_under_the_pointer() {
         let (_d, mut app) = app_with(&["a.txt"]);
         let _ = render(&mut app, 100, 40);
 
-        // Two leaves side by side, standing in for a real split.
+        // 分割の代わりに、左右に並ぶ2つのペインを直接作る。
         let shell = app.layout_rects.shell;
         let half = shell.width / 2;
         let l0 = Rect::new(shell.x, shell.y, half, shell.height);
@@ -324,20 +318,20 @@ use super::*;
         app.select_shell_leaf_at(shell.x + half + 2, shell.y + 2);
         assert_eq!(app.shell.tabs[0].active, 9, "should pick the right pane");
 
-        // A point outside every pane leaves the selection alone.
+        // どのペインにも入らない位置では、選択は変わらない。
         app.select_shell_leaf_at(0, 0);
         assert_eq!(app.shell.tabs[0].active, 9);
     }
 
-    /// Dragging from one pane to the other should raise the transfer
-    /// confirmation, not act silently.
+    /// 反対側のペインへのドラッグで、確認のダイアログが出ることを確かめる。
+    /// 確認が無いと、手が滑っただけでファイルがコピーされる。
     #[test]
     fn dragging_between_panes_offers_a_transfer() {
         let (_l, r, mut app) = app_two_dirs(&["doc.txt"], &[]);
         let _ = render(&mut app, 100, 40);
         let (left, right) = (app.layout_rects.left, app.layout_rects.right);
 
-        // Row 1 is `..`; press on the file on row 2.
+        // 一覧の1行目は `..` のため、2行目のファイルを押す。
         app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), left.x + 5, left.y + 3));
         assert!(app.file_drag.is_some(), "pressing on an entry arms a drag");
 
@@ -373,17 +367,16 @@ use super::*;
         assert_eq!(*op, PendingOp::Move);
     }
 
-    /// Regression: a click that the terminal reported with a stray same-row
-    /// Drag used to mark that row. Clicking file A then file B then A must
-    /// leave the marks untouched — a bare click is not a mark.
+    /// クリックだけでは印が付かないことを確かめる。端末は、クリックの途中に同じ行のドラッグを送る場合がある。
+    /// ドラッグとして扱うと、利用者が付けていない印のファイルまで操作の対象になる。
     #[test]
     fn clicking_files_never_marks_them() {
         let (_d, mut app) = app_with(&["a.txt", "b.txt", "c.txt"]);
         let _ = render(&mut app, 100, 40);
         let left = app.layout_rects.left;
-        // Rows: 1 = `..`, 2 = a.txt, 3 = b.txt, 4 = c.txt.
+        // 行の並びは `..`・a.txt・b.txt・c.txt である。
         for cy in [left.y + 2, left.y + 3, left.y + 2] {
-            // A press, a same-row drag (the terminal's jitter), then release.
+            // 押す・同じ行のドラッグ（手のぶれ）・離す、の順に送る。
             app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), left.x + 3, cy));
             app.handle_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), left.x + 3, cy));
             app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), left.x + 3, cy));
@@ -391,7 +384,7 @@ use super::*;
         assert_eq!(app.active_pane().unwrap().mark_count(), 0, "clicks must not mark");
     }
 
-    /// The `..` row navigates up on a single click, and can never be marked.
+    /// `..` の行はダブルクリックで上のフォルダへ移り、印は付かないことを確かめる。
     #[test]
     fn the_parent_row_navigates_up_and_is_never_marked() {
         let d = tempfile::tempdir().unwrap();
@@ -401,23 +394,22 @@ use super::*;
         let mut app = App::new(start.clone(), start, en_config()).unwrap();
         let _ = render(&mut app, 100, 40);
         let left = app.layout_rects.left;
-        // The first row is `..`. It takes a double-click, like every other
-        // row — a single one used to step up on its own, which meant a click
-        // meant to put the cursor there navigated instead.
+        // `..` の行も、ほかの行と同じくダブルクリックで移る。
+        // 1回のクリックで移ると、カーソルを置くだけのつもりのクリックで、別のフォルダが開いてしまう。
         app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), left.x + 3, left.y + 2));
         assert!(app.left.active_ref().cwd.ends_with("sub"), "one click only selects it");
         app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), left.x + 3, left.y + 2));
         assert!(!app.left.active_ref().cwd.ends_with("sub"), "the second click steps up");
-        // Marking the `..` row (e.g. via Space on it) is a no-op.
+        // `..` の行に印を付ける操作（Space など）は、何も変えない。
         if let Some(p) = app.active_pane_mut() {
-            p.cursor = 0; // back onto `..`
+            p.cursor = 0; // `..` の行へ戻す
             p.toggle_mark_at(0);
         }
         assert_eq!(app.active_pane().unwrap().mark_count(), 0, "`..` is never marked");
     }
 
-    /// Press and release without moving is a click. It must not transfer
-    /// anything, or every click would raise a dialog.
+    /// 動かさずに押して離すだけでは、転送が始まらないことを確かめる。
+    /// 始まると、クリックのたびに確認のダイアログが出る。
     #[test]
     fn a_click_without_movement_is_not_a_drag() {
         let (_l, _r, mut app) = app_two_dirs(&["doc.txt"], &[]);
@@ -451,14 +443,13 @@ use super::*;
         let mut app = App::new(p.clone(), p.clone(), en_config()).unwrap();
         let _ = render(&mut app, 100, 40);
         let r = app.layout_rects.left;
-        // Row 1 is the `..` row; "sub" (dirs first) is on row 2.
+        // 一覧の1行目は `..` で、フォルダが先に並ぶため「sub」は2行目である。
         let (cx, cy) = (r.x + 3, r.y + 3);
         app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), cx, cy));
         app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), cx, cy));
         app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), cx, cy));
 
-        // Compare by the final component (the pane canonicalises differently
-        // per platform than std::fs::canonicalize).
+        // 最後の名前だけを比べる。ペインと std::fs::canonicalize では、OS によって正規の形が違うためである。
         assert!(
             app.left.active_ref().cwd.ends_with("sub"),
             "double-click entered the directory: {:?}",
@@ -475,19 +466,18 @@ use super::*;
         let _ = render(&mut app, 100, 40);
         let root = app.left.active_ref().cwd.clone();
         let r = app.layout_rects.left;
-        // Row 2 is "sub"; row 1 is the `..` row (which would navigate up).
+        // 一覧の2行目が「sub」で、1行目は上のフォルダへ移る `..` である。
         let (cx, cy) = (r.x + 3, r.y + 3);
         app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), cx, cy));
         app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), cx, cy));
-        // Age the first click past the double-click window.
+        // 1回目のクリックの時刻を、ダブルクリックと見なす時間より前にずらす。
         app.last_click = Some((Instant::now() - Duration::from_secs(2), cy));
         app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), cx, cy));
         assert_eq!(app.left.active_ref().cwd, root,
             "a slow second click just selects, does not enter");
     }
 
-    /// Clicking a column header sorts by it; clicking it again flips the
-    /// direction — how column headers behave everywhere else.
+    /// 列の見出しのクリックで並べ替え、同じ見出しをもう一度クリックすると、昇順と降順が入れ替わることを確かめる。
     #[test]
     fn clicking_a_column_header_sorts_and_flips() {
         let (_d, mut app) = app_with(&["small.txt", "big.txt"]);
@@ -507,7 +497,7 @@ use super::*;
         app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), r.x, r.y));
         assert_eq!(app.active_pane().unwrap().sort.key, cian_core::SortKey::Size);
         assert!(!app.active_pane().unwrap().sort.reverse, "first click: ascending");
-        let _ = render(&mut app, 100, 40); // rects rebuilt with the new sort glyph
+        let _ = render(&mut app, 100, 40); // 並べ替えの印が付いた見出しで、位置を取り直す
         let (_, _, r) = app
             .sort_rects
             .iter()
@@ -518,7 +508,7 @@ use super::*;
         assert!(app.active_pane().unwrap().sort.reverse, "second click flips");
     }
 
-    /// Clicking a path segment in the title jumps to that ancestor directory.
+    /// 題名に出るパスの途中の名前をクリックすると、名前のフォルダへ移ることを確かめる。
     #[test]
     fn clicking_a_breadcrumb_segment_navigates_up() {
         let d = tempfile::tempdir().unwrap();
@@ -526,7 +516,7 @@ use super::*;
         std::fs::create_dir_all(&deep).unwrap();
         let mut app = App::new(deep.clone(), deep.clone(), en_config()).unwrap();
         let _ = render(&mut app, 120, 40);
-        // strip=1 is the parent of the cwd ("alpha").
+        // strip=1 は、今のフォルダの親（「alpha」）を表す。
         let (_, _, r) = app
             .crumb_rects
             .iter()
@@ -545,8 +535,8 @@ use super::*;
     fn clicking_a_tab_switches_to_it() {
         let (_d, mut app) = app_with(&["a.txt"]);
         app.focus(FocusedPane::Left);
-        app.left.add_clone().unwrap(); // second tab, now active
-        // Wide enough that the first tab is not collapsed into a +N marker.
+        app.left.add_clone().unwrap(); // 2つ目のタブを作り、フォーカスが移る
+        // 最初のタブが「+N」の表示にまとめられない幅で描く。
         let _ = render(&mut app, 300, 40);
         assert_eq!(app.left.active, 1);
 
@@ -566,11 +556,11 @@ use super::*;
         let (_d, mut app) = app_with(&["a.txt"]);
         app.focus(FocusedPane::Left);
         let _ = render(&mut app, 100, 40);
-        // Open the menu at a known spot, then render so menu_rect is set.
+        // 決めた位置でメニューを開き、描画して menu_rect を決める。
         app.open_context_menu(10, 10);
         let _ = render(&mut app, 100, 40);
         let m = app.menu_rect;
-        // The Quit item is second-to-last; click its row.
+        // 「Quit」の行を探してクリックする。
         let (quit_idx, _) = {
             let Popup::ContextMenu { items, .. } = &app.popup else { panic!("no menu") };
             items.iter().enumerate().find(|(_, it)| **it == MenuItem::Quit).expect("quit item")
@@ -590,8 +580,8 @@ use super::*;
         assert!(matches!(app.popup, Popup::None));
     }
 
-/// A click off a popup closes it — in every view, and with nothing else
-/// happening to the listing behind it.
+/// ダイアログの外のクリックで、ダイアログだけが閉じることを確かめる。
+/// 後ろの一覧まで動くと、閉じるつもりのクリックでカーソルの位置が変わる。
 mod clicking_past_a_popup_closes_it {
     use super::*;
 
@@ -608,8 +598,7 @@ mod clicking_past_a_popup_closes_it {
         });
     }
 
-    /// Open the menu, draw it, and click the far corner — which no popup of
-    /// cian's reaches.
+    /// メニューを開いて描画し、画面の右下をクリックする。右下の角は、どのダイアログも届かない位置である。
     fn menu_then_click_away(app: &mut App) {
         app.open_context_menu(40, 12);
         let _ = render(app, 140, 40);
@@ -640,14 +629,14 @@ mod clicking_past_a_popup_closes_it {
         let doomed = app.active_pane().unwrap().cwd.join("a.txt");
         app.popup = Popup::ConfirmDelete { targets: vec![doomed] };
         let _ = render(&mut app, 140, 40);
-        // The middle of the dialog: inside it, and on none of its buttons.
+        // ダイアログの中央をクリックする。中央は枠の中で、ボタンの上ではない。
         let box_ = crate::render::popup_ink().expect("the dialog said where it is");
         click(&mut app, box_.x + box_.width / 2, box_.y + box_.height / 2);
         assert!(matches!(app.popup, Popup::ConfirmDelete { .. }), "still open: {:?}", app.popup);
     }
 }
 
-/// A click lands on the row that was clicked, however far down the listing is.
+/// 下へスクロールした一覧でも、クリックした行が選ばれることを確かめる。
 mod clicking_a_row_after_scrolling {
     use super::*;
 
@@ -657,7 +646,7 @@ mod clicking_a_row_after_scrolling {
         app_with(&refs)
     }
 
-    /// Walk a long way down, then click a row near the middle of the screen.
+    /// 下へ長く移動した後に、画面の上の方の行をクリックする。
     fn scroll_then_click(app: &mut App) -> (String, String) {
         let _ = render(app, 140, 40);
         for _ in 0..120 {
@@ -667,7 +656,7 @@ mod clicking_a_row_after_scrolling {
         let before = app.active_pane().unwrap().scroll;
         assert!(before > 0, "the listing scrolled");
         let rect = app.layout_rects.for_pane(app.focused);
-        // Four rows into the listing: past the border and the column header.
+        // 枠と列の見出しの2行を越えた、一覧の中の行をクリックする。
         app.handle_mouse(MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
             column: rect.x + 6,
@@ -675,8 +664,7 @@ mod clicking_a_row_after_scrolling {
             modifiers: KeyModifiers::NONE,
         });
         let p = app.active_pane().unwrap();
-        // The row two down from the top of the listing is the one that was
-        // clicked, whatever the listing has scrolled to.
+        // クリックしたのは、画面に出ている一覧の先頭から2つ下の行である。スクロールの量は関係しない。
         let want = p.entries.get(p.scroll + 2).map(|e| e.name.clone()).unwrap_or_default();
         (p.selected().map(|e| e.name.clone()).unwrap_or_default(), want)
     }

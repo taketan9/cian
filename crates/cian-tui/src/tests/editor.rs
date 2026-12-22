@@ -2,11 +2,11 @@
 
 use super::*;
 
-    /// Notepad style: a file opens already taking text, and every letter is a
-    /// letter — `j` types a j, `:` types a colon. Vim style is untouched.
+    /// notepad の操作では、開いたファイルが入力できる状態になり、`j` も `:` も文字として入ることを確かめる。
+    /// vim の操作は変わらない。失敗すると、入力した字がカーソルの移動に使われる。
     #[test]
     fn notepad_style_types_where_vim_style_navigates() {
-        // Vim, the default: `j` moves down and `:` opens the command line.
+        // 既定の vim の操作では、`j` が下へ動き、`:` がコマンドの入力欄を開く。
         let (_d, mut app) = viewer_on("alpha\nbravo\n");
         assert_eq!(app.edit_style, EditStyle::Vim, "vim is the default");
         assert!(matches!(app.popup, Popup::Viewer { editing: false, .. }), "opens reading");
@@ -14,7 +14,7 @@ use super::*;
         assert!(matches!(app.popup, Popup::Viewer { line: 1, .. }), "j moved down");
         assert_eq!(viewer_lines(&app), vec!["alpha".to_string(), "bravo".into()], "and typed nothing");
 
-        // Notepad: the same keys are text.
+        // notepad の操作では、同じキーが文字になる。
         let (_d, mut app) = viewer_on("alpha\nbravo\n");
         app.edit_style = EditStyle::Notepad;
         app.sync_edit_style();
@@ -34,9 +34,8 @@ use super::*;
         );
     }
 
-    /// Shift and an arrow select; the same arrow without it lets go. Typing
-    /// over the selection replaces it — and leaves the clipboard alone, which
-    /// is what separates replacing from cutting.
+    /// Shift と矢印で選択が伸び、矢印だけで選択が外れ、選択中の入力が選択を置き換えることを確かめる。
+    /// 置き換えは切り取りではないため、クリップボードの中身は変わらない。
     #[test]
     fn notepad_style_selects_with_shift_and_types_over_the_selection() {
         let (_d, mut app) = viewer_on("alpha bravo\n");
@@ -54,7 +53,7 @@ use super::*;
             app.popup,
         );
 
-        // Typing replaces what was selected.
+        // 入力した字が、選択した範囲を置き換える。
         app.handle_key(key('X')).unwrap();
         assert_eq!(
             viewer_lines(&app).first().map(String::as_str),
@@ -69,22 +68,18 @@ use super::*;
             "typing over a selection is not a cut — the clipboard is untouched",
         );
 
-        // A plain arrow lets go of a selection.
+        // 矢印だけを押下すると、選択が外れる。
         app.handle_key(shift_right()).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { visual: Some(_), .. }), "selected again");
         app.handle_key(code(KeyCode::Left)).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { visual: None, .. }), "and let go");
     }
 
-    /// `T` reaches the switch from a listing — where it is bound — and the
-    /// panel's own menu reaches it from inside the editor, where `T` cannot:
-    /// there it is a vi motion in one grammar and a character in the other.
-    ///
-    /// The hint bar had been advertising `T` on the editor's rows, which is a
-    /// key that does nothing there.
+    /// 編集の操作の切り替えに、一覧からは `T`、エディタの中からはメニューで届くことを確かめる。
+    /// エディタの中の `T` は別の働きを持つため、下端のキーの案内にも `T` を出さない。
     #[test]
     fn the_editor_grammar_is_reachable_from_where_you_are() {
-        // From a listing: `T` opens the toggles, and the switch is in it.
+        // 一覧では `T` が切り替えのメニューを開き、編集の操作の行がある。
         let (_d, mut app) = app_with(&["a.txt"]);
         app.handle_key(key('T')).unwrap();
         assert!(matches!(app.popup, Popup::Toggles { .. }), "T opened the toggles");
@@ -97,7 +92,7 @@ use super::*;
         app.toggles_apply();
         assert_eq!(app.edit_style, EditStyle::Notepad, "and flipped it");
 
-        // From inside the editor: `T` is not the way, so the panel's menu is.
+        // エディタの中では `T` を使えないため、パネルのメニューから切り替える。
         let (_d, mut app) = viewer_on("alpha\n");
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT)).unwrap();
         let Popup::ContextMenu { items, .. } = &app.popup else {
@@ -108,27 +103,22 @@ use super::*;
             "and the switch is in it: {items:?}",
         );
 
-        // And `:notepad` / `:vim` name it for anyone who would rather type.
+        // `:notepad` のコマンドでも切り替わる。
         let (_d, mut app) = viewer_on("alpha\n");
         run_cmd(&mut app, "notepad");
         assert_eq!(app.edit_style, EditStyle::Notepad);
-        // `:vim` is taken — it opens the external editor — so the way back by
-        // command is spelled out.
+        // `:vim` は外部のエディタを開くコマンドのため、vim の操作に戻すコマンドは `:editstyle vim` である。
         run_cmd(&mut app, "editstyle vim");
         assert_eq!(app.edit_style, EditStyle::Vim);
 
-        // No hint offers a key that does not work where it is shown.
+        // 使えない場所のキーを、下端の案内に出さない。
         let (_d, app) = viewer_on("alpha\n");
         let keys: Vec<&str> = key_hints(&app).into_iter().map(|(k, _)| k).collect();
         assert!(!keys.contains(&"T"), "T is not the editor's key: {keys:?}");
     }
 
-    /// Ctrl+Z and Ctrl+Y walk notepad's history.
-    ///
-    /// The keys were always wired; what was missing was anything to walk. vim
-    /// takes one snapshot when insert is entered, and notepad never enters
-    /// insert — it is always in it — so nothing was ever remembered and Ctrl+Z
-    /// had nowhere to go. A run of typing is one step; a line break is its own.
+    /// notepad の操作で、Ctrl+Z と Ctrl+Y が入力を戻し、やり直すことを確かめる。
+    /// 続けた入力は1回分、改行は別の1回分である。失敗すると、入力を取り消せない。
     #[test]
     fn notepad_style_can_undo_and_redo_what_was_typed() {
         let (_d, mut app) = viewer_on("alpha\n");
@@ -142,7 +132,7 @@ use super::*;
         }
         assert_eq!(viewer_lines(&app).first().map(String::as_str), Some("abcalpha"));
 
-        // One press takes the whole run, not one character of it.
+        // 1回の Ctrl+Z で、1文字ではなく続けた入力の全体が戻る。
         app.handle_key(undo()).unwrap();
         assert_eq!(
             viewer_lines(&app).first().map(String::as_str),
@@ -153,7 +143,7 @@ use super::*;
         app.handle_key(redo()).unwrap();
         assert_eq!(viewer_lines(&app).first().map(String::as_str), Some("abcalpha"), "and went again");
 
-        // A line break ends the run, so it is its own step.
+        // 改行は続けた入力を区切り、別の1回分になる。
         app.handle_key(code(KeyCode::Enter)).unwrap();
         for c in "xy".chars() {
             app.handle_key(key(c)).unwrap();
@@ -168,8 +158,7 @@ use super::*;
             viewer_lines(&app),
         );
 
-        // Select-and-type is one step, not two — the delete and the character
-        // that replaced it come back together.
+        // 選択して入力した場合は1回分になる。削除と入力した字が、一緒に元へ戻る。
         let (_d, mut app) = viewer_on("alpha\n");
         app.edit_style = EditStyle::Notepad;
         app.sync_edit_style();
@@ -187,16 +176,15 @@ use super::*;
         );
     }
 
-    /// Three Escs close the file in notepad style, as they do everywhere else.
-    /// The count was armed on "not editing", and notepad is always editing — so
-    /// that grammar had no way out by keyboard at all.
+    /// notepad の操作でも、Esc を3回押下するとファイルが閉じることを確かめる。
+    /// 失敗すると、キーボードでファイルを閉じる手段が減る。
     #[test]
     fn notepad_style_keeps_the_three_escape_way_out() {
         let (_d, mut app) = viewer_on("alpha\n");
         app.edit_style = EditStyle::Notepad;
         app.sync_edit_style();
 
-        // A press that clears a selection did something, so it does not count.
+        // 選択を外した Esc は、3回のうちに数えない。
         app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT)).unwrap();
         app.handle_key(code(KeyCode::Esc)).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { visual: None, .. }), "cleared");
@@ -210,10 +198,8 @@ use super::*;
         assert!(!matches!(app.popup, Popup::Viewer { .. }), "three closed it");
     }
 
-    /// Alt and Shift and an arrow select a rectangle, where VS Code and
-    /// Notepad++ put column select. It keeps vi's reckoning — what matters is
-    /// that the highlight, the copy and the cut agree, and all three already
-    /// read a rectangle the same way.
+    /// Alt+Shift と矢印で、VS Code や Notepad++ と同じく矩形を選択することを確かめる。
+    /// 失敗すると、表示した範囲とコピーした範囲が食い違う。
     #[test]
     fn notepad_style_selects_a_rectangle_with_alt_shift() {
         let (_d, mut app) = viewer_on("abcdef\nghijkl\nmnopqr\n");
@@ -231,8 +217,7 @@ use super::*;
         app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)).unwrap();
         assert_eq!(app.yank.as_deref(), Some("ab\ngh"), "two columns of two rows");
 
-        // Shift alone goes back to a character run rather than extending the
-        // rectangle — the anchor is re-planted where the caret is.
+        // Shift だけの矢印は、矩形を伸ばさずに、カーソルの位置から文字の選択を始め直す。
         app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT)).unwrap();
         assert!(
             matches!(app.popup, Popup::Viewer { visual: Some(ViewVisual::Char), .. }),
@@ -241,13 +226,8 @@ use super::*;
         );
     }
 
-    /// Copy, cut and the highlight agree with the delete about where a notepad
-    /// selection stops.
-    ///
-    /// vi's caret sits on a character and takes it; a notepad caret sits
-    /// between two and stops short. Every reader of a selection had vi's
-    /// reckoning built in, so Ctrl+C took one character more than was lit up
-    /// and Ctrl+X removed one more than it had copied.
+    /// notepad の操作の選択が、コピー・切り取り・表示・削除のどれでも同じ位置で終わることを確かめる。
+    /// カーソルは字の間にあり、vim のように右の字を含めると1字多く切り取られる。
     #[test]
     fn a_notepad_selection_ends_where_it_looks_like_it_ends() {
         let sel5 = |app: &mut App| {
@@ -256,7 +236,7 @@ use super::*;
             }
         };
 
-        // Copy takes exactly the five characters selected.
+        // コピーは、選択した5文字だけを取る。
         let (_d, mut app) = viewer_on("alpha bravo\n");
         app.edit_style = EditStyle::Notepad;
         app.sync_edit_style();
@@ -264,7 +244,7 @@ use super::*;
         app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)).unwrap();
         assert_eq!(app.yank.as_deref(), Some("alpha"), "not \"alpha \"");
 
-        // Cut removes exactly what it copied.
+        // 切り取りは、コピーした文字だけを消す。
         let (_d, mut app) = viewer_on("alpha bravo\n");
         app.edit_style = EditStyle::Notepad;
         app.sync_edit_style();
@@ -278,8 +258,7 @@ use super::*;
             viewer_lines(&app),
         );
 
-        // Vim style is untouched: its selection includes the character under
-        // the cursor, which is what `v` has always meant.
+        // vim の操作では、`v` の選択がカーソルの下の字を含む。
         let (_d, mut app) = viewer_on("alpha bravo\n");
         app.handle_key(key('v')).unwrap();
         for _ in 0..4 {
@@ -289,10 +268,8 @@ use super::*;
         assert_eq!(app.yank.as_deref(), Some("alpha"), "vim's v then 4l is still five");
     }
 
-    /// Esc has no mode to leave here, so it drops the selection first. With
-    /// nothing selected it counts toward the way out — and that way out is
-    /// `:q!`, unsaved edits and all, exactly as it is in vim style. Pinned
-    /// because it loses work: three deliberate presses, no question asked.
+    /// notepad の操作の Esc が、選択を外してから、閉じる回数に数えられることを確かめる。
+    /// 保存していない編集がある場合は、3回目で確認を出す。失敗すると、編集が断りなく失われる。
     #[test]
     fn notepad_style_esc_clears_then_counts_toward_the_way_out() {
         let (_d, mut app) = viewer_on("alpha\n");
@@ -305,9 +282,8 @@ use super::*;
         assert!(matches!(app.popup, Popup::Viewer { visual: None, .. }), "Esc dropped the selection");
         assert!(matches!(app.popup, Popup::Viewer { .. }), "and kept the file open");
 
-        // With unsaved work in it the third press asks rather than going.
-        // Three presses show intent; they do not show intent to lose anything,
-        // and a hand pressing Esc repeatedly is usually the least sure one.
+        // 保存していない編集があると、3回目の Esc は閉じずに確認する。
+        // 押し続けただけの場合に、編集を失わせないためである。
         app.handle_key(key('z')).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { dirty: true, .. }), "edited");
         for _ in 0..2 {
@@ -320,13 +296,13 @@ use super::*;
             "the third asked, got {:?}",
             app.popup,
         );
-        // And backing out returns the file with its edits, rather than nothing.
+        // 確認を断ると、編集の残ったファイルに戻る。
         app.handle_key(key('n')).unwrap();
         match &app.popup {
             Popup::Viewer { dirty, .. } => assert!(*dirty, "the edits came back"),
             other => panic!("the panel should be back, got {other:?}"),
         }
-        // Saying yes goes through with it.
+        // 確認に `y` と答えると、ファイルが閉じる。
         for _ in 0..3 {
             app.handle_key(code(KeyCode::Esc)).unwrap();
         }
@@ -334,8 +310,7 @@ use super::*;
         assert!(!matches!(app.popup, Popup::Viewer { .. }), "closed on yes");
     }
 
-    /// A clean file is not asked about: three presses and it goes. A question
-    /// with one answer is not worth asking.
+    /// 保存していない編集が無いファイルは、Esc の3回で確認を出さずに閉じることを確かめる。
     #[test]
     fn three_escapes_do_not_ask_about_a_file_with_nothing_to_lose() {
         let (_d, mut app) = viewer_on("alpha\n");
@@ -348,8 +323,8 @@ use super::*;
         assert!(!matches!(app.popup, Popup::ConfirmClose { .. }), "with nothing asked");
     }
 
-    /// The switch is in the toggles menu, it flips a file already open, and the
-    /// badge says which grammar is on.
+    /// 切り替えのメニューで編集の操作を選べ、開いているファイルに適用され、
+    /// 今の操作の名前が画面に出ることを確かめる。
     #[test]
     fn the_toggles_menu_switches_the_editor_grammar() {
         let (_d, mut app) = viewer_on("alpha\n");
@@ -360,7 +335,7 @@ use super::*;
             .position(|(id, ..)| id == crate::toggles::ToggleId::EditStyle)
             .expect("the switch is in the menu");
 
-        // Flipping it reaches the file that is already open.
+        // 切り替えは、開いているファイルにも適用される。
         app.popup = Popup::Toggles { cursor: row };
         app.toggles_apply();
         assert_eq!(app.edit_style, EditStyle::Notepad);
@@ -374,13 +349,8 @@ use super::*;
         assert!(screen.contains("NOTEPAD"), "the badge names the grammar:\n{screen}");
     }
 
-    /// Ctrl+X cuts. It used to cut *and type a `d`*.
-    ///
-    /// The cut is implemented by handing the delete operator a `d`, and it was
-    /// handing it in at the top of the dispatcher — past the layer that gives
-    /// every key to the editor while it is taking text. So in insert mode the
-    /// synthetic key came back round as input: the copy happened, the delete
-    /// never did, and the file grew a letter nobody typed.
+    /// 編集中の Ctrl+X が行を切り取り、`d` の文字を入力しないことを確かめる。
+    /// 切り取りは内部で `d` の演算子を使うため、順序を誤ると `d` がファイルに入り、行は消えない。
     #[test]
     fn ctrl_x_while_editing_cuts_rather_than_typing_a_d() {
         let (_d, mut app) = viewer_on("alpha\nbravo\ncharlie\n");
@@ -396,10 +366,10 @@ use super::*;
         assert_eq!(app.yank.as_deref(), Some("alpha\n"), "and it went to the clipboard");
     }
 
-    /// A paste belongs to the prompt on top, not to the file underneath.
+    /// 入力欄を開いている間の貼り付けが、後ろのファイルではなく入力欄に入ることを確かめる。
     #[test]
     fn a_paste_goes_to_the_prompt_over_the_file_not_into_it() {
-        // The `:` command line: Ctrl+V used to reach the file behind it.
+        // `:` の入力欄では、Ctrl+V が後ろのファイルを書き換えない。
         let (_d, mut app) = viewer_on("alpha\nbravo\n");
         let before = viewer_lines(&app);
         app.handle_key(key(':')).unwrap();
@@ -411,8 +381,7 @@ use super::*;
             "and the prompt is still open",
         );
 
-        // The replace bar: a terminal paste used to land in the file as a
-        // line-wise `p`. It goes into whichever field the caret is in.
+        // 置換の入力欄では、カーソルのある欄に貼り付ける。ファイルには入れない。
         let (_d, mut app) = viewer_on("alpha\nbravo\n");
         let before = viewer_lines(&app);
         app.start_replace_bar();
@@ -427,9 +396,8 @@ use super::*;
         assert_eq!(viewer_lines(&app), before, "and the file is untouched");
     }
 
-    /// An F-key is not text in any mode, and neither editor handles one — so
-    /// the editor no longer swallows them. F2 walked the open files until you
-    /// pressed `i`, and then it did nothing, silently.
+    /// 編集中も F キーが動作することを確かめる。F キーは文字ではないため、エディタは受け取らない。
+    /// 失敗すると、`i` を押下した後に F2 や F12 が動作しなくなる。
     #[test]
     fn f_keys_still_work_while_editing() {
         let (_d, mut app) = viewer_on("alpha\n");
@@ -438,15 +406,12 @@ use super::*;
         let zoomed = app.zoomed;
         app.handle_key(code(KeyCode::F(12))).unwrap();
         assert_ne!(app.zoomed, zoomed, "F12 reached the window from inside the editor");
-        // And nothing was typed into the file by the F-key going past.
+        // F キーを押下しても、ファイルに文字は入らない。
         assert_eq!(viewer_lines(&app), vec!["alpha".to_string()], "the file is untouched");
     }
 
-    /// In the editor, `:` is a colon. It opened the command line instead —
-    /// the binding sat ahead of the editor's own key handling, so a YAML key
-    /// or a `foo::bar` could not be typed at all.
-    /// `jj` leaves insert mode and takes both j's with it — in all three of
-    /// the shapes a Japanese keyboard can produce.
+    /// `jj` で入力を終え、2つの `j` がファイルに残らないことを確かめる。
+    /// 日本語のキーボードで入る3通りの字（`JJ_ESCAPES`）をすべて試す。
     #[test]
     fn jj_leaves_insert_mode_and_removes_itself() {
         for pair in crate::viewer::JJ_ESCAPES {
@@ -483,11 +448,8 @@ use super::*;
         assert!(!matches!(app.popup, Popup::Viewer { .. }), "gone, unsaved work and all");
     }
 
-    /// **A save must not write over somebody else's writing.**
-    ///
-    /// Two people on one file over a shared drive: both open it, both save,
-    /// and the second used to erase the first without a word. `:w` refuses
-    /// when the file moved underneath; `:w!` is how to mean it anyway.
+    /// 開いた後に別の人が書き換えたファイルを、`:w` が上書きせずに断ることを確かめる。
+    /// 失敗すると、共有フォルダの同じファイルで、先に保存した人の内容が消える。`:w!` は上書きする。
     #[test]
     fn saving_refuses_a_file_that_changed_underneath() {
         let (d, mut app) = viewer_on("one\n");
@@ -495,7 +457,7 @@ use super::*;
             Popup::Viewer { path, .. } => path.clone(),
             _ => panic!("no viewer"),
         };
-        // Somebody else writes to it, far enough back in time to be seen.
+        // 別の人の書き込みを模す。違いを検出できるように、更新日時を120秒前にする。
         std::fs::write(&path, "theirs, longer\n").unwrap();
         let old = std::fs::metadata(&path).unwrap().modified().unwrap()
             - std::time::Duration::from_secs(120);
@@ -513,7 +475,7 @@ use super::*;
         let said = app.message.clone().unwrap_or_default();
         assert!(said.contains(":w!"), "and it said how to mean it: {said}");
 
-        // …and `:w!` does write.
+        // `:w!` は上書きする。
         app.save_viewer_file_forced(true);
         assert!(
             std::fs::read_to_string(&path).unwrap().starts_with('X'),
@@ -522,10 +484,12 @@ use super::*;
         drop(d);
     }
 
+    /// 編集中の `:` が、コマンドの入力欄を開かずに文字として入ることを確かめる。
+    /// 失敗すると、YAML の項目や `foo::bar` を入力できない。
     #[test]
     fn colon_types_a_colon_while_editing() {
         let (_d, mut app) = viewer_on("one\n");
-        // From READ mode it still opens the command line.
+        // 閲覧中の `:` は、コマンドの入力欄を開く。
         app.handle_key(key(':')).unwrap();
         assert!(matches!(&app.popup, Popup::Viewer { sub_input: Some(_), .. }));
         app.handle_key(code(KeyCode::Esc)).unwrap();
@@ -546,20 +510,18 @@ use super::*;
         };
         assert!(body.starts_with("a:bone"), "the colon was typed: {body:?}");
 
-        // Esc, and the command line is back.
+        // Esc で編集を終えると、`:` が再びコマンドの入力欄を開く。
         app.handle_key(code(KeyCode::Esc)).unwrap();
         app.handle_key(key(':')).unwrap();
         assert!(matches!(&app.popup, Popup::Viewer { sub_input: Some(_), .. }));
     }
 
-    /// `:` opens replace in the viewer; a plain command replaces everything
-    /// at once, and `u` takes the whole thing back as one step.
+    /// `:s` の置換がすべての一致を一度に置き換え、`u` の1回で元に戻ることを確かめる。
     #[test]
     fn viewer_replace_all_is_one_undo_step() {
         let (_d, mut app) = viewer_on("alpha bravo\nbravo charlie\nbravo\n");
         app.handle_key(key(':')).unwrap();
-        // The prompt opens empty — the word commands share it, and none of
-        // them should start by deleting a seeded `s/`.
+        // 入力欄は空で開く。`s/` を入れておくと、ほかのコマンドを打つ前に消す手間がかかるためである。
         assert!(matches!(&app.popup, Popup::Viewer { sub_input: Some(s), .. } if s.is_empty()));
         for c in "s/bravo/BRAVO/g".chars() {
             app.handle_key(key(c)).unwrap();
@@ -577,8 +539,8 @@ use super::*;
         );
     }
 
-    /// The `c` flag walks the hits: y replaces, n skips, and the walk reports
-    /// both tallies at the end.
+    /// `c` を付けた置換が1件ずつ尋ね、`y` で置き換え、`n` で飛ばすことを確かめる。
+    /// 終わると、置き換えた件数と飛ばした件数を表示する。
     #[test]
     fn viewer_replace_can_confirm_each_one() {
         let (_d, mut app) = viewer_on("x one\nx two\nx three\n");
@@ -589,18 +551,17 @@ use super::*;
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { sub_walk: Some(_), .. }), "walk started");
 
-        app.handle_key(key('y')).unwrap(); // line 0: replace
-        app.handle_key(key('n')).unwrap(); // line 1: skip
-        app.handle_key(key('y')).unwrap(); // line 2: replace → walk ends
+        app.handle_key(key('y')).unwrap(); // 0 行目は置き換える
+        app.handle_key(key('n')).unwrap(); // 1 行目は飛ばす
+        app.handle_key(key('y')).unwrap(); // 2 行目を置き換えると、確認が終わる
         assert!(matches!(app.popup, Popup::Viewer { sub_walk: None, .. }), "walk finished");
         assert_eq!(viewer_lines(&app), ["Y one", "x two", "Y three"]);
         let msg = app.message.clone().unwrap_or_default();
         assert!(msg.contains('2') && msg.contains('1'), "reports 2 replaced, 1 skipped: {msg}");
     }
 
-    /// A CRLF file keeps its line endings through an edit — the viewer's
-    /// lines never hold the ending, so saving used to quietly rewrite every
-    /// Windows file as LF. `:crlf` / `:lf` convert on purpose.
+    /// CRLF のファイルを編集して保存しても、改行が CRLF のまま残ることを確かめる。
+    /// 失敗すると、Windows のファイルの全行が LF に書き換わる。`:crlf` と `:lf` は明示して変換する。
     #[test]
     fn line_endings_survive_an_edit_and_convert_on_request() {
         let d = tempfile::tempdir().unwrap();
@@ -621,7 +582,7 @@ use super::*;
         let shown = render(&mut app, 100, 30).join("\n");
         assert!(shown.contains("CRLF"), "and says so in the title: {shown}");
 
-        // An edit and a save keep the CRLFs.
+        // 編集して保存しても、CRLF が残る。
         app.handle_key(key('i')).unwrap();
         app.handle_key(key('X')).unwrap();
         app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL)).unwrap();
@@ -629,8 +590,8 @@ use super::*;
         assert!(raw.windows(2).any(|w| w == b"\r\n"), "still CRLF after saving");
         assert_eq!(String::from_utf8_lossy(&raw), "Xone\r\ntwo\r\n");
 
-        // `:lf` converts, deliberately.
-        app.handle_key(code(KeyCode::Esc)).unwrap(); // leave insert
+        // `:lf` は、明示した場合だけ改行を変換する。
+        app.handle_key(code(KeyCode::Esc)).unwrap(); // 入力を終える
         app.handle_key(key(':')).unwrap();
         if let Popup::Viewer { sub_input, .. } = &mut app.popup {
             *sub_input = Some("lf".into());
@@ -641,7 +602,7 @@ use super::*;
         assert!(!raw.contains(&b'\r'), "converted to LF on request: {:?}", String::from_utf8_lossy(&raw));
     }
 
-    /// A replace can be limited to a visual selection.
+    /// 置換の対象を、選択した行に限れることを確かめる。
     #[test]
     fn replace_honours_a_selection() {
         let (_d, mut app) = viewer_on("a\na\na\n");
@@ -655,8 +616,7 @@ use super::*;
         assert_eq!(viewer_lines(&app), ["B", "B", "a"], "only the selected lines");
     }
 
-    /// The line transforms act on the whole file, or on a v/V selection, and
-    /// each lands as one undo step.
+    /// 行の変換が、ファイル全体か選択した行に適用され、それぞれ1回の `u` で戻ることを確かめる。
     #[test]
     fn viewer_line_transforms_work_on_file_and_selection() {
         let run = |app: &mut App, cmd: &str| {
@@ -674,16 +634,16 @@ use super::*;
         assert_eq!(viewer_lines(&app), ["a", "b", "c"]);
         run(&mut app, "rsort");
         assert_eq!(viewer_lines(&app), ["c", "b", "a"]);
-        // Each transform is one undo step, so this walks back to sorted.
+        // 変換は1つずつ戻るため、1回の `u` で並べ替えた状態に戻る。
         app.handle_key(key('u')).unwrap();
         assert_eq!(viewer_lines(&app), ["a", "b", "c"]);
 
-        // Full-width Latin and half-width kana both come out normal.
+        // 全角の英数字は半角に、半角カナは全角になる。
         let (_d2, mut app) = viewer_on("ＡＢＣ１２３\nｶﾞｯｺｳ\n");
         run(&mut app, "han");
         assert_eq!(viewer_lines(&app), ["ABC123", "ガッコウ"]);
 
-        // A selection limits it: sort only the middle two lines.
+        // 選択がある場合は、選択した2行だけを並べ替える。
         let (_d3, mut app) = viewer_on("z\nd\nc\na\n");
         if let Popup::Viewer { line, .. } = &mut app.popup {
             *line = 1;
@@ -694,10 +654,8 @@ use super::*;
         assert_eq!(viewer_lines(&app), ["z", "c", "d", "a"], "only the selected pair moved");
     }
 
-    /// Editing and saving must hand the file back the way it came: same tabs,
-    /// same byte-order mark. Both were being spent silently — a Makefile came
-    /// out indented with spaces, and a UTF-8-BOM file came out without one,
-    /// which is precisely what `:nobom` is a deliberate command for.
+    /// 編集して保存しても、タブと BOM が残ることを確かめる。
+    /// 失敗すると、Makefile の字下げが空白に変わって動かなくなり、BOM が断りなく消える。
     #[test]
     fn saving_keeps_the_tabs_and_the_bom_the_file_arrived_with() {
         let d = tempfile::tempdir().unwrap();
@@ -716,9 +674,8 @@ use super::*;
 
         open(&mut app, "Makefile");
         assert_eq!(viewer_lines(&app)[1], "\techo one", "the buffer holds the real tab");
-        // A tab is still drawn four columns wide — the fix is about what is
-        // written, not about how it looks. With the marks on (the default) the
-        // first of those columns says what it is.
+        // タブは、画面では4桁の幅で描く。
+        // 記号の表示が有効なら（既定）、先頭の桁にタブの記号を出す。
         let screen = render(&mut app, 100, 30).join("\n");
         assert!(screen.contains("→   echo one↓"), "the tab and the line ending are marked: {screen}");
         app.show_ws = false;
@@ -726,9 +683,8 @@ use super::*;
         assert!(plain.contains("    echo one"), "and plain with the marks off");
         app.show_ws = true;
 
-        // A tab is one buffer character but four drawn columns, so a click has
-        // to be walked back through the same expansion: anywhere in the tab is
-        // the tab, and the column after it is the first letter.
+        // タブは1文字だが、画面では4桁を占める。クリックの位置は、同じ幅の計算で文字に戻す。
+        // タブのどの桁を押下してもタブになり、次の桁が最初の字になる。
         let b = app.viewer_rect;
         let g = app.viewer_gutter;
         let click = |app: &mut App, dx: u16| {
@@ -748,11 +704,11 @@ use super::*;
         assert_eq!(click(&mut app, 4), 1, "the e of echo");
         assert_eq!(click(&mut app, 6), 3, "three characters in");
 
-        // Make an edit somewhere else entirely, then save.
+        // タブの無い行を編集して保存する。
         if let Popup::Viewer { line, .. } = &mut app.popup {
             *line = 0;
         }
-        app.handle_key(key('o')).unwrap(); // opens a line, entering insert
+        app.handle_key(key('o')).unwrap(); // 行を開いて入力を始める
         app.handle_key(code(KeyCode::Esc)).unwrap();
         app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL)).unwrap();
         let out = std::fs::read(&mk).unwrap();
@@ -776,9 +732,8 @@ use super::*;
         );
     }
 
-    /// F3 with several files marked opens them all: having marked them is how
-    /// you say "these ones", and opening the first while forgetting the rest
-    /// answers a question nobody asked.
+    /// 複数のファイルをマークして F3 を押下すると、すべてがタブで開くことを確かめる。
+    /// 失敗すると、先頭のファイルだけが開き、残りの選択が無視される。
     #[test]
     fn f3_on_marked_files_opens_them_as_tabs() {
         let d = tempfile::tempdir().unwrap();
@@ -811,7 +766,7 @@ use super::*;
         assert_eq!(app.viewer_tab_count(), 3, "one tab per marked file");
         assert_eq!(shown(&app), "AAA", "the first is on screen");
 
-        // F2 walks them, and wraps.
+        // F2 で次のファイルへ移り、最後の次は先頭に戻る。
         app.handle_key(code(KeyCode::F(2))).unwrap();
         assert_eq!(shown(&app), "BBB");
         app.handle_key(code(KeyCode::F(2))).unwrap();
@@ -821,11 +776,11 @@ use super::*;
         app.handle_key(KeyEvent::new(KeyCode::F(2), KeyModifiers::SHIFT)).unwrap();
         assert_eq!(shown(&app), "CCC", "and back the other way");
 
-        // Each tab keeps its own place in its own file.
+        // タブごとに、カーソルの位置と編集の内容が残る。
         if let Popup::Viewer { line, .. } = &mut app.popup {
             *line = 0;
         }
-        app.handle_key(code(KeyCode::F(2))).unwrap(); // to a.txt
+        app.handle_key(code(KeyCode::F(2))).unwrap(); // a.txt へ移る
         app.handle_key(key('i')).unwrap();
         app.handle_key(key('X')).unwrap();
         app.handle_key(code(KeyCode::Esc)).unwrap();
@@ -835,8 +790,8 @@ use super::*;
         app.handle_key(KeyEvent::new(KeyCode::F(2), KeyModifiers::SHIFT)).unwrap();
         assert_eq!(shown(&app), "XAAA", "and the edit is still there on return");
 
-        // Esc closes this file; the rest stay open. Only the last one closes
-        // the viewer. (The edited tab needs its discard key.)
+        // `:q` は表示中のファイルだけを閉じ、最後の1つでビューアが閉じる。
+        // 編集したタブは `:q!` で閉じる。
         quit_viewer_discarding(&mut app);
         assert_eq!(app.viewer_tab_count(), 2, "one closed, two left");
         assert!(matches!(app.popup, Popup::Viewer { .. }), "still viewing");
@@ -846,19 +801,17 @@ use super::*;
         assert_eq!(app.viewer_tab_count(), 0);
     }
 
-    /// Paste goes where vi puts it: `p` after, `P` before, whole lines when
-    /// whole lines were copied.
+    /// `p` が後ろ、`P` が前に貼り付け、行単位でコピーしたものは行として入ることを確かめる。
     #[test]
     fn p_and_shift_p_paste_after_and_before() {
         let (_d, mut app) = viewer_on("one\ntwo\nthree\n");
         let lines = |app: &App| viewer_lines(app);
 
-        // Line-wise: `V` then `y` copies a whole line, `p` puts it below.
+        // 行単位では、`V` と `y` で行をコピーし、`p` で下の行に入れる。
         app.handle_key(KeyEvent::new(KeyCode::Char('V'), KeyModifiers::SHIFT)).unwrap();
         app.handle_key(key('y')).unwrap();
-        // Kept inside cian as well as on the system clipboard: a machine
-        // reached over SSH often has neither a clipboard service nor a need
-        // for one, and copy-and-paste within a file must work there.
+        // コピーした文字は cian の中にも持つ。SSH 先の機械にはクリップボードが無いことが多く、
+        // 持たないと、ファイルの中の貼り付けもできないためである。
         assert_eq!(app.yank.as_deref(), Some("one\n"), "the yank carries its newline");
         app.handle_key(key('p')).unwrap();
         assert_eq!(lines(&app), ["one", "one", "two", "three"], "below the cursor");
@@ -866,10 +819,10 @@ use super::*;
         app.handle_key(KeyEvent::new(KeyCode::Char('P'), KeyModifiers::SHIFT)).unwrap();
         assert_eq!(lines(&app), ["one", "one", "two", "three"], "above it, same result at line 0");
 
-        // Character-wise: `p` lands after the character under the cursor.
+        // 文字単位では、`p` がカーソルの字の後ろに入れる。
         let (_d2, mut app) = viewer_on("abc\n");
         app.handle_key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE)).unwrap();
-        app.handle_key(key('y')).unwrap(); // copies "a"
+        app.handle_key(key('y')).unwrap(); // 「a」をコピーする
         app.handle_key(key('p')).unwrap();
         assert_eq!(lines(&app), ["aabc"], "after the cursor");
         app.handle_key(key('u')).unwrap();
@@ -877,8 +830,8 @@ use super::*;
         assert_eq!(lines(&app), ["aabc"], "before it, same result at column 0");
     }
 
-    /// F3 inside a zip opens the member; saving puts it back into the zip
-    /// rather than leaving the work in a temp file nobody will look at again.
+    /// zip の中のファイルを F3 で開いて保存すると、zip の中に書き戻ることを確かめる。
+    /// 失敗すると、編集した内容が一時ファイルだけに残り、zip は変わらない。
     #[test]
     fn editing_a_zip_member_writes_it_back_into_the_zip() {
         let d = tempfile::tempdir().unwrap();
@@ -900,7 +853,7 @@ use super::*;
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
         app.enter_archive(zip.clone(), String::new());
-        // Into conf/, then onto the member.
+        // conf/ に入り、中のファイルにカーソルを置く。
         app.active_pane_mut().unwrap().cursor =
             app.active_pane().unwrap().entries.iter().position(|e| e.name.starts_with("conf")).unwrap();
         app.handle_key(code(KeyCode::Enter)).unwrap();
@@ -909,7 +862,7 @@ use super::*;
         app.handle_key(code(KeyCode::F(3))).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { .. }), "the member opened: {:?}", app.popup);
 
-        // Edit it and save.
+        // 編集して保存する。
         app.handle_key(key(':')).unwrap();
         if let Popup::Viewer { sub_input, .. } = &mut app.popup {
             *sub_input = Some("s/INFO/DEBUG/".into());
@@ -926,7 +879,7 @@ use super::*;
             app.message,
         );
 
-        // The archive itself now holds the edit.
+        // zip の中のファイルに、編集した内容が入っている。
         let out = d.path().join("out");
         std::fs::create_dir_all(&out).unwrap();
         let mut sink = |_: &cian_core::progress::Progress| {};
@@ -945,8 +898,7 @@ use super::*;
         assert!(back.contains("[main]"), "and the rest of the file");
     }
 
-    /// "Select all" means the listing in a pane and the file in the viewer —
-    /// one idea, and which of the two is simply which is in front of you.
+    /// 「すべて選択」が、一覧では全項目のマーク、ビューアではファイル全体の選択になることを確かめる。
     #[test]
     fn select_all_means_this_directory_or_this_file() {
         let (_d, mut app) = app_with(&["a.txt", "b.txt", "c.txt"]);
@@ -958,8 +910,7 @@ use super::*;
             "but not the parent, which is not a file to operate on",
         );
 
-        // In the viewer it is a line-wise selection of the whole buffer, so
-        // `y` copies the file and Esc clears it — the ordinary visual keys.
+        // ビューアでは行単位の選択になり、`y` でコピーし、Esc で外せる。
         let (_d2, mut app) = viewer_on("one\ntwo\nthree\n");
         app.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL)).unwrap();
         match &app.popup {
@@ -972,14 +923,14 @@ use super::*;
         app.handle_key(key('y')).unwrap();
         assert_eq!(app.yank.as_deref(), Some("one\ntwo\nthree\n"), "and y takes the lot");
 
-        // Reachable without Ctrl, which this terminal does not deliver.
+        // Ctrl が届かない端末でも、別のキーを割り当てて使える。
         let (_d3, mut app) = app_with_keymaps(&["a.txt"], vec![("alt+a", "mark_all".into())]);
         app.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT)).unwrap();
         assert_eq!(app.active_pane().unwrap().marks.len(), 1);
     }
 
-    /// `=` compares the two halves in place: the marks appear on the real
-    /// lines, both files stay editable, and the comparison follows the edit.
+    /// `=` が左右に分けた2つのファイルを比べ、元の行に印を付けることを確かめる。
+    /// 比べている間も両方を編集でき、編集に合わせて結果が変わる。
     #[test]
     fn a_split_can_be_compared_while_both_halves_stay_editable() {
         let d = tempfile::tempdir().unwrap();
@@ -994,7 +945,7 @@ use super::*;
         app.handle_key(code(KeyCode::F(3))).unwrap();
         let _ = render(&mut app, 160, 30);
 
-        // Without a split it says what to do rather than doing nothing.
+        // 分割していない場合は、何をすればよいかを表示する。
         app.handle_key(key('=')).unwrap();
         assert!(app.viewer_diff.is_none());
         assert!(app.message.as_deref().unwrap_or("").contains("F8"));
@@ -1010,8 +961,7 @@ use super::*;
             "one mark per real line — nothing inserted to line the two up",
         );
 
-        // `]c` / `[c` step the differences — vimdiff's own keys. Tab used to
-        // do the forward half and belongs to the window now.
+        // `]c` と `[c` で次と前の違いへ移る。vimdiff と同じキーである。
         let at = |app: &App| match &app.popup {
             Popup::Viewer { line, .. } => *line,
             other => panic!("not a viewer: {other:?}"),
@@ -1026,8 +976,7 @@ use super::*;
         app.handle_key(key('c')).unwrap();
         assert_eq!(at(&app), 1, "and back");
 
-        // Editing one half is allowed, and the comparison follows it: making
-        // the changed line match makes the difference go away.
+        // 片側を編集して行の内容をそろえると、違いの印が消える。
         app.handle_key(key(':')).unwrap();
         if let Popup::Viewer { sub_input, .. } = &mut app.popup {
             *sub_input = Some("s/old/new/".into());
@@ -1037,23 +986,23 @@ use super::*;
         let _ = render(&mut app, 160, 30);
         assert_eq!(marks(&app)[1], Mark::Same, "the edit closed the difference");
 
-        // `=` again stops.
+        // もう一度 `=` を押下すると、比較が終わる。
         app.handle_key(key('=')).unwrap();
         assert!(app.viewer_diff.is_none());
 
-        // A key that refuses has to refuse every time, not only the first —
-        // the reply is about the keystroke, not about the words changing.
+        // 使えない場合の案内は、同じ文でも、キーを押下するたびに出す。
+        // 2回目から出ないと、キーが反応していないように見えるためである。
         app.handle_key(KeyEvent::new(KeyCode::F(10), KeyModifiers::SHIFT)).unwrap();
         for _ in 0..3 {
+            // 前の回の案内が残っていると、2回目が出たことを確かめられないため、先に消す。
+            app.message = None;
             app.handle_key(key('=')).unwrap();
-            assert!(app.message_fresh, "said so again");
-            assert!(app.message.as_deref().unwrap_or("").contains("F8"));
+            assert!(app.message.as_deref().unwrap_or("").contains("F8"), "said so again");
             app.handle_key(code(KeyCode::Down)).unwrap();
-            assert!(!app.message_fresh, "and stood down for the next key");
         }
     }
 
-    /// `?` in the viewer answers "what can I do here", not "what can cian do".
+    /// ビューアの `?` が、エディタのパネルで使えるキーだけを並べることを確かめる。
     #[test]
     fn question_mark_lists_only_the_editor_panels_keys() {
         let (_d, mut app) = viewer_on("hello\n");
@@ -1065,24 +1014,24 @@ use super::*;
             "it names the panel, not the key that used to open it:\n{text}",
         );
         assert!(!text.contains("(F3)"), "and does not put F3 in its name:\n{text}");
-        // Things the viewer cannot do are not in it.
+        // ビューアでできない操作は載せない。
         for absent in ["Rename", "SSH", "trash"] {
             assert!(!text.contains(absent), "{absent:?} does not belong here:\n{text}");
         }
-        // The keys it *does* have are, grouped by what you are doing.
+        // 使えるキーを、操作の種類ごとに載せる。
         for present in ["Move", "Edit", "gg", "zz", "*", ">>", ":wq"] {
             assert!(text.contains(present), "{present:?} is missing:\n{text}");
         }
-        // It scrolls — it is far taller than a dialog.
+        // ダイアログの高さに収まらないため、上下に送れる。
         app.handle_key(key('j')).unwrap();
         let Popup::Report { scroll, .. } = &app.popup else { panic!("gone") };
         assert_eq!(*scroll, 1);
-        // …and it goes back to the file.
+        // Esc でファイルに戻る。
         app.handle_key(code(KeyCode::Esc)).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { .. }), "back to the file");
     }
 
-    /// Two files side by side, on the keys the shell panel already uses.
+    /// シェルのパネルと同じキーで、2つのファイルを左右に並べられることを確かめる。
     #[test]
     fn the_viewer_splits_and_puts_itself_back_together() {
         let d = tempfile::tempdir().unwrap();
@@ -1094,8 +1043,7 @@ use super::*;
             let path = app.active_pane().unwrap().entries.iter().find(|e| e.name == n).unwrap().path.clone();
             app.active_pane_mut().unwrap().marks.insert(path);
         }
-        // Open them, then give the panel the window: this is about how a
-        // split is laid out across it.
+        // 開いてから F12 で画面全体に広げる。確かめるのは、広げた画面での分割の配置である。
         app.handle_key(code(KeyCode::Enter)).unwrap();
         app.handle_key(code(KeyCode::F(12))).unwrap();
         let shown = |app: &App| match &app.popup {
@@ -1107,22 +1055,21 @@ use super::*;
             _ => panic!("not split"),
         };
 
-        // Shift+F8 puts the next open file beside this one.
+        // Shift+F8 で、次のタブのファイルを隣に並べる。
         app.handle_key(KeyEvent::new(KeyCode::F(8), KeyModifiers::SHIFT)).unwrap();
         assert!(app.viewer_split.is_some(), "split");
         assert_eq!(shown(&app), "AAA");
         assert_eq!(other(&app), "BBB");
-        // …and the strip no longer holds it, since it is on screen.
+        // 画面に出ているファイルは、タブの列から外れる。
         assert!(app.viewer_tabs.is_empty(), "both halves are on screen");
 
-        // Shift+L crosses over, Shift+H comes back.
+        // Shift+L で隣へ移り、Shift+H で戻る。
         app.handle_key(KeyEvent::new(KeyCode::Char('L'), KeyModifiers::SHIFT)).unwrap();
         assert_eq!(shown(&app), "BBB", "the keyboard is on the other half");
         app.handle_key(KeyEvent::new(KeyCode::Char('H'), KeyModifiers::SHIFT)).unwrap();
         assert_eq!(shown(&app), "AAA");
 
-        // Both halves are drawn side by side — and crossing over moves the
-        // focus, not the files: each stays on the side it was put.
+        // 2つのファイルを左右に描く。移るのはカーソルだけで、ファイルの左右は入れ替わらない。
         let side_of = |app: &mut App, needle: &str| -> usize {
             let rows = render(app, 160, 30);
             let row = rows.iter().find(|r| r.contains(needle)).expect("on screen");
@@ -1136,7 +1083,7 @@ use super::*;
         assert_eq!(side_of(&mut app, "BBB"), 1, "…nor did BBB");
         app.handle_key(KeyEvent::new(KeyCode::Char('H'), KeyModifiers::SHIFT)).unwrap();
 
-        // Shift+F10 keeps the one being read and returns the other to the strip.
+        // Shift+F10 は、カーソルのある側を残し、もう片方をタブに戻す。
         app.handle_key(KeyEvent::new(KeyCode::F(10), KeyModifiers::SHIFT)).unwrap();
         assert!(app.viewer_split.is_none(), "one file again");
         assert_eq!(shown(&app), "AAA", "the half in focus stayed");
@@ -1145,37 +1092,33 @@ use super::*;
         assert_eq!(shown(&app), "BBB", "and is still reachable");
     }
 
-    /// A terminal paste (Cmd/Ctrl+V) arrives as one event carrying the whole
-    /// text. In the viewer it used to arrive nowhere at all — the paste path
-    /// knew about every one-line field and not about the file — so the only
-    /// way to get text in was to have the terminal type it, a frame per
-    /// character. It lands as one edit, undone in one step.
+    /// 端末からの貼り付けが、1回の編集としてファイルに入り、1回の `u` で戻ることを確かめる。
+    /// 失敗すると、貼り付けた文字がどこにも入らないか、1文字ずつの編集になる。
     #[test]
     fn a_terminal_paste_lands_in_the_viewer_in_one_edit() {
         let (_d, mut app) = viewer_on("first\nsecond\n");
         let before = viewer_lines(&app).join("\n");
 
-        // Reading: it goes in where `p` would put it, newlines and all.
+        // 閲覧中は、`p` と同じ位置に、改行も含めて入る。
         app.insert_into_active_text("alpha\nbeta\n");
         let after = viewer_lines(&app);
         assert!(after.iter().any(|l| l.contains("alpha")), "the text is in: {after:?}");
         assert!(after.iter().any(|l| l.contains("beta")));
         assert!(after.len() > 2, "both lines landed: {after:?}");
 
-        // One edit: one `u` puts the file back.
+        // 1回の編集のため、1回の `u` で元に戻る。
         app.handle_key(key('u')).unwrap();
         assert_eq!(viewer_lines(&app).join("\n"), before, "the paste undoes in one step");
 
-        // Editing: it lands at the caret rather than on the next line.
+        // 編集中は、次の行ではなくカーソルの位置に入る。
         app.handle_key(key('i')).unwrap();
         app.insert_into_active_text("XY");
         let l = viewer_lines(&app);
         assert!(l[0].starts_with("XY"), "at the cursor: {l:?}");
     }
 
-    /// A paste while a prompt is open over the file belongs to the prompt.
-    /// It used to go into the file: typing `/` and pasting the search term
-    /// left the search box empty and the term spliced into the text.
+    /// ファイルの上に入力欄を開いている間の貼り付けが、入力欄に入ることを確かめる。
+    /// 失敗すると、検索の文字がファイルに混ざり、検索の欄は空のままになる。
     #[test]
     fn a_paste_goes_to_the_prompt_that_is_open_over_the_file() {
         let (_d, mut app) = viewer_on("alpha\nbeta\n");
@@ -1189,7 +1132,7 @@ use super::*;
             other => panic!("expected the viewer, got {other:?}"),
         }
 
-        // The `:` line likewise.
+        // `:` の入力欄も同じである。
         app.handle_key(code(KeyCode::Esc)).unwrap();
         app.handle_key(key(':')).unwrap();
         app.insert_into_active_text("w");
@@ -1202,8 +1145,7 @@ use super::*;
         }
     }
 
-    /// A count repeats the motion it precedes, as it does in vi. Only `G`
-    /// used to take one.
+    /// 回数を先に打つと、`G` だけでなくすべての移動が、回数の分だけ繰り返されることを確かめる。
     #[test]
     fn a_count_repeats_the_motion_it_precedes() {
         let (_d, mut app) =
@@ -1232,15 +1174,14 @@ use super::*;
             app.handle_key(key(k)).unwrap();
         }
         assert!(col(&app) > 5, "2w moved on: {}", col(&app));
-        // `gg`, not a bare `g`: the prefix is vi's, and it leaves `gJ` room.
+        // 先頭へ移るキーは `g` ではなく `gg` である。`gJ` など、`g` で始まるキーと分けるためである。
         for k in ['5', 'g', 'g'] {
             app.handle_key(key(k)).unwrap();
         }
         assert_eq!(line(&app), 4, "5gg is line 5");
     }
 
-    /// vi's whole point: operators and motions multiply. `dw`, `d2w`, `d$`,
-    /// `cw`, `yy`, `dj` — one grammar rather than a key per combination.
+    /// 演算子と移動を組み合わせられることを確かめる（`dw`・`d2w`・`d$`・`cw`・`yy`・`dj`）。
     #[test]
     fn operators_take_motions_and_counts() {
         let keys = |app: &mut App, s: &str| {
@@ -1248,43 +1189,42 @@ use super::*;
                 app.handle_key(key(c)).unwrap();
             }
         };
-        // dw
+        // `dw` は1語を消す。
         let (_d, mut app) = viewer_on("alpha beta gamma\nsecond\n");
         keys(&mut app, "dw");
         assert_eq!(viewer_lines(&app)[0], "beta gamma");
-        // d2w from the start takes both words
+        // `d2w` は2語を消す。
         let (_d2, mut app2) = viewer_on("alpha beta gamma\n");
         keys(&mut app2, "d2w");
         assert_eq!(viewer_lines(&app2)[0], "gamma");
-        // d$ to the end of the line, including the last character
+        // `d$` は行末の字まで消す。
         let (_d3, mut app3) = viewer_on("alpha beta\n");
         keys(&mut app3, "ld$");
         assert_eq!(viewer_lines(&app3)[0], "a");
-        // dd and 2dd
+        // `dd` は1行、`2dd` は2行を消す。
         let (_d4, mut app4) = viewer_on("one\ntwo\nthree\nfour\n");
         keys(&mut app4, "dd");
         assert_eq!(viewer_lines(&app4), ["two", "three", "four"]);
         keys(&mut app4, "2dd");
         assert_eq!(viewer_lines(&app4), ["four"]);
-        // dj takes both lines, whatever the column
+        // `dj` は、カーソルの桁に関係なく2行を消す。
         let (_d5, mut app5) = viewer_on("one\ntwo\nthree\n");
         keys(&mut app5, "lldj");
         assert_eq!(viewer_lines(&app5), ["three"]);
-        // cw deletes the word and leaves the editor open to type
+        // `cw` は語を消して入力を始める。
         let (_d6, mut app6) = viewer_on("alpha beta\n");
         keys(&mut app6, "cw");
         assert!(matches!(app6.popup, Popup::Viewer { editing: true, .. }), "c opens the editor");
-        // vi's one special case: `cw` changes the word, not the space after
-        // it — it behaves like `ce`.
+        // vi と同じく、`cw` は語の後ろの空白を残す。`ce` と同じ範囲になる。
         assert_eq!(viewer_lines(&app6)[0], " beta");
-        // yy copies a line without changing anything
+        // `yy` は、内容を変えずに行をコピーする。
         let (_d7, mut app7) = viewer_on("one\ntwo\n");
         keys(&mut app7, "yy");
         assert_eq!(viewer_lines(&app7), ["one", "two"], "yank changes nothing");
         assert_eq!(app7.yank.as_deref(), Some("one\n"));
     }
 
-    /// Text objects: `ciw`, `di"`, `da(` — the other half of the grammar.
+    /// テキストオブジェクト（`ciw`・`di"`・`da(`）を演算子の対象にできることを確かめる。
     #[test]
     fn text_objects_are_operated_on() {
         let keys = |app: &mut App, s: &str| {
@@ -1313,8 +1253,7 @@ use super::*;
         assert_eq!(viewer_lines(&app5), ["fn f() {", "}"], "di{{ emptied the block");
     }
 
-    /// Marks, the jump list and `.` — the three things that make a vi you can
-    /// live in rather than one you can type in.
+    /// マーク、移動の履歴、`.` による繰り返しが動くことを確かめる。
     #[test]
     fn marks_jumps_and_dot_repeat() {
         let keys = |app: &mut App, s: &str| {
@@ -1329,19 +1268,19 @@ use super::*;
         let body: String = (1..=60).map(|i| format!("line {i} alpha beta\n")).collect();
         let (_d, mut app) = viewer_on(&body);
 
-        // `ma` here, wander off, `'a` back.
+        // `ma` で印を付け、離れた行から `'a` で戻る。
         keys(&mut app, "5jma");
         assert_eq!(at(&app), 5);
         keys(&mut app, "20j");
         assert_eq!(at(&app), 25);
         keys(&mut app, "'a");
         assert_eq!(at(&app), 5, "'a came back to the mark");
-        // A mark that was never set says so rather than jumping somewhere.
+        // 付けていない印を指定した場合は、移動せずに理由を表示する。
         keys(&mut app, "'z");
         assert_eq!(at(&app), 5);
         assert!(app.message.as_deref().is_some_and(|m| m.contains('z')), "{:?}", app.message);
 
-        // `G` is a jump: Ctrl+O goes back to where it started, Ctrl+I forward.
+        // `G` は移動の履歴に入る。Ctrl+O で元の行へ戻り、Ctrl+I で進む。
         keys(&mut app, "G");
         assert_eq!(at(&app), 59);
         app.handle_key(KeyEvent::new(KeyCode::Char('o'), KeyModifiers::CONTROL)).unwrap();
@@ -1349,7 +1288,7 @@ use super::*;
         app.handle_key(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::CONTROL)).unwrap();
         assert_eq!(at(&app), 59, "Ctrl+I forward again");
 
-        // `.` repeats a change, including what was typed into the editor.
+        // `.` は、入力した文字も含めて直前の変更を繰り返す。
         let (_d2, mut app2) = viewer_on("alpha beta\ngamma delta\n");
         keys(&mut app2, "cwX");
         app2.handle_key(code(KeyCode::Esc)).unwrap();
@@ -1358,29 +1297,19 @@ use super::*;
         keys(&mut app2, ".");
         assert_eq!(viewer_lines(&app2)[1], "X delta", ". did it again, here");
 
-        // …and a plain `x` repeats too.
+        // `x` も `.` で繰り返せる。
         let (_d3, mut app3) = viewer_on("abcdef\n");
         keys(&mut app3, "x");
         keys(&mut app3, "..");
         assert_eq!(viewer_lines(&app3)[0], "def", "x then two dots");
     }
 
-    /// Shift+Tab steps between the file and the panes, and opens an empty one
-    /// 保存は、**そのファイルが持っていた終わり方**を変えない。
-    ///
-    /// ここは `join(sep) + sep` で必ず改行を足していて、改行で終わって
-    /// いないファイルを開いて保存しただけで1バイト増えた。ウィンドウ版は
-    /// `grepedit::write_text` を通るので元のままで、**同じファイルを2つの
-    /// 前端で保存すると結果が違っていた**（そろえる先は「元のまま」である）。
-    ///
-    /// 1バイトの差は画面に出ない。git の差分で初めて出る種類なので、
-    /// **バイトで確かめる**。
+    /// 保存しても、ファイルの末尾の改行の有無が変わらないことを確かめる。
+    /// 改行を足すと1バイト増える。画面には出ず git の差分で初めて分かるため、バイトで比べる。
     #[test]
     fn saving_keeps_the_ending_the_file_arrived_with() {
-        // CRLF も混ぜる。改行の種類と「終わり方」は別の軸で、CRLF で終わって
-        // **いない**ファイルがその交点である。`trailing_eol` を足したときに測った
-        // のは LF の2通りだけだった。Windows から来るファイルはこちらなので、
-        // 交点を外すと、手元では出ない形だけが残る。
+        // 末尾の改行の有無と、改行の種類（LF と CRLF）を組み合わせた4通りを試す。
+        // CRLF で書かれて改行で終わらないファイルは、LF だけの試験では確かめられない。
         for (name, body) in [
             ("no-eol.txt", "ひとつめ\nふたつめ"),
             ("with-eol.txt", "ひとつめ\nふたつめ\n"),
@@ -1417,14 +1346,11 @@ use super::*;
         }
     }
 
-    /// when there is nothing to step back into — which is what makes the
-    /// viewer somewhere to start writing rather than only somewhere to read.
+    /// `:new` で空のファイルを開いて書き始められ、`:w <名前>` で名前を付けて保存できることを確かめる。
     #[test]
     fn a_new_file_starts_empty_and_takes_a_name_when_saved() {
         let (_d, mut app) = app_with(&["a.txt"]);
-        // `:new` gives an empty, unnamed file, docked where you were. It used
-        // to be what Shift+Tab did with nothing to step back into; Shift+Tab
-        // is the tab strip now.
+        // `:new` は、名前の無い空のファイルを、使用中のペインの位置に開く。
         app.command_buffer = "new".into();
         app.run_command();
         match &app.popup {
@@ -1444,7 +1370,7 @@ use super::*;
         app.handle_key(code(KeyCode::Esc)).unwrap();
         assert_eq!(viewer_lines(&app)[0], "hello");
 
-        // `:w` alone will not guess a name; `:w <name>` writes and adopts it.
+        // `:w` だけでは名前を決めずに理由を表示する。`:w <名前>` は書き込み、以後の名前にする。
         for k in [':', 'w'] {
             app.handle_key(key(k)).unwrap();
         }
@@ -1467,9 +1393,8 @@ use super::*;
         }
     }
 
-    /// The replace bar: two fields, three switches, and both ways of running
-    /// it. A bar rather than a dialog so the file stays in view — watching
-    /// each match land is what makes replace usable.
+    /// 置換の入力欄の2つの欄と3つの切り替え、1件ずつとまとめての置換を確かめる。
+    /// ファイルを見ながら置換できるように、ダイアログではなく1行の入力欄にしている。
     #[test]
     fn the_replace_bar_replaces_one_at_a_time_and_all_at_once() {
         let ctrl = |c: char| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
@@ -1490,21 +1415,21 @@ use super::*;
         for c in "dog".chars() {
             app.handle_key(key(c)).unwrap();
         }
-        // It is on the line `:` and `/` use, with what was typed in it.
+        // `:` や `/` と同じ行に、入力した文字を表示する。
         let bar = crate::render::editor_prompt(&app.popup, app.lang).unwrap();
         assert!(bar.contains("cat") && bar.contains("dog"), "the bar shows both: {bar}");
 
-        // Enter takes the first match and stops on it.
+        // Enter は最初の一致だけを置き換え、一致した位置で止まる。
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert_eq!(lines(&app)[0], "dog CAT", "one replaced, the rest untouched");
 
-        // Shift+Enter takes the rest. Case-insensitive by default, so CAT goes
-        // too — and `cattle` with it, since nothing said whole words.
+        // Shift+Enter は残りをすべて置き換える。
+        // 既定では大文字と小文字を区別せず、語の一部にも一致するため、`CAT` と `cattle` も変わる。
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT)).unwrap();
         assert_eq!(lines(&app), vec!["dog dog", "dogtle", "dog"]);
 
-        // Whole words only leaves `dogtle` alone. (Alt, not Ctrl: a letter has
-        // to stay a letter in a text field.)
+        // 単語単位にすると、`cattle` は変わらない。
+        // 切り替えが Alt なのは、入力欄では文字のキーを入力に使うためである。
         let (_d, mut app) = viewer_on("cat cattle\n");
         app.handle_key(ctrl('h')).unwrap();
         for c in "cat".chars() {
@@ -1518,7 +1443,7 @@ use super::*;
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT)).unwrap();
         assert_eq!(lines(&app), vec!["dog cattle"], "whole words only");
 
-        // Case sensitivity, and the switch showing in the bar.
+        // 大文字と小文字を区別すると、`CAT` は変わらない。
         let (_d, mut app) = viewer_on("cat CAT\n");
         app.handle_key(ctrl('h')).unwrap();
         for c in "cat".chars() {
@@ -1532,14 +1457,14 @@ use super::*;
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT)).unwrap();
         assert_eq!(lines(&app), vec!["dog CAT"], "CAT is a different word now");
 
-        // A regex, and a replacement carrying an escape.
+        // 正規表現で一致した文字を置き換える。
         let (_d, mut app) = viewer_on("ORA-1234 here\n");
         app.handle_key(ctrl('h')).unwrap();
         for c in r"ORA-\d+".chars() {
             app.handle_key(key(c)).unwrap();
         }
-        app.handle_key(alt('r')).unwrap(); // wildcard
-        app.handle_key(alt('r')).unwrap(); // regex
+        app.handle_key(alt('r')).unwrap(); // ワイルドカード
+        app.handle_key(alt('r')).unwrap(); // 正規表現
         app.handle_key(code(KeyCode::Tab)).unwrap();
         for c in "E".chars() {
             app.handle_key(key(c)).unwrap();
@@ -1547,28 +1472,26 @@ use super::*;
         app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::SHIFT)).unwrap();
         assert_eq!(lines(&app), vec!["E here"], "the regex matched");
 
-        // Esc closes it and changes nothing.
+        // Esc は入力欄を閉じ、ファイルを変えない。
         app.handle_key(ctrl('h')).unwrap();
         app.handle_key(code(KeyCode::Esc)).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { replace: None, .. }), "the bar closed");
         assert_eq!(lines(&app), vec!["E here"]);
     }
 
-    /// `x` over a selection cuts: what it took goes where `p` looks for it.
-    /// It used to simply vanish, so `x` then `p` pasted whatever had been
-    /// copied before — the last thing anyone means by cut and paste.
+    /// 選択を `x` で切り取り、`p` で戻せることを確かめる。
+    /// 失敗すると、切り取った文字が消え、前にコピーした別の文字が貼り付けられる。
     #[test]
     fn what_x_cuts_is_what_p_puts_back() {
         for (start, expect) in [
             ('V', vec!["two", "one", "three"]),
-            // `p` puts it after the cursor, which is where vi puts it: the
-            // line is "e", the cut was "on", and it lands after the e.
+            // vi と同じく、`p` はカーソルの後ろに入れる。行に残った「e」の後ろに、切り取った「on」が入る。
             ('v', vec!["eon", "two", "three"]),
         ] {
             let (_d, mut app) = viewer_on("one\ntwo\nthree\n");
             app.handle_key(key(start)).unwrap();
             if start == 'v' {
-                // `v` then `l` selects "on"; the linewise case takes the line.
+                // `v` と `l` で「on」を選択する。`V` では行全体になる。
                 app.handle_key(key('l')).unwrap();
             }
             app.handle_key(key('x')).unwrap();
@@ -1577,7 +1500,7 @@ use super::*;
             assert_eq!(viewer_lines(&app), expect, "started with {start}");
         }
 
-        // The operator form too: `dd` then `p` puts the line back below.
+        // 演算子でも同じく、`dd` の後の `p` が行を下に戻す。
         let (_d, mut app) = viewer_on("one\ntwo\n");
         app.handle_key(key('d')).unwrap();
         app.handle_key(key('d')).unwrap();
@@ -1586,13 +1509,11 @@ use super::*;
         assert_eq!(viewer_lines(&app), vec!["two", "one"]);
     }
 
-    /// The line-transform verbs act on a selection when there is one, and on
-    /// the whole file when there is not. `:lf` and `:crlf` are the exception,
-    /// and have to be: a line ending is a property of the file, not of a run
-    /// of lines inside it.
+    /// 行の変換は、選択があれば選択した行に、無ければファイル全体に適用されることを確かめる。
+    /// `:lf` と `:crlf` は、改行がファイル全体の性質のため、選択があっても全体を変える。
     #[test]
     fn the_transforms_follow_the_selection_and_the_endings_do_not() {
-        // `:han` on two selected lines of three.
+        // 3行のうち2行を選択して `:han` を走らせる。
         let (_d, mut app) = viewer_on("ＡＢＣ\nＤＥＦ\nＧＨＩ\n");
         app.handle_key(key('V')).unwrap();
         app.handle_key(key('j')).unwrap();
@@ -1609,7 +1530,7 @@ use super::*;
             app.message,
         );
 
-        // With nothing selected it is the whole file.
+        // 選択が無い場合は、ファイル全体が変わる。
         let (_d, mut app) = viewer_on("ＡＢＣ\nＤＥＦ\n");
         app.handle_key(key(':')).unwrap();
         for c in "han".chars() {
@@ -1618,7 +1539,7 @@ use super::*;
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert_eq!(viewer_lines(&app), vec!["ABC", "DEF"], "the whole file");
 
-        // `:crlf` is the file's, selection or no selection.
+        // `:crlf` は、選択があってもファイル全体を変える。
         let (_d, mut app) = viewer_on("one\ntwo\nthree\n");
         app.handle_key(key('V')).unwrap();
         app.handle_key(key(':')).unwrap();
@@ -1634,9 +1555,8 @@ use super::*;
         }
     }
 
-    /// `viw` and its family select the object rather than typing it. Text
-    /// objects only ran after an operator, so over a selection `v` `i` `w`
-    /// was read as "enter insert, type a w" — and put a `w` in the file.
+    /// `viw` などが、対象の文字を選択することを確かめる。
+    /// 失敗すると、`i` で入力が始まり、`w` の文字がファイルに入る。
     #[test]
     fn a_text_object_over_a_selection_selects_it() {
         let press = |app: &mut App, keys: &str| {
@@ -1661,39 +1581,33 @@ use super::*;
             );
         }
 
-        // …and an operator over the selection still acts on it.
+        // 選択した範囲には、続けて演算子を使える。
         let (_d, mut app) = viewer_on("All done\n");
         press(&mut app, "viwd");
         assert_eq!(viewer_lines(&app)[0], " done");
     }
 
-    /// A copy the system clipboard refused is still cian's copy: `p` pastes
-    /// what was just taken rather than whatever the clipboard was holding
-    /// from before. The failure used to be discarded, which made a copy look
-    /// like it had worked and the paste produce something else entirely.
+    /// OS のクリップボードに入らなかった場合も、`p` が直前のコピーを貼り付けることを確かめる。
+    /// 失敗すると、クリップボードに残っていた前の文字が貼り付けられる。
     #[test]
     fn a_refused_clipboard_does_not_paste_something_older() {
         let (_d, mut app) = viewer_on("All done\n");
-        // `viewer_on` runs without a system clipboard, which is exactly the
-        // "it would not take it" case.
+        // `viewer_on` は OS のクリップボードを使わないため、入らなかった場合と同じ状態になる。
         assert!(app.clipboard.is_none());
         for c in "viwy".chars() {
             app.handle_key(key(c)).unwrap();
         }
         assert_eq!(app.yank.as_deref(), Some("All"));
         assert!(!app.yank_on_clipboard, "the clipboard did not take it");
-        // No clipboard service at all is not a problem worth a sentence: `p`
-        // pastes from cian's own copy there and always has.
+        // クリップボードが無い環境では cian の中のコピーを使うため、失敗とは表示しない。
         assert_eq!(app.message.as_deref(), Some("copied"));
         app.handle_key(key('$')).unwrap();
         app.handle_key(key('p')).unwrap();
         assert_eq!(viewer_lines(&app)[0], "All doneAll", "p pasted what was copied");
     }
 
-    /// The whole operator/object grid, since `viw` turned out to be broken
-    /// and the only way to know the rest are not is to press them. Each row
-    /// is: the keys, the buffer they leave, what went to the clipboard, and
-    /// whether it ended up typing.
+    /// 演算子とテキストオブジェクトの組み合わせを、実際にキーを打ってすべて確かめる。
+    /// 各行は、始めの内容・キー・終わりの内容・コピーした文字・入力中かどうかである。
     #[test]
     fn every_operator_and_object_pairing() {
         let run = |setup: &str, keys: &str| -> (String, String, bool) {
@@ -1704,9 +1618,9 @@ use super::*;
             let editing = matches!(app.popup, Popup::Viewer { editing: true, .. });
             (viewer_lines(&app).join("|"), app.yank.clone().unwrap_or_default(), editing)
         };
-        // (buffer, keys) -> (buffer after, yanked, left typing)
+        // （始めの内容, キー, 終わりの内容, コピーした文字, 入力中か）
         let cases: &[(&str, &str, &str, &str, bool)] = &[
-            // Quotes and brackets, inside and around.
+            // 引用符と括弧の、内側と全体。
             ("say \"hi there\" now", "fhci\"", "say \"\" now", "hi there", true),
             ("say \"hi there\" now", "fhdi\"", "say \"\" now", "hi there", false),
             ("say \"hi there\" now", "fhyi\"", "say \"hi there\" now", "hi there", false),
@@ -1715,20 +1629,20 @@ use super::*;
             ("x 'abc' y", "fada'", "x  y", "'abc'", false),
             ("say `x` now", "fxci`", "say `` now", "x", true),
             ("call(one, two) end", "foci(", "call() end", "one, two", true),
-            // The closing half of a pair names the same object.
+            // 閉じ括弧で指定しても、同じ範囲になる。
             ("call(one, two) end", "fodi)", "call() end", "one, two", false),
             ("call(one, two) end", "foya(", "call(one, two) end", "(one, two)", false),
             ("arr[1] end", "f1di[", "arr[] end", "1", false),
             ("map{a: 1} end", "f1di{", "map{} end", "a: 1", false),
             ("map{a: 1} end", "f1ca{", "map end", "{a: 1}", true),
             ("tag<b> end", "fbdi<", "tag<> end", "b", false),
-            // Words, inside and around.
+            // 語の、内側と後ろの空白まで。
             ("All done here", "ciw", " done here", "All", true),
             ("All done here", "diw", " done here", "All", false),
             ("All done here", "yiw", "All done here", "All", false),
             ("All done here", "caw", "done here", "All ", true),
             ("All done here", "daw", "done here", "All ", false),
-            // Operator plus motion, with and without a count.
+            // 演算子と移動。回数がある場合と無い場合を試す。
             ("All done here", "cw", " done here", "All", true),
             ("All done here", "dw", "done here", "All ", false),
             ("All done here", "d2w", "here", "All done ", false),
@@ -1737,17 +1651,15 @@ use super::*;
             ("All done here", "de", " done here", "All", false),
             ("All done here", "d$", "", "All done here", false),
             ("All done here", "dtd", "done here", "All ", false),
-            // Line-wise.
+            // 行単位。
             ("one\ntwo\nthree", "dd", "two|three", "one\n", false),
             ("one\ntwo\nthree", "2dd", "three", "one\ntwo\n", false),
             ("one\ntwo\nthree", "dj", "three", "one\ntwo\n", false),
             ("one\ntwo\nthree", "cc", "|two|three", "one\n", true),
             ("one\ntwo\nthree", "yy", "one|two|three", "one\n", false),
-            // An object spanning lines is line-wise, as it is in vi: the
-            // brackets stay where they are rather than meeting on one line.
+            // 複数行にまたがる対象は行単位になり、括弧は元の行に残る。
             ("call(\n  one,\n)", "jdi(", "call(|)", "  one,\n", false),
-            // Over a selection the object is what to select — the case that
-            // was typing a `w` into the file.
+            // 選択中は、対象の文字を選択する。入力を始めて `w` を書き込むことはない。
             ("say \"hi\" now", "fhvi\"y", "say \"hi\" now", "hi", false),
             ("x 'abc' y", "fava'y", "x 'abc' y", "'abc'", false),
             ("All done here", "vawy", "All done here", "All ", false),
@@ -1761,9 +1673,8 @@ use super::*;
             );
         }
 
-        // An operator followed by another operator is not a command. vi drops
-        // it; what must not happen is the machine staying armed, so that the
-        // next key is read as the tail of something abandoned.
+        // 演算子の後に別の演算子を打つと、vi と同じく取り消しになる。
+        // 途中の状態が残ると、次のキーが前の演算子の続きとして読まれる。
         let (_d, mut app) = viewer_on("All done here\n");
         for c in "dc".chars() {
             app.handle_key(key(c)).unwrap();
@@ -1774,7 +1685,7 @@ use super::*;
         assert_eq!(viewer_lines(&app)[0], "ll done here", "and x is x again");
     }
 
-    /// `:replace` is the same bar, for the terminal that keeps Ctrl.
+    /// Ctrl が届かない端末でも、`:replace` で同じ置換の入力欄を開けることを確かめる。
     #[test]
     fn replace_is_reachable_without_ctrl() {
         let (_d, mut app) = viewer_on("one\n");
@@ -1786,10 +1697,8 @@ use super::*;
         assert!(matches!(app.popup, Popup::Viewer { replace: Some(_), .. }));
     }
 
-    /// The seven keys every editor shares — save, copy, cut, paste, undo,
-    /// redo, select all — mean the same thing in all three of the panel's
-    /// modes. A key you have to change modes to use is a key nobody reaches
-    /// for, so they are handled ahead of the mode dispatch.
+    /// 保存・コピー・切り取り・貼り付け・取り消し・やり直し・すべて選択のキーを確かめる。
+    /// 閲覧・選択・編集のどの状態でも同じ動作をし、状態を切り替えずに使える。
     #[test]
     fn the_editor_shortcuts_work_in_every_mode() {
         let ctrl = |c: char| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
@@ -1798,8 +1707,7 @@ use super::*;
             other => panic!("expected the panel, got {other:?}"),
         };
 
-        // READ mode. Ctrl+X with no selection takes the line the cursor is
-        // on, as an editor with these keys does.
+        // 閲覧中に選択が無い場合、Ctrl+X はカーソルの行を切り取る。
         let (_d, mut app) = viewer_on("one\ntwo\nthree\n");
         app.handle_key(ctrl('x')).unwrap();
         assert_eq!(text(&app), "two\nthree", "Ctrl+X cut the cursor's line");
@@ -1809,7 +1717,7 @@ use super::*;
         assert_eq!(text(&app), "one\ntwo\nthree", "Ctrl+Z put it back");
         app.handle_key(ctrl('y')).unwrap();
         assert_eq!(text(&app), "two\nthree", "Ctrl+Y took it away again");
-        // vim's own name for the same step.
+        // vim のやり直しのキーも使える。
         app.handle_key(ctrl('z')).unwrap();
         app.handle_key(ctrl('r')).unwrap();
         assert_eq!(text(&app), "two\nthree", "Ctrl+R is redo too");
@@ -1817,7 +1725,7 @@ use super::*;
         app.handle_key(ctrl('v')).unwrap();
         assert_eq!(text(&app), "two\none\nthree", "Ctrl+V pasted it back");
 
-        // VISUAL mode: Ctrl+C takes exactly what is selected.
+        // 選択中の Ctrl+C は、選択した範囲だけをコピーする。
         app.handle_key(key('g')).unwrap();
         app.handle_key(key('g')).unwrap();
         app.handle_key(key('V')).unwrap();
@@ -1825,7 +1733,7 @@ use super::*;
         app.handle_key(ctrl('c')).unwrap();
         assert_eq!(app.yank.as_deref(), Some("two\none\n"), "the selection, not the file");
 
-        // Ctrl+A selects all of it, whatever the mode.
+        // Ctrl+A は、どの状態でもファイル全体を選択する。
         app.handle_key(code(KeyCode::Esc)).unwrap();
         app.handle_key(ctrl('a')).unwrap();
         assert!(
@@ -1834,7 +1742,7 @@ use super::*;
         );
         app.handle_key(code(KeyCode::Esc)).unwrap();
 
-        // EDIT mode. The same keys, without leaving it.
+        // 編集中も、編集を終えずに同じキーを使える。
         app.handle_key(key('g')).unwrap();
         app.handle_key(key('g')).unwrap();
         app.handle_key(key('i')).unwrap();
@@ -1852,7 +1760,7 @@ use super::*;
         assert!(matches!(app.popup, Popup::Viewer { dirty: false, .. }), "Ctrl+S saved");
         app.handle_key(code(KeyCode::Esc)).unwrap();
 
-        // A new edit throws the undone branch away, as vim does.
+        // 取り消した後に新しく編集すると、vim と同じく、取り消した変更はやり直せなくなる。
         app.handle_key(ctrl('z')).unwrap();
         let before = text(&app);
         app.handle_key(key('x')).unwrap();
@@ -1865,8 +1773,8 @@ use super::*;
         );
     }
 
-    /// Ctrl+V pastes now, so the rectangle it used to start is on vim's own
-    /// synonym for it — plus Alt+v and `:block`, which no terminal can take.
+    /// Ctrl+V は貼り付けのため、矩形の選択を別のキーで始められることを確かめる。
+    /// vim の別名の Ctrl+Q と Alt+V、端末に取られることのない `:block` である。
     #[test]
     fn the_rectangle_kept_the_keys_that_are_not_ctrl_v() {
         for start in [
@@ -1889,9 +1797,8 @@ use super::*;
         assert!(matches!(app.popup, Popup::Viewer { visual: Some(ViewVisual::Block), .. }));
     }
 
-    /// `:r` after a search takes the pattern with it, so a replace is the
-    /// replacement text and nothing else. (It was the bare `r`, which is vi's
-    /// replace-one-character.)
+    /// 検索の後の `:r` が、検索した文字を入れた置換の入力欄を開くことを確かめる。
+    /// 利用者は置き換える文字だけを入力すればよい。
     #[test]
     fn r_replaces_what_the_search_just_found() {
         let (_d, mut app) = viewer_on("alpha bravo\nbravo charlie\n");
@@ -1900,8 +1807,7 @@ use super::*;
             app.handle_key(key('r')).unwrap();
             app.handle_key(code(KeyCode::Enter)).unwrap();
         };
-        // Nothing searched for yet: it says so rather than opening a prompt
-        // with nothing in it.
+        // 検索していない場合は、空の入力欄を開かずに理由を表示する。
         colon_r(&mut app);
         assert!(matches!(app.popup, Popup::Viewer { sub_input: None, .. }));
         assert!(app.message.as_deref().unwrap_or("").contains('/'));
@@ -1923,7 +1829,7 @@ use super::*;
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert_eq!(viewer_lines(&app), ["alpha BRAVO", "BRAVO charlie"]);
 
-        // A pattern full of slashes gets a delimiter that is not one.
+        // 検索した文字に `/` がある場合は、別の区切りの文字を使う。
         let (_d2, mut app) = viewer_on("/usr/local/bin\n");
         app.handle_key(key('/')).unwrap();
         for c in "/usr/".chars() {
@@ -1936,32 +1842,27 @@ use super::*;
         assert!(seed.contains("/usr/"), "the pattern is intact: {seed:?}");
     }
 
-    /// The reports from the second pass: a tab drawn outside the viewer moved
-    /// the terminal's cursor instead of the text (which left the Makefile on
-    /// screen underneath the next preview), a rectangle reached past its own
-    /// right edge into a half-covered character, and `I`/`A` did nothing on a
-    /// line selection.
+    /// タブ・矩形・行の選択が、行の範囲からはみ出さないことを確かめる。失敗すると、前の画面の文字が残る、
+    /// 矩形の右端で全角の字が余分に消える、行の選択で `I` と `A` が動かない、のどれかが起きる。
     #[test]
     fn tabs_blocks_and_line_selections_all_stay_inside_their_lines() {
-        // A tab never reaches the screen as a tab outside the viewer.
+        // ビューアの外では、タブを空白に広げてから画面に出す。
         let out = crate::util::plain("a\tb");
         assert_eq!(out, "a   b", "expanded to the next stop");
         assert!(!crate::util::plain("x\u{7}y").contains('\u{7}'), "and no other control code");
 
-        // The block stops at the last character wholly inside it.
+        // 矩形の削除は、範囲に全体が入る字だけを消す。
         let (_d, mut app) = viewer_on("## 事前準備\n- ふたつめ\n");
-        // Ctrl+Q, not Ctrl+V: the latter pastes now, as it does everywhere
-        // else, and vim's own synonym is what starts a rectangle.
+        // 矩形の選択は Ctrl+Q で始める。Ctrl+V は貼り付けである。
         app.handle_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL)).unwrap();
         if let Popup::Viewer { line, col, .. } = &mut app.popup {
             *line = 1;
-            *col = 2; // the `ふ`, which ends at column 4
+            *col = 2; // 「ふ」の位置。桁 4 で終わる
         }
         app.handle_key(key('d')).unwrap();
         assert_eq!(viewer_lines(&app), ["事前準備", "たつめ"], "`事` was only half inside");
 
-        // I and A on a line selection: the start of every line, and each
-        // line's own end — no squaring off.
+        // 行の選択での `I` は各行の先頭に、`A` は各行の末尾に入れる。長さはそろえない。
         let (_d2, mut app) = viewer_on("one\nlonger line\n\n");
         app.handle_key(KeyEvent::new(KeyCode::Char('V'), KeyModifiers::SHIFT)).unwrap();
         if let Popup::Viewer { line, .. } = &mut app.popup {
@@ -1985,11 +1886,10 @@ use super::*;
         assert_eq!(viewer_lines(&app), ["# one,", "# longer line,", ","]);
     }
 
-    /// Rectangular editing: Ctrl+V marks a block, then `d` cuts it, and
-    /// `I` / `A` / `c` type once and land on every line.
+    /// 矩形を選択し、`d` で切り取り、`I`・`A`・`c` で全行に同じ文字を入れられることを確かめる。
     #[test]
     fn block_selection_can_be_edited_not_just_copied() {
-        // Move the cursor to (line, col) without relying on key counts.
+        // 打つキーの数に左右されないように、カーソルの位置を直接決める。
         let put = |app: &mut App, l: usize, c: usize| {
             if let Popup::Viewer { line, col, .. } = &mut app.popup {
                 *line = l;
@@ -1998,13 +1898,12 @@ use super::*;
         };
         let block = |app: &mut App, from: (usize, usize), to: (usize, usize)| {
             put(app, from.0, from.1);
-            // Ctrl+Q, not Ctrl+V: the latter pastes now, as it does everywhere
-        // else, and vim's own synonym is what starts a rectangle.
+            // 矩形の選択は Ctrl+Q で始める。Ctrl+V は貼り付けである。
         app.handle_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::CONTROL)).unwrap();
             put(app, to.0, to.1);
         };
 
-        // d cuts the rectangle out of every line it covers.
+        // `d` は、範囲の全行から矩形を切り取る。
         let (_d, mut app) = viewer_on("abcdef\nabcdef\nabcdef\n");
         block(&mut app, (0, 2), (2, 3));
         app.handle_key(key('d')).unwrap();
@@ -2012,7 +1911,7 @@ use super::*;
         app.handle_key(key('u')).unwrap();
         assert_eq!(viewer_lines(&app), ["abcdef", "abcdef", "abcdef"], "one undo step");
 
-        // I inserts down the left edge, once typed.
+        // `I` は、1回の入力を矩形の左端の全行に入れる。
         let (_d2, mut app) = viewer_on("one\ntwo\nthree\n");
         block(&mut app, (0, 0), (2, 0));
         app.handle_key(KeyEvent::new(KeyCode::Char('I'), KeyModifiers::SHIFT)).unwrap();
@@ -2023,7 +1922,7 @@ use super::*;
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert_eq!(viewer_lines(&app), ["# one", "# two", "# three"]);
 
-        // A appends at the right edge, padding the short lines so it lines up.
+        // `A` は矩形の右端に入れる。短い行は空白で補い、位置をそろえる。
         let (_d3, mut app) = viewer_on("ab\nabcd\n");
         block(&mut app, (0, 0), (1, 2));
         app.handle_key(KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT)).unwrap();
@@ -2031,16 +1930,14 @@ use super::*;
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert_eq!(viewer_lines(&app), ["ab |", "abc|d"], "padded to the column");
 
-        // Mixed widths: the rectangle is rectangular on screen, so the same
-        // columns come out of every line whatever it is made of.
+        // 全角と半角が混ざった行でも、画面の同じ桁を切り取る。
         let (_dw, mut app) = viewer_on("あいうえ\nabcdefgh\nあbcう\n");
-        // From the second character of line 1 (columns 2-3) down to the `う`
-        // on line 3 (columns 4-5): columns 2..6 on every line between.
+        // 1行目の2文字目（桁 2〜3）から3行目の「う」（桁 4〜5）までを選ぶ。各行の桁 2〜5 が範囲になる。
         block(&mut app, (0, 1), (2, 3));
         app.handle_key(key('d')).unwrap();
         assert_eq!(viewer_lines(&app), ["あえ", "abgh", "あ"]);
 
-        // c replaces what the rectangle covers.
+        // `c` は、矩形の範囲を入力した文字で置き換える。
         let (_d4, mut app) = viewer_on("id=001\nid=002\n");
         block(&mut app, (0, 3), (1, 5));
         app.handle_key(key('c')).unwrap();
@@ -2050,7 +1947,7 @@ use super::*;
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert_eq!(viewer_lines(&app), ["id=999", "id=999"]);
 
-        // Esc abandons a prompt without touching the buffer.
+        // Esc は入力を中止し、内容を変えない。
         let (_d5, mut app) = viewer_on("keep\nkeep\n");
         block(&mut app, (0, 0), (1, 1));
         app.handle_key(key('c')).unwrap();
@@ -2059,14 +1956,13 @@ use super::*;
         assert_eq!(viewer_lines(&app), ["keep", "keep"], "Esc changes nothing");
     }
 
-    /// The hex editor: `i` on a binary view, hex digits overwrite the byte
-    /// under the cursor, Ctrl+S saves — with a `.bak` of the original — and
-    /// `u` walks the whole session back.
+    /// バイナリの表示で `i` を押下すると、16進の数字でカーソルのバイトを上書きできることを確かめる。
+    /// Ctrl+S は元の内容を `.bak` に残して保存し、`u` は編集の前に戻す。
     #[test]
     fn hex_edit_overwrites_a_byte_and_saves_with_backup() {
         let d = tempfile::tempdir().unwrap();
         let file = d.path().join("blob.bin");
-        // NULs make the sniffer call it binary; first byte is 0x41 ('A').
+        // NUL を含むため、バイナリと判定される。先頭のバイトは 0x41（'A'）である。
         let mut bytes = vec![0x41u8, 0x42, 0x00, 0x00, 0x43];
         std::fs::write(&file, &bytes).unwrap();
         let p = d.path().to_path_buf();
@@ -2081,7 +1977,7 @@ use super::*;
             "binary views are hex-editable"
         );
 
-        // i → editing; "ff" overwrites byte 0 nibble by nibble.
+        // `i` で編集を始める。「ff」で、先頭のバイトを1桁ずつ上書きする。
         app.handle_key(key('i')).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { editing: true, .. }));
         app.handle_key(key('f')).unwrap();
@@ -2095,7 +1991,7 @@ use super::*;
             _ => unreachable!(),
         }
 
-        // u restores the original buffer.
+        // `u` で元の内容に戻る。
         app.handle_key(key('u')).unwrap();
         match &app.popup {
             Popup::Viewer { view, dirty, .. } => {
@@ -2105,7 +2001,7 @@ use super::*;
             _ => unreachable!(),
         }
 
-        // Edit again and save: the file changes, a .bak keeps the original.
+        // もう一度編集して保存する。ファイルは変わり、`.bak` に元の内容が残る。
         app.handle_key(key('f')).unwrap();
         app.handle_key(key('f')).unwrap();
         app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL)).unwrap();
@@ -2118,10 +2014,8 @@ use super::*;
         );
     }
 
-    /// The editor's grammar switches from inside the editor. It used to be on
-    /// the file pane's command line only — the one place you are not when you
-    /// reach for it — and `:notepad` there fell through to the substitute
-    /// parser, which read the `n` as a delimiter and said so.
+    /// エディタの中の `:` から、編集の操作を切り替えられることを確かめる。
+    /// 失敗すると、`:notepad` が置換の書式として読まれ、区切りの誤りが表示される。
     #[test]
     fn notepad_switches_from_the_editors_own_command_line() {
         let (_d, mut app) = viewer_on("alpha\nbravo\n");
@@ -2135,7 +2029,7 @@ use super::*;
         app.run_substitute("editstyle vim");
         assert_eq!(app.edit_style, EditStyle::Vim, "and back again");
 
-        // Bare `:editstyle` flips, the same as on the file pane.
+        // 引数の無い `:editstyle` は、ファイルのペインと同じく、もう片方に切り替える。
         app.run_substitute("editstyle");
         assert_eq!(app.edit_style, EditStyle::Notepad);
     }
@@ -2148,10 +2042,10 @@ use super::*;
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
 
         app.handle_key(code(KeyCode::F(3))).unwrap();
-        // A .md file opens straight into rendered preview.
+        // .md のファイルは、整形したプレビューで開く。
         assert!(matches!(&app.popup, Popup::Viewer { markdown: true, preview: true, .. }), "opened in preview");
-        // The render swaps the rendered document into view.lines (and fills the
-        // per-char style grid) so the whole viewer works over the preview.
+        // 描画のときに `view.lines` を整形した文書に置き換え、字ごとの色も作る。
+        // 検索や選択をプレビューでも使うためである。
         let _ = render(&mut app, 100, 30);
         if let Popup::Viewer { view, md_styles, source, .. } = &app.popup {
             let flat = view.lines.join("\n");
@@ -2163,7 +2057,7 @@ use super::*;
             panic!("not a viewer");
         }
 
-        // Search works in preview: `/` then a query jumps the cursor to a match.
+        // プレビューでも検索できる。`/` の後に入力した文字の位置へ、カーソルが移る。
         app.handle_key(key('/')).unwrap();
         for c in "mermaid".chars() { app.handle_key(key(c)).unwrap(); }
         app.handle_key(code(KeyCode::Enter)).unwrap();
@@ -2174,8 +2068,8 @@ use super::*;
             panic!("not a viewer");
         }
 
-        // Ctrl+E toggles to raw source (view.lines becomes the file text
-        // again); `:preview` does the same where Ctrl is not deliverable.
+        // Ctrl+E で原文に切り替わり、`view.lines` がファイルの文字に戻る。
+        // Ctrl が届かない端末では、`:preview` を使う。
         app.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL)).unwrap();
         let _ = render(&mut app, 100, 30);
         if let Popup::Viewer { view, md_styles, preview, .. } = &app.popup {
@@ -2191,8 +2085,7 @@ use super::*;
         }
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert!(matches!(&app.popup, Popup::Viewer { preview: true, .. }), "back to preview");
-        // Esc peels state: the still-active search clears first (viewer stays),
-        // then a second Esc closes.
+        // Esc は状態を1つずつ戻す。検索中の Esc は検索を消し、ビューアは開いたままになる。
         app.handle_key(code(KeyCode::Esc)).unwrap();
         match &app.popup {
             Popup::Viewer { find_query, .. } => assert!(find_query.is_none(), "search cleared, not closed"),
@@ -2202,33 +2095,11 @@ use super::*;
         assert!(matches!(app.popup, Popup::None), ":q closes it");
     }
 
-    /// `:commit` reaches svn's prompt in an svn working copy, git's in a git
-    /// repository — **without svn installed**.
-    ///
-    /// The test above this one covers the same routing against a real
-    /// repository, and it skips wherever `svnadmin` is missing, which is this
-    /// laptop. A check that does not run is a check that says nothing, and
-    /// "one word for both" is exactly the promise that goes quietly wrong.
-    /// `svn::is_working_copy` only looks for a `.svn` directory, so the
-    /// branch can be tested for the price of `mkdir`.
-    /// `:ai` is the only word: the four things that had their own verb are
-    /// arguments now, and a typed question lands in the chat without being
- /// sent.
-    ///
-    /// **And on a machine with no `cian.ai{…}`, the palette does not carry
-    /// it.** Six AI rows sat at the top of the most-opened window in cian on
-    /// a machine that could not run any of them.
-    /// `:touch` with no name stamps what is selected; with a name it makes
- /// that file. Until then only the second half existed.
- /// `:%!cmd` — vi's filter, in the viewer.
-    ///
-    /// The three spellings, the encoding, the undo, and the one that matters
-    /// most: **a command that fails must not touch the file.** An empty
-    /// stdout from a failed command would otherwise read as "it worked, and
-    /// the answer was nothing".
+    /// `:%!cmd` のフィルタが、全体・カーソルの行・選択のうち、指定した範囲だけを置き換えることを確かめる。
+    /// コマンドが失敗した場合はファイルを変えない。失敗時の空の出力で置き換えると、内容が消えるためである。
     #[test]
     fn a_filter_replaces_what_it_was_pointed_at_and_a_failure_replaces_nothing() {
-        // The parser first — it is what tells the three ranges apart.
+        // 書式の読み取りを先に確かめる。3つの範囲を区別する処理である。
         use crate::viewer::{split_filter, FilterScope};
         assert_eq!(split_filter("%!sort"), Some((FilterScope::All, "sort")));
         assert_eq!(split_filter(".!date"), Some((FilterScope::Line, "date")));
@@ -2237,31 +2108,31 @@ use super::*;
         assert_eq!(split_filter("%!"), None, "a range with no command is not one either");
 
         if cfg!(windows) {
-            return; // `sort` and `tr` are not what they are here.
+            return; // Windows の `sort` と `tr` は別の動作をするため、試験をしない。
         }
 
-        // The whole file.
+        // ファイル全体。
         let (_d, mut app) = viewer_on("c\nb\na\n");
         app.run_substitute("%!sort");
         assert_eq!(viewer_lines(&app), vec!["a", "b", "c"], "sorted in place");
 
-        // One undo puts the file back — the filter is one step, not three.
+        // フィルタは1回の編集のため、1回の `u` で元に戻る。
         app.handle_key(key('u')).unwrap();
         assert_eq!(viewer_lines(&app), vec!["c", "b", "a"], "one undo, whole filter");
 
-        // **A failure leaves it exactly as it was**, and says why.
+        // コマンドが失敗した場合は、内容を変えず、理由を表示する。
         app.run_substitute("%!echo nope >&2; exit 3");
         assert_eq!(viewer_lines(&app), vec!["c", "b", "a"], "untouched");
         let said = app.message.clone().unwrap_or_default();
         assert!(said.contains("nope"), "the command's own words: {said:?}");
 
-        // One line, where the cursor is.
+        // カーソルのある1行。
         let (_d, mut app) = viewer_on("one\ntwo\nthree\n");
         app.handle_key(key('j')).unwrap();
         app.run_substitute(".!tr a-z A-Z");
         assert_eq!(viewer_lines(&app), vec!["one", "TWO", "three"], "only the cursor's line");
 
-        // The selection, and a filter that returns fewer lines than it took.
+        // 選択した範囲。元より少ない行を返すフィルタを使う。
         let (_d, mut app) = viewer_on("a\na\nb\nkeep\n");
         app.handle_key(key('V')).unwrap();
         app.handle_key(key('j')).unwrap();
@@ -2282,59 +2153,57 @@ use super::*;
         app.handle_key(code(KeyCode::F(3))).unwrap();
         let _ = render(&mut app, 100, 30);
 
-        // Enter edit mode and type at the start of line 1.
+        // 編集を始め、先頭の行の頭に文字を入れる。
         app.handle_key(key('i')).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { editing: true, .. }), "editing started");
         for c in "AB".chars() {
             app.handle_key(key(c)).unwrap();
         }
-        // A newline splits the line.
+        // Enter で行が分かれる。
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { dirty: true, .. }), "buffer is dirty");
 
-        // Ctrl+S writes it back.
+        // Ctrl+S でファイルに書き込む。
         app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL)).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { dirty: false, .. }), "saved → clean");
         let on_disk = std::fs::read_to_string(&file).unwrap();
         assert_eq!(on_disk, "AB\nhello\nworld\n", "edit persisted: {on_disk:?}");
 
-        // Esc leaves edit mode; `:q` closes (nothing unsaved now).
+        // Esc で編集を終え、`:q!` で閉じる。保存していない編集は無い。
         app.handle_key(code(KeyCode::Esc)).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { editing: false, .. }));
         quit_viewer_discarding(&mut app);
         assert!(matches!(app.popup, Popup::None));
     }
 
-    /// The normal-mode change set: dd/x/J/D mutate in place, o opens a line
-    /// and drops into insert, and `u` walks it all back — one unit per change,
-    /// with `dirty` clearing once the stack drains to the original.
+    /// 閲覧中の変更の演算子（`dd`・`x`・`gJ`・`o`）が動き、`u` で1つずつ戻ることを確かめる。
+    /// 始めの内容まで戻ると、未保存の印が消える。
     #[test]
     fn viewer_normal_mode_operators_edit_and_undo() {
         let (_d, mut app) = viewer_on("alpha\nbravo\ncharlie\n");
 
-        // dd deletes the line under the cursor.
+        // `dd` は、カーソルの行を消す。
         app.handle_key(key('d')).unwrap();
         app.handle_key(key('d')).unwrap();
         assert_eq!(viewer_lines(&app), ["bravo", "charlie"], "dd removed line 0");
 
-        // x deletes the character under the cursor.
+        // `x` は、カーソルの字を消す。
         app.handle_key(key('x')).unwrap();
         assert_eq!(viewer_lines(&app)[0], "ravo", "x ate the b");
 
-        // `gJ` joins the next line up. (`J` is the window's key for the
-        // shell below; `:combine` is the one that adds a space.)
+        // `gJ` は、次の行をつなげる。`J` は下のシェルへ移るキーで、空白を挟んでつなぐのは `:combine` である。
         app.handle_key(key('g')).unwrap();
         app.handle_key(key('J')).unwrap();
         assert_eq!(viewer_lines(&app), ["ravocharlie"], "gJ joined");
 
-        // o opens a line below and enters insert mode; typing lands there.
+        // `o` は下に行を開いて入力を始め、打った字が新しい行に入る。
         app.handle_key(key('o')).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { editing: true, .. }), "o → insert mode");
         app.handle_key(key('z')).unwrap();
         app.handle_key(code(KeyCode::Esc)).unwrap();
         assert_eq!(viewer_lines(&app), ["ravocharlie", "z"]);
 
-        // u, u, u, u: each change was one unit (the whole o-session is one).
+        // `u` を4回打つ。変更ごとに1回で戻り、`o` で入力した分もまとめて1回である。
         for expect in [
             vec!["ravocharlie".to_string()],
             vec!["ravo".into(), "charlie".into()],
@@ -2349,16 +2218,14 @@ use super::*;
             "undone to the original → clean, so Esc closes without a warning"
         );
 
-        // One more u: nothing left, and it says so rather than scrolling.
+        // さらに `u` を打つと、画面を送らずに、戻るものが無いと表示する。
         app.handle_key(key('u')).unwrap();
         let msg = app.message.clone().unwrap_or_default();
         assert!(msg.contains("oldest") || msg.contains("戻れません"), "says so: {msg}");
     }
 
-    /// **`c` の「消す」と「打つ」は1つの変更である。** vim では `ciwX<Esc>` の後の
-    /// `u` は1回で元の単語に戻る。ウィンドウ版の monaco-vim はここを2手に割っていて、
-    /// 揃えた（`gui/renderer/vimtext.js` の `vimUndo`）。端末版が正なので、端末版の試験も
-    /// 同じ形で縛る。2つ重ねてから戻し、行き過ぎないことまで見る。
+    /// `c` の削除と続く入力が、vim と同じく1回の `u` で戻ることを確かめる。
+    /// 2回分の変更を重ねてから戻し、1回で戻り過ぎないことも確かめる。
     #[test]
     fn a_change_and_what_is_typed_after_it_undo_as_one() {
         let (_d, mut app) = viewer_on("aa bb\n");
@@ -2378,10 +2245,8 @@ use super::*;
         assert_eq!(viewer_lines(&app), ["aa bb"], "u 2回で元に戻る（行き過ぎない）");
     }
 
-    /// **複数行の `ci{` は、括弧を元の行に残して間の1行に打つ。** 本物の vim
-    /// （9.1）で確かめた答えである。`{` が行末、`}` が行頭のとき、内側は行単位に
-    /// なる。ウィンドウ版の monaco-vim はここで括弧を1行につなぐ。
-    /// `di{` は間の行を消して括弧だけを残す。
+    /// 複数行の `ci{` が、括弧を元の行に残し、間の1行に入力することを確かめる（vim 9.1 と同じ動作）。
+    /// `di{` は、間の行を消して括弧だけを残す。
     #[test]
     fn a_multiline_inner_block_keeps_its_braces_on_their_own_lines() {
         let (_d, mut app) = viewer_on("String joined() {\n    return joinedCache;\n}\n");
@@ -2400,35 +2265,34 @@ use super::*;
         assert_eq!(viewer_lines(&app), ["String joined() {", "}"], "di{{");
     }
 
-    /// V + d deletes the selected lines; v + d splices within lines.
+    /// `V` と `d` が選択した行を、`v` と `d` が行の中の範囲を消すことを確かめる。
     #[test]
     fn viewer_visual_delete() {
         let (_d, mut app) = viewer_on("one\ntwo\nthree\nfour\n");
-        // V j d: delete lines 0-1.
+        // `V`・`j`・`d` で、先頭の2行を消す。
         app.handle_key(key('V')).unwrap();
         app.handle_key(key('j')).unwrap();
         app.handle_key(key('d')).unwrap();
         assert_eq!(viewer_lines(&app), ["three", "four"]);
 
-        // v l l d on "three": delete chars 0..=2 → "ee".
+        // 「three」で `v`・`l`・`l`・`d` を打ち、先頭の3字を消す。残りは「ee」である。
         app.handle_key(key('v')).unwrap();
         app.handle_key(key('l')).unwrap();
         app.handle_key(key('l')).unwrap();
         app.handle_key(key('d')).unwrap();
         assert_eq!(viewer_lines(&app), ["ee", "four"]);
 
-        // u twice restores everything.
+        // `u` を2回打つと、すべて元に戻る。
         app.handle_key(key('u')).unwrap();
         app.handle_key(key('u')).unwrap();
         assert_eq!(viewer_lines(&app), ["one", "two", "three", "four"]);
     }
 
-    /// d and u still scroll on a non-editable view (here: the hex dump), so
-    /// the pager reflexes survive where there is nothing to edit.
+    /// テキストの演算子が使えない16進の表示で、Ctrl+D が画面を送ることを確かめる。
     #[test]
     fn viewer_d_and_u_still_scroll_where_not_editable() {
         let d = tempfile::tempdir().unwrap();
-        // A binary file (NUL bytes) opens as a hex dump, which is not editable.
+        // NUL を含むファイルは、バイナリとして16進の表示で開く。
         let mut bytes = vec![0u8; 4096];
         bytes[1] = 1;
         std::fs::write(d.path().join("blob.bin"), &bytes).unwrap();
@@ -2447,7 +2311,7 @@ use super::*;
             Popup::Viewer { line, .. } => *line,
             _ => unreachable!(),
         };
-        // `d` is vi's operator now, not a scroll key — Ctrl+D scrolls.
+        // `d` は vi の演算子のため、画面を送るキーは Ctrl+D である。
         app.handle_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL)).unwrap();
         let after = match &app.popup {
             Popup::Viewer { line, .. } => *line,
@@ -2467,12 +2331,12 @@ use super::*;
         app.handle_key(code(KeyCode::F(3))).unwrap();
         let _ = render(&mut app, 100, 30);
         app.handle_key(key('i')).unwrap();
-        app.handle_key(key('z')).unwrap(); // dirty
-        app.handle_key(code(KeyCode::Esc)).unwrap(); // leave edit mode
-        // `:q` won't discard unsaved work…
+        app.handle_key(key('z')).unwrap(); // 未保存の編集を作る
+        app.handle_key(code(KeyCode::Esc)).unwrap(); // 編集を終える
+        // `:q` は、保存していない編集があると閉じない。
         quit_viewer(&mut app);
         assert!(matches!(app.popup, Popup::Viewer { dirty: true, .. }), "still open, warned");
-        // …but `:q!` does.
+        // `:q!` は、編集を破棄して閉じる。
         quit_viewer_discarding(&mut app);
         assert!(matches!(app.popup, Popup::None), ":q! discards and closes");
     }
@@ -2484,9 +2348,9 @@ use super::*;
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
         app.handle_key(code(KeyCode::F(3))).unwrap();
-        let _ = render(&mut app, 100, 30); // size viewer_rect so motion works
+        let _ = render(&mut app, 100, 30); // カーソルの移動に使う `viewer_rect` の大きさを決める
 
-        // Move to line 1 (two), start line-visual, extend to line 2 (three).
+        // 2行目（two）へ移り、行の選択を始め、3行目（three）まで伸ばす。
         app.handle_key(key('j')).unwrap();
         app.handle_key(key('V')).unwrap();
         app.handle_key(key('j')).unwrap();
@@ -2496,7 +2360,7 @@ use super::*;
         );
         app.handle_key(key('y')).unwrap();
         assert_eq!(app.message.as_deref(), Some("copied"));
-        // Visual ends after the copy; the viewer stays open.
+        // コピーすると選択は終わり、ビューアは開いたままになる。
         assert!(matches!(app.popup, Popup::Viewer { visual: None, .. }));
     }
 
@@ -2509,8 +2373,7 @@ use super::*;
         app.handle_key(code(KeyCode::F(3))).unwrap();
         let _ = render(&mut app, 100, 30);
 
-        // Shift+Right three times: a character-wise selection begins at col 0
-        // and the cursor advances, extending it.
+        // Shift+→ を3回押下する。先頭の字から文字の選択が始まり、カーソルに合わせて伸びる。
         for _ in 0..3 {
             app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT)).unwrap();
         }
@@ -2521,7 +2384,7 @@ use super::*;
             }
             other => panic!("expected a char selection, got {:?}", other),
         }
-        // A plain motion keeps the vim-style selection; `y` copies and ends it.
+        // `y` は選択をコピーして、選択を終える。
         app.handle_key(key('y')).unwrap();
         assert_eq!(app.message.as_deref(), Some("copied"));
         assert!(matches!(app.popup, Popup::Viewer { visual: None, .. }));
@@ -2536,7 +2399,7 @@ use super::*;
         app.handle_key(code(KeyCode::F(3))).unwrap();
         let _ = render(&mut app, 100, 30);
 
-        // Alt+Down then Alt+Right builds a rectangle from the cursor.
+        // Alt+↓ と Alt+→ で、カーソルから矩形を選択する。
         app.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::ALT)).unwrap();
         app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::ALT)).unwrap();
         app.handle_key(KeyEvent::new(KeyCode::Right, KeyModifiers::ALT)).unwrap();
@@ -2547,9 +2410,9 @@ use super::*;
             }
             other => panic!("expected a block selection, got {:?}", other),
         }
-        app.handle_key(code(KeyCode::Esc)).unwrap(); // drop the selection
+        app.handle_key(code(KeyCode::Esc)).unwrap(); // 選択を外す
 
-        // Alt+drag also makes a block selection.
+        // Alt を押しながらドラッグしても、矩形の選択になる。
         let body = app.viewer_rect;
         let x0 = body.x + app.viewer_gutter;
         let mut down = mouse(MouseEventKind::Down(MouseButton::Left), x0 + 1, body.y);
@@ -2572,7 +2435,7 @@ use super::*;
         let _ = render(&mut app, 100, 30);
         let body = app.viewer_rect;
         let x0 = body.x + app.viewer_gutter;
-        // Press on (line 0, char 2), drag to (line 0, char 8): a char selection.
+        // 先頭の行の桁 2 で押下し、桁 8 までドラッグすると、文字の選択になる。
         app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), x0 + 2, body.y));
         app.handle_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), x0 + 8, body.y));
         match &app.popup {
@@ -2582,13 +2445,12 @@ use super::*;
             }
             other => panic!("expected a char selection, got {:?}", other),
         }
-        // Right-click opens the menu, with the viewer put aside rather than
-        // closed — the selection is still there behind it.
+        // 右クリックはメニューを開く。ビューアは閉じずに控えるため、選択も残る。
         app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Right), x0 + 8, body.y));
         assert!(matches!(app.popup, Popup::ContextMenu { .. }), "the menu opened");
         assert!(app.viewer_return.is_some(), "the file is waiting behind it");
 
-        // Copy is in it, and means the selection.
+        // メニューの「コピー」は、選択した範囲をコピーする。
         let at = match &app.popup {
             Popup::ContextMenu { items, .. } => {
                 items.iter().position(|i| matches!(i, MenuItem::Copy)).expect("Copy is in the menu")
@@ -2602,7 +2464,7 @@ use super::*;
         assert_eq!(app.message.as_deref(), Some("copied"));
         assert!(matches!(app.popup, Popup::Viewer { .. }), "and the file came back");
 
-        // Esc out of the menu puts the file back untouched.
+        // メニューを Esc で閉じると、ファイルが元のまま戻る。
         app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Right), x0 + 8, body.y));
         app.handle_key(code(KeyCode::Esc)).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { .. }), "back to the file");
@@ -2617,11 +2479,11 @@ use super::*;
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
         app.handle_key(code(KeyCode::F(3))).unwrap();
         let _ = render(&mut app, 100, 30);
-        // From (0,1)=b, char-visual to (1,1)=f → "bcd\nef".
+        // 1行目の「b」から2行目の「f」までを選択すると、「bcd\nef」になる。
         app.handle_key(key('l')).unwrap();
         app.handle_key(key('v')).unwrap();
         app.handle_key(key('j')).unwrap();
-        // cursor col follows the goal (1) on line 1.
+        // カーソルの桁は、行を移っても元の桁（1）を保つ。
         let text = if let Popup::Viewer { view, line, col, visual, anchor, .. } = &app.popup {
             assert_eq!((*line, *col), (1, 1));
             let (s, e) = order_pos(*anchor, (*line, *col));

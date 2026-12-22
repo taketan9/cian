@@ -1,42 +1,30 @@
-//! vi's grammar: `{count}{operator}{count}{motion}` and `{operator}{i|a}{object}`.
-//!
-//! The point of vi is that motions and operators are separate words that
-//! multiply: learn `w`, `}`, `f,` and `iw` once, and `d`, `c` and `y` each
-//! gain all of them. This module is the half that can be worked out from the
-//! text alone — where a motion lands, and what a text object covers — as pure
-//! functions over the buffer, so the viewer is left with the small job of
-//! remembering which operator is waiting and applying the result.
-//!
-//! Positions are `(line, column)` in *characters*, matching the viewer's own
-//! cursor. Nothing here touches the screen: `H`, `M`, `L` and the `z` family
-//! are viewport motions and live where the viewport is known.
+//! vi の文法（`{回数}{操作}{回数}{移動}` と `{操作}{i|a}{対象}`）のうち、本文だけで決まる部分を計算する。
+//! 位置は字数の `(行, 桁)` で表す。表示範囲が要る `H`・`M`・`L`・`z` は、ビューアの側に置く。
 
-/// What a motion covers when an operator is waiting on it.
+/// 操作（`d`・`c`・`y`）が移動を待っているときに、移動が覆う範囲の種類である。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Sweep {
-    /// From the cursor up to, but not including, the target — `w`, `0`, `%`
-    /// backwards. The everyday case.
+    /// 移動先の手前までを覆う（`w`・`0`・`b` など）。
     Exclusive,
-    /// Up to and including the target — `e`, `f`, `$`. The difference is one
-    /// character and it is the one everybody notices.
+    /// 移動先の字も含めて覆う（`e`・`f`・`$`・`%`）。
     Inclusive,
-    /// Whole lines, whatever the columns were — `j`, `k`, `G`, `}`.
+    /// 桁に関係なく、行全体を覆う（`j`・`k`・`G`・`}`）。
     Linewise,
 }
 
-/// Where a motion lands, and what it would sweep.
+/// 移動先と、操作が覆う範囲の種類である。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Motion {
     pub to: (usize, usize),
     pub sweep: Sweep,
 }
 
-/// A range of text, as an operator sees it.
+/// 操作の対象になる本文の範囲である。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Span {
-    /// `start` up to and including `end`, both `(line, column)`.
+    /// `start` から `end` までの範囲である。`end` の字も含み、どちらも `(行, 桁)` で表す。
     Chars { start: (usize, usize), end: (usize, usize) },
-    /// Whole lines, inclusive.
+    /// 行全体の範囲である。`last` の行も含む。
     Lines { first: usize, last: usize },
 }
 
@@ -52,11 +40,8 @@ fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// Where `key` takes the cursor from `at`, repeated `count` times.
-///
-/// `arg` is the character a `f` / `t` family motion was given. Returns `None`
-/// for a key that is not a motion, so the caller can treat it as "not part of
-/// this command" and put the operator down.
+/// `at` から `key` の移動を `count` 回行った先を返す。`arg` は `f`・`t` などに渡す1字である。
+/// 移動でないキーには `None` を返す。呼び出し元が、待っている操作を取り消せるようにするためである。
 pub(crate) fn motion(
     lines: &[String],
     at: (usize, usize),
@@ -79,11 +64,10 @@ pub(crate) fn motion(
             let first = cs.iter().position(|ch| !ch.is_whitespace()).unwrap_or(0);
             m((l, first), Sweep::Exclusive)
         }
-        // `$` is inclusive: `d$` takes the last character with it.
+        // `$` は移動先を含める。`d$` で行末の字も削除するためである。
         '$' => m((l, len_of(lines, l).saturating_sub(1)), Sweep::Inclusive),
         'G' => m((last_line, 0), Sweep::Linewise),
-        // The capitals are the WORD forms: a word stops at punctuation, a
-        // WORD runs to the next space. One pair of functions, one flag.
+        // 大文字は、空白だけで語を区切る形である。小文字は記号でも語を区切る。
         'w' | 'W' => {
             let big = key == 'W';
             for _ in 0..n {
@@ -103,8 +87,7 @@ pub(crate) fn motion(
             }
             m((l, c), Sweep::Exclusive)
         }
-        // `e` / `E` — the end of this word, or of the next one when already
-        // sitting on it.
+        // `e` と `E` は語の末尾へ移る。すでに末尾にある場合は、次の語の末尾へ移る。
         'e' | 'E' => {
             let big = key == 'E';
             for _ in 0..n {
@@ -139,7 +122,7 @@ pub(crate) fn motion(
             if till {
                 pos = if forward { pos - 1 } else { pos + 1 };
             }
-            // Forward is inclusive (`dfx` eats the `x`), backward is not.
+            // 前への移動は移動先を含め（`dfx` は `x` も削除する）、後ろへの移動は含めない。
             m((l, pos), if forward { Sweep::Inclusive } else { Sweep::Exclusive })
         }
         '%' => {
@@ -150,8 +133,7 @@ pub(crate) fn motion(
     }
 }
 
-/// The line a paragraph motion lands on: the next (or previous) blank line,
-/// or the end of the file.
+/// 段落の移動先の行を返す。次か前の空行を返し、空行が無い場合はファイルの端の行を返す。
 pub(crate) fn paragraph(lines: &[String], from: usize, forward: bool) -> usize {
     let blank = |i: usize| lines.get(i).map(|l| l.trim().is_empty()).unwrap_or(true);
     let last = lines.len().saturating_sub(1);
@@ -176,7 +158,7 @@ pub(crate) fn paragraph(lines: &[String], from: usize, forward: bool) -> usize {
     i
 }
 
-/// `%` — the bracket matching the one at or after the cursor.
+/// `%` の移動先を返す。カーソル位置から右にある最初の括弧と、対になる括弧の位置である。
 fn match_bracket(lines: &[String], line: usize, col: usize) -> Option<(usize, usize)> {
     const PAIRS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
     let cs = chars_of(lines, line);
@@ -230,8 +212,8 @@ fn match_bracket(lines: &[String], line: usize, col: usize) -> Option<(usize, us
     }
 }
 
-/// What `iw`, `a"`, `i(` … cover from `at`. `around` is the `a` form, which
-/// takes the delimiters (or the trailing whitespace) with it.
+/// `iw`・`a"`・`i(` などが `at` から覆う範囲を返す。
+/// `around` は `a` の形で、囲みの記号や語の後ろの空白も含める。
 pub(crate) fn text_object(
     lines: &[String],
     at: (usize, usize),
@@ -241,10 +223,9 @@ pub(crate) fn text_object(
     let (l, c) = at;
     let cs = chars_of(lines, l);
     match obj {
-        // A word, or the run of whitespace the cursor is sitting in.
+        // 語の範囲か、カーソルがある空白の連なりを返す。
         'w' | 'W' => word_object(&cs, l, c, around, obj == 'W'),
-        // A quoted run, on this line: the quotes are not nested, so the pair
-        // is simply the one the cursor is between.
+        // 同じ行の引用符の内側を返す。引用符は入れ子にならないため、先頭から2つずつ組にして探す。
         '"' | '\'' | '`' => {
             let q = obj;
             let mut opens: Vec<usize> = Vec::new();
@@ -263,7 +244,7 @@ pub(crate) fn text_object(
                 None
             }
         }
-        // A bracketed run, across lines, honouring nesting.
+        // 括弧の範囲を、入れ子を数えて行をまたいで返す。
         '(' | ')' | 'b' | '[' | ']' | '{' | '}' | 'B' | '<' | '>' => bracket_object(lines, at, around, obj),
         _ => None,
     }
@@ -340,7 +321,7 @@ fn bracket_object(lines: &[String], at: (usize, usize), around: bool, obj: char)
         .then_some(Span::Chars { start, end })
 }
 
-/// The `open` before the cursor or the `close` after it, at nesting depth 0.
+/// カーソルを囲む括弧を探す。入れ子の外側にある `open` を前方で、`forward` なら `close` を後方で探す。
 fn enclosing(
     lines: &[String],
     at: (usize, usize),
@@ -392,8 +373,7 @@ fn enclosing(
     }
 }
 
-/// The span an operator covers, given where the cursor is and where the
-/// motion landed.
+/// カーソル位置と移動先から、操作が覆う範囲を返す。
 pub(crate) fn span_of(at: (usize, usize), mo: Motion) -> Span {
     match mo.sweep {
         Sweep::Linewise => Span::Lines {
@@ -406,9 +386,8 @@ pub(crate) fn span_of(at: (usize, usize), mo: Motion) -> Span {
             if backwards {
                 std::mem::swap(&mut s, &mut e);
             }
-            // An exclusive motion stops one short of where it landed — unless
-            // it went backwards, where the cursor's own character is the one
-            // left out instead.
+            // 移動先を含めない移動は、移動先の1字手前で止める。
+            // 後ろへの移動では、移動先ではなくカーソル位置の字を除く。
             if mo.sweep == Sweep::Exclusive {
                 if backwards {
                     if e.1 > 0 {
@@ -419,8 +398,7 @@ pub(crate) fn span_of(at: (usize, usize), mo: Motion) -> Span {
                 } else if e.1 > 0 {
                     e.1 -= 1;
                 } else if e.0 > s.0 {
-                    // Landed at the start of a later line: stop at the end of
-                    // the previous one.
+                    // 移動先が後の行の先頭の場合は、1つ前の行の末尾で止める。
                     e = (e.0 - 1, usize::MAX);
                 }
             }
@@ -440,25 +418,25 @@ mod tests {
     #[test]
     fn motions_land_where_vi_lands() {
         let b = buf("alpha beta gamma\nsecond line\n");
-        // `w` is exclusive, `e` inclusive — the difference `dw` and `de` show.
+        // `w` は移動先を含めず、`e` は含める。取り違えると `dw` と `de` の削除する範囲が変わる。
         assert_eq!(motion(&b, (0, 0), 'w', None, 1).unwrap().to, (0, 6));
         assert_eq!(motion(&b, (0, 0), 'w', None, 1).unwrap().sweep, Sweep::Exclusive);
         assert_eq!(motion(&b, (0, 0), 'e', None, 1).unwrap().to, (0, 4));
         assert_eq!(motion(&b, (0, 0), 'e', None, 1).unwrap().sweep, Sweep::Inclusive);
-        // A count multiplies it.
+        // 回数を付けると、回数の分だけ移動する。
         assert_eq!(motion(&b, (0, 0), 'w', None, 2).unwrap().to, (0, 11));
-        // `$` includes the last character, `0` does not include the cursor's.
+        // `$` は末尾の字を含め、`0` はカーソル位置の字を含めない。
         assert_eq!(motion(&b, (0, 3), '$', None, 1).unwrap().to, (0, 15));
         assert_eq!(motion(&b, (0, 3), '0', None, 1).unwrap().to, (0, 0));
-        // `f` lands on the character, `t` before it.
+        // `f` は指定した字へ、`t` は1字手前へ移る。
         assert_eq!(motion(&b, (0, 0), 'f', Some('g'), 1).unwrap().to, (0, 11));
         assert_eq!(motion(&b, (0, 0), 't', Some('g'), 1).unwrap().to, (0, 10));
         assert_eq!(motion(&b, (0, 8), 'F', Some('a'), 1).unwrap().to, (0, 4));
-        // A `f` for a character that is not there is not a motion at all.
+        // 指定した字が行に無い場合は、移動として扱わない。
         assert!(motion(&b, (0, 0), 'f', Some('Z'), 1).is_none());
-        // j/k are linewise however far along the line the cursor is.
+        // `j` と `k` は、カーソルの桁に関係なく行全体を覆う。
         assert_eq!(motion(&b, (0, 4), 'j', None, 1).unwrap().sweep, Sweep::Linewise);
-        // A key that is not a motion says so.
+        // 移動でないキーには `None` を返す。
         assert!(motion(&b, (0, 0), 'Z', None, 1).is_none());
     }
 
@@ -501,7 +479,7 @@ mod tests {
             Some(Span::Chars { start: (0, 4), end: (0, 13) }),
         );
 
-        // Nesting, across lines.
+        // 入れ子の括弧を、行をまたいで数える。
         let b = buf("fn f() {\n    if x {\n        y();\n    }\n}\n");
         assert_eq!(
             text_object(&b, (2, 8), true, '{'),
@@ -512,19 +490,18 @@ mod tests {
 
     #[test]
     fn a_span_is_what_the_operator_takes() {
-        // `dw` on "alpha beta" leaves "beta": exclusive, so up to but not
-        // including where `w` landed.
+        // `dw` は `w` の移動先の手前までを削除するため、"alpha beta" では "beta" が残る。
         let b = buf("alpha beta\n");
         let mo = motion(&b, (0, 0), 'w', None, 1).unwrap();
         assert_eq!(span_of((0, 0), mo), Span::Chars { start: (0, 0), end: (0, 5) });
-        // `de` takes the word itself.
+        // `de` は語だけを削除する。
         let mo = motion(&b, (0, 0), 'e', None, 1).unwrap();
         assert_eq!(span_of((0, 0), mo), Span::Chars { start: (0, 0), end: (0, 4) });
-        // `dj` is two whole lines.
+        // `dj` は2行を行ごと削除する。
         let b = buf("one\ntwo\nthree\n");
         let mo = motion(&b, (0, 1), 'j', None, 1).unwrap();
         assert_eq!(span_of((0, 1), mo), Span::Lines { first: 0, last: 1 });
-        // A backwards motion sweeps back to the cursor.
+        // 後ろへの移動は、移動先からカーソルの手前までを覆う。
         let mo = motion(&b, (1, 2), 'b', None, 1).unwrap();
         assert_eq!(span_of((1, 2), mo), Span::Chars { start: (1, 0), end: (1, 1) });
     }

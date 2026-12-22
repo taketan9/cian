@@ -1,9 +1,8 @@
-//! SSH / SFTP-SCP actions on the App: matching configured hosts, the host and
-//! user pickers, kicking off a transfer, connecting a shell, and watching for
-//! the password prompt. Split out of lib.rs as an `impl App` block.
+//! SSH と SFTP / SCP の操作を `App` に足す。設定のホストの検索と選択、転送の開始、シェルの接続である。
+//! パスワードの入力を求められたかの監視も行う。
 use super::*;
 
-/// A single remote-side mutation, run on a worker via [`App::remote_mut_spawn`].
+/// サーバー側の変更1件。[`App::remote_mut_spawn`] が別スレッドで実行する。
 pub(crate) enum RemoteMut {
     Mkdir(String),
     Touch(String),
@@ -12,7 +11,7 @@ pub(crate) enum RemoteMut {
 }
 
 impl App {
-    /// Hosts matching the picker's current filter, as `(index, host)`.
+    /// 選択画面の絞り込みに一致するホストを `(番号, ホスト)` で返す。
     pub(crate) fn ssh_matches(&self, filter: &str) -> Vec<(usize, &cian_lua::SshHost)> {
         let needle = filter.to_lowercase();
         self.config
@@ -28,8 +27,7 @@ impl App {
     }
 
     pub(crate) fn start_ssh(&mut self) {
-        // With nothing configured, go straight to typing a server by hand (#2)
-        // rather than a dead-end notice.
+        // 設定にホストが無い場合は、サーバーを手で入力する画面へ進む。
         if self.config.ssh_hosts.is_empty() {
             self.start_manual_ssh();
             return;
@@ -37,21 +35,14 @@ impl App {
         self.open_popup(Popup::SshHosts { cursor: 0, filter: String::new() });
     }
 
-    /// Begin an SFTP transfer: capture the local side, then reuse the SSH
-    /// host/user picker to choose the server. `ssh_pick` routes back here once
-    /// a user is chosen because [`App::scp_dir`] is set.
+    /// SFTP の転送を始める。手元の側を [`App::scp_dir`] に記録し、SSH のホストとユーザーの選択画面を使う。
+    /// `ssh_pick` は、`scp_dir` に値があれば選択の後に転送の処理へ進む。
     pub(crate) fn start_scp(&mut self, dir: ScpDir) {
-        // Works from the shell too, acting on the last-focused file pane.
+        // シェルから呼ばれた場合は、最後に使ったファイルのペインを対象にする。
         let pane = self.effective_file_pane();
         let (locals, local_dir) = match dir {
             ScpDir::Upload => {
-                // **Folders too.** This filtered them out, so marking a folder
-                // and choosing 送る ▸ アップロード answered "select a file to
-                // upload" — as if nothing had been selected. The window build
-                // has carried folders since `plan_upload` existed; the two
-                // halves of one program disagreed about what "send this"
-                // means, and the terminal said so in a way that read as a
-                // mistake by the person.
+                // フォルダも送る対象に含める。ファイルだけに絞ると、フォルダを選んだ利用者に「選んでください」と通知してしまう。
                 let files: Vec<PathBuf> = pane.target_paths();
                 if files.is_empty() {
                     self.message = Some(tr(self.lang, "select something to upload", "アップロードするものを選んでください").into());
@@ -62,13 +53,12 @@ impl App {
             ScpDir::Download | ScpDir::BrowsePane => (Vec::new(), pane.cwd.clone()),
         };
         self.scp_dir = Some((dir, locals, local_dir));
-        // Nothing configured: type the server by hand (#2).
+        // 設定にホストが無い場合は、サーバーを手で入力してもらう。
         if self.config.ssh_hosts.is_empty() {
             self.start_manual_ssh();
             return;
         }
-        // From the shell, if it is logged into a configured host we can
-        // authenticate, go straight to that server; otherwise show the picker.
+        // シェルが設定済みのホストに接続中で、認証の情報もあれば、選択画面を出さずに接続先のサーバーを使う。
         if self.focused == FocusedPane::Shell {
             if let Some((idx, user)) = self.connected_shell_host() {
                 self.scp_after_pick(idx, &user);
@@ -78,8 +68,8 @@ impl App {
         self.open_popup(Popup::SshHosts { cursor: 0, filter: String::new() });
     }
 
-    /// The configured host+user the active shell is logged into, if its title is
-    /// `user@host` for a host we have a usable (password-bearing) login for.
+    /// 使用中のシェルの接続先を、設定のホストの番号とユーザー名で返す。シェルの題名の `user@host` から判定する。
+    /// パスワードか鍵を設定に持つユーザーだけを対象にする。
     fn connected_shell_host(&self) -> Option<(usize, String)> {
         let title = self.shell.active_title()?;
         let user = title.split('@').next()?.trim();
@@ -94,16 +84,12 @@ impl App {
         Some((idx, user.to_string()))
     }
 
-    /// After a host+user is picked for a transfer, resolve the connection and
-    /// ask for the remote path.
+    /// 転送で選んだホストとユーザーから接続の情報を作り、サーバー側の場所を選ぶ処理へ進む。
     pub(crate) fn scp_after_pick(&mut self, host_idx: usize, user: &str) {
         let Some(h) = self.config.ssh_hosts.get(host_idx) else { return };
         let Some(u) = h.users.iter().find(|u| u.name == user) else { return };
-        // A key is a login. This wanted a password and nothing else, so a
-        // `key = "~/.ssh/id_ed25519"` user could not transfer at all — while
-        // `cian_scp::connect` offers the key *before* any password and would
-        // never have asked. The empty string is "there is no password to fall
-        // back to", which is exactly what it means down there.
+        // 鍵があればパスワードが無くても転送できる。`cian_scp::connect` は鍵を先に試すためである。
+        // 空の文字列は、鍵が通らない場合に使うパスワードが無いことを表す。
         let password = match u.secret() {
             Some(p) => p,
             None if u.key_path().is_some() => String::new(),
@@ -135,22 +121,19 @@ impl App {
         self.scp_dispatch(target, label);
     }
 
-    /// Kick off the transfer for a resolved `target`, whether it came from a
-    /// configured host or was typed in manually. Consumes `scp_dir` (the pending
-    /// local side + direction) set up in [`App::start_scp`].
+    /// 接続先が決まった転送を始める。設定のホストと、手で入力した接続先の両方が使う。
+    /// [`App::start_scp`] が記録した `scp_dir`（手元の側と向き）を取り出して使う。
     pub(crate) fn scp_dispatch(&mut self, target: cian_scp::Target, label: String) {
         let Some((dir, locals, _local_dir)) = self.scp_dir.take() else { return };
         match dir {
             ScpDir::Upload => {
-                // Upload browses the server (WinSCP-style) to pick the
-                // destination folder; the pending holds the local files to send.
+                // 送る先のフォルダを、サーバーの一覧から選んでもらう。送る手元のファイルは `scp_pending` に置く。
                 self.scp_pending = Some(ScpPending { target: target.clone(), label: label.clone(), locals });
                 self.scp_target = Some((target, label.clone()));
                 self.open_remote_browser(label, ".", BrowsePurpose::Upload);
             }
             ScpDir::Download => {
-                // Download opens a remote browser: navigate, mark files, then
-                // pick where they land locally.
+                // サーバーの一覧でファイルをマークしてもらい、続けて手元の保存先を選んでもらう。
                 self.scp_target = Some((target, label.clone()));
                 self.open_remote_browser(label, ".", BrowsePurpose::Download);
             }
@@ -160,9 +143,8 @@ impl App {
         }
     }
 
-    /// Start typing a connection by hand from the host picker (#2): server, user,
-    /// then password. `for_scp` remembers whether a transfer is being set up so
-    /// the final step either kicks off the transfer or logs a shell in.
+    /// 接続先を手で入力する画面を開く。サーバーとユーザー、パスワードの順に訊く。
+    /// `for_scp` は転送の途中かを持ち、最後に転送を始めるかシェルで接続するかを決める。
     pub(crate) fn start_manual_ssh(&mut self) {
         let for_scp = self.scp_dir.is_some();
         self.open_popup(text_input(
@@ -173,7 +155,7 @@ impl App {
         ));
     }
 
-    /// Second manual step: ask for the password for `user@host:port`.
+    /// 手入力の2段目として、`user@host:port` のパスワードを訊く。
     pub(crate) fn manual_ssh_password(&mut self, user: String, host: String, port: u16, for_scp: bool) {
         self.open_popup(text_input(
             "manual connection — password",
@@ -183,8 +165,8 @@ impl App {
         ));
     }
 
-    /// Final manual step: build the connection and either run the transfer or log
-    /// the shell in (typing `ssh …` and feeding the password on the prompt).
+    /// 手入力の最後の段として、転送を始めるかシェルで接続する。
+    /// シェルの場合は `ssh …` を入力し、パスワードを求められたら送る。
     pub(crate) fn manual_ssh_finish(&mut self, user: String, host: String, port: u16, password: String, for_scp: bool) {
         let label = format!("{user}@{host}");
         if for_scp {
@@ -193,14 +175,13 @@ impl App {
                 self.scp_dir = None;
                 return;
             }
-            // Typed by hand, so no key: the place to keep one is `init.lua`.
+            // 手入力の接続では鍵を使わない。鍵の場所は `init.lua` に書く。
             let target =
                 cian_scp::Target { host, port, user, password, key: None, key_pass: None };
             self.scp_dispatch(target, label);
             return;
         }
-        // Plain shell login: type the command, then feed the password (if any) on
-        // the prompt via the existing pending-auth watcher.
+        // シェルで接続する。コマンドを入力し、パスワードは `pending_auth` の監視が求められたときに送る。
         let mut cmd = format!("ssh {user}@{host}");
         if port != 22 {
             cmd.push_str(&format!(" -p {port}"));
@@ -219,7 +200,7 @@ impl App {
         }
     }
 
-    /// Open the remote file browser at `cwd` and kick off its listing.
+    /// サーバーのファイル一覧を `cwd` で開き、一覧の取得を始める。
     pub(crate) fn open_remote_browser(&mut self, label: String, cwd: &str, purpose: BrowsePurpose) {
         self.open_popup(Popup::RemoteBrowser {
             label,
@@ -234,22 +215,19 @@ impl App {
         self.remote_ls_spawn(cwd.to_string());
     }
 
-    /// List remote directory `path` on a worker thread; the result lands in
-    /// [`App::poll_remote_ls`].
+    /// サーバーのディレクトリ `path` の一覧を別スレッドで取得する。結果は [`App::poll_remote_ls`] が受け取る。
     fn remote_ls_spawn(&mut self, path: String) {
         let Some((target, _)) = self.scp_target.clone() else { return };
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            // list_dir returns the canonical absolute path of `path`, which
-            // becomes the browser's cwd so parent navigation can climb to "/".
+            // `list_dir` は `path` の絶対パスも返す。一覧の場所を絶対パスで持つと、親をたどって "/" まで上がれる。
             let res = cian_scp::list_dir(&target, &path).map_err(|e| e.to_string());
             let _ = tx.send(res);
         });
         self.remote_ls = Some(rx);
     }
 
-    /// Install a finished remote listing into the open browser. Returns true if
-    /// anything changed (so the caller repaints).
+    /// 取得できたサーバーの一覧を画面に入れる。変化があった場合は true を返し、呼び出し元が描き直す。
     pub(crate) fn poll_remote_ls(&mut self) -> bool {
         let Some(rx) = &self.remote_ls else { return false };
         match rx.try_recv() {
@@ -257,8 +235,7 @@ impl App {
                 self.remote_ls = None;
                 match result {
                     Ok((cwd_new, mut entries)) => {
-                        // A ".." row to step up one level, like the file panes —
-                        // except at the filesystem root, where there is no up.
+                        // ファイルのペインと同じく、1つ上へ戻る ".." の行を足す。最上位では上が無いため足さない。
                         if cwd_new != "/" {
                             entries.insert(0, cian_scp::RemoteEntry { name: "..".into(), is_dir: true, size: 0, link: false });
                         }
@@ -293,19 +270,18 @@ impl App {
         }
     }
 
-    /// Enter the highlighted remote entry: descend into a directory, or mark a
-    /// file and move on (Enter on a file selects it for download).
+    /// カーソルの行を開く。ディレクトリは中へ入り、ファイルはダウンロードのマークを切り替えて次の行へ進む。
     pub(crate) fn remote_browser_enter(&mut self) {
         let (dir_to, is_dir_name) = {
             let Popup::RemoteBrowser { cwd, entries, cursor, purpose, .. } = &self.popup else { return };
             let Some(e) = entries.get(*cursor) else { return };
             if e.is_dir && e.name == ".." {
-                // The synthetic up-row: climb to the parent (cwd is absolute).
+                // ".." の行では親へ上がる（`cwd` は絶対パスである）。
                 (Some(parent_remote(cwd)), None)
             } else if e.is_dir {
                 (Some(join_remote(cwd, &e.name)), None)
             } else if *purpose == BrowsePurpose::Upload {
-                // Uploading picks a *folder*; a file under the cursor is a no-op.
+                // アップロードではフォルダだけを選ぶため、ファイルの上では何もしない。
                 (None, None)
             } else {
                 (None, Some(e.name.clone()))
@@ -326,7 +302,7 @@ impl App {
         }
     }
 
-    /// Go to the parent of the current remote directory.
+    /// サーバーの一覧を、1つ上のディレクトリへ移す。
     pub(crate) fn remote_browser_parent(&mut self) {
         let parent = if let Popup::RemoteBrowser { cwd, .. } = &self.popup {
             parent_remote(cwd)
@@ -339,7 +315,7 @@ impl App {
         self.remote_ls_spawn(parent);
     }
 
-    /// Toggle the mark on the highlighted file (directories can't be marked).
+    /// カーソルのファイルのマークを切り替える。ディレクトリにはマークを付けられない。
     pub(crate) fn remote_browser_mark(&mut self) {
         if let Popup::RemoteBrowser { entries, cursor, marked, .. } = &mut self.popup {
             if let Some(e) = entries.get(*cursor) {
@@ -351,10 +327,9 @@ impl App {
         }
     }
 
-    // remote pane (a persistent SFTP-backed file pane)
+    // リモートペイン（SFTP でサーバーの中を表示し続けるペイン）の処理である。
 
-    /// The file-pane side to open a remote pane on (the focused one, or the last
-    /// file pane when the shell is focused).
+    /// リモートペインを開く側を返す。シェルを使用中の場合は、最後に使ったファイルのペインの側にする。
     fn remote_side(&self) -> FocusedPane {
         match self.focused {
             FocusedPane::Left | FocusedPane::Right => self.focused,
@@ -370,8 +345,7 @@ impl App {
         if matches!(side, FocusedPane::Right) { &mut self.right } else { &mut self.left }
     }
 
-    /// Open `target` as a **remote pane** on the active file side: browse the
-    /// server like a local pane, starting at the login directory.
+    /// `target` をリモートペインとして開く。ログインしたディレクトリから始め、手元のペインと同じ操作で見られる。
     pub(crate) fn open_remote_pane(&mut self, target: cian_scp::Target, label: String) {
         let side = self.remote_side();
         self.remote_targets[Self::side_idx(side)] = Some((target, label.clone()));
@@ -384,8 +358,8 @@ impl App {
         self.remote_pane_ls_spawn(side, ".".to_string());
     }
 
-    /// List remote directory `path` for the remote pane on `side`, on a worker
-    /// thread; the result lands in [`App::poll_remote_pane_ls`].
+    /// `side` のリモートペインのために、`path` の一覧を別スレッドで取得する。
+    /// 結果は [`App::poll_remote_pane_ls`] が受け取る。
     pub(crate) fn remote_pane_ls_spawn(&mut self, side: FocusedPane, path: String) {
         let Some((target, _)) = self.remote_targets[Self::side_idx(side)].clone() else { return };
         let (tx, rx) = std::sync::mpsc::channel();
@@ -395,8 +369,7 @@ impl App {
         self.remote_pane_ls = Some((side, rx));
     }
 
-    /// Install a finished remote-pane listing into its pane. Returns true to
-    /// repaint.
+    /// 取得できた一覧をリモートペインに入れる。描き直しが要る場合は true を返す。
     pub(crate) fn poll_remote_pane_ls(&mut self) -> bool {
         let Some((side, rx)) = &self.remote_pane_ls else { return false };
         let side = *side;
@@ -409,8 +382,7 @@ impl App {
                             .as_ref()
                             .map(|(_, l)| l.clone())
                             .unwrap_or_default();
-                        // A ".." up-row (except at the filesystem root), then the
-                        // entries — each carrying its remote absolute path.
+                        // 先頭に ".." の行を置き（最上位を除く）、続けて一覧を入れる。各行はサーバー側の絶対パスを持つ。
                         let mut entries = Vec::with_capacity(remotes.len() + 1);
                         if cwd != "/" {
                             entries.push(cian_core::Entry::remote("..", parent_remote(&cwd), true, 0, true));
@@ -427,12 +399,7 @@ impl App {
                         ).into());
                     }
                     Err(e) => {
-                        // The pane keeps its connection. One directory that
-                        // cannot be read — no permission, or it went away — is
-                        // not a reason to forget where the whole pane is
-                        // connected to: dropping the target left a remote pane
-                        // on screen whose every key silently did nothing, which
-                        // looks exactly like cian ignoring the keyboard.
+                        // 一覧を取得できなくても接続先は残す。接続先を消すと、ペインは表示されたまま全部のキーに反応しなくなる。
                         let first = e.lines().next().unwrap_or_default().to_string();
                         self.message = Some(format!("✖ {first}"));
                     }
@@ -447,15 +414,8 @@ impl App {
         }
     }
 
-    /// Enter the highlighted remote entry: descend a directory, climb via `..`,
-    /// read a file.
-    ///
-    /// Enter means the same thing on both sides of the network. On a local pane
-    /// it opens a directory or reads a file in the docked viewer; here it did
-    /// the first and silently ignored the second, so a remote file could only be
-    /// opened by double-clicking it — a keyboard-first program answering only to
-    /// the mouse. The file is fetched to a temp copy and read there, which is
-    /// what F3 on a remote pane has always done.
+    /// カーソルの行を開く。ディレクトリは中へ入り、`..` は上へ戻り、ファイルは一時ファイルに取得して表示する。
+    /// 手元のペインの Enter と同じ動きにし、マウスを使わなくてもファイルを開けるようにする。
     pub(crate) fn remote_pane_enter(&mut self) {
         let side = self.remote_side();
         let path = {
@@ -466,7 +426,7 @@ impl App {
             if e.is_parent {
                 parent_remote(&cwd)
             } else if e.is_dir {
-                // `path` holds the remote absolute path built at listing time.
+                // `path` には、一覧の取得のときに作ったサーバー側の絶対パスが入っている。
                 e.path.to_string_lossy().into_owned()
             } else {
                 self.look_inside();
@@ -477,7 +437,7 @@ impl App {
         self.remote_pane_ls_spawn(side, path);
     }
 
-    /// Go to the parent of the remote pane's current directory.
+    /// リモートペインを、1つ上のディレクトリへ移す。
     pub(crate) fn remote_pane_parent(&mut self) {
         let side = self.remote_side();
         let Some(cwd) = self.active_pane().and_then(|p| p.remote_view()).map(|(_, c)| c.to_string())
@@ -487,23 +447,22 @@ impl App {
         self.remote_pane_ls_spawn(side, parent_remote(&cwd));
     }
 
-    /// The active pane on a given side (read-only).
+    /// 指定した側で表示中のペインを返す（参照のみ）。
     pub(crate) fn side_pane(&self, side: FocusedPane) -> &Pane {
         if matches!(side, FocusedPane::Right) { self.right.active_ref() } else { self.left.active_ref() }
     }
 
-    /// The active pane on a given side, mutably.
+    /// 指定した側で表示中のペインを、変更できる形で返す。
     pub(crate) fn side_pane_mut(&mut self, side: FocusedPane) -> &mut Pane {
         if matches!(side, FocusedPane::Right) { self.right.active_mut() } else { self.left.active_mut() }
     }
 
-    /// The absolute remote cwd of the remote pane on `side` (if it is one).
+    /// `side` がリモートペインの場合に、表示中のサーバー側の絶対パスを返す。
     fn remote_cwd(&self, side: FocusedPane) -> Option<String> {
         self.side_pane(side).remote_view().map(|(_, p)| p.to_string())
     }
 
-    /// `A` in a remote pane: prompt for a new directory name (matches the local
-    /// pane's mkdir key).
+    /// リモートペインの `A`：新しいディレクトリの名前を訊く。手元のペインと同じキーを使う。
     pub(crate) fn remote_pane_mkdir(&mut self) {
         let side = self.focused;
         if self.remote_cwd(side).is_none() {
@@ -517,7 +476,7 @@ impl App {
         ));
     }
 
-    /// `a` in a remote pane: prompt for a new (empty) file name.
+    /// リモートペインの `a`：新しい空のファイルの名前を訊く。
     pub(crate) fn remote_pane_touch(&mut self) {
         let side = self.focused;
         if self.remote_cwd(side).is_none() {
@@ -531,7 +490,7 @@ impl App {
         ));
     }
 
-    /// `r` in a remote pane: prompt to rename the entry under the cursor.
+    /// リモートペインの `r`：カーソルの項目の新しい名前を訊く。
     pub(crate) fn remote_pane_rename(&mut self) {
         let side = self.focused;
         let Some(e) = self.active_pane().and_then(|p| p.selected()) else { return };
@@ -548,7 +507,7 @@ impl App {
         ));
     }
 
-    /// `d` in a remote pane: confirm, then delete the entry under the cursor.
+    /// リモートペインの `d`：確認を取ってから、カーソルの項目を削除する。
     pub(crate) fn remote_pane_delete(&mut self) {
         let side = self.focused;
         let Some(e) = self.active_pane().and_then(|p| p.selected()) else { return };
@@ -563,7 +522,7 @@ impl App {
         });
     }
 
-    /// Confirmed remote delete: run it on the worker.
+    /// 確認が取れたサーバー側の削除を、別スレッドで実行する。
     pub(crate) fn confirm_remote_delete(&mut self) {
         if let Popup::ConfirmRemoteDelete { side, path, is_dir, .. } =
             std::mem::replace(&mut self.popup, Popup::None)
@@ -572,8 +531,7 @@ impl App {
         }
     }
 
-    /// Run a remote mutation on a worker thread; [`App::poll_remote_mut`] installs
-    /// the result and re-lists the pane.
+    /// サーバー側の変更を別スレッドで実行する。[`App::poll_remote_mut`] が結果を受け取り、一覧を取り直す。
     pub(crate) fn remote_mut_spawn(&mut self, side: FocusedPane, op: RemoteMut) {
         let Some((target, _)) = self.remote_targets[Self::side_idx(side)].clone() else { return };
         let (tx, rx) = std::sync::mpsc::channel();
@@ -590,8 +548,7 @@ impl App {
         self.message = Some(tr(self.lang, "remote: working…", "リモート: 実行中…").into());
     }
 
-    /// Install a finished remote mutation and re-list the pane. Returns true to
-    /// repaint.
+    /// サーバー側の変更の結果を受け取り、ペインの一覧を取り直す。描き直しが要る場合は true を返す。
     pub(crate) fn poll_remote_mut(&mut self) -> bool {
         let Some((side, rx)) = &self.remote_mut else { return false };
         let side = *side;
@@ -661,24 +618,22 @@ impl App {
         });
     }
 
-    /// If a copy (`c`) crosses the local/remote boundary, run it as an SFTP
-    /// transfer and return true. Local→remote uploads the marked files to the
-    /// remote pane's directory; remote→local downloads them. `move` and
-    /// remote↔remote are declined with a message (still "handled").
+    /// コピーか移動の片側がリモートペインの場合に、SFTP の転送として実行して true を返す。
+    /// 両側が手元の場合は false を返す。移動は確認を取り、サーバー間のコピーは手元を経由する。
     pub(crate) fn try_remote_pane_transfer(&mut self, is_move: bool) -> bool {
         let active = self.remote_side();
         let opp = if matches!(active, FocusedPane::Right) { FocusedPane::Left } else { FocusedPane::Right };
         let a_remote = self.side_pane(active).is_remote();
         let o_remote = self.side_pane(opp).is_remote();
         if !a_remote && !o_remote {
-            return false; // purely local — let the normal copy handle it
+            return false; // 両側が手元の場合は通常のコピーに任せる
         }
         if is_move {
             self.ask_remote_move(active, opp, o_remote);
             return true;
         }
         if a_remote && !o_remote {
-            // Download: the remote pane's marked entries → the local pane's dir.
+            // ダウンロード：リモートペインの対象を、手元のペインのフォルダに保存する。
             let files: Vec<String> =
                 self.side_pane(active).target_paths().iter().map(|p| p.to_string_lossy().into_owned()).collect();
             if files.is_empty() {
@@ -693,7 +648,7 @@ impl App {
             return true;
         }
         if !a_remote && o_remote {
-            // Upload: the local pane's marked files → the remote pane's dir.
+            // アップロード：手元のペインの対象を、リモートペインのディレクトリに送る。
             let locals: Vec<PathBuf> = self.side_pane(active).target_paths();
             if locals.is_empty() {
                 self.message = Some(tr(self.lang, "select something to upload", "アップロードするものを選択").into());
@@ -705,14 +660,13 @@ impl App {
             {
                 self.scp_pending = Some(ScpPending { target, label, locals });
                 self.run_scp_upload(rcwd);
-                // Re-list the remote pane once the upload lands so the new files show.
+                // 送信が終わったら一覧を取り直し、送ったファイルを表示する。
                 self.remote_refresh = Some(opp);
             }
             return true;
         }
-        // Both remote — relay each file through this machine (there is no
-        // server-to-server SFTP; a segmented enterprise network often can't do
-        // direct A→B anyway).
+        // 両側がサーバーの場合は、手元のパソコンを経由してコピーする。SFTP にはサーバー間で直接送る機能が無い。
+        // 社内のネットワークでは、サーバー同士が直接つながらない場合も多い。
         let files: Vec<String> = self
             .side_pane(active)
             .target_paths()
@@ -732,17 +686,15 @@ impl App {
                 tr(self.lang, "copying via this machine", "このパソコンを経由してコピー"),
                 d_label
             ));
-            // Re-list the destination pane once the relay finishes.
+            // コピーが終わったら、送った先の一覧を取り直す。
             self.remote_refresh = Some(opp);
             self.start_remote_to_remote(files, s_target, d_target, dst_dir);
         }
         true
     }
 
-    /// Copy files from one server to another by relaying each through a local
-    /// temp file: download from the source, upload to the destination, delete
-    /// the temp. Runs on the file-op worker so it shows progress and the
-    /// done-notification, and honours cancel between files.
+    /// サーバー間でファイルをコピーする。1件ずつ手元の一時ファイルに取得し、送った後に一時ファイルを削除する。
+    /// 進み具合と終わりの通知を出し、途中で中止できるように、ファイル操作の別スレッドで実行する。
     pub(crate) fn start_remote_to_remote(
         &mut self,
         files: Vec<String>,
@@ -763,7 +715,7 @@ impl App {
                 }
                 let fname = remote.rsplit('/').next().unwrap_or("file").to_string();
                 let tmp = tmp_dir.join(&fname);
-                // Stage 1: download source → local temp.
+                // 1段目：送り元から手元の一時ファイルに取得する。
                 let dl = {
                     let cur = format!("↓ {fname}");
                     let mut fwd = |done: u64, tot: u64| {
@@ -783,7 +735,7 @@ impl App {
                     let _ = std::fs::remove_file(&tmp);
                     continue;
                 }
-                // Stage 2: upload local temp → destination dir.
+                // 2段目：手元の一時ファイルを、送り先のディレクトリへ送る。
                 let dst_path = join_remote(&dst_dir, &fname);
                 let up = {
                     let cur = format!("↑ {fname}");
@@ -811,16 +763,15 @@ impl App {
         });
     }
 
-    /// Confirmed host-crossing move: copy each file across (upload / download /
-    /// relay, depending on which end is local), then delete the source. Runs on
-    /// the op worker; the remote panes re-list when it lands.
+    /// 確認が取れたホスト間の移動を実行する。1件ずつコピーし、成功したものだけ元を削除する。
+    /// 別スレッドで動き、終わるとリモートペインの一覧を取り直す。
     pub(crate) fn confirm_remote_move(&mut self) {
         let Popup::ConfirmRemoteMove { plan, .. } =
             std::mem::replace(&mut self.popup, Popup::None)
         else {
             return;
         };
-        // Refresh whichever remote pane loses files (the source), else the dest.
+        // 元がサーバーの場合は減った側、手元の場合は送り先の側の一覧を取り直す。
         self.remote_refresh = Some(if plan.src_target.is_some() {
             self.remote_side()
         } else if matches!(self.focused, FocusedPane::Right) {
@@ -841,10 +792,10 @@ impl App {
                     break;
                 }
                 let fname = src.trim_end_matches('/').rsplit(['/', '\\']).next().unwrap_or("file").to_string();
-                // Transfer the file across, by direction.
+                // 送る向きに合わせてファイルを転送する。
                 let moved: Result<(), String> = match (&src_target, &dst_target) {
                     (Some(s), Some(d)) => {
-                        // remote → remote: relay through a local temp.
+                        // サーバーからサーバー：手元の一時ファイルを経由する。
                         let tmp = tmp_dir.join(&fname);
                         let dl = {
                             let mut fwd = |done: u64, tot: u64| {
@@ -865,7 +816,7 @@ impl App {
                         r
                     }
                     (Some(s), None) => {
-                        // remote → local: download into the local dir.
+                        // サーバーから手元：手元のフォルダに取得する。
                         let dst = std::path::Path::new(&dst_dir).join(&fname);
                         let mut fwd = |done: u64, tot: u64| {
                             (ctl.on_progress)(&cian_core::progress::Progress { bytes_done: done, bytes_total: tot, files_done: i, files_total: total, current: format!("↓ {fname}") });
@@ -874,7 +825,7 @@ impl App {
                         cian_scp::download(s, src, &dst, &mut sctl).map(|_| ()).map_err(|e| e.to_string())
                     }
                     (None, Some(d)) => {
-                        // local → remote: upload to the remote dir.
+                        // 手元からサーバー：サーバーのディレクトリへ送る。
                         let dst_path = join_remote(&dst_dir, &fname);
                         let mut fwd = |done: u64, tot: u64| {
                             (ctl.on_progress)(&cian_core::progress::Progress { bytes_done: done, bytes_total: tot, files_done: i, files_total: total, current: format!("↑ {fname}") });
@@ -884,7 +835,7 @@ impl App {
                     }
                     (None, None) => Err("both ends local".into()),
                 };
-                // Delete the source only if the copy succeeded.
+                // コピーに成功した場合だけ元を削除する。失敗したまま削除すると、ファイルが失われる。
                 match moved {
                     Ok(()) => {
                         let del = match &src_target {
@@ -904,15 +855,8 @@ impl App {
         });
     }
 
-    /// 比べる2つのうち、サーバにあるほうを落としてから差分を開く。
-    ///
-    /// **落とすのはワーカーで**、待っている間も画面は動く（F3 の取り寄せと
-    /// 同じ形）。返り値は「こちらで引き受けた」。`false` なら手元同士の比較
-    /// として続く。
-    ///
-    /// 断るのは2つ。サーバのディレクトリ（階層を SFTP で歩くのは桁が違う）と、
-    /// 8MB を超えるファイル（エディタの上限と同じである。落としても開けない）。
-    /// 4MB を超えるものは、落とす前に訊く。
+    /// 比べる2つのうちサーバーにある方を別スレッドで取得し、差分を開く。呼び出し元が続きを行わないように true を返す。
+    /// サーバーのディレクトリと、エディタの上限の 8MB を超えるファイルは断る。4MB を超える場合は先に確認する。
     pub(crate) fn start_remote_diff(&mut self, a: &cian_core::Entry, b: &cian_core::Entry) -> bool {
         let sides = [
             (crate::FocusedPane::Left, a),
@@ -1017,9 +961,8 @@ impl App {
         }
     }
 
-    /// F3 on a remote pane: fetch the file under the cursor to a temp path on a
-    /// worker thread, then open it in the viewer when it lands. Returns true if
-    /// it started a fetch (so the caller skips the local viewer).
+    /// リモートペインの F3：カーソルのファイルを別スレッドで一時ファイルに取得し、届いたらビューアで開く。
+    /// 取得を始めた場合は true を返し、呼び出し元は手元のビューアを開かない。
     pub(crate) fn remote_pane_view(&mut self) -> bool {
         let side = self.remote_side();
         let (remote_path, name) = {
@@ -1030,13 +973,13 @@ impl App {
             (e.path.to_string_lossy().into_owned(), e.name.clone())
         };
         let Some((target, _)) = self.remote_targets[Self::side_idx(side)].clone() else { return false };
-        // A stable temp name per remote file (its basename), overwritten each view.
+        // 一時ファイルの名前にはサーバー側のファイル名を使う。同じ名前のファイルを開くと上書きする。
         let base = std::path::Path::new(&name).file_name().map(|s| s.to_os_string()).unwrap_or_default();
         let temp = std::env::temp_dir().join("cian-remote").join(base);
         if let Some(dir) = temp.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        // Remember where this temp came from, so saving it uploads back.
+        // 一時ファイルの取得元を記録する。保存したときに元の場所へ送り返すためである。
         self.remote_edits.insert(temp.clone(), (target.clone(), remote_path.clone()));
         let (tx, rx) = std::sync::mpsc::channel();
         let temp_worker = temp.clone();
@@ -1059,8 +1002,7 @@ impl App {
         true
     }
 
-    /// Install a finished remote-file fetch: open it in the viewer. Returns true
-    /// to repaint.
+    /// 取得が終わったサーバーのファイルをビューアで開く。描き直しが要る場合は true を返す。
     pub(crate) fn poll_remote_view(&mut self) -> bool {
         let Some(rv) = &self.remote_view else { return false };
         match rv.rx.try_recv() {
@@ -1089,14 +1031,12 @@ impl App {
         }
     }
 
-    /// If `local` is a temp file that was opened from a remote pane (F3), upload
-    /// it back to where it came from. Called after a save (built-in editor) or
-    /// after the external editor exits. Reuses the `remote_mut` channel so it
-    /// doesn't disturb the open viewer.
+    /// `local` がリモートペインから開いた一時ファイルの場合に、取得元へ送り返す。保存の後と外部エディタの終了後に呼ぶ。
+    /// 開いているビューアに影響しないように、結果は `remote_mut` で受け取る。
     pub(crate) fn reupload_remote(&mut self, local: &std::path::Path) {
         let Some((target, remote)) = self.remote_edits.get(local).cloned() else { return };
         if self.remote_mut.is_some() {
-            return; // one remote op at a time
+            return; // サーバー側の操作は同時に1つだけ実行する
         }
         let local = local.to_path_buf();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -1110,13 +1050,13 @@ impl App {
                 .map_err(|e| e.to_string());
             let _ = tx.send(r.map(str::to_string));
         });
-        // side = the focused pane; poll_remote_mut re-lists it if it's remote.
+        // 使用中のペインを記録する。リモートペインの場合は、`poll_remote_mut` が一覧を取り直す。
         self.remote_mut = Some((self.focused, rx));
         self.message =
             Some(tr(self.lang, "remote: uploading your edit…", "リモート: 編集をアップロード中…").into());
     }
 
-    /// Leave the remote pane, returning it to its local directory.
+    /// リモートペインを閉じ、手元のディレクトリの表示に戻す。
     pub(crate) fn leave_remote_pane(&mut self) {
         let side = self.remote_side();
         if let Some(p) = self.active_pane_mut() {
@@ -1125,8 +1065,7 @@ impl App {
         self.remote_targets[Self::side_idx(side)] = None;
     }
 
-    /// Confirm the remote selection (marked files, else the file under the
-    /// cursor) and move on to choose the local destination.
+    /// 取得するファイルを決め、手元の保存先の選択へ進む。マークが無い場合はカーソルのファイルを使う。
     pub(crate) fn remote_browser_download(&mut self) {
         let files: Vec<String> = if let Popup::RemoteBrowser { cwd, entries, cursor, marked, .. } = &self.popup {
             if !marked.is_empty() {
@@ -1147,24 +1086,20 @@ impl App {
         self.open_popup(Popup::LocalDest { files, cursor: 0 });
     }
 
-    /// Confirm the current remote directory as the upload destination and move on
-    /// to the chmod prompts. The pending upload (target + local files) is already
-    /// captured; we only needed the folder. Each file is asked for its own mode.
+    /// 表示中のサーバー側のディレクトリを送り先に決め、ファイルごとに権限を訊く処理へ進む。
     pub(crate) fn remote_browser_upload_here(&mut self) {
         let cwd = if let Popup::RemoteBrowser { cwd, purpose: BrowsePurpose::Upload, .. } = &self.popup {
             cwd.clone()
         } else {
             return;
         };
-        self.scp_target = None; // done browsing; the upload runs off scp_pending
+        self.scp_target = None; // 場所の選択は終わり、送信は `scp_pending` を使う
         self.scp_upload_modes.clear();
         self.prompt_upload_chmod(cwd, 0);
     }
 
-    /// Ask for the `idx`-th pending file's upload mode (one prompt per file, so
-    /// each can differ). Once every file has a mode, kick off the upload. `Enter`
-    /// on the seeded value reuses the previous file's mode, so accepting the same
-    /// mode for all is just repeated Enters.
+    /// 送るファイルの権限を1件ずつ訊き、全部そろったら送信を始める。
+    /// 前のファイルの権限を初期値に入れるため、同じ権限でよい場合は Enter を続けて押せばよい。
     pub(crate) fn prompt_upload_chmod(&mut self, remote: String, idx: usize) {
         let Some(p) = self.scp_pending.as_ref() else { return };
         let n = p.locals.len();
@@ -1176,7 +1111,7 @@ impl App {
             .file_name()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
-        // Seed with the previous file's mode (or 777) so repeating is one keypress.
+        // 初期値には前のファイルの権限を使う。1件目は 777 にする。
         let seed = self
             .scp_upload_modes
             .last()
@@ -1191,7 +1126,7 @@ impl App {
         ));
     }
 
-    /// Upload the pending files, each with its collected mode, on a worker thread.
+    /// 記録したファイルを、訊いた権限を付けて別スレッドで送信する。
     pub(crate) fn run_scp_upload(&mut self, remote: String) {
         let Some(p) = self.scp_pending.take() else { return };
         let remote = remote.trim().to_string();
@@ -1208,13 +1143,8 @@ impl App {
         self.start_op("uploading", move |ctl| {
             let mut report = OpReport::default();
             let cancel = ctl.cancel;
-            // What each marked thing actually involves: a file is one entry,
-            // a folder is every file beneath it with the folders listed to be
-            // made first. **SFTP has no recursive put** — the tree has to be
-            // walked here and the directories created in order, which is what
-            // `plan_upload` works out and what the window build has always
-            // used. `modes` is indexed by the *marked* item, so the mode a
-            // folder was given applies to every file that came out of it.
+            // 選んだ項目を、送るファイルと先に作るフォルダに展開する。SFTP にはフォルダを丸ごと送る命令が無い。
+            // `modes` は選んだ項目ごとに並ぶため、フォルダの権限を中の全部のファイルに使う。
             let mut jobs: Vec<(PathBuf, String, Option<u32>)> = Vec::new();
             let mut dirs: Vec<String> = Vec::new();
             for (i, local) in locals.iter().enumerate() {
@@ -1227,8 +1157,7 @@ impl App {
                     Err(e) => report.note_error(format!("{}: {}", local.display(), e)),
                 }
             }
-            // Parents before children — `plan_upload` returns them that way,
-            // and an existing directory is not an error worth stopping for.
+            // `plan_upload` は親のフォルダを先に並べて返す。既にあるフォルダの作成は失敗するが、止めずに続ける。
             for d in &dirs {
                 if cancel.load(Ordering::Relaxed) {
                     break;
@@ -1257,8 +1186,7 @@ impl App {
                     Ok(via) => {
                         report.ok += 1;
                         report.note = Some(format!("via {}", via.label()));
-                        // Verify only when SFTP carried it: the SCP fallback
-                        // cannot be re-read for a second checksum.
+                        // SFTP で送った場合だけ検証する。SCP で送ったファイルは、読み直してチェックサムを取れない。
                         if verify && via == cian_scp::Transport::Sftp {
                             if let Err(e) = verify_transfer(&target, &dest, local, cancel) {
                                 report.note_error(format!("{}: {}", fname, e));
@@ -1274,8 +1202,7 @@ impl App {
         });
     }
 
-    /// The four local-destination choices, in order, as (label, resolved dir).
-    /// The last (`None` dir) means "type a path".
+    /// 手元の保存先の選択肢を、表示名とフォルダの組で4つ返す。フォルダが `None` の項目はパスを入力する。
     pub(crate) fn local_dest_options(&self) -> Vec<(String, Option<PathBuf>)> {
         let desktop = dirs_desktop();
         vec![
@@ -1286,15 +1213,14 @@ impl App {
         ]
     }
 
-    /// Act on the chosen local destination: download into a resolved dir, or
-    /// prompt for a typed path.
+    /// 選んだ保存先に取得する。「Type a path…」の場合はパスを入力してもらう。
     pub(crate) fn local_dest_pick(&mut self, cursor: usize) {
         let files = if let Popup::LocalDest { files, .. } = &self.popup { files.clone() } else { return };
         let opts = self.local_dest_options();
         let Some((_, dir)) = opts.get(cursor) else { return };
         match dir {
             Some(dir) => {
-                // L / R / Desktop: on to the chmod step (local, Unix only).
+                // 左右のペインとデスクトップは、続けて権限を訊く。
                 let dir = dir.clone();
                 self.prompt_download_chmod(files, dir);
             }
@@ -1309,11 +1235,8 @@ impl App {
         }
     }
 
-    /// Ask for the mode to apply to downloaded files. Skipped on Windows: NTFS
-    /// has no Unix permission bits, so a chmod on the local file can never take
-    /// effect — asking for one there is only misleading (a downloaded file shows
-    /// up as 644 via a Samba/NFS view no matter what was typed). The upload chmod
-    /// still works because it is applied server-side over SFTP.
+    /// 取得したファイルに付ける権限を訊く。
+    /// Windows では訊かない。NTFS には Unix の権限が無く、入力しても反映されないためである。
     pub(crate) fn prompt_download_chmod(&mut self, files: Vec<String>, dir: PathBuf) {
         if cfg!(windows) {
             self.start_remote_download(files, dir, None);
@@ -1327,8 +1250,8 @@ impl App {
         ));
     }
 
-    /// Download `files` (remote paths) into `local_dir` on a worker thread, then
-    /// apply `mode` to each (Unix; a no-op elsewhere).
+    /// サーバー側の `files` を別スレッドで `local_dir` に取得し、`mode` の権限を付ける。
+    /// Windows では権限を付けない。
     pub(crate) fn start_remote_download(&mut self, files: Vec<String>, local_dir: PathBuf, mode: Option<u32>) {
         let Some((target, label)) = self.scp_target.take() else { return };
         let verify = self.verify_runtime.or(self.config.options.verify_transfers).unwrap_or(false);
@@ -1370,16 +1293,13 @@ impl App {
                 let mut sctl = cian_scp::Ctl { cancel, on_progress: &mut fwd, limit_bps: limit };
                 match cian_scp::download(&target, remote, &dest, &mut sctl) {
                     Ok(via) => {
-                        // The file is down; a chmod failure is secondary, so still
-                        // count it as a success but surface why the mode did not
-                        // stick rather than silently dropping it.
+                        // 権限を付けられなくても取得は成功として数え、権限の失敗の理由を結果に出す。
                         report.ok += 1;
                         if let Err(e) = chmod_local(&dest, mode) {
                             report.note_error(format!("{}: downloaded, but chmod failed: {}", fname, e));
                         }
                         report.note = Some(format!("via {}", via.label()));
-                        // Confirm the local copy matches the file still on the
-                        // server (SFTP only — SCP cannot be re-read).
+                        // 手元のファイルがサーバーのファイルと同じかを確かめる。SCP は読み直せないため、SFTP の場合だけ行う。
                         if verify && via == cian_scp::Transport::Sftp {
                             if let Err(e) = verify_transfer(&target, remote, &dest, cancel) {
                                 report.note_error(format!("{}: {}", fname, e));
@@ -1395,19 +1315,14 @@ impl App {
         });
     }
 
-    /// Connect as `user` to host index `idx`, by typing the command into the
-    /// shell panel.
-    ///
-    /// Typing it into a shell rather than spawning `ssh` directly means the
-    /// user's own shell config and agent apply, and when the session ends the
-    /// tab drops back to a local prompt instead of closing.
+    /// `idx` 番目のホストに `user` で接続する。`ssh` を直接起動せず、シェルにコマンドを入力する。
+    /// 利用者のシェルの設定とエージェントが使われ、接続が切れた後もタブが手元のシェルとして残る。
     pub(crate) fn ssh_connect(&mut self, idx: usize, user: &str) {
         let Some(h) = self.config.ssh_hosts.get(idx) else { return };
         let Some(u) = h.users.iter().find(|u| u.name == user) else { return };
         let cmd = cian_core::auth::ssh_command(&u.name, &h.host, h.port);
         let label = format!("{}@{}", u.name, h.name);
-        // Resolved before the command is sent so a slow `password_cmd` cannot
-        // make us miss the prompt.
+        // パスワードはコマンドを送る前に取得する。遅い `password_cmd` を待つ間に、入力を求める表示を見逃すためである。
         let secret = u.secret();
         self.run_in_shell(cmd);
         match secret {
@@ -1424,18 +1339,16 @@ impl App {
         }
     }
 
-    /// Send the held password if ssh is now asking for one.
-    ///
-    /// Returns true if the UI should repaint. The secret is written straight to
-    /// the PTY and never logged, echoed, or put in `message`.
+    /// ssh がパスワードを求めている場合に、預かったパスワードを送る。描き直しが要る場合は true を返す。
+    /// パスワードは PTY にだけ書き、ログにも画面のメッセージにも出さない。
     pub(crate) fn poll_pending_auth(&mut self) -> bool {
         let Some(auth) = &self.pending_auth else { return false };
         if Instant::now() > auth.deadline {
-            // Expired: keyed host, refused login, or a prompt we do not answer.
+            // 期限が過ぎた場合は送るのをやめる。鍵での接続、接続の拒否、判定できない表示が当てはまる。
             self.pending_auth = None;
             return false;
         }
-        // Nothing to look at until the command has actually been delivered.
+        // コマンドがシェルに届くまでは、画面を調べない。
         if self.pending_shell_input.is_some() {
             return false;
         }
@@ -1451,8 +1364,7 @@ impl App {
         }
         let Some(auth) = self.pending_auth.take() else { return false };
         if let Some(s) = self.shell.active_session_mut() {
-            // Submit with a carriage return — a getpass/readpassphrase prompt
-            // reads the line ended by Enter (CR), which a bare `\n` may not be.
+            // Enter と同じ復帰文字（CR）で送る。パスワードの入力は、改行（`\n`）だけでは終わらない場合がある。
             let mut bytes = auth.secret.into_bytes();
             bytes.push(b'\r');
             s.write_input(&bytes);
@@ -1461,7 +1373,7 @@ impl App {
     }
 }
 
-/// Join a remote directory and a child name into a remote path (POSIX `/`).
+/// サーバー側のディレクトリと名前を、POSIX の `/` でつなぐ。
 pub(crate) fn join_remote(cwd: &str, name: &str) -> String {
     match cwd {
         "." | "" => name.to_string(),
@@ -1470,11 +1382,8 @@ pub(crate) fn join_remote(cwd: &str, name: &str) -> String {
     }
 }
 
-/// Re-read a just-transferred file from the server over SFTP and compare its
-/// checksum with the local copy's. `Ok(())` when they match; `Err(reason)` on a
-/// mismatch (the transfer corrupted or truncated the file) or when the check
-/// could not be run. Runs on the transfer worker thread, so it honours the same
-/// cancel flag.
+/// 転送したファイルを SFTP で読み直し、手元のファイルとチェックサムを比べる。一致すれば `Ok(())` を返す。
+/// 壊れた場合と検証できない場合は `Err(理由)` を返す。転送と同じ中止の指示で止まる。
 fn verify_transfer(
     target: &cian_scp::Target,
     remote_path: &str,
@@ -1501,8 +1410,7 @@ fn verify_transfer(
     }
 }
 
-/// The parent of a remote path. Home-relative "." stays "."; an absolute path
-/// climbs toward "/".
+/// サーバー側のパスの親を返す。絶対パスは "/" まで上がり、ホームを表す "." は "." のまま返す。
 fn parent_remote(cwd: &str) -> String {
     match cwd {
         "." | "" => ".".to_string(),
@@ -1510,16 +1418,15 @@ fn parent_remote(cwd: &str) -> String {
         _ => {
             let trimmed = cwd.trim_end_matches('/');
             match trimmed.rsplit_once('/') {
-                Some(("", _)) => "/".to_string(),      // "/foo" -> "/"
+                Some(("", _)) => "/".to_string(),      // "/foo" は "/" になる
                 Some((parent, _)) => parent.to_string(),
-                None => ".".to_string(),                 // "foo" (relative) -> "."
+                None => ".".to_string(),                 // 相対パスの "foo" は "." になる
             }
         }
     }
 }
 
-/// Apply Unix permission bits to a just-downloaded local file. A no-op on
-/// Windows (NTFS has no Unix mode) and when `mode` is `None`.
+/// 取得した手元のファイルに Unix の権限を付ける。`mode` が `None` の場合と Windows では何もしない。
 #[cfg(unix)]
 fn chmod_local(path: &std::path::Path, mode: Option<u32>) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
@@ -1534,7 +1441,7 @@ fn chmod_local(_path: &std::path::Path, _mode: Option<u32>) -> std::io::Result<(
     Ok(())
 }
 
-/// The user's Desktop, if it exists.
+/// 利用者のデスクトップのフォルダがあれば返す。
 fn dirs_desktop() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
     let d = PathBuf::from(home).join("Desktop");
@@ -1555,14 +1462,14 @@ mod tests {
         assert_eq!(parent_remote("."), ".");
         assert_eq!(parent_remote("/"), "/");
         assert_eq!(parent_remote("/var/log"), "/var");
-        assert_eq!(parent_remote("/var"), "/");     // climbs to root
+        assert_eq!(parent_remote("/var"), "/");     // 最上位まで上がる
         assert_eq!(parent_remote("a/b"), "a");
-        assert_eq!(parent_remote("docs"), ".");     // relative single -> home
+        assert_eq!(parent_remote("docs"), ".");     // 相対パスの1語はホームになる
 
-        // The reported case: connected as userA (home /home/userA), climbing up
-        // must reach /home and then / rather than stopping at home.
+        // ホーム（/home/userA）から /home、/ の順に上がれることを確かめる。
+        // 失敗すると、利用者はホームより上のディレクトリを開けない。
         assert_eq!(parent_remote("/home/userA"), "/home");
         assert_eq!(parent_remote("/home"), "/");
-        assert_eq!(parent_remote("/home/userA/"), "/home"); // trailing slash tolerated
+        assert_eq!(parent_remote("/home/userA/"), "/home"); // 末尾の / があっても同じ結果になる
     }
 }

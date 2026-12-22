@@ -1,8 +1,4 @@
-//! Bake the commit into the binary so `cian --version` can identify a build.
-//!
-//! Without this there is no way to tell which build is running, which has
-//! already cost one debugging session chasing "missing features" that turned
-//! out to be an older exe still on PATH.
+//! コミットの SHA を実行ファイルに埋め込む。`cian --version` で、どのビルドが動いているかを見分けるためである。
 
 use std::process::Command;
 
@@ -15,7 +11,7 @@ fn main() {
         .and_then(|o| String::from_utf8(o.stdout).ok())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        // Release builds run in a checkout, but a source tarball has no git.
+        // ソースの書庫から建てた場合は git の情報が無いため、`unknown` とする。
         .unwrap_or_else(|| "unknown".to_string());
 
     let dirty = Command::new("git")
@@ -27,20 +23,13 @@ fn main() {
         .unwrap_or(false);
 
     println!("cargo:rustc-env=CIAN_COMMIT={}{}", sha, if dirty { "-dirty" } else { "" });
-    // Only the commit matters here; rerunning on every source change would be
-    // wasteful, but HEAD moving must be picked up.
+    // 埋め込むのはコミットだけのため、ソースの変更ではなく HEAD の変化で実行し直す。
     println!("cargo:rerun-if-changed=../../.git/HEAD");
-    // ...and HEAD does not move when a commit lands on the branch that is
-    // already checked out. It holds `ref: refs/heads/main` and goes on holding
-    // it; the file that changes is the one it names. Watching only HEAD baked a
-    // commit from several commits ago into every build until the next branch
-    // switch — a binary that misreports which build it is, which is the one
-    // thing this file exists to prevent.
+    // ブランチへのコミットでは HEAD ファイルの中身が変わらないため、HEAD が指す ref のファイルも監視する。
+    // HEAD だけを監視すると、ブランチを切り替えるまで古いコミットの SHA が埋め込まれる。
     if let Ok(head) = std::fs::read_to_string("../../.git/HEAD") {
         if let Some(git_ref) = head.strip_prefix("ref: ") {
-            // A packed ref has no file of its own. Naming one that does not
-            // exist makes cargo rerun this script every time, which is the
-            // right answer when the alternative is a wrong commit.
+            // packed ref には個別のファイルが無い。無いファイルを渡すと cargo が毎回実行し直すため、SHA は古くならない。
             println!("cargo:rerun-if-changed=../../.git/{}", git_ref.trim());
         }
     }

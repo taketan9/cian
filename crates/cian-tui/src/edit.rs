@@ -1,35 +1,27 @@
-//! Editing a file in an external editor. cian does not embed one — a usable
-//! vim/nvim is tens of megabytes with its runtime, which would blow the
-//! single-binary size for little gain — so `E` in the viewer (and `:edit`)
-//! shells out to the user's editor: `cian.set_option("editor", …)` if set, then
-//! `$VISUAL`/`$EDITOR`, then the first of nvim → vim → vi found on `PATH`.
-//!
-//! The main loop does the actual suspend/run/restore around the terminal (see
-//! [`crate::run_loop`]); here we resolve *which* editor and expose the trigger.
+//! 利用者のエディタ（`editor` の設定 → `$VISUAL`/`$EDITOR` → `PATH` の nvim・vim・vi）を起動する。
+//! cian の画面の中断と復帰は [`crate::run_loop`] が行い、`edit.rs` は起動するエディタと編集の予約を決める。
 
 use std::path::{Path, PathBuf};
 
 use crate::{theme::Lang, tr, App, Popup};
 
-/// A queued edit: the file the editor opens, and what to do when it returns.
+/// 編集の予約である。エディタが開くファイルと、終了した後の処理を持つ。
 pub(crate) struct PendingEdit {
     pub path: PathBuf,
     pub kind: EditKind,
 }
 
-/// What the queued edit is for, i.e. what happens after the editor exits.
+/// 編集の目的を表す。エディタが終了した後の処理を決める。
 pub(crate) enum EditKind {
-    /// A real file: refresh the panes and, if the edit came from the viewer,
-    /// re-open it there under `title`.
+    /// 通常のファイルである。終了後にペインを読み直し、ビューアから始めた編集なら `title` の名前で開き直す。
     File { title: String, reopen_viewer: bool },
-    /// A bulk rename (vidir-style): `path` is a temp file holding one name per
-    /// line. On return the lines are matched 1:1 against `names` and each
-    /// changed line renames that file inside `dir`.
+    /// 一括リネームである。`path` は1行に1つの名前を書いた一時ファイルである。
+    /// 終了後に各行を `names` と順に照合し、変わった行のファイルを `dir` の中で改名する。
     BulkRename { dir: PathBuf, names: Vec<String> },
 }
 
 impl App {
-    /// `E` in the viewer: edit the file being viewed, then return to the viewer.
+    /// ビューアの `E` の処理で、表示中のファイルを編集し、終わるとビューアへ戻る。
     pub(crate) fn edit_viewed_file(&mut self) {
         if let Popup::Viewer { path, title, .. } = &self.popup {
             self.pending_edit = Some(PendingEdit {
@@ -39,7 +31,7 @@ impl App {
         }
     }
 
-    /// `:edit` / `:e`: edit the file under the cursor in the active pane.
+    /// `:edit` と `:e` の処理で、使用中のペインのカーソルの下にあるファイルを編集する。
     pub(crate) fn edit_selected_file(&mut self) {
         let Some(p) = self.active_pane() else { return };
         match p.selected().filter(|e| !e.is_parent) {
@@ -54,13 +46,8 @@ impl App {
         }
     }
 
-    /// `:renamelist`: rename by editing a list of names.
-    ///
-    /// The marked entries — or, with nothing marked, everything in the pane —
-    /// are written one name per line to a temp file and opened in the editor
-    /// (vidir's interface, familiar from ranger and yazi). On save-and-quit,
-    /// each changed line renames that file; a swap (a↔b) works because the
-    /// renames go through unique temporary names first.
+    /// `:renamelist` の処理で、マークした項目（無ければ全項目）の名前を一時ファイルに並べ、エディタで開く。
+    /// 保存して終了すると、変わった行を改名する。2つの名前の入れ替えもできる。
     pub(crate) fn start_editor_rename(&mut self) {
         if self.active_pane().map(|p| p.is_remote()).unwrap_or(false) {
             self.message = Some(tr(
@@ -72,8 +59,7 @@ impl App {
         }
         let Some(p) = self.active_pane() else { return };
         let dir = p.cwd.clone();
-        // The pane's visible order, so the buffer reads like the pane. Marks
-        // narrow it; otherwise the whole listing is up for renaming, like vidir.
+        // ペインに表示している順に並べる。マークがある場合はマークした項目に絞る。
         let names: Vec<String> = if p.mark_count() > 0 {
             p.entries
                 .iter()
@@ -87,8 +73,7 @@ impl App {
             self.message = Some(tr(self.lang, "nothing to rename", "リネーム対象がありません").into());
             return;
         }
-        // pid alone is not unique enough: two panes (or two tests) in one
-        // process must not share a list file, so a counter joins it.
+        // 同じプロセスの2つのペインや2つの試験が一覧のファイルを共用しないように、pid に連番を足す。
         static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let list = std::env::temp_dir()
@@ -104,10 +89,8 @@ impl App {
         });
     }
 
-    /// Apply an edited rename list: validate, then rename the changed entries.
-    /// Runs after the editor exits zero; a non-zero exit (`:cq`) already
-    /// cancelled. Any validation problem cancels the whole batch — a rename is
-    /// cheap to redo and half-applied batches are miserable to untangle.
+    /// 編集した名前の一覧を検査し、変わった項目を改名する。エディタが終了コード 0 で終わった場合だけ呼ばれる。
+    /// 誤りが1つでもあれば全体を中止する。一部だけ改名した状態は、元に戻す手間が大きいためである。
     pub(crate) fn finish_editor_rename(&mut self, list: &Path, dir: &Path, old: &[String]) {
         let edited = match std::fs::read_to_string(list) {
             Ok(s) => s,
@@ -134,12 +117,8 @@ impl App {
             self.message = Some(tr(self.lang, "no names changed", "変更はありません").into());
             return;
         }
-        // **二段の入れ替えは `ops::rename_batch` が持っている。**
-        //
-        // ここに同じ処理が手書きで在って、ウィンドウ版には無かった。同じ操作が
-        // 前端で違う結果になるので、core の1か所に出して両方から呼ぶ
- // 断る条件（通行人の名前・同じ名前へ行く2件）も、
-        // 巻き戻しも、あちらが持っている。
+        // 改名は、断る条件と巻き戻しも含めて `ops::rename_batch` に任せる。
+        // 別の実装を持つと、同じ操作の結果が端末版とウィンドウ版で食い違うためである。
         match cian_core::ops::rename_batch(dir, &pairs) {
             Ok(done) => {
                 self.message = Some(if self.lang == crate::Lang::Ja {
@@ -173,10 +152,8 @@ impl App {
         self.reload_both();
     }
 
-    /// Open the file under the cursor in a fresh shell tab, so cian keeps
-    /// running. `forced` names a specific editor (`:vi` / `:vim` / `:nvim`),
-    /// which must be on PATH; `None` (the menu) resolves the configured editor,
-    /// else nvim → vim → vi. Explains and does nothing if the editor is missing.
+    /// カーソルの下のファイルを新しいシェルのタブで編集する。`forced` は `:vim` などが指定するエディタである。
+    /// `None` では設定から選ぶ。エディタが見つからない場合は、理由を表示して何もしない。
     pub(crate) fn edit_in_new_tab(&mut self, forced: Option<&str>) {
         let path = match self.active_pane().and_then(|p| p.selected()) {
             Some(e) if e.is_parent => None,
@@ -192,10 +169,8 @@ impl App {
             return;
         };
         let words = match forced {
-            // **PATH に無くても、隣に置いてあれば使う。** 会社の Windows は
-            // vim が入っておらず入れることもできないので、`:vim` がここで
-            // 止まるのがいちばん困る形だった。判断は `cian_core::editor::named`
-            // （ウィンドウ版の `whichedit` と同じ1か所）。
+            // PATH に無いエディタも、cian の隣に置いてあれば使う。vim をインストールできない環境でも `:vim` を使うためである。
+            // 判断は `cian_core::editor::named` が持ち、ウィンドウ版の `whichedit` と共用する。
             Some(name) => match cian_core::editor::named(name) {
                 Some(cmd) => vec![cmd],
                 None if matches!(name, "vi" | "vim") => {
@@ -239,23 +214,21 @@ impl App {
     }
 }
 
-/// Why an edited rename list cannot be applied. Carried as data so the
-/// user-facing message can be localized at the edge.
+/// 編集した名前の一覧を受け付けない理由である。表示の言葉を後で選べるように、文ではなく値で返す。
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum PlanError {
-    /// Line count changed — the 1:1 mapping to files is gone.
+    /// 行数が変わり、行とファイルの対応が取れない。
     CountMismatch { was: usize, now: usize },
-    /// A line is empty or still `.`/`..`.
+    /// 行が空か、`.` または `..` である。
     BadName(String),
-    /// A name contains a path separator; this is rename, not move.
+    /// 名前にパスの区切りを含む。改名の機能であり、移動はしない。
     HasSeparator(String),
-    /// Two lines want the same final name.
+    /// 2つの行が同じ名前になる。
     Duplicate(String),
 }
 
-/// Match the edited lines 1:1 against the original names and return the pairs
-/// that actually changed, or the reason the batch must be rejected. Pure, so
-/// the whole contract is testable without a filesystem.
+/// 編集した行を元の名前と順に照合し、変わった組か、受け付けない理由を返す。
+/// ファイルに触れないため、ファイルを用意せずに試験できる。
 pub(crate) fn plan_bulk_rename(
     old: &[String],
     new: &[String],
@@ -283,7 +256,7 @@ pub(crate) fn plan_bulk_rename(
         .collect())
 }
 
-/// The user-facing message for a rejected rename list.
+/// 受け付けなかった一覧について、利用者に表示する文を返す。
 pub(crate) fn tr_plan_error(lang: crate::Lang, e: &PlanError) -> String {
     let ja = lang == crate::Lang::Ja;
     match e {
@@ -318,21 +291,14 @@ pub(crate) fn tr_plan_error(lang: crate::Lang, e: &PlanError) -> String {
     }
 }
 
-/// Resolve the editor command (without the file argument) for `config`,
-/// honouring `$VISUAL`/`$EDITOR` and finally the nvim → vim → vi fallback.
+/// 使うエディタのコマンドを、ファイルの引数を付けずに返す。
 pub(crate) fn resolve_editor(config: &cian_lua::Config) -> Option<Vec<String>> {
-    // **判断は `cian_core::editor`。** ここに持っていたときは、ウィンドウ版のエンジンが
-    // `$VISUAL`/`$EDITOR` しか見ておらず、`cian.set_option("editor", …)` が
- // 端末版でだけ適用されていた（`configcover.py` が見つけた）。
+    // 判断は `cian_core::editor` に任せる。端末版だけで決めると、`editor` の設定がウィンドウ版に適用されなくなる。
     cian_core::editor::resolve(config.options.editor.as_deref())
 }
 
-/// エディタの語とファイルから、シェルに渡す1行である。
-///
-/// **語ごとに括る。** まとめて括ると `code -w` のような設定が「`code -w` と
-/// いう名前の1つの実行ファイル」になり、語ごとに括らないと
-/// `C:\Program Files\...\vim.exe` が2語に割れる。**隣に置いた vim で初めて
-/// 後者が起きる。** 今まではどれも PATH 上の短い名前だった。
+/// エディタのコマンドの語とファイルから、シェルに渡す1行を作る。引用符は語ごとに付ける。
+/// 全体に付けると `code -w` が1つの実行ファイル名になり、付けないと空白を含むパスが2語に割れるためである。
 pub(crate) fn editor_command_line(words: &[String], path: &std::path::Path) -> String {
     let quoted: Vec<String> =
         words.iter().map(|w| cian_core::editor::shell_word(w)).collect();
@@ -343,16 +309,14 @@ pub(crate) fn editor_command_line(words: &[String], path: &std::path::Path) -> S
 mod tests {
     use super::*;
 
-    // エディタの選び方のテストは `cian-core/src/editor.rs` に置く。判断が
-    // あちらへ移ったので、検査もあちらに置く（両前端が同じものを見る）。
+    // エディタの選び方の試験は、判断を持つ `cian-core/src/editor.rs` に置く。
 
     fn v(names: &[&str]) -> Vec<String> {
         names.iter().map(|s| s.to_string()).collect()
     }
 
-    /// The whole rename-list contract: unchanged lines are skipped, changed
-    /// ones pair up, and anything that breaks the 1:1 mapping rejects the
-    /// batch — renaming again is cheap, untangling half a batch is not.
+    /// 変わらない行は飛ばし、変わった行だけを改名の組にし、対応が取れない一覧は全体を断ることを確かめる。
+    /// 失敗すると、一部だけ改名された状態が残るか、別のファイルが改名される。
     #[test]
     fn rename_plan_pairs_changes_and_rejects_broken_lists() {
         let old = v(&["a.txt", "b.txt", "c.txt"]);
@@ -360,7 +324,7 @@ mod tests {
             plan_bulk_rename(&old, &v(&["a.txt", "b2.txt", "c.txt"])),
             Ok(vec![("b.txt".into(), "b2.txt".into())]),
         );
-        // A swap is a valid plan; ordering is the executor's problem.
+        // 2つの名前の入れ替えは受け付ける。改名の順序は、実行する側が決める。
         assert_eq!(
             plan_bulk_rename(&old, &v(&["b.txt", "a.txt", "c.txt"])),
             Ok(vec![("a.txt".into(), "b.txt".into()), ("b.txt".into(), "a.txt".into())]),

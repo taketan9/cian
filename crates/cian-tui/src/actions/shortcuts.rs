@@ -12,8 +12,7 @@ impl App {
         });
     }
 
-    /// Prompt for a new shortcut's name in the group at `path`. `group` makes a
-    /// folder (name only, no target step).
+    /// `path` のグループに足す、新しいショートカットの名前を尋ねる。`group` が true ならフォルダを作り、行き先は尋ねない。
     pub(crate) fn start_shortcut_add(&mut self, path: Vec<usize>, group: bool) {
         let title = if group { "new folder — name" } else { "new shortcut — name" };
         self.open_popup(text_input(
@@ -109,13 +108,13 @@ impl App {
 
     pub(crate) fn execute_shortcut(&mut self, path: &[usize], idx: usize) -> Result<()> {
         let Some(entry) = sc_level(&self.shortcuts.entries, path).get(idx).cloned() else { return Ok(()) };
-        // Groups are descended in the key handler, not executed.
+        // グループはキーの処理が中へ入るため、実行しない。
         if entry.is_group() {
             return Ok(());
         }
         let target = entry.target_str().to_string();
 
-        // URL?
+        // URL は OS の既定のアプリに渡す。
         if target.starts_with("http://")
             || target.starts_with("https://")
             || target.starts_with("file://")
@@ -127,8 +126,7 @@ impl App {
 
         let path = expand_tilde(Path::new(&target));
 
-        // macOS .app bundles are technically directories. Always hand them to
-        // `open` so the app launches instead of cd-ing into the package.
+        // 拡張子が `.app` のものはフォルダとして扱われるが、中へ移動せず OS に渡してアプリを起動する。
         let is_app_bundle = path
             .extension()
             .and_then(|e| e.to_str())
@@ -142,7 +140,7 @@ impl App {
             return Ok(());
         }
 
-        // Plain directory → navigate.
+        // 普通のフォルダなら、ペインの場所を移す。
         if path.is_dir() {
             if let Some(p) = self.active_pane_mut() {
                 p.jump_to(path)?;
@@ -151,14 +149,14 @@ impl App {
             return Ok(());
         }
 
-        // File or other existing entity → OS default.
+        // ファイルなど実在するものは、OS の既定のアプリで開く。
         if path.exists() {
             let _ = os_open(&path);
             self.message = Some(format!("◂ {}", entry.name));
             return Ok(());
         }
 
-        // Fallback: hand off the raw string to the OS opener (e.g. unknown protocols).
+        // どれにも当てはまらない場合は、知らないプロトコルの URL などのため、字のまま OS に渡す。
         match os_open(&target) {
             Ok(()) => self.message = Some(format!("◂ {}", entry.name)),
             Err(e) => self.message = Some(shortcut_failed(self.lang, &e.to_string())),
@@ -166,10 +164,7 @@ impl App {
         Ok(())
     }
 
-    // ------- History -------
-    /// `Alt+←` / `Alt+h` — the browser's back arrow, over this pane's
-    /// directory history. Says so when there is nowhere to go, rather than
-    /// swallowing the key.
+    // `Alt+←` / `Alt+h` で、ペインのフォルダの履歴を1つ戻る。戻る先が無い場合は、状態行でそう伝える。
     pub(crate) fn pane_go_back(&mut self) {
         let moved = self.active_pane_mut().map(|p| p.go_back().unwrap_or(false)).unwrap_or(false);
         self.message = Some(if moved {
@@ -180,7 +175,7 @@ impl App {
         });
     }
 
-    /// `Alt+→` / `Alt+l` — forward again, undoing a back step.
+    /// `Alt+→` / `Alt+l` で、戻った分を1つ進める。
     pub(crate) fn pane_go_forward(&mut self) {
         let moved = self.active_pane_mut().map(|p| p.go_forward().unwrap_or(false)).unwrap_or(false);
         self.message = Some(if moved {
@@ -212,15 +207,13 @@ impl App {
         Ok(())
     }
 
-    // ------- Incremental filter -------
-    /// Start filtering, seeded with the pane's current filter so `/` reopens
-    /// and edits an existing narrowing rather than discarding it.
+    // 絞り込みを始める。ペインの今の絞り込みを入力欄に入れ、`/` で続きから直せるようにする。
     pub(crate) fn start_filter(&mut self) {
         self.filter_buffer = self.active_pane().map(|p| p.filter.clone()).unwrap_or_default();
         self.mode = Mode::Filter;
     }
 
-    /// Push the buffer into the pane, narrowing the listing as the user types.
+    /// 入力欄の字をペインに渡し、入力のたびに一覧を絞り込む。
     pub(crate) fn apply_filter_buffer(&mut self) {
         let buf = self.filter_buffer.clone();
         if let Some(p) = self.active_pane_mut() {
@@ -230,7 +223,7 @@ impl App {
 
     pub(crate) fn handle_filter_key(&mut self, key: KeyEvent) -> Result<()> {
         match key.code {
-            // Esc abandons the narrowing entirely and restores the full list.
+            // Esc は絞り込みをやめ、全部の一覧に戻す。
             KeyCode::Esc => {
                 self.filter_buffer.clear();
                 if let Some(p) = self.active_pane_mut() {
@@ -238,8 +231,7 @@ impl App {
                 }
                 self.mode = Mode::Normal;
             }
-            // Enter keeps the filter applied and returns to normal keys, so the
-            // narrowed list can be marked and operated on.
+            // Enter は絞り込みを残して通常のキーに戻る。絞り込んだ一覧に、マークや操作をするためである。
             KeyCode::Enter => self.mode = Mode::Normal,
             KeyCode::Backspace => {
                 self.filter_buffer.pop();
@@ -251,12 +243,8 @@ impl App {
             KeyCode::Down => {
                 if let Some(p) = self.active_pane_mut() { p.move_cursor(1); }
             }
-            // `//` opens the fuzzy finder. A slash cannot appear in a filename
-            // on any platform — it is the separator on Unix and an illegal
-            // character on Windows — and the filter matches names alone, so a
-            // leading slash was input that could never match anything. It costs
-            // nothing to give it a meaning, and the meaning writes itself: one
-            // slash narrows what is here, two goes looking underneath.
+            // 空の入力欄で `/` をもう1度押すと、下の階層まで探すファイル検索を開く。
+            // ファイル名に `/` は使えず、絞り込みの字としては何にも一致しないため、別の動作に割り当てている。
             KeyCode::Char('/') if self.filter_buffer.is_empty() => {
                 self.filter_buffer.clear();
                 if let Some(p) = self.active_pane_mut() {

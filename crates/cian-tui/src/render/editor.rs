@@ -2,9 +2,8 @@
 
 use super::*;
 
-/// The theme gallery. The active theme is already applied live (the global
-/// was swapped as the cursor moved), so the popup itself renders in the
-/// previewed palette; a swatch row lets palettes be compared at a glance.
+/// 配色を選ぶ一覧を描く。カーソルのある配色は適用済みのため、一覧も同じ配色で描かれる。
+/// 各行に色の見本を並べ、配色どうしを見比べられるようにする。
 pub(super) fn draw_theme_picker(f: &mut Frame, area: Rect, popup: &mut Popup, lang: Lang) {
     let Popup::ThemePicker { cursor, scope } = popup else { return };
     let names = crate::theme::THEME_NAMES;
@@ -40,7 +39,7 @@ pub(super) fn draw_theme_picker(f: &mut Frame, area: Rect, popup: &mut Popup, la
     for (i, name) in names.iter().enumerate().skip(scroll).take(view_h) {
         let sel = i == *cursor;
         let pal = crate::theme::theme_preset(name).unwrap_or_default();
-        // A compact swatch: directory / code / archive / executable accents.
+        // 色の見本として、フォルダ・コード・書庫・実行ファイルの色を並べる。
         let sw = |c: Color| Span::styled("█", Style::default().fg(c));
         let name_style = if sel {
             accent_on_popup()
@@ -57,14 +56,8 @@ pub(super) fn draw_theme_picker(f: &mut Frame, area: Rect, popup: &mut Popup, la
     f.render_widget(Paragraph::new(lines), inner);
 }
 
-/// What is half-typed at the editor panel, if anything: the `:` line, the
-/// `/` search, a block insert, or the count and operator of a vi command
-/// still being spelled out.
-///
-/// Its own function because the row it goes on depends on where the panel
-/// is: inside the frame when the panel fills the window, and on cian's own
-/// prompt line when it is docked in a pane — the line `:` and `/` use in the
-/// file panes, so everything typed at cian is typed in the same place.
+/// エディタに入力中の字を返す。`:` の行・`/` の検索・矩形の挿入・vi のコマンドの回数と演算子である。
+/// 描く行が、全画面ではパネルの枠の中、ペインの中では cian の入力行と変わるため、字だけを作る。
 pub(crate) fn editor_prompt(popup: &Popup, lang: Lang) -> Option<String> {
     let Popup::Viewer {
         editing, sub_walk, block_input, sub_input, find_input, count, pending, replace, ..
@@ -72,8 +65,7 @@ pub(crate) fn editor_prompt(popup: &Popup, lang: Lang) -> Option<String> {
     else {
         return None;
     };
-    // The replace bar comes first: while it is open it is what is being typed
-    // into, and everything below describes something else.
+    // 置換の欄を先に調べる。開いている間は、入力した字がすべて置換の欄に入るためである。
     if let Some(r) = replace {
         return Some(replace_bar_line(r, lang));
     }
@@ -89,18 +81,14 @@ pub(crate) fn editor_prompt(popup: &Popup, lang: Lang) -> Option<String> {
     )
 }
 
-/// The replace bar as one line: the two fields with the caret in the one being
-/// typed into, the three switches with the ones that are on filled in, and the
-/// keys that act. It has to fit a narrow window, so the switches are two
-/// characters each and the key list is the shortest form that still names
-/// them.
+/// 置換の欄を1行にする。置換前と置換後の字・切り替え・使えるキーを並べ、入力中の側にカーソルを付ける。
+/// 幅の狭いウィンドウにも収めるため、切り替えとキーの説明は短くする。
 pub(super) fn replace_bar_line(r: &crate::ReplaceBar, lang: Lang) -> String {
     let caret = |s: &str, here: bool| if here { format!("{s}▏") } else { s.to_string() };
     let sw = |on: bool, label: &str| format!("{}{}", if on { "☑" } else { "☐" }, label);
     let (find, with) = (tr(lang, "find", "置換前"), tr(lang, "with", "置換後"));
     use cian_core::substitute::Pattern;
-    // Named rather than ticked: it is one question with three answers, and a
-    // box that is sometimes "wildcard" cannot be a box.
+    // 探し方は3つから1つを選ぶため、チェックの有無ではなく名前で表示する。
     let how = match r.pattern {
         Pattern::Plain => tr(lang, "as typed", "文字通り"),
         Pattern::Wildcard => tr(lang, "* ? wildcard", "ワイルドカード(*?)"),
@@ -144,7 +132,7 @@ pub(super) fn editor_prompt_parts(
             crate::BlockEdit::LineStart => tr(lang, "line start ▏", "各行の先頭 ▏"),
             crate::BlockEdit::LineEnd => tr(lang, "line end ▕", "各行の末尾 ▕"),
         };
-        // A line selection has no column to report; a rectangle does.
+        // 行の選択には桁が無いため行数だけを出し、矩形では桁も出す。
         let ragged = matches!(b.kind, crate::BlockEdit::LineStart | crate::BlockEdit::LineEnd);
         let rows = b.block.bottom - b.block.top + 1;
         Some(format!(
@@ -159,12 +147,7 @@ pub(super) fn editor_prompt_parts(
             }
         ))
     } else if let Some(cmd) = sub_input {
-        // What the prompt takes, shown rather than assumed: the replace form
-        // first, then the word commands, because a blank prompt with no menu
-        // is a prompt you have to have read the manual to use.
-        // The menu is for someone who has not started yet. Once there is
-        // something typed, it is the typed text that has to be readable, and
-        // a wall of vocabulary beside it is only in the way.
+        // 何も入力していない間だけ、使えるコマンドの一覧を出す。入力を始めたら、入力した字を読めるように一覧を消す。
         Some(if cmd.is_empty() {
             format!(
                 ":_   {}",
@@ -173,8 +156,7 @@ pub(super) fn editor_prompt_parts(
                    "s/old/new/[gci] · w wq q q! · preview block outline ws sort uniq han zen expand[ all] unexpand reindent lf crlf"),
             )
         } else if cmd.starts_with('s') {
-            // Mid-replace, the flags are the part still to be decided — and
-            // the whole reason `r` seeded the prompt was so they would be.
+            // 置換の式を入力している間は、末尾に付けるフラグの説明を出す。
             format!(
                 ":{}_   {}",
                 cmd,
@@ -188,9 +170,7 @@ pub(super) fn editor_prompt_parts(
     } else if let Some(q) = find_input {
         Some(format!("/{}_", q))
     } else if count.is_some() || pending.is_some() {
-        // A half-typed command — the `4` of `48G`, the `d` of `d3d`, the `z`
-        // of `zz`. vi shows nothing here and leaves you to remember what you
-        // have pressed; on a full-screen file that is a guess.
+        // `48G` の `4` や `zz` の1つ目の `z` など、入力途中のコマンドを出す。どこまで押したかを画面で確かめるためである。
         let typed = format!(
             "{}{}",
             pending.map(String::from).unwrap_or_default(),
@@ -214,10 +194,8 @@ pub(super) fn editor_prompt_parts(
     }
 }
 
-/// Where the cursor is in the editor panel, as a human counts it: the line,
-/// and the column *the screen* is showing — two full-width characters are
-/// four columns, and the ruler marks them that way. Counting characters
-/// instead would disagree with the ruler on every Japanese line.
+/// カーソルの行と桁を、1から数えて返す。桁は画面の幅で数え、全角の1字は2桁とする。
+/// 字数で数えると、日本語の行で桁の目盛りとずれる。
 pub(crate) fn editor_position(popup: &Popup) -> Option<(usize, usize)> {
     let Popup::Viewer { view, line, col, .. } = popup else { return None };
     let shown = view
@@ -232,22 +210,14 @@ pub(crate) fn editor_position(popup: &Popup) -> Option<(usize, usize)> {
     Some((line + 1, shown + 1))
 }
 
-/// What the editor panel is doing, as a word and a colour.
-///
-/// Read once and used twice: on the panel's own frame when it fills the
-/// window, and on cian's status bar when it is docked in a pane — where the
-/// mode belongs with every other "what is going on" the window reports.
+/// エディタのモードの名前と色を返す。全画面ではパネルの枠に、ペインの中では cian の状態行に出す。
 pub(crate) fn editor_mode(m: EditorMode) -> (&'static str, Color) {
     match m {
         EditorMode::Command => ("COMMAND", Color::Rgb(200, 100, 200)),
         EditorMode::Search => ("SEARCH", Color::Rgb(80, 200, 120)),
-        // Not orange: the selecting modes are orange, and "the next key goes
-        // into the file" is the one state worth never mistaking.
+        // 選択中の橙とは別の色にする。次のキーがファイルに書き込まれる状態を、選択中と見間違えないためである。
         EditorMode::Edit => ("EDIT", Color::Rgb(235, 105, 105)),
-        // Notepad's typing state wears its own word. It is the same state as
-        // EDIT underneath, but "EDIT" invites the question "as opposed to
-        // what?" — and in this grammar there is no opposite to be in. Saying
-        // NOTEPAD answers the question the badge would otherwise raise.
+        // NOTEPAD は内部では EDIT と同じ状態である。メモ帳の操作には読む状態が無いため、別の名前で出す。
         EditorMode::Notepad => ("NOTEPAD", Color::Rgb(235, 105, 105)),
         EditorMode::Read => ("READ", theme().accent),
         EditorMode::Visual => ("VISUAL", Color::Rgb(255, 140, 0)),
@@ -256,7 +226,7 @@ pub(crate) fn editor_mode(m: EditorMode) -> (&'static str, Color) {
     }
 }
 
-/// The modes the editor panel can be in.
+/// エディタのモードである。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EditorMode {
     Read,
@@ -281,9 +251,8 @@ pub(super) fn popup_mode_of(
     } else if find {
         EditorMode::Search
     } else if editing {
-        // In vim, typing is the news: a selection cannot be live at the same
-        // time. In notepad the two coexist — typing is always possible, so it
-        // is not news, and the selection is the more interesting of the facts.
+        // vim の操作では、編集中に選択は無いため EDIT とする。
+        // メモ帳の操作では、いつでも入力でき選択も同時にあるため、選択を優先して出す。
         match (notepad, visual) {
             (true, Some(ViewVisual::Char)) => EditorMode::Visual,
             (true, Some(ViewVisual::Line)) => EditorMode::VisualLine,
@@ -301,7 +270,7 @@ pub(super) fn popup_mode_of(
     }
 }
 
-/// The mode of the file the keyboard is pointed at, if that is a file.
+/// キーを受けているのがファイルなら、モードを返す。
 pub(crate) fn editor_mode_of(popup: &Popup, notepad: bool) -> Option<EditorMode> {
     match popup {
         Popup::Viewer { sub_input, find_input, editing, visual, .. } => Some(popup_mode_of(

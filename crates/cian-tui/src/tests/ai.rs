@@ -5,10 +5,10 @@ use super::*;
     #[test]
     fn ai_context_facts_are_folded_into_prompts() {
         let (_d, mut app) = app_with(&["a.txt"]);
-        // No facts configured → no context block.
+        // 設定が無い場合は、環境の情報も空になる。
         assert!(app.ai_context_block().is_empty());
 
-        // Global facts from cian.ai_context appear as bullet points.
+        // `cian.ai_context` の情報は、箇条書きで入る。
         app.config.ai_context = vec!["The panes browse RHEL 8.".into(), "Prefer POSIX sh.".into()];
         let block = app.ai_context_block();
         assert!(block.contains("Context about the user's environment"));
@@ -16,16 +16,14 @@ use super::*;
         assert!(block.contains("- Prefer POSIX sh."));
     }
 
-    /// A long prompt stays readable. The chat's input drew one row per typed
-    /// line and let a long one run off the right-hand edge; the AI-command
-    /// dialog sized its box from the unwrapped text and cut the rest off the
-    /// bottom. A prompt you cannot read back is one you cannot correct.
+    /// 長い依頼文の全体が、AI の会話とコマンドの説明の入力欄に見えることを確かめる。
+    /// 失敗すると、入力した文の後ろが枠の外に出て、利用者が読み返して直せない。
     #[test]
     fn a_long_prompt_is_visible_in_full() {
         let long: String = (0..24).map(|i| format!("word{i:02} ")).collect();
         assert!(long.len() > 150, "longer than any dialog is wide");
 
-        // The chat.
+        // AI の会話の入力欄
         let (_d, mut app) = app_with(&["a.txt"]);
         app.start_ai_chat(ChatMode::Ai, vec![], false);
         for c in long.chars() {
@@ -35,7 +33,7 @@ use super::*;
         assert!(screen.contains("word00"), "the start is there:\n{screen}");
         assert!(screen.contains("word23"), "and so is the end — where the caret is");
 
-        // The AI-command dialog.
+        // AI のコマンドの説明の入力欄
         let (_d, mut app) = app_with(&["a.txt"]);
         app.popup = Popup::TextInput {
             title: " command from a description ".into(),
@@ -50,9 +48,8 @@ use super::*;
         assert!(screen.contains("word23"), "and the end:\n{screen}");
     }
 
-    /// The AI's answer wraps too. `extra_rows` only ever applied to the text
-    /// input, so a long command came back, wrapped onto a second row, and the
-    /// box had no room for it — the tail was simply gone.
+    /// AI が提案した長いコマンドの全体が、確認のダイアログに見えることを確かめる。
+    /// 失敗すると、利用者はコマンドの末尾を読めないまま実行することになる。
     #[test]
     fn a_long_ai_command_is_visible_in_full() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -80,7 +77,7 @@ use super::*;
         let config = mock_ai_config();
         let mut app = App::new(p.clone(), p, config).unwrap();
         assert!(app.ai.is_some(), "AI configured");
-        app.ai_ready = Some(true); // the probe is async; treat mock as ready
+        app.ai_ready = Some(true); // 検査は別スレッドで動くため、模擬の AI を使える状態にしておく
 
         app.open_ai_chat();
         assert!(matches!(app.popup, Popup::AiChat { .. }), "chat opened (mock is available)");
@@ -88,7 +85,7 @@ use super::*;
             *input = "hello".into();
         }
         app.send_ai_message();
-        // Wait for the worker's reply.
+        // 別スレッドの返事を待つ。
         let start = Instant::now();
         while app.ai_job.is_some() && start.elapsed() < Duration::from_secs(10) {
             app.poll_ai_job();
@@ -162,8 +159,7 @@ use super::*;
             Popup::AiChat { log, pending, skin, .. } => {
                 assert!(*pending);
                 assert!(log.iter().any(|m| m.user && m.text.contains("app.log")), "names the log: {:?}", log);
-                // The window is named for the action that opened it, and says
-                // the local model is answering — not crmaine.
+                // 題名は開いた操作の名前になり、答えるのはローカルのモデルであることを示す。
                 assert_eq!(skin.title, "Triage this log");
                 assert!(skin.simple, "the local model answers, so the window wears AI - simple");
             }
@@ -171,14 +167,8 @@ use super::*;
         }
     }
 
-    /// A follow-up carries the conversation it is a follow-up to.
-    ///
-    /// **It did not.** `cian_ai::chat` sent `[system, user]`, so the exchanges
-    /// on screen were unrelated questions to something that had heard none of
-    /// them — a transcript, not a conversation, and indistinguishable from one
-    /// by looking. Checked at the hand-off (`chat_prior`) because the send
-    /// itself needs an endpoint; that the hand-off then reaches the model is
-    /// `cian-ai`'s `the_conversation_so_far_reaches_the_helper`.
+    /// 続けて質問したときに、過去のやり取りも送られることを確かめる。失敗すると、AI は前の話を知らずに答える。
+    /// 送信には接続先が要るため、渡す直前の `chat_prior` を調べる。モデルに届くことは `cian-ai` の試験が確かめる。
     #[test]
     fn a_follow_up_takes_the_conversation_with_it() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -207,21 +197,13 @@ use super::*;
         assert!(app.chat_prior[0].user, "who said what came too");
         assert!(!app.chat_prior[1].user);
 
-        // And a new conversation does not inherit the old one's turns. It can
-        // still be sitting there: the send above found no AI configured and
-        // returned before taking it.
+        // 新しい会話は、前の会話のやり取りを引き継がない。AI が未設定で送れない場合は、`chat_prior` に残っている。
         app.start_ai_chat(ChatMode::Ai, vec![], false);
         assert!(app.chat_prior.is_empty(), "a fresh chat starts with no memory");
     }
 
-    /// The window build's history file opens in the terminal build.
-    ///
-    /// **Two stores would be the one place where "two programs wearing one
-    /// name" actually hurts.** The reason to open a history is to find
-    /// something you asked before, and "before" does not know which build you
-    /// were in. So the bytes here are the bytes the window really wrote
- /// (driven at the real window), not a hand-made sample that
-    /// agrees with this build by construction.
+    /// ウィンドウ版が保存した会話の履歴を、端末版で読めることを確かめる。失敗すると、前に訊いた内容を探せない。
+    /// 試験の文字列は、ウィンドウ版が実際に書き出す形式と同じものを使う。
     #[test]
     fn a_conversation_the_window_wrote_reads_here() {
         let written = r#"[{"mode":"Ai","skin":{"title":"チャット","simple":true},"log":[{"user":true,"text":"一手目"},{"user":false,"text":"[mock] 一手目"}]}]"#;
@@ -233,12 +215,8 @@ use super::*;
         assert_eq!(App::ai_history_title(all[0].log()), "一手目", "the picker names it");
     }
 
-    /// A seeded chat carries what it really sent, not the label on screen.
-    ///
-    /// `:ailog` shows `Triage the log: access.log` and sends the log. Once the
-    /// conversation started being carried, a follow-up was handing the model a
-    /// sentence naming a file it had never been shown — the same bug as before
-    /// in a narrower place, and the transcript looked right in both.
+    /// 題名だけを表示した依頼でも、実際に送った本文が次の質問に付くことを確かめる。
+    /// 失敗すると、AI にはファイル名だけが届き、ログの中身を知らずに答える。
     #[test]
     fn a_seeded_chat_carries_the_payload_and_not_its_label() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -258,8 +236,7 @@ use super::*;
         );
     }
 
-    /// The retrieval trace is read *about* a conversation, so closing it must
-    /// put that conversation back rather than dump the user in the file pane.
+    /// 会話の上に開いた報告を閉じると、会話に戻ることを確かめる。失敗すると、会話が閉じてファイルのペインに戻る。
     #[test]
     fn a_report_raised_over_the_chat_gives_the_chat_back() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -271,12 +248,12 @@ use super::*;
             scroll: 0,
             back: Box::new(chat),
         };
-        // It scrolls like the manual…
+        // 報告はマニュアルと同じキーでスクロールする。
         app.handle_key(key('j')).unwrap();
         app.handle_key(key('d')).unwrap();
         let Popup::Report { scroll, .. } = &app.popup else { panic!("expected the report") };
         assert_eq!(*scroll, 11);
-        // …and Esc lands back in the conversation it explains.
+        // Esc で元の会話に戻る。
         app.handle_key(code(KeyCode::Esc)).unwrap();
         match &app.popup {
             Popup::AiChat { log, .. } => assert!(log[0].text.contains("a question")),
@@ -292,18 +269,17 @@ use super::*;
         let mut app = App::new(p.clone(), p, config).unwrap();
         app.ai_ready = Some(true);
 
-        // A structured purpose parses its reply and has no attachment UI, so it
-        // must leave a pending image alone rather than consuming it.
+        // コマンドの依頼には画像を付ける画面が無いため、貼り付けた画像を使わずに残す。
         app.chat_attachments.push(std::path::PathBuf::from("/tmp/shot.png"));
         app.ai_request(AiPurpose::ShellCommand { description: "usr".into() }, "sys".into(), "usr".into());
         assert_eq!(app.chat_attachments.len(), 1, "a shell-command request keeps the image");
 
-        // A chat turn takes them, so the same image isn't sent twice.
+        // 会話の依頼は画像を取り出す。同じ画像を2回送らないためである。
         app.ai_job = None;
         app.ai_request(AiPurpose::Chat, "sys".into(), "usr".into());
         assert!(app.chat_attachments.is_empty(), "the chat turn took the image");
 
-        // Starting a fresh conversation drops anything pasted for the old one.
+        // 新しい会話を始めると、前の会話に貼り付けた画像を消す。
         app.chat_attachments.push(std::path::PathBuf::from("/tmp/shot.png"));
         app.start_ai_chat(ChatMode::Ai, Vec::new(), false);
         assert!(app.chat_attachments.is_empty(), "a new chat starts empty");
@@ -324,13 +300,13 @@ use super::*;
             mode: ChatMode::Ai,
             skin: ChatSkin::of(ChatMode::Ai),
         };
-        // A selection copies those flat lines (as the draw would have populated).
+        // 選択した行をコピーする。行の一覧は、描画が作るものと同じ形で入れる。
         app.ai_lines = vec!["one".into(), "two".into(), "three".into()];
         app.copy_ai_text();
         assert_eq!(app.message.as_deref(), Some("copied"));
         assert!(matches!(app.popup, Popup::AiChat { sel: None, .. }), "selection cleared");
 
-        // With no selection, it copies the last assistant reply.
+        // 選択が無い場合は、最後の答えをコピーする。
         app.copy_ai_text();
         assert_eq!(app.message.as_deref(), Some("copied"));
     }
@@ -347,11 +323,11 @@ use super::*;
     fn truncate_text_for_ai_caps_and_handles_one_long_line() {
         let short = "a\nb\nc\n";
         assert_eq!(truncate_text_for_ai(short, 1000), short, "short text is unchanged");
-        // A single line longer than the cap is cut on a char boundary.
+        // 上限より長い1行は、文字の境目で切る。
         let long = "x".repeat(5000);
         let out = truncate_text_for_ai(&long, 100);
         assert!(out.len() < long.len() && out.contains("truncated"));
-        // Multibyte: cutting must not split a char.
+        // 日本語でも、1文字の途中では切らない。
         let multi = "あ".repeat(2000);
         let out = truncate_text_for_ai(&multi, 100);
         assert!(out.starts_with("あ") && out.contains("truncated"));
@@ -370,13 +346,13 @@ use super::*;
         let out = truncate_diff_for_ai(&big, 40);
         assert!(out.len() < big.len());
         assert!(out.contains("truncated"), "marks the cut: {out:?}");
-        // Only whole lines are kept before the marker.
+        // 切った印の前には、途中で切れた行を残さない。
         let before_marker = out.split("\n\n[").next().unwrap();
         assert!(before_marker.split('\n').all(|l| l.is_empty() || big.contains(l)));
     }
 
-    /// The whole commit-message flow with a throwaway repo: draft (mock), edit,
-    /// and commit — then the message is in the log and the stage is clean.
+    /// コミットメッセージの流れを、使い捨てのリポジトリで確かめる。下書き・編集・コミットの順に行う。
+    /// 失敗すると、編集した文がコミットに入らないか、ステージが残る。
     #[test]
     fn ai_commit_message_flow_drafts_edits_and_commits() {
         if !have_python() {
@@ -392,7 +368,7 @@ use super::*;
 
         let config = mock_ai_config();
         let mut app = App::new(dir.clone(), dir.clone(), config).unwrap();
-        app.ai_ready = Some(true); // the probe is async; treat mock as ready
+        app.ai_ready = Some(true); // 検査は別スレッドで動くため、模擬の AI を使える状態にしておく
 
         app.start_ai_commit_message();
         let start = Instant::now();
@@ -402,7 +378,7 @@ use super::*;
         }
         assert!(matches!(app.popup, Popup::CommitMessage { .. }), "draft popup, got {:?}", app.popup);
 
-        // Replace the drafted text with our own: e → edit, clear, type.
+        // `e` で編集に入り、下書きを消して別の文を入力する。
         app.handle_key(key('e')).unwrap();
         if let Popup::CommitMessage { buffer, .. } = &mut app.popup {
             buffer.clear();
@@ -410,8 +386,8 @@ use super::*;
         for c in "add a.txt".chars() {
             app.handle_key(key(c)).unwrap();
         }
-        app.handle_key(code(KeyCode::Esc)).unwrap(); // leave edit mode
-        app.handle_key(code(KeyCode::Enter)).unwrap(); // commit
+        app.handle_key(code(KeyCode::Esc)).unwrap(); // 編集を終える
+        app.handle_key(code(KeyCode::Enter)).unwrap(); // コミットする
 
         assert!(matches!(app.popup, Popup::None), "committed, popup closed: {:?}", app.popup);
         assert_eq!(cian_core::git::staged_diff(&dir).as_deref(), Some(""), "stage is clean");
@@ -431,7 +407,7 @@ use super::*;
         let mut app = App::new(p.clone(), p, config).unwrap();
 
         app.start_ai_shell_cmd("compress the logs");
-        // Wait for the worker; the mock echoes the request as the "command".
+        // 別スレッドの返事を待つ。模擬の AI は、依頼の文をコマンドとして返す。
         let start = Instant::now();
         while app.ai_job.is_some() && start.elapsed() < Duration::from_secs(10) {
             app.poll_ai_job();
@@ -460,7 +436,7 @@ use super::*;
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
 
-        // A RAG chat with an answer in it.
+        // 答えのある会話を開いた状態にする。
         app.popup = Popup::AiChat {
             input: String::new(),
             log: vec![
@@ -479,13 +455,13 @@ use super::*;
         assert_eq!(app.ai_history[0].mode(), ChatMode::Ai, "backend remembered");
         assert_eq!(App::ai_history_title(app.ai_history[0].log()), "first question");
 
-        // Reopening restores the backend, so a follow-up goes the same way.
+        // 開き直すと答える AI の種類も戻り、続きの質問も同じ AI に送られる。
         app.load_ai_conversation(0);
         assert!(matches!(app.popup, Popup::AiChat { mode: ChatMode::Ai, .. }), "mode restored");
         app.open_ai_history();
         assert_eq!(app.ai_history.len(), 1, "identical snapshot deduped");
 
-        // A chat with no answer is not worth archiving.
+        // 答えの無い会話は、履歴に保存しない。
         app.popup = Popup::AiChat {
             input: String::new(),
             log: vec![ChatMsg::you("unanswered")],
@@ -498,7 +474,7 @@ use super::*;
         app.archive_current_ai_chat();
         assert_eq!(app.ai_history.len(), 1, "answerless chat not archived");
 
-        // Reopen, then forget it.
+        // 開き直してから、履歴から削除する。
         app.load_ai_conversation(0);
         assert!(matches!(app.popup, Popup::AiChat { .. }), "conversation reopened");
         app.popup = Popup::AiHistory { cursor: 0 };
@@ -511,7 +487,7 @@ use super::*;
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().to_path_buf();
 
-        // Unconfigured: nothing AI in the palette, and typing it says why.
+        // AI が未設定の場合は、パレットに AI の項目を出さず、入力すると理由を表示する。
         let mut app = App::new(p.clone(), p.clone(), en_config()).unwrap();
         app.start_command_palette();
         match &app.popup {
@@ -531,8 +507,7 @@ use super::*;
         let said = app.message.clone().unwrap_or_default();
         assert!(said.contains("not configured"), "says why: {said:?}");
 
-        // Configured (mock answers offline, so no network and no python call
-        // is needed to see which way the verb went).
+        // AI を設定した場合を調べる。模擬の AI は接続せずに答えるため、ネットワークも python も要らない。
         let config = mock_ai_config();
         let mut app = App::new(p.clone(), p, config).unwrap();
         app.ai_ready = Some(true);
@@ -551,7 +526,7 @@ use super::*;
         }
         app.popup = Popup::None;
 
-        // A question is typed into the chat, not sent.
+        // 質問は会話の入力欄に入るだけで、送信はしない。
         app.command_buffer = "ai なぜ動かない".into();
         app.run_command();
         match &app.popup {
@@ -563,8 +538,7 @@ use super::*;
         }
         app.popup = Popup::None;
 
-        // `:ai commit` is the old `:aicommit`: it needs staged changes, and
-        // says so here rather than opening a chat.
+        // `:ai commit` はステージ済みの変更を使う操作のため、会話を開かずに理由を表示する。
         app.command_buffer = "ai commit".into();
         app.run_command();
         assert!(

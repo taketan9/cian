@@ -1,7 +1,5 @@
-//! Terminal-pane management: the file-pane tab strip (`PaneTabs`), a shell tab
-//! and its split tree (`ShellTab`), and the shell panel (`ShellPane`) — async
-//! PTY spawn, splits, tab/pane focus, backgrounds, and the alt-screen check.
-//! The structs themselves stay in lib.rs; only their impls live here.
+//! ファイルのペインのタブ、シェルのタブと分割、シェルのパネルの操作を置く。構造体の定義は lib.rs にある。
+//! シェルの非同期の起動、分割、フォーカスの移動、背景色、全画面のプログラムの判定を扱う。
 
 use super::*;
 
@@ -11,7 +9,7 @@ impl PaneTabs {
     }
     pub fn active_ref(&self) -> &Pane { &self.tabs[self.active] }
     pub fn active_mut(&mut self) -> &mut Pane { &mut self.tabs[self.active] }
-    /// Every tab's pane, for settings (like show-hidden) that apply to all.
+    /// すべてのタブのペインを返す。隠しファイルの表示のように、全部のタブに反映する設定で使う。
     pub fn all_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
         self.tabs.iter_mut()
     }
@@ -111,10 +109,8 @@ impl ShellTab {
         None
     }
 
-    /// Walk up from the active leaf to the nearest split laid out along `want`,
-    /// returning its node index. Used to pick which boundary a resize key moves
-    /// — a Left/Right key resizes the nearest side-by-side split, Up/Down the
-    /// nearest stacked one.
+    /// 選択中のペインから上へたどり、`want` の向きの最も近い分割の番号を返す。大きさを変えるキーが動かす境界を選ぶ。
+    /// 左右の矢印は左右に並ぶ分割を、上下の矢印は上下に並ぶ分割を対象にする。
     pub(crate) fn nearest_split(&self, want: SplitDir) -> Option<usize> {
         let mut child = self.active;
         while let Some((parent, _)) = self.parent_of(child) {
@@ -128,7 +124,7 @@ impl ShellTab {
         None
     }
 
-    /// Nudge a split's ratio by `delta`, clamped so neither child vanishes.
+    /// 分割の割合を `delta` だけ動かす。どちらのペインも消えない範囲に収める。
     pub(crate) fn nudge_split(&mut self, node: usize, delta: i16) {
         if let Some(Node::Split { ratio, .. }) =
             self.nodes.get_mut(node).and_then(|n| n.as_mut())
@@ -138,15 +134,13 @@ impl ShellTab {
         }
     }
 
-    /// Split the active leaf into (old, new) along `dir`; new becomes active.
+    /// 選択中のペインを `dir` の向きに分け、新しいペインを選択中にする。
     pub(crate) fn split(&mut self, dir: SplitDir, new_session: PtySession) {
         self.split_from(self.active, dir, 50, new_session);
     }
 
-    /// Split leaf `old` (falling back to the active leaf if `old` is not a valid
-    /// leaf), the source pane keeping `ratio` percent. Used so an async split
-    /// lands on the intended pane even if the active leaf moved between queueing
-    /// and installing the spawn.
+    /// `old` のペインを分け、元のペインに `ratio` パーセントを残す。`old` がペインではない場合は選択中のペインを分ける。
+    /// 番号で指定するのは、シェルの起動を待つ間に、選択中のペインが変わる場合があるためである。
     pub(crate) fn split_from(&mut self, old: usize, dir: SplitDir, ratio: u16, new_session: PtySession) {
         let old = if matches!(self.nodes.get(old).and_then(|n| n.as_ref()), Some(Node::Leaf { .. })) {
             old
@@ -183,8 +177,7 @@ impl ShellTab {
         self.active = leaves[np];
     }
 
-    /// Close the active leaf; its sibling takes the parent's place. Returns true
-    /// if the tab is now empty.
+    /// 選択中のペインを閉じ、隣のペインが分割の場所を引き継ぐ。タブが空になった場合に true を返す。
     pub(crate) fn close_active(&mut self) -> bool {
         let leaf = self.active;
         if !matches!(self.nodes.get(leaf).and_then(|n| n.as_ref()), Some(Node::Leaf { .. })) {
@@ -234,7 +227,7 @@ impl ShellTab {
 }
 
 impl ShellPane {
-    /// The configured shell program (path/name), for prompts that need it.
+    /// 設定されたシェルの名前かパスを返す。
     pub(crate) fn command(&self) -> &str {
         &self.shell_cmd
     }
@@ -257,20 +250,18 @@ impl ShellPane {
         }
     }
 
-    /// True while input is being broadcast to every pane in the active tab.
-    /// Auto-false when the tab is down to a single pane (broadcast is pointless
-    /// and dangerous there).
+    /// 入力を、選択中のタブの全部のペインへ同時に送る状態かを返す。
+    /// ペインが1つの場合は false を返す。送り先が1つで、同時に送る意味が無いためである。
     pub(crate) fn is_broadcasting(&self) -> bool {
         self.broadcast && self.active_pane_count() > 1
     }
 
-    /// Toggle input broadcast for the active tab. Returns the new state; a no-op
-    /// (stays off) when there is only one pane. The `explicit_on` hint lets a
-    /// macro force it on.
+    /// 選択中のタブの同時入力を `on` に合わせ、切り替えた後の状態を返す。
+    /// ペインが1つだけの場合は、有効にしない。
     pub(crate) fn set_broadcast(&mut self, on: bool) -> bool {
         self.broadcast = on && self.active_pane_count() > 1;
         if !self.broadcast {
-            self.sync_members.clear(); // a fresh sync starts as "all panes"
+            self.sync_members.clear(); // 次の同時入力を、全部のペインが対象の状態から始める
         }
         self.broadcast
     }
@@ -279,8 +270,7 @@ impl ShellPane {
         self.set_broadcast(!self.broadcast)
     }
 
-    /// Send `bytes` to the sync target panes of the active tab: the chosen
-    /// members if any are set, otherwise every pane (the broadcast path).
+    /// `bytes` を、同時入力の対象のペインに送る。対象を選んでいない場合は、選択中のタブの全部のペインに送る。
     pub(crate) fn write_all_panes(&mut self, bytes: &[u8]) {
         let active = self.active;
         let members = self.sync_members.clone();
@@ -296,8 +286,8 @@ impl ShellPane {
         }
     }
 
-    /// Toggle whether the active pane is in the sync group. When the group has
-    /// members, only they receive synced input. Returns the new member count.
+    /// 選択中のペインを、同時入力の対象に加えるか外し、対象の数を返す。
+    /// 対象が1つでもある場合は、対象のペインだけが入力を受け取る。
     pub(crate) fn toggle_sync_member(&mut self) -> usize {
         if let Some(id) = self.active_leaf_id() {
             if !self.sync_members.insert(id) {
@@ -311,17 +301,17 @@ impl ShellPane {
         self.tabs.len()
     }
 
-    /// Which tab is showing.
+    /// 表示しているタブの番号を返す。
     pub(crate) fn active_tab_index(&self) -> usize {
         self.active
     }
 
-    /// What tab `i` is for, if it has been named.
+    /// タブ `i` の名前を返す。
     pub(crate) fn tab_name(&self, i: usize) -> Option<&str> {
         self.tabs.get(i).map(|t| t.name.as_str())
     }
 
-    /// Name the active tab. An empty name puts its number back.
+    /// 選択中のタブに名前を付ける。空の名前を渡すと、番号の表示に戻る。
     pub(crate) fn rename_active(&mut self, name: String) {
         let at = self.active;
         if let Some(t) = self.tabs.get_mut(at) {
@@ -333,21 +323,19 @@ impl ShellPane {
         self.tabs.get(self.active)
     }
 
-    /// How many split panes the active tab has.
+    /// 選択中のタブにあるペインの数を返す。
     pub(crate) fn active_pane_count(&self) -> usize {
         self.active_tab().map(|t| t.leaves().len()).unwrap_or(0)
     }
 
-    /// The active tab's active leaf node id — a stable handle a macro records so
-    /// it can later split *that* pane via [`Self::split_leaf`], regardless of
-    /// which pane is active when the asynchronous split lands.
+    /// 選択中のペインの番号を返す。マクロは番号を記録し、[`Self::split_leaf`] で同じペインを分ける。
+    /// シェルの起動を待つ間に、選択中のペインが変わっても、分ける対象を保つためである。
     pub(crate) fn active_leaf_id(&self) -> Option<usize> {
         let t = self.active_tab()?;
         matches!(t.nodes.get(t.active), Some(Some(Node::Leaf { .. }))).then_some(t.active)
     }
 
-    /// The active pane's terminal title (what the shell/program set via OSC) —
-    /// usually `user@host: cwd`. Empty titles return None.
+    /// シェルやプログラムが設定した、選択中のペインの題名を返す。`user@host: cwd` の形が多い。空の場合は None を返す。
     pub(crate) fn active_title(&self) -> Option<String> {
         let t = self.active_tab()?;
         let s = match t.nodes.get(t.active).and_then(|n| n.as_ref()) {
@@ -358,8 +346,7 @@ impl ShellPane {
         if title.is_empty() { None } else { Some(title) }
     }
 
-    /// The active pane's position among the tab's panes, `(index, total)`,
-    /// 1-based — for the "1 of 3" hint while one pane is maximized.
+    /// 選択中のペインの順番と総数を返す。順番は1から数える。最大化している間の「1 / 3」の表示に使う。
     pub(crate) fn active_pane_position(&self) -> (usize, usize) {
         match self.active_tab() {
             Some(t) => {
@@ -371,8 +358,7 @@ impl ShellPane {
         }
     }
 
-    /// Set the active pane's background. Per pane, not per panel: the point is
-    /// to tell one split from another.
+    /// 選択中のペインの背景色を設定する。分割したペインを見分けるための色なので、ペインごとに持つ。
     pub(crate) fn set_active_pane_bg(&mut self, color: Option<Color>) {
         let active = self.active;
         if let Some(t) = self.tabs.get_mut(active) {
@@ -383,7 +369,7 @@ impl ShellPane {
         }
     }
 
-    /// The active pane's background, for pre-selecting it in the picker.
+    /// 選択中のペインの背景色を返す。色の一覧で、今の色を選んだ状態にするために使う。
     pub(crate) fn active_pane_bg(&self) -> Option<Color> {
         let t = self.active_tab()?;
         match t.nodes.get(t.active).and_then(|n| n.as_ref()) {
@@ -400,11 +386,8 @@ impl ShellPane {
         self.tabs.get_mut(self.active).and_then(|t| t.active_pane_mut())
     }
 
-    /// Kill every shell in every tab, at once and without waiting.
-    ///
-    /// Called on the way out. See [`cian_pty::PtySession::kill_now`] for why
-    /// this cannot be left to the destructors: on Windows they wait for exactly
-    /// the process that is least likely to be able to exit.
+    /// すべてのタブのシェルを、終わりを待たずに終了させる。cian を閉じるときに呼ぶ。
+    /// 破棄の処理に任せると、Windows では終わらないシェルを待ち続けるためである（[`cian_pty::PtySession::kill_now`]）。
     pub(crate) fn kill_all(&mut self) {
         for tab in &mut self.tabs {
             for i in tab.leaves() {
@@ -417,14 +400,8 @@ impl ShellPane {
         }
     }
 
-    /// Start a PTY spawn on a background thread.
-    ///
-    /// Spawning (openpty + fork/exec of the shell) must never run on the UI
-    /// thread: the event loop is single-threaded, so a slow shell startup
-    /// (heavy rc files, a hung `$SHELL`, a stalled network home directory)
-    /// would block *all* input until it returned — the app looked frozen.
-    /// Every spawn path goes through here; results are installed by
-    /// [`ShellPane::poll_pending`].
+    /// シェルを別のスレッドで起動する。結果は [`ShellPane::poll_pending`] が受け取る。
+    /// 画面のスレッドで起動すると、設定の読み込みやネットワークで起動が遅い間、すべての入力が止まる。
     pub(crate) fn spawn_async(&mut self, cwd: &Path, kind: PendingKind) {
         let cwd = cwd.to_path_buf();
         let shell_cmd = self.shell_cmd.clone();
@@ -449,31 +426,29 @@ impl ShellPane {
         self.error = None;
     }
 
-    /// Whether a spawn of this kind is already in flight.
+    /// 同じ種類の起動を待っているかを返す。
     pub(crate) fn is_pending(&self, kind: PendingKind) -> bool {
         self.pending.iter().any(|p| p.kind == kind)
     }
 
-    /// True while any spawn is in flight. A macro waits for this to clear
-    /// between splits, so each pane lands before the next is built.
+    /// シェルの起動を1つでも待っているかを返す。マクロは、前のペインができるのを待ってから次の分割を始める。
     pub(crate) fn busy(&self) -> bool {
         !self.pending.is_empty()
     }
 
-    /// True while the panel has no pane yet but one is on its way.
+    /// ペインがまだ無く、最初のシェルの起動を待っているかを返す。
     pub(crate) fn is_starting(&self) -> bool {
         self.tabs.is_empty() && !self.pending.is_empty()
     }
 
-    /// Spawn the first tab if none exists yet (lazy start on first focus).
+    /// タブが1つも無い場合に、最初のシェルの起動を始める。シェルに初めてフォーカスが移ったときに呼ぶ。
     pub(crate) fn ensure(&mut self, cwd: &Path) {
         if self.tabs.is_empty() && !self.is_pending(PendingKind::FirstTab) {
             self.spawn_async(cwd, PendingKind::FirstTab);
         }
     }
 
-    /// Install any background spawns that have completed. Returns true if the
-    /// panel's state changed (so the caller should repaint).
+    /// 起動が終わったシェルをパネルに入れる。状態が変わり、描き直しが要る場合に true を返す。
     pub(crate) fn poll_pending(&mut self) -> bool {
         if self.pending.is_empty() {
             return false;
@@ -483,9 +458,7 @@ impl ShellPane {
         for p in std::mem::take(&mut self.pending) {
             match p.rx.try_recv() {
                 Ok(Ok((session, note))) => {
-                    // A shell that is not the one that was asked for says so,
-                    // rather than leaving "why is this cmd.exe" to be worked
-                    // out from the prompt.
+                    // 設定と違うシェルが起動した場合は、理由を表示する。表示が無いと、利用者は違うシェルが出た原因を確かめられない。
                     if let Some(note) = note {
                         self.note = Some(note);
                     }
@@ -497,8 +470,7 @@ impl ShellPane {
                     changed = true;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => still_pending.push(p),
-                // The worker vanished without sending (it panicked). Drop it
-                // rather than waiting forever.
+                // 起動のスレッドが、結果を送らずに異常終了した場合である。待ち続けないように、待ちの一覧から外す。
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.error = Some("shell spawn failed unexpectedly".to_string());
                     changed = true;
@@ -509,7 +481,7 @@ impl ShellPane {
         changed
     }
 
-    /// Place a freshly-spawned session according to what asked for it.
+    /// 起動したシェルを、起動を頼んだ操作に合わせてタブか分割に入れる。
     pub(crate) fn install(&mut self, session: PtySession, kind: PendingKind) {
         match kind {
             PendingKind::FirstTab => {
@@ -520,8 +492,7 @@ impl ShellPane {
                 self.tabs.push(ShellTab::new(session));
                 self.active = self.tabs.len() - 1;
                 self.zoom_pane = false;
-                // If this tab was opened to run something (e.g. an editor on a
-                // file), send it now that the shell exists.
+                // エディタの起動など、実行するコマンドを指定して開いたタブでは、シェルができた時点で送る。
                 if let Some(cmd) = self.pending_tab_cmd.take() {
                     if let Some(s) = self.active_session_mut() {
                         s.write_input(cmd.as_bytes());
@@ -534,28 +505,26 @@ impl ShellPane {
                         Some(l) => t.split_from(l, dir, ratio, session),
                         None => t.split(dir, session),
                     }
-                    // `split` makes the new leaf active, so its parent is the
-                    // split node that was just created.
+                    // `split` は新しいペインを選択中にするため、選択中のペインの親が、作ったばかりの分割である。
                     self.just_split = t.parent_of(t.active).map(|(p, _)| (tab, p));
-                    // A split must be visible, so leave single-pane zoom.
+                    // 分けたペインが見えるように、1つのペインの最大化をやめる。
                     self.zoom_pane = false;
                 }
-                // The target tab was closed while we were spawning; the
-                // session is dropped here, which kills the shell.
+                // 起動を待つ間に、対象のタブが閉じられた場合である。
+                // シェルは受け取り手が無いため終了する。
                 None => return,
             },
         }
         self.error = None;
     }
 
-    /// Open an additional shell tab.
+    /// シェルのタブを追加する。
     pub(crate) fn new_tab(&mut self, cwd: &Path) {
         self.spawn_async(cwd, PendingKind::NewTab);
     }
 
-    /// Open a new tab and run `cmd` in it as soon as its shell exists — used to
-    /// launch an editor on a file in a fresh tab without leaving cian. A trailing
-    /// newline is added so the command runs.
+    /// 新しいタブを開き、シェルができた時点で `cmd` を実行する。ファイルをエディタで開くときに使う。
+    /// コマンドを実行させるため、末尾に改行が無ければ足す。
     pub(crate) fn new_tab_running(&mut self, cwd: &Path, mut cmd: String) {
         if !cmd.ends_with('\n') {
             cmd.push('\n');
@@ -564,7 +533,7 @@ impl ShellPane {
         self.spawn_async(cwd, PendingKind::NewTab);
     }
 
-    /// Split the active tab's active pane in `dir`, spawning a new pane.
+    /// 選択中のペインを `dir` の向きに分け、新しいシェルを起動する。
     pub(crate) fn split_active(&mut self, cwd: &Path, dir: SplitDir) {
         if self.tabs.get(self.active).is_none() {
             return;
@@ -573,9 +542,8 @@ impl ShellPane {
         self.spawn_async(cwd, kind);
     }
 
-    /// Split a specific `leaf` of the active tab, the source keeping `ratio`
-    /// percent — used by a layout macro so its `from = N` lands on the right
-    /// pane (with the right proportions) even though the spawn is asynchronous.
+    /// 番号で指定したペイン `leaf` を分け、元のペインに `ratio` パーセントを残す。
+    /// 配置のマクロの `from = N` が、シェルの起動を待つ間も指定どおりのペインを分けるために使う。
     pub(crate) fn split_leaf(&mut self, cwd: &Path, leaf: usize, dir: SplitDir, ratio: u16) {
         if self.tabs.get(self.active).is_none() {
             return;
@@ -598,8 +566,8 @@ impl ShellPane {
         self.zoom_pane = false;
     }
 
-    /// Close the active pane. If its tab becomes empty the tab is removed.
-    /// Returns true if no tabs remain (caller should leave the shell).
+    /// 選択中のペインを閉じ、空になったタブを消す。
+    /// タブが1つも残らない場合に true を返し、呼び出し元はフォーカスをシェルから移す。
     pub(crate) fn close_active_pane(&mut self) -> bool {
         if let Some(tab) = self.tabs.get_mut(self.active) {
             if tab.close_active() {
@@ -613,7 +581,7 @@ impl ShellPane {
         self.tabs.is_empty()
     }
 
-    /// Switch to shell tab `i` (no-op if out of range).
+    /// シェルのタブ `i` に切り替える。番号が範囲の外の場合は何もしない。
     pub(crate) fn select(&mut self, i: usize) {
         if i < self.tabs.len() {
             self.active = i;
@@ -621,7 +589,7 @@ impl ShellPane {
         }
     }
 
-    /// Close the whole active tab. Returns true if no tabs remain.
+    /// 選択中のタブを閉じる。タブが1つも残らない場合に true を返す。
     pub(crate) fn close_active(&mut self) -> bool {
         if self.active < self.tabs.len() {
             self.tabs.remove(self.active);
@@ -633,7 +601,7 @@ impl ShellPane {
         self.tabs.is_empty()
     }
 
-    /// Clear and report whether any pane in the active tab produced new output.
+    /// 選択中のタブのどれかのペインに新しい出力があったかを返し、記録を消す。
     pub(crate) fn take_active_tab_dirty(&mut self) -> bool {
         let mut dirty = false;
         if let Some(t) = self.tabs.get_mut(self.active) {
@@ -646,7 +614,7 @@ impl ShellPane {
         dirty
     }
 
-    /// `(alternate_screen, application_cursor)` for the active pane.
+    /// 選択中のペインの、全画面の表示の状態と、矢印キーの送り方の状態を返す。
     pub(crate) fn active_modes(&self) -> (bool, bool) {
         if let Some(s) = self.active_session() {
             if let Ok(p) = s.parser().lock() {

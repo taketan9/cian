@@ -2,15 +2,14 @@
 
 use super::*;
 
-/// Inline Markdown within one text run: `**bold**` and `` `code` ``. Anything
-/// that would cross a wrap boundary is simply left as plain text.
+/// 1行の中の Markdown の太字とコードを、色付きの文字に変える。折り返しをまたぐ記法は、記号のまま表示する。
 pub(super) fn md_inline(text: &str, base: Style, code_c: Color) -> Vec<Span<'static>> {
     let chars: Vec<char> = text.chars().collect();
     let mut spans: Vec<Span> = Vec::new();
     let mut buf = String::new();
     let mut i = 0;
     while i < chars.len() {
-        // Inline code: `...`
+        // 行の中のコード（`...`）。
         if chars[i] == '`' {
             if let Some(rel) = chars[i + 1..].iter().position(|&c| c == '`') {
                 if !buf.is_empty() {
@@ -22,7 +21,7 @@ pub(super) fn md_inline(text: &str, base: Style, code_c: Color) -> Vec<Span<'sta
                 continue;
             }
         }
-        // Bold: **...**
+        // 太字（アスタリスク2つで囲んだ文字）。
         if chars[i] == '*' && chars.get(i + 1) == Some(&'*') {
             if let Some(rel) = chars[i + 2..].windows(2).position(|w| w == ['*', '*']) {
                 let end = i + 2 + rel;
@@ -47,9 +46,8 @@ pub(super) fn md_inline(text: &str, base: Style, code_c: Color) -> Vec<Span<'sta
     spans
 }
 
-/// Render one raw line of an assistant answer as Markdown into wrapped, styled
-/// lines paired with their plain text (for copy / scroll mapping). `in_code`
-/// carries fenced-code-block state between lines; `gutter` is the speaker bar.
+/// AI の答えの1行を Markdown として折り返し、色付きの行と、コピーとスクロールに使う平文の組を返す。
+/// `in_code` はコードブロックの中かを次の行へ引き継ぎ、`gutter` は話し手を示す縦棒の色である。
 pub(super) fn md_body_line(
     raw: &str,
     width: usize,
@@ -65,7 +63,7 @@ pub(super) fn md_body_line(
     let mut out: Vec<(String, Line)> = Vec::new();
     let trimmed = raw.trim_start();
 
-    // A ``` fence toggles code mode and draws a faint rule.
+    // ``` の行はコードブロックの始まりか終わりである。状態を切り替え、薄い線を描く。
     if trimmed.starts_with("```") {
         *in_code = !*in_code;
         out.push((
@@ -81,7 +79,7 @@ pub(super) fn md_body_line(
         }
         return out;
     }
-    // Heading: one-to-three leading '#'.
+    // 見出し。行頭の # が1〜3個の行である。
     let hashes = trimmed.chars().take_while(|&c| c == '#').count();
     if (1..=3).contains(&hashes) && trimmed.chars().nth(hashes) == Some(' ') {
         let text = trimmed[hashes + 1..].trim();
@@ -94,7 +92,7 @@ pub(super) fn md_body_line(
         }
         return out;
     }
-    // Bullet: "- " / "* " → "• "
+    // 箇条書き。「- 」と「* 」の行頭を「• 」に置き換える。
     if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
         let mut first = true;
         for chunk in wrap_str(rest, w.saturating_sub(2)) {
@@ -106,7 +104,7 @@ pub(super) fn md_body_line(
         }
         return out;
     }
-    // Blockquote: "> "
+    // 引用。「> 」で始まる行である。
     if let Some(rest) = trimmed.strip_prefix("> ") {
         for chunk in wrap_str(rest, w.saturating_sub(2)) {
             let line = Line::from(vec![
@@ -118,7 +116,7 @@ pub(super) fn md_body_line(
         }
         return out;
     }
-    // Plain paragraph with inline styling.
+    // 普通の段落。行の中の太字とコードだけに色を付ける。
     for chunk in wrap_str(raw, w) {
         let mut spans = vec![bar()];
         spans.extend(md_inline(&chunk, Style::default().fg(body_c), code_c));
@@ -167,7 +165,7 @@ fn chat_transcript(log: &[ChatMsg], simple: bool, accent: Color, lang: Lang, bod
             Span::styled(name.to_string(), Style::default().fg(name_c).add_modifier(Modifier::BOLD)),
         ]));
         flat.push(name.to_string());
-        // 「— sources —」の行より後ろは参照元の一覧として、控えめな青で描く。
+        // 「sources」の見出しの行より後ろは参照元の一覧として、控えめな青で描く。
         let mut in_sources = false;
         let mut in_code = false;
         for raw in m.text.split('\n') {
@@ -227,8 +225,7 @@ fn draw_chat_input(f: &mut Frame, area: Rect, input_wrapped: &[String], input_ro
 
 pub(super) fn draw_ai_chat(f: &mut Frame, area: Rect, app: &mut App) {
     let lang = app.lang;
-    // How this window presents itself: the action that opened it, and whether
-    // the local model or crmaine is answering.
+    // ダイアログの題名と色を決める情報を取り出す。開いた操作と、答える側（内蔵の AI か crmaine か）で変わる。
     let skin = if let Popup::AiChat { skin, .. } = &app.popup {
         skin.clone()
     } else {
@@ -276,7 +273,7 @@ pub(super) fn draw_ai_chat(f: &mut Frame, area: Rect, app: &mut App) {
         }
         let max_scroll = flat.len().saturating_sub(view_h);
         off = (*scroll).min(max_scroll);
-        *scroll = off; // usize::MAX means "stick to bottom"; clamp it here
+        *scroll = off; // usize::MAX は「末尾を表示する」という指定のため、表示できる範囲に収める
 
         let sel_range = sel.map(|(a, b)| (a.min(b), a.max(b)));
         for (i, line) in styled.into_iter().enumerate().skip(off).take(view_h) {
@@ -289,7 +286,7 @@ pub(super) fn draw_ai_chat(f: &mut Frame, area: Rect, app: &mut App) {
         }
     }
 
-    // Stash the geometry so a mouse drag can map to a line range and copy it.
+    // マウスのドラッグを行の範囲に直してコピーできるよう、表示位置と行の文字を保存する。
     app.ai_rect = Rect::new(inner.x, inner.y, inner.width, view_h as u16);
     app.ai_scroll = off;
     app.ai_lines = flat;
@@ -313,12 +310,8 @@ pub(super) fn draw_ai_chat(f: &mut Frame, area: Rect, app: &mut App) {
     draw_chat_input(f, input_area, &input_wrapped, input_rows);
 }
 
-/// What is being typed, laid out in rows of `cols` columns.
-///
-/// Explicit line breaks split; anything longer than the width wraps, because
-/// a prompt you cannot read back is a prompt you cannot correct. Measured in
-/// columns rather than characters, so a line of Japanese wraps where it looks
-/// like it should.
+/// 入力中の文を `cols` 桁の行に分ける。改行で分け、幅を超える行は折り返して全文を読めるようにする。
+/// 文字数ではなく桁数で測る。日本語は1文字が2桁のため、文字数では折り返しの位置がずれる。
 pub(super) fn wrap_input(text: &str, cols: usize) -> Vec<String> {
     let mut out = Vec::new();
     for seg in text.split('\n') {
@@ -342,8 +335,7 @@ pub(super) fn wrap_input(text: &str, cols: usize) -> Vec<String> {
     out
 }
 
-/// The operation queue (`:queue`): the running op with its progress and
-/// stall age, then everything waiting its turn.
+/// `:queue` の画面を描く。実行中の操作の進み具合と停滞の時間を先頭に、待っている操作を続けて並べる。
 pub(super) fn draw_op_queue(f: &mut Frame, area: Rect, app: &mut App) {
     let lang = app.lang;
     let cursor = match &app.popup {
@@ -363,7 +355,7 @@ pub(super) fn draw_op_queue(f: &mut Frame, area: Rect, app: &mut App) {
     );
     let body_c = readable_on(theme().popup_bg);
     let mut lines: Vec<Line> = Vec::new();
-    // Row 0: the runner.
+    // 先頭の行は実行中の操作である。
     match &app.op_job {
         Some(job) => {
             let p = &job.latest;
@@ -393,7 +385,7 @@ pub(super) fn draw_op_queue(f: &mut Frame, area: Rect, app: &mut App) {
             Style::default().fg(dim_text(theme().popup_bg)),
         ))),
     }
-    // The waiting line.
+    // 待っている操作の行である。
     for (i, q) in app.op_queue.iter().enumerate() {
         let sel = cursor == i + 1;
         lines.push(Line::from(vec![
@@ -407,7 +399,7 @@ pub(super) fn draw_op_queue(f: &mut Frame, area: Rect, app: &mut App) {
     f.render_widget(Paragraph::new(lines), inner);
 }
 
-/// The UI-toggles menu: each switch with its current state, cursor-highlighted.
+/// トグルのメニューを描く。項目ごとに今の状態を出し、カーソルの行を強調する。
 pub(super) fn draw_toggles(f: &mut Frame, area: Rect, app: &App) {
     let lang = app.lang;
     let Popup::Toggles { cursor } = &app.popup else { return };
@@ -435,10 +427,8 @@ let mut lines: Vec<Line> = Vec::new();
 for (i, (_, label, state, on)) in rows.iter().enumerate() {
     let sel = i == cursor;
     let marker = if sel { "▶ " } else { "  " };
-    // Right-align the state text on the row.
-    // **桁で測る。** 字数で測っていたので、日本語のラベル（1字2桁）では
-    // 右詰めした状態の文字が枠の外へ押し出され、**どのスイッチも ON / OFF が
-    // 一つも見えていなかった**。英語は字数と桁数が同じなので出ない。
+    // 状態の文字を右端に揃える。余白は文字数ではなく桁数で測る。
+    // 文字数で測ると、日本語の項目では ON / OFF が枠の外へ出て表示されない。
     let pad = w.saturating_sub(2 + crate::util::width(label) + crate::util::width(state)).max(1);
     let label_style = if sel {
         Style::default().fg(readable_on(theme().selected_bg)).bg(theme().selected_bg).add_modifier(Modifier::BOLD)
@@ -460,13 +450,12 @@ for (i, (_, label, state, on)) in rows.iter().enumerate() {
 f.render_widget(Paragraph::new(lines), inner);
 }
 
-/// The chat history picker: past conversations this session, newest first.
+/// 会話の履歴の一覧を描く。新しい会話から順に並べる。
 pub(super) fn draw_ai_history(f: &mut Frame, area: Rect, app: &App) {
     let lang = app.lang;
     let Popup::AiHistory { cursor } = &app.popup else { return };
 let cursor = *cursor;
-// This list mixes both backends' conversations, so it wears neither one's
-// colour — each row carries its own badge instead.
+// 内蔵の AI と crmaine の会話が混ざるため、枠にはどちらの色も使わず、行ごとに印を付ける。
 let frame_c = text_tone(theme().accent, theme().popup_bg);
 let dim_c = muted_on(theme().popup_bg);
 let width: u16 = 72u16.min(area.width.saturating_sub(2));
@@ -512,8 +501,8 @@ for (i, c) in app.ai_history.iter().enumerate().skip(first).take(view_h) {
 f.render_widget(Paragraph::new(lines), inner);
 }
 
-/// The editable commit-message preview. `editing` shows a caret and a different
-/// footer; otherwise it is a read-only preview with commit / edit / cancel keys.
+/// コミットのメッセージの画面を描く。`editing` が true ならカーソルを出し、編集用の操作の案内を表示する。
+/// false なら参照のみの表示になり、コミット・編集・中止のキーを案内する。
 pub(super) fn draw_commit_message(f: &mut Frame, area: Rect, app: &mut App) {
     let lang = app.lang;
     let Popup::CommitMessage { buffer, stat, editing, drafted, .. } = &app.popup else { return };
@@ -548,16 +537,14 @@ f.render_widget(block, rect);
 
 let body_w = inner.width.max(1) as usize;
 let mut lines: Vec<Line> = Vec::new();
-// **Where it goes.** `:commit` is one word for git and for svn now, and the
-// two do not cost the same: this one stays on the machine, while svn's is on
-// the server the moment it succeeds. This popup is git's, so it says so —
-// svn's own prompt says the other half (`svn_commit_prompt`).
+// 送り先を書く。`:commit` は git と svn で同じ名前だが、git の記録は手元だけに残る。
+// サーバーへ送る svn の案内は、`svn_commit_prompt` の入力の欄に書く。
 lines.push(Line::from(Span::styled(
     tr(lang, "commits to the repository here", "手元のリポジトリに記録します").to_string(),
     Style::default().fg(dim_text(theme().popup_bg)),
 )));
 lines.push(Line::from(""));
-// The staged-files summary, quietly, so the reviewer sees what it covers.
+// ステージ済みのファイルの要約を控えめな色で出し、コミットの範囲を確認できるようにする。
 if !stat.is_empty() {
     for raw in stat.lines() {
         for chunk in wrap_str(raw, body_w) {
@@ -572,7 +559,7 @@ if !stat.is_empty() {
         Style::default().fg(dim_text(theme().popup_bg)),
     )));
 }
-// The message itself. A trailing block marks the edit point when editing.
+// メッセージの本文を描く。編集中は、入力の位置を示す四角を末尾に付ける。
 let subject_c = readable_on(theme().popup_bg);
 let body_c = muted_on(theme().popup_bg);
 let shown = if editing { format!("{}\u{2588}", buffer) } else { buffer.clone() };

@@ -3,14 +3,8 @@
 use super::*;
 
 impl App {
-    /// `:r` — replace what the last search found, without typing the pattern
-    /// a second time. The prompt arrives as `s/<what you searched for>/`, so
-    /// all that is left is the replacement, and the `c` flag that walks the
-    /// hits one at a time.
-    ///
-    /// It used to be the bare `r`, which is vi's replace-one-character. The
-    /// replace bar seeds itself from the last search as well, so the key went
-    /// back to vi without taking anything with it.
+    /// `:r` で、直前の検索で見つけた語の置換を始める。入力欄は `s/<検索した語>/` の形で開く。
+    /// 利用者は置換後の語だけを入力する。末尾に `c` を付けると1件ずつ確認する。
     pub(crate) fn start_search_replace(&mut self) {
         if !matches!(self.popup, Popup::Viewer { editable: true, .. }) {
             return;
@@ -22,9 +16,7 @@ impl App {
         };
         match q {
             Some(q) => {
-                // The delimiter has to be one the pattern does not contain,
-                // or the prompt would arrive already broken — `/re/` patterns
-                // are full of slashes by definition.
+                // 区切りの文字には、検索した語に無い字を選ぶ。語に `/` があると、置換の式の区切りが壊れるためである。
                 let d = ['/', '#', '@', '!', '%', ',']
                     .into_iter()
                     .find(|c| !q.contains(*c))
@@ -44,10 +36,8 @@ impl App {
         }
     }
 
-    /// Ctrl+H / `:replace` — the replace bar. Two fields and three switches,
-    /// on the line `:` and `/` already use, with the file still in view: what
-    /// makes replace usable is watching each match land, which a dialog over
-    /// the text cannot do.
+    /// Ctrl+H と `:replace` で、置換の欄を開く。2つの入力欄と3つの切り替えを、`:` や `/` と同じ行に出す。
+    /// 本文を隠すダイアログにすると、置き換わる場所を見ながら操作できなくなる。
     pub(crate) fn start_replace_bar(&mut self) {
         if !matches!(self.popup, Popup::Viewer { editable: true, .. }) {
             self.message = Some(
@@ -55,8 +45,7 @@ impl App {
             );
             return;
         }
-        // Carry the last search over as the thing to replace: it is nearly
-        // always what was just looked for.
+        // 直前の検索の語を、置換する語に入れておく。検索したばかりの語を置き換える場合が多いためである。
         let seed = match &self.popup {
             Popup::Viewer { find_query: Some(q), .. } => q.clone(),
             _ => String::new(),
@@ -78,29 +67,23 @@ impl App {
                     *replace = None;
                 }
             }
-            // Tab moves between the two fields. It cannot cross to the other
-            // pane from here, and there is nothing else it could sensibly do
-            // with two boxes on screen.
+            // Tab と上下の矢印で、2つの入力欄を行き来する。置換の欄が開いている間は、ペインの移動には使わない。
             KeyCode::Tab | KeyCode::BackTab | KeyCode::Down | KeyCode::Up => {
                 if let Popup::Viewer { replace: Some(r), .. } = &mut self.popup {
                     r.in_with = !r.in_with;
                 }
             }
-            // Enter replaces the next match and stops on it; Shift+Enter does
-            // the lot. Both are asked for often enough that neither could be
-            // the only one.
+            // Enter は次の一致を置き換えて止まり、Shift+Enter は全部の一致を置き換える。
             KeyCode::Enter if shift => self.replace_bar_run(true),
             KeyCode::Enter => self.replace_bar_run(false),
-            // Alt, not Ctrl: a letter has to stay a letter in a text field,
-            // and Alt is the modifier that reaches cian on the terminals Ctrl
-            // does not. Alt+n steps to the next match without replacing it.
+            // 切り替えには Ctrl ではなく Alt を使う。文字だけのキーは入力に使い、Ctrl は届かない端末があるためである。
+            // Alt+n は、置き換えずに次の一致へ移動する。
             KeyCode::Char(c) if alt => {
                 let mut find_only = false;
                 if let Popup::Viewer { replace: Some(r), .. } = &mut self.popup {
                     match c.to_ascii_lowercase() {
-                        // One key cycling three states: as typed →
-                        // wildcard → regex. Two switches for one question
-                        // would let both be on at once, which means nothing.
+                        // 1つのキーで、入力した字のまま、ワイルドカード、正規表現の順に切り替える。
+                        // 切り替えを2つに分けると、ワイルドカードと正規表現を同時に選べてしまう。
                         'r' => {
                             r.pattern = match r.pattern {
                                 Pat::Plain => Pat::Wildcard,
@@ -135,8 +118,7 @@ impl App {
         Ok(())
     }
 
-    /// The substitution the bar currently describes, or the reason it is not
-    /// one yet — reported where it was typed rather than swallowed.
+    /// 置換の欄の内容から置換の式を作る。式にできない場合は、理由を表示して None を返す。
     pub(super) fn replace_bar_sub(&mut self) -> Option<cian_core::substitute::Substitution> {
         let Popup::Viewer { replace: Some(r), .. } = &self.popup else { return None };
         match cian_core::substitute::from_fields(
@@ -154,10 +136,8 @@ impl App {
         }
     }
 
-    /// "no matches", plus the one thing that is usually wrong when a regex
-    /// finds nothing: `*` repeats the character before it. Someone who typed
-    /// `crm*ne` looking for `crmaine` gets told what to type instead, rather
-    /// than being left to conclude that replace is broken.
+    /// 一致が無いことを表示する。正規表現の `*` が原因と考えられる場合は、書き方の候補も添える。
+    /// `crm*ne` で `crmaine` を探した利用者が、置換の故障と受け取るのを防ぐためである。
     pub(super) fn say_no_matches(&mut self) {
         let hint = match &self.popup {
             Popup::Viewer { replace: Some(r), .. } if r.pattern == Pat::Regex => {
@@ -176,7 +156,7 @@ impl App {
         });
     }
 
-    /// Alt+n — land on the next match without changing it.
+    /// Alt+n で、置き換えずに次の一致へ移動する。
     pub(super) fn replace_bar_find_next(&mut self) {
         let Some(sub) = self.replace_bar_sub() else { return };
         let Popup::Viewer { view, line, col, .. } = &self.popup else { return };
@@ -200,7 +180,7 @@ impl App {
         }
     }
 
-    /// Enter (this one, then the next) and Shift+Enter (all of them).
+    /// 置換を実行する。`all` が true の場合は全部を、false の場合は次の1件を置き換える。
     pub(super) fn replace_bar_run(&mut self, all: bool) {
         let Some(sub) = self.replace_bar_sub() else { return };
         let Popup::Viewer { view, line, col, .. } = &self.popup else { return };
@@ -219,9 +199,8 @@ impl App {
             });
             return;
         }
-        // One at a time: the match at or after the cursor, then leave the
-        // cursor on what replaced it so the next Enter carries on down the
-        // file rather than starting over.
+        // 1件ずつの場合は、カーソルから後ろの最初の一致を置き換える。
+        // カーソルを置換した文字の後ろに置き、次の Enter がファイルの先頭に戻らず続きへ進むようにする。
         let (l, c) = (*line, *col);
         let hit = hits
             .iter()
@@ -246,23 +225,13 @@ impl App {
         });
     }
 
-    /// `:new` — an empty file to type into, with no name yet, docked in the
-    /// pane you were looking at. `:w <name>` gives it one.
-    ///
-    /// It used to be what Shift+Tab did with nothing to step back into.
-    /// Shift+Tab is the tab strip now, and a new file is a thing you ask for
-    /// rather than something you arrive at by pressing a key twice.
+    /// `:new` で、名前の無い空のファイルを、見ていたペインの中に開く。`:w <名前>` で名前を付けて保存する。
     pub(crate) fn open_scratch_viewer(&mut self) {
         let mut view = cian_core::viewer::View::from_text(String::new(), 0, false);
-        // **これから書くファイルは、改行で終わらせる。**
-        //
-        // 「末尾の改行は元のまま」は*ディスクから来たファイル*の規則で、
-        // 新規には元が無い。無いものを根拠に「足さない」と決めると、
-        // cian で作ったファイルだけ最後の行に改行が付かないことになる。
-        // POSIX のテキストファイルも vim の既定もこちら側だ。
+        // 新規のファイルは、改行で終わる形にする。末尾の改行を元のまま保つ決まりは、既にあるファイルだけに使う。
+        // 設定しないと、cian で作ったファイルだけ最後の行に改行が付かない。
         view.trailing_eol = true;
-        // One empty line rather than none: the cursor has to be somewhere, and
-        // "a file with nothing in it" is a file with one blank line.
+        // 空の行を1つ入れる。行が1つも無いと、カーソルを置く場所が無いためである。
         if view.lines.is_empty() {
             view.lines.push(String::new());
         }
@@ -276,8 +245,7 @@ impl App {
         self.message = Some(
             tr(
                 self.lang,
-                // A scratch file in notepad style is already taking text, so
-                // the half of this about `i` would be a lie there.
+                // メモ帳の方式では、開いた時点で文字を入力できる。`i` を案内すると誤った説明になるため、文を分ける。
                 if self.notepad_keys() {
                     "empty file. type away, Ctrl+S to save it somewhere"
                 } else {
@@ -291,20 +259,17 @@ impl App {
             )
             .into(),
         );
-        // Docked where you were, like anything else opened from a listing.
+        // 一覧から開いたファイルと同じように、フォーカスのあったペインの中に開く。
         if self.focused != FocusedPane::Shell {
             self.viewer_dock = Some(self.focused);
         }
     }
 
-    /// `:w <name>` — write this buffer to `name` and go on editing *it*.
-    ///
-    /// The name is taken relative to the pane you came from, because that is
-    /// the folder you were looking at when you started typing.
+    /// `:w <名前>` で、内容を `name` に保存し、保存したファイルの編集を続ける。
+    /// 相対の名前は、開く前に見ていたペインのフォルダを基準にする。
     pub(crate) fn save_viewer_file_as(&mut self, name: &str) {
-        // The folder you were looking at — the active pane's, then the last
-        // file pane's. Never the process's own directory: that is wherever
-        // cian happened to be started from, which is nobody's intention.
+        // 基準のフォルダは、選択中のペイン、最後に使ったファイルのペインの順に決める。
+        // cian を起動した場所は、利用者が見ている場所と違う場合があるため使わない。
         let base = self
             .active_pane()
             .map(|p| p.cwd.clone())
@@ -330,9 +295,7 @@ impl App {
                 return;
             }
         }
-        // Adopt the name first, then save through the ordinary path so the
-        // encoding, the line ending and the BOM are written the way that one
-        // writes them.
+        // 先に名前を設定してから、通常の保存の処理を使う。文字コード・改行・BOM を同じ規則で書き込むためである。
         let title = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -345,13 +308,13 @@ impl App {
             return;
         }
         self.save_viewer_file();
-        // A new file changes what the pane is showing.
+        // 新しいファイルが一覧に出るように、両方のペインを読み直す。
         self.reload_both();
         self.note_recent_file(&path);
     }
 
-    /// `:enc` — pick the encoding this file is decoded with. Only in source
-    /// mode; the rendered preview owns `view.lines`.
+    /// `:enc` で、ファイルを読む文字コードを選ぶ一覧を開く。
+    /// 整形した表示の間は `view.lines` が元の文ではないため、元のファイルの表示に戻すように案内する。
     pub(crate) fn start_viewer_encoding_pick(&mut self) {
         if matches!(self.popup, Popup::Viewer { preview: true, .. }) {
             self.message =
@@ -374,7 +337,7 @@ impl App {
             Popup::EncodingPicker { cursor: cur, target: EncTarget::Viewer(Box::new(viewer)) };
     }
 
-    /// `:edit` from the viewer — hand the file to `$VISUAL` / `$EDITOR`.
+    /// `:edit` で、ファイルを `$VISUAL` か `$EDITOR` のエディタに渡す。
     pub(crate) fn edit_viewer_file_externally(&mut self) {
         if !matches!(self.popup, Popup::Viewer { .. }) {
             return;
@@ -383,11 +346,8 @@ impl App {
         self.popup = Popup::None;
     }
 
-    /// `m` in the viewer: write the document's mermaid blocks into a self-
-    /// contained HTML page and open it in the OS default browser, so the actual
-    /// diagram is rendered (the terminal only shows the readable flow). Uses a
-    /// local `mermaid.min.js` (config dir / beside the exe) when present so it
-    /// works offline; otherwise the CDN, so it just works when online.
+    /// 文書の mermaid の図を HTML に書き出し、既定のブラウザで開く。端末では図を文字でしか表示できないためである。
+    /// 手元に `mermaid.min.js` があれば使い、無ければ CDN から読む。手元にあれば、ネットワークが無くても図が出る。
     pub(crate) fn open_mermaid_in_browser(&mut self) {
         let Popup::Viewer { source, .. } = &self.popup else { return };
         let blocks = cian_core::mermaid::extract_blocks(source);
@@ -404,7 +364,7 @@ impl App {
             });
             return;
         }
-        // Prefer a local mermaid.min.js (offline); copy it next to the page.
+        // 手元の mermaid.min.js を優先し、HTML と同じフォルダにコピーする。
         let local = cian_lua::config_read_path("mermaid.min.js").filter(|p| p.exists());
         let script = match &local {
             Some(js) => {

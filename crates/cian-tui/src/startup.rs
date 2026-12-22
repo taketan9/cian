@@ -2,26 +2,16 @@
 
 use crate::*;
 
-/// The picture renderer for `how`: the terminal's answer (`auto`), a named
-/// protocol, or none at all (`blocks`).
-///
-/// A terminal can be wrong about itself — iTerm2 answering the kitty query
-/// and then drawing nothing — so naming one is a step away rather than a
-/// config file away. `None` means the half-block renderer, which is a worse
-/// picture and always a picture.
+/// 画像を描く方式を選ぶ。`auto` は端末の答えに従い、方式の名前は端末の答えより優先し、`blocks` は `None` を返す。
+/// 端末が描けない方式を答える場合があるため、名前で指定できる。`None` の場合は半分の高さの文字で描く。
 pub(crate) fn image_picker(how: &str) -> Option<ratatui_image::picker::Picker> {
     use ratatui_image::picker::{Picker, ProtocolType as P};
     use std::io::IsTerminal;
     if how == "blocks" {
         return None;
     }
-    // The query below asks the terminal a question and waits for the answer.
-    // With no terminal on either end there is nobody to answer it, and the wait
-    // is forever — which is exactly what happened: cian's Windows CI job sat on
-    // this for six hours, every push, until the runner killed it. macOS and
-    // Linux happen to fail the read quickly; Windows does not.
-    //
-    // Nothing is lost by declining. Half-blocks are what a pipe gets anyway.
+    // 下の問い合わせは端末の答えを待つ。入出力が端末でない場合、OS によっては待ちが終わらず、起動が止まる。
+    // 端末でなければ問い合わせずに `None` を返す。出力先がパイプの場合は、半分の高さの文字でしか描けないためである。
     if !std::io::stdout().is_terminal() || !std::io::stdin().is_terminal() {
         return None;
     }
@@ -31,33 +21,27 @@ pub(crate) fn image_picker(how: &str) -> Option<ratatui_image::picker::Picker> {
         "sixel" => Some(P::Sixel),
         _ => None,
     };
-    // The query is what knows the font size, which every protocol needs to
-    // size a picture in cells — so it runs even when the protocol is named.
+    // 方式を名前で指定した場合も問い合わせる。画像の大きさをセルの数に直すのに、文字の大きさが要るためである。
     let mut picker = Picker::from_query_stdio().ok()?;
     match named {
         Some(p) => picker.set_protocol_type(p),
-        // Half-blocks as the terminal's answer means "no": cian's own cell
-        // renderer already does that, with caching.
+        // 端末の答えが Halfblocks の場合は、画像を描けない端末とみなす。cian のセルの描画の方がキャッシュを持つ。
         None if picker.protocol_type() == P::Halfblocks => return None,
         None => {}
     }
     Some(picker)
 }
 
-/// Version line for `cian --version`.
-///
-/// Includes the commit because "which build am I running?" is otherwise
-/// unanswerable, and an old exe left on PATH looks exactly like missing
-/// features.
+/// `cian --version` に出す版の行を作る。実行中のビルドを見分けられるよう、コミットの SHA を入れる。
+/// SHA が無いと、PATH に残った古い exe と、機能が無い不具合とを区別できない。
 pub fn version_text() -> String {
     format!("cian {} ({})", env!("CARGO_PKG_VERSION"), env!("CIAN_COMMIT"))
 }
 
-/// One-screen usage synopsis for `cian -h`.
+/// `cian -h` に出す、1画面に収まる使い方を作る。
 pub fn usage_text() -> String {
-    // Report the paths this build actually resolves rather than the Unix
-    // spelling: on Windows `~/.config/...` is not something the user can paste
-    // anywhere, and "where does my config go?" is the first thing they need.
+    // 設定ファイルの場所は、実際に解決したパスで表示する。
+    // `~/.config/...` と書くと、Windows の利用者はパスをそのまま貼り付けて開けない。
     let cfg = cian_lua::config_path()
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| "(could not resolve a home directory)".into());
@@ -95,19 +79,13 @@ pub fn usage_text() -> String {
     .join("\n")
 }
 
-/// Is the notice below worth showing?
-///
-/// Split out from the text so both answers can be checked on any platform.
+/// 古い Windows コンソールの案内を出すかを返す。どの OS でも両方の答えを試験できるよう、文言と分けてある。
 pub(super) fn wants_terminal_advice(windows: bool, modern: bool) -> bool {
     windows && !modern
 }
 
-/// Note when the host terminal will not do cian justice.
-///
-/// cian cannot restyle the console it was launched into — the font and colors
-/// belong to the host. Running `cian-tui.exe` straight from Explorer or cmd
-/// lands in the legacy console, where Nerd Font icons become boxes. Saying so
-/// once at startup beats leaving it looking broken.
+/// 古い Windows コンソールで起動した場合に、起動時に1回だけ出す案内を返す。
+/// 書体と色は端末側が決めるため cian では変えられず、Nerd Font のアイコンが四角になる。
 pub(super) fn terminal_advice() -> Vec<String> {
     vec![
         "This looks like the legacy Windows console.".to_string(),
@@ -121,12 +99,8 @@ pub(super) fn terminal_advice() -> Vec<String> {
     ]
 }
 
-/// Restore the terminal before a panic unwinds out of the TUI.
-///
-/// Without this, a panic leaves the terminal in raw mode inside the alternate
-/// screen: the panic message is invisible, the shell prompt is unusable, and
-/// the user has to run `reset`. The hook puts the terminal back first, so the
-/// backtrace lands on a normal screen (and in `$CIAN_LOG` if enabled).
+/// パニックの前に端末を元の状態へ戻すフックを入れる。
+/// 戻さないと、エラーの文が見えず、利用者は `reset` を実行するまでシェルを使えない。
 pub(super) fn install_panic_hook() {
     let original = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -141,18 +115,8 @@ pub(super) fn install_panic_hook() {
     }));
 }
 
-/// Where a well-known folder actually is.
-///
-/// `~/Desktop` is the whole answer on macOS and on Linux. It is only sometimes
-/// the answer on Windows: OneDrive moves the Desktop, Documents and Pictures
-/// folders inside itself when "back up your folders" is on — which is what a
-/// personal account gets by default — and the Japanese client names them
-/// デスクトップ, ドキュメント, ピクチャ. `~/Desktop` then does not exist, cian
-/// left the entry out of よく使う項目, and it looked as though it had simply
-/// forgotten the desktop.
-///
-/// Checked in the order they should win: the plain path, then whatever OneDrive
-/// says about itself, then the OneDrive folder in the home directory.
+/// デスクトップなどのフォルダの実際の場所を返す。ホームの直下、環境変数の OneDrive、ホームの OneDrive の順に探す。
+/// Windows では OneDrive の中に移る場合と日本語名の場合があり、`~/Desktop` だけではよく使う項目に出ない。
 pub(crate) fn known_dir(home: &Path, english: &str, japanese: &str) -> Option<PathBuf> {
     let mut roots = vec![home.to_path_buf()];
     for var in ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
@@ -167,8 +131,7 @@ pub(crate) fn known_dir(home: &Path, english: &str, japanese: &str) -> Option<Pa
         .find(|p| p.is_dir())
 }
 
-/// The directory to open when no path was given on the command line: the
-/// configured `home`, else the Desktop, else the home directory, else `.`.
+/// パスの指定が無い場合に開くフォルダを返す。設定の `home`、デスクトップ、ホーム、`.` の順に選ぶ。
 pub(super) fn default_home(config: &cian_lua::Config) -> PathBuf {
     if let Some(h) = &config.options.home {
         let p = expand_path(h);
@@ -187,20 +150,18 @@ pub(super) fn default_home(config: &cian_lua::Config) -> PathBuf {
     PathBuf::from(".")
 }
 
-/// What to run once, automatically, at startup — driven by the command line.
-/// This is cian's TeraTerm-`.ttl`-style hook: point it at a macro and cian comes
-/// up with that layout already built.
+/// 起動時に1回だけ自動で実行するマクロの指定。コマンドラインの引数で決まる。
+/// マクロを指定すると、cian はマクロの配置を組み立てた状態で起動する。
 pub enum StartupMacro {
-    /// Nothing — the normal interactive start.
+    /// 指定なし。通常どおり起動する。
     None,
-    /// `--macro <file>` (or a `*.lua` argument): load this file and run its
-    /// first macro once.
+    /// `--macro <file>` か `*.lua` の引数。ファイルを読み、最初のマクロを1回だけ実行する。
     File(PathBuf),
-    /// `--macro-name <name>`: run a macro of this name from the loaded config.
+    /// `--macro-name <name>`。読み込んだ設定から、名前が一致するマクロを実行する。
     Named(String),
 }
 
-/// The same number written the way it was asked for.
+/// 転送速度の上限（バイト毎秒）を、単位を付けた文字列（`2.0M/s` など）にする。
 pub(crate) fn rate_text(bps: u64) -> String {
     match bps {
         b if b >= 1_000_000_000 => format!("{:.1}G/s", b as f64 / 1e9),
@@ -237,20 +198,17 @@ fn queue_startup_macro(app: &mut App, startup: StartupMacro) {
     }
 }
 
-/// Build the application state: config, theme, session, startup macro.
-///
-/// Everything done before anyone owns a screen; raw mode and the alternate
-/// screen follow it and do not belong in here.
+/// 設定・テーマ・前回の状態・起動時のマクロを読み、アプリの状態を作る。
+/// 端末の画面を切り替える前に済ませる処理だけを置く。切り替えは `run` が行う。
 pub(super) fn prepare_app(
     left: Option<PathBuf>,
     right: Option<PathBuf>,
     startup: StartupMacro,
 ) -> Result<App> {
-    // Load user config (never fails; problems are reported below).
+    // 利用者の設定を読む。読み込みは失敗を返さず、問題は後でまとめて表示する。
     let config = cian_lua::load();
 
-    // With no paths on the command line, pick up where the last session left
-    // off; an explicit path always wins over the remembered one.
+    // パスの指定が無い場合だけ、前回の終了時のフォルダを開く。指定したパスは前回のフォルダより優先する。
     let session = if left.is_none() && right.is_none() {
         session::restore()
     } else {
@@ -264,28 +222,27 @@ pub(super) fn prepare_app(
         .or_else(|| session.as_ref().and_then(|s| s.right_dir()))
         .unwrap_or(fallback);
 
-    // How wide a tab reaches, before anything measures one.
+    // タブの幅を設定する。幅を測る処理より前に行う。
     if let Some(w) = config.options.tab_width {
         cian_core::viewer::set_tab_width(w);
     }
-    // Resolve and install the color theme before any drawing happens.
+    // 配色を決めて設定する。最初の描画より前に行う。
     let theme_errors = theme::install(
         &config.theme,
         config.options.borders.as_deref(),
- // **既定は切**。理由は「無い人の方が多いと思うからね」。
-        // Nerd Font を持っていない端末で既定を入にすると、アイコンの桁に
-        // 豆腐が並ぶ。ウィンドウ版は書体を同梱しているので、この設定を読まない。
+ // `nerd_fonts` の既定は false である。Nerd Font が無い端末で有効にすると、アイコンの桁に四角が並ぶ。
+ // ウィンドウ版は書体を同梱しているため、`nerd_fonts` を読まない。
         config.options.nerd_fonts.unwrap_or(false),
     );
-    // A theme chosen via `:theme` in a previous session overrides init.lua's, so
-    // the choice survives a restart. Unknown names are ignored (init.lua wins).
+    // 前回 `:theme` で選んだ配色は、再起動の後も使えるよう `init.lua` より優先する。
+    // 名前が不明な場合は無視し、`init.lua` の配色を使う。
     if let Some(name) = load_saved_theme() {
         if let Some(t) = theme_preset(&name) {
             set_theme(t);
         }
     }
 
-    // Collect all non-fatal config issues for a single startup notice.
+    // 起動を止めない設定の問題を集め、起動時の1つの通知にまとめる。
     let mut startup_errors = config.errors.clone();
     startup_errors.extend(theme_errors);
     for (c, name) in &config.keymaps {
@@ -299,16 +256,15 @@ pub(super) fn prepare_app(
     }
 
     let mut app = App::new(left, right, config)?;
-    // Bring back past chat conversations so `Ctrl+R` in the chat spans restarts.
-    // Install the cloud-sweep policy before anything can sweep.
+    // クラウド上のファイルを読んでよいかを設定する。フォルダを調べる処理が始まる前に行う。
     cian_core::cloud::set_include(app.config.options.read_cloud_files.unwrap_or(false));
+    // 保存した AI の会話を読み込む。再起動の後も、会話の画面の `Ctrl+R` で前の会話を開ける。
     app.ai_history = ai::restore_ai_history();
-    // Probe AI availability off-thread so the first right-click never blocks on
-    // python starting up.
+    // AI が使えるかを別スレッドで調べる。調べておかないと、最初の右クリックが python の起動を待って止まる。
     app.spawn_ai_probe();
-    // Put back the font size chosen in an earlier session.
+    // 前に選んだ文字の大きさに戻す。
     app.apply_saved_font();
-    // Restore which pane had focus, if a session set it.
+    // 前回の終了時に右のペインを操作していた場合は、右のペインを選ぶ。
     if session.as_ref().map(|s| s.focused_right()).unwrap_or(false) {
         app.focus(FocusedPane::Right);
     }
@@ -333,22 +289,14 @@ pub fn run(left: Option<PathBuf>, right: Option<PathBuf>, startup: StartupMacro)
     install_panic_hook();
     cian_core::log::log("cian starting");
 
-    // Name the window. Costs nothing and stops a bare `cian.exe` from sitting
-    // in a console still labelled with whatever launched it.
+    // 端末のウィンドウの題名を cian にする。変えないと、cian を起動したプログラムの名前が残る。
     let _ = execute!(io::stdout(), SetTitle("cian"));
 
     let mut stdout = io::stdout();
     enable_raw_mode()?;
     execute!(stdout, EnterAlternateScreen, EnableMouseCapture, EnableBracketedPaste)?;
-    // Ask the terminal to disambiguate Ctrl-h / Ctrl-i / Ctrl-m from Backspace/Tab/Enter.
-    // Supported by WezTerm, kitty, foot, etc. Silently ignored elsewhere.
-    //
-    // A terminal that takes the request but reports the result in a form this
-    // build cannot read loses every Ctrl combination while plain keys keep
-    // working — the whole shortcut set goes quiet at once, which is not a
-    // symptom anyone would connect back to a startup handshake. `CIAN_LEGACY_KEYS=1`
-    // skips the request, both as the way to confirm that is what happened and
-    // as the way to keep working while it is true.
+    // Ctrl-h・Ctrl-i・Ctrl-m を Backspace・Tab・Enter と区別して送るよう端末に頼む。未対応の端末は無視する。
+    // 応答の形式が合わない端末では Ctrl の操作が全部動かなくなる。`CIAN_LEGACY_KEYS=1` で頼まずに起動できる。
     let legacy_keys = std::env::var("CIAN_LEGACY_KEYS").is_ok_and(|v| v != "0" && !v.is_empty());
     let kbd_enhanced = !legacy_keys
         && execute!(
@@ -358,11 +306,8 @@ pub fn run(left: Option<PathBuf>, right: Option<PathBuf>, startup: StartupMacro)
         .is_ok();
     app.kbd_enhanced = kbd_enhanced;
 
-    // Ask the terminal whether it can draw real images (kitty / iTerm2 /
-    // sixel). Queried here — after the alternate screen, before any events are
-    // read — per ratatui-image's contract. Halfblocks (the answer everywhere
-    // else) means "no": cian's own cell renderer already does that, with
-    // caching, so the picker is only kept when it buys actual pixels.
+    // 端末が画像を描けるかを調べる。ratatui-image の決まりで、画面の切り替えの後、入力を読む前に行う。
+    // 画像を描けない端末では `None` になり、cian のセルの描画を使う。
     app.gfx_picker = image_picker(state_get("images").as_deref().unwrap_or("auto"));
 
     let backend = CrosstermBackend::new(stdout);
@@ -370,14 +315,12 @@ pub fn run(left: Option<PathBuf>, right: Option<PathBuf>, startup: StartupMacro)
 
     let result = run_loop(&mut terminal, &mut app);
 
-    // Remember where the panes were for next launch.
+    // 次の起動で開けるよう、ペインのフォルダを保存する。
     app.save_session();
-    // Give the keyboard back the way it was found.
+    // IME の状態を、cian を起動する前に戻す。
     app.release_ime();
-    // And end every shell before anything starts dropping. Closing a
-    // pseudo-console on Windows waits for the program inside it, and a wedged
-    // shell never leaves — which turns quitting into a hang. See
-    // [`cian_pty::PtySession::kill_now`].
+    // 後片付けの前に、全部のシェルを終了させる（[`cian_pty::PtySession::kill_now`] を参照）。
+    // Windows では端末を閉じる処理が中のプログラムの終了を待つため、応答しないシェルがあると cian が終了しない。
     app.shell.kill_all();
 
     if kbd_enhanced {

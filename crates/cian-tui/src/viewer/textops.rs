@@ -3,8 +3,8 @@
 use super::*;
 
 impl App {
-    /// Apply (or cancel, with `None`) an encoding-picker choice to whatever it
-    /// targeted, then close it — restoring a stashed viewer when it came from F3.
+    /// 文字コードの一覧で選んだ結果を対象に適用し、一覧を閉じる。`None` は取り消しである。
+    /// ビューアから開いた場合は、退避したビューアを戻す。
     pub(crate) fn finish_encoding_pick(&mut self, chosen: Option<cian_core::viewer::TextEncoding>) {
         let target = match std::mem::replace(&mut self.popup, Popup::None) {
             Popup::EncodingPicker { target, .. } => target,
@@ -30,8 +30,7 @@ impl App {
                 if let Some(enc) = chosen {
                     if let Popup::Viewer { view, visual, source, hl, .. } = viewer.as_mut() {
                         view.redecode(enc);
-                        // Keep the preview's source in step with the new decode,
-                        // and drop the highlight cache so it recomputes.
+                        // プレビューの元の行も新しい文字コードで読んだものに替え、色分けのキャッシュを消して計算し直させる。
                         *source = view.lines.clone();
                         hl.clear();
                         *visual = None;
@@ -72,8 +71,7 @@ impl App {
         }
     }
 
-    /// Shift+Enter in the viewer: close it and move the active pane to the
-    /// viewed file's directory, cursor on the file.
+    /// ビューアを閉じ、見ていたファイルのフォルダへペインを移動して、カーソルをファイルに合わせる。
     pub(crate) fn viewer_reveal_in_pane(&mut self) {
         let path = if let Popup::Viewer { path, .. } = &self.popup {
             path.clone()
@@ -83,9 +81,8 @@ impl App {
         self.reveal_path_in_pane(&path);
     }
 
-    /// Open or close a fold. `at` names the heading line; `None` means the one
-    /// the cursor is on or, failing that, the heading it sits under — so `za`
-    /// in the middle of a function closes that function.
+    /// 折りたたみを開閉する。`at` は見出しの行である。
+    /// `None` の場合は、カーソルの行か、カーソルより上で最も近い見出しを使うため、関数の途中の `za` で関数が閉じる。
     pub(crate) fn toggle_viewer_fold(&mut self, at: Option<usize>) {
         let mut nothing = true;
         if let Popup::Viewer { shape, view, line, col, goal, visual, .. } = &mut self.popup {
@@ -98,8 +95,7 @@ impl App {
                     nothing = false;
                     if !sh.folds.remove(&head) {
                         sh.folds.insert(head);
-                        // The cursor cannot stay inside something it can no
-                        // longer see; it lands on the heading that closed.
+                        // 閉じた範囲の中にカーソルを残すと見えなくなるため、見出しの行へ移す。
                         if *line > head {
                             *line = head;
                             *col = 0;
@@ -115,7 +111,7 @@ impl App {
         }
     }
 
-    /// `zR` / `zM`: open every fold, or close every one that has anything in it.
+    /// `zR` で折りたたみを全部開き、`zM` で中身のある見出しを全部閉じる。
     pub(crate) fn fold_all(&mut self, close: bool) {
         let mut n = 0usize;
         if let Popup::Viewer { shape, view, line, col, goal, visual, .. } = &mut self.popup {
@@ -146,23 +142,8 @@ impl App {
         });
     }
 
-    /// `:%!cmd` — hand a stretch of the file to a program and take what it
-    /// gives back.
-    ///
-    /// **The bytes go out in the file's own encoding and come back read the
-    /// same way.** A Shift_JIS file handed to `sort` on a Windows machine has
-    /// to arrive as Shift_JIS: the tools there expect their code page, and
-    /// re-encoding on the way in would hand them mojibake to sort. UTF-16 is
-    /// the one exception — almost nothing reads it on stdin — so those go out
-    /// as UTF-8 and are read back as UTF-8.
-    ///
-    /// **A command that fails changes nothing.** Its exit code is what says
-    /// so, and its complaint goes to the status line; an empty stdout from a
-    /// failed command would otherwise empty the file, which is the one way a
-    /// filter can lose work that cannot be told apart from "it worked".
-    ///
-    /// The shell is the one the panel below uses, so a pipe typed here does
-    /// what the same pipe does down there.
+    /// `:%!cmd` で、範囲の行を外部のコマンドに渡し、出力で置き換える。渡す字も出力も、ファイルの文字コードで扱う。
+    /// コマンドが失敗した場合は、行を置き換えない。空の出力で置き換えると、ファイルの中身が消えるためである。
     pub(crate) fn filter_through_shell(&mut self, scope: FilterScope, line: &str) {
         if matches!(self.popup, Popup::Viewer { editable: false, .. }) {
             self.message = Some(
@@ -170,7 +151,7 @@ impl App {
             );
             return;
         }
-        // Which lines, and the bytes to send.
+        // 渡す行の範囲を決める。
         let Popup::Viewer { view, line: at, anchor, visual, .. } = &self.popup else { return };
         let total = view.lines.len();
         if total == 0 {
@@ -190,7 +171,7 @@ impl App {
             }
         };
         let text = view.lines[range.0..=range.1].join("\n") + "\n";
-        // UTF-16 is the exception: nothing reads it on a pipe.
+        // UTF-16 を標準入力から読めるコマンドはほとんど無いため、UTF-8 で渡して UTF-8 で読む。
         let enc = match view.encoding {
             cian_core::viewer::TextEncoding::Utf16Le | cian_core::viewer::TextEncoding::Utf16Be => {
                 cian_core::viewer::TextEncoding::Utf8
@@ -211,7 +192,7 @@ impl App {
             }
         };
         if done.code != 0 {
-            // The file is untouched, and the reason is the command's own.
+            // 行は変えず、コマンドが出したエラーの1行目を状態行に出す。
             let why = if done.err.is_empty() {
                 format!("exit {}", done.code)
             } else {
@@ -222,15 +203,14 @@ impl App {
         }
         let out = enc.decode(&done.out);
         let mut new_lines: Vec<String> = out.split('\n').map(str::to_string).collect();
-        // A command's output ends in a newline; that is the end of the last
-        // line, not an empty line after it.
+        // 出力の末尾の改行は最後の行の終わりであり、後ろに空行があるわけではないため取り除く。
         if new_lines.last().is_some_and(|l| l.is_empty()) {
             new_lines.pop();
         }
         self.replace_viewer_lines(range, new_lines, line);
     }
 
-    /// Put `new_lines` where `range` was, as one undo step.
+    /// `range` の行を `new_lines` で置き換え、1回の取り消しで戻るように記録する。
     pub(super) fn replace_viewer_lines(&mut self, range: (usize, usize), new_lines: Vec<String>, verb: &str) {
         let now = match &mut self.popup {
             Popup::Viewer { view, undo, redo, dirty, hl, line, visual, .. } => {
@@ -256,13 +236,8 @@ impl App {
         });
     }
 
-    /// Run a `:s/old/new/flags` typed at the viewer's replace prompt.
-    /// Run a `:s/old/new/flags` typed at the viewer's replace prompt.
-    ///
-    /// Without `c` every replacement lands at once, as one undo step. With
-    /// `c` the hits are walked one at a time — see [`Self::sub_walk_key`].
-    /// A visual selection limits the range, which is how "just this block"
-    /// is expressed without a separate syntax.
+    /// 入力欄の `:s/old/new/flags` を実行する。選択があれば、選択した行だけを置き換える。
+    /// `c` が無ければ1回の取り消しで戻る形で全部を置き換え、`c` があれば [`Self::sub_walk_key`] で1件ずつ確かめる。
     pub(crate) fn run_substitute(&mut self, cmd: &str) {
         let cmd = cmd.trim();
         if cmd.is_empty() {
@@ -582,9 +557,8 @@ impl App {
         });
     }
 
-    /// Run a whole-line transform over the selection (or the whole file) as
-    /// one undo step. Sorting and de-duplicating change the line count, so a
-    /// selection is spliced back rather than assigned in place.
+    /// 選択した行かファイル全体に、行単位の変換をかける。1回の取り消しで戻る。
+    /// 並べ替えや重複の削除では行数が変わるため、選択した範囲を差し替える。
     pub(super) fn apply_line_transform(&mut self, f: &dyn Fn(&[String]) -> Vec<String>, verb: &str) {
         let range = if let Popup::Viewer { visual: Some(_), anchor, line, .. } = &self.popup {
             Some((anchor.0.min(*line), anchor.0.max(*line)))
@@ -609,9 +583,7 @@ impl App {
                 None => f(&view.lines),
             };
             after = view.lines.len();
-            // A verb that finds nothing to do looks exactly like a verb that
-            // did not run — `:expand` on a file whose tabs are all mid-line
-            // being the case that prompted this.
+            // 何も変わらなかったかを記録する。変わらなかったと伝えないと、コマンドが動かなかったように見えるためである。
             untouched = was == view.lines;
             *line = (*line).min(after.saturating_sub(1));
             *visual = None;
@@ -637,7 +609,7 @@ impl App {
         });
     }
 
-    /// Apply `hits` to the buffer as one undo step.
+    /// `hits` の置き換えを、1回の取り消しで戻る形で適用する。
     pub(super) fn apply_substitution(&mut self, hits: &[cian_core::substitute::Hit]) {
         if let Popup::Viewer { view, undo, redo, dirty, hl, line, visual, .. } = &mut self.popup {
             push_viewer_undo(undo, redo, &view.lines, *line, 0);
@@ -649,10 +621,8 @@ impl App {
         }
     }
 
-    /// The confirm-each-one walk: `y` replaces, `n` skips, `a` takes all that
-    /// remain, `q`/Esc stops. Each acceptance is applied straight away so the
-    /// change is visible while deciding the next one; the later hits on that
-    /// same line shift by the length difference.
+    /// 置き換えを1件ずつ確かめる。`y` は置き換え、`n` は飛ばし、`a` は残り全部を置き換え、`q` と Esc は終わる。
+    /// `y` のたびに画面へ反映するため、同じ行の後ろの一致は、長さの差だけ位置をずらす。
     pub(super) fn sub_walk_key(&mut self, key: KeyEvent) -> Result<()> {
         let answer = match key.code {
             KeyCode::Char('y') | KeyCode::Char('Y') => 'y',
@@ -670,7 +640,7 @@ impl App {
             return Ok(());
         }
         if answer == 'a' {
-            // Everything from here on, in one go.
+            // 残りを全部まとめて置き換える。
             let rest: Vec<_> = hits[idx..].to_vec();
             let n = rest.len();
             self.apply_substitution(&rest);
@@ -685,7 +655,7 @@ impl App {
             let hit = hits[idx].clone();
             self.apply_substitution(std::slice::from_ref(&hit));
             replaced += 1;
-            // The line just changed length; every later hit on it moves.
+            // 行の長さが変わったため、同じ行の後ろの一致の位置をずらす。
             let delta = hit.to.chars().count() as isize - hit.from.chars().count() as isize;
             for h in hits.iter_mut().skip(idx + 1).filter(|h| h.line == hit.line) {
                 h.start = (h.start as isize + delta).max(0) as usize;
@@ -709,7 +679,7 @@ impl App {
         Ok(())
     }
 
-    /// End a confirm walk and report what it did.
+    /// 1件ずつ確かめる置き換えを終え、結果を状態行に出す。
     pub(super) fn finish_sub_walk(&mut self, replaced: usize, skipped: usize, stopped: bool) {
         if let Popup::Viewer { sub_walk, .. } = &mut self.popup {
             *sub_walk = None;

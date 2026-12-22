@@ -4,13 +4,13 @@ use super::*;
 
     #[test]
     fn the_context_menu_drills_into_submenus_and_back() {
-        // With SSH hosts, the file menu offers a "Transfer ▸" group.
+        // SSH のホストがあると、ファイルのメニューに「転送 ▸」のグループが出る。
         let (_d, mut app) = app_with_ssh();
         app.open_context_menu(5, 5);
         let has_group = matches!(&app.popup, Popup::ContextMenu { items, .. } if items.contains(&MenuItem::SendMenu));
         assert!(has_group, "file menu has a Transfer group");
 
-        // Drill in: the submenu shows the SFTP actions and a Back item.
+        // 中に入ると、SFTP の操作と「戻る」が並ぶ。
         app.run_menu_item(MenuItem::SendMenu).unwrap();
         match &app.popup {
             Popup::ContextMenu { items, .. } => {
@@ -21,25 +21,22 @@ use super::*;
         }
         assert_eq!(app.menu_stack.len(), 1, "parent stashed");
 
-        // Back returns to the parent menu, not to nothing.
+        // 「戻る」は、メニューを閉じずに親のメニューへ戻す。
         app.run_menu_item(MenuItem::Back).unwrap();
         let back_at_parent = matches!(&app.popup, Popup::ContextMenu { items, .. } if items.contains(&MenuItem::SendMenu));
         assert!(back_at_parent, "Back climbed to the parent");
         assert!(app.menu_stack.is_empty());
     }
 
-    /// The manual has to be reachable from the menu everywhere — that is the
-    /// whole point of putting it there.
-    /// Keys never reach the picker while the shell has focus, so the menu is
-    /// the only route to SSH from there. It must lead the shell's menu.
+    /// シェルを使用中のメニューに SSH があることを確かめる。キーはシェルが受け取るため、SSH を開く手段はメニューだけである。
+    /// 失敗すると、利用者はシェルから SSH の接続先を選べない。
     #[test]
     fn the_shell_menu_leads_with_ssh() {
         let (_d, mut app) = app_with_ssh();
         app.focus(FocusedPane::Shell);
         app.open_context_menu(5, 5);
         let Popup::ContextMenu { items, .. } = &app.popup else { panic!("no menu") };
-        // SSH is still reachable from the shell menu (the only route to it while
-        // the shell has focus), now sitting after Paste / Transfer ▸.
+        // SSH は「貼り付け」と「転送 ▸」の後に並ぶ。
         assert!(items.contains(&MenuItem::Ssh), "got {:?}", items);
     }
 
@@ -51,7 +48,7 @@ use super::*;
         assert!(matches!(app.popup, Popup::SshHosts { .. }), "should open the picker");
     }
 
-    /// Both panes offer it, since the picker is useful from either.
+    /// ファイルのペインのメニューにも SSH があることを確かめる。失敗すると、ファイルのペインから接続先を選べない。
     #[test]
     fn the_file_menu_offers_ssh_too() {
         let (_d, mut app) = app_with_ssh();
@@ -61,9 +58,8 @@ use super::*;
         assert!(items.contains(&MenuItem::Ssh), "got {:?}", items);
     }
 
-    /// The crosshair has to step *away* from the surface, not always darker:
-    /// a fixed dark tint turned a light theme's cursor line into a black bar
-    /// with the text still on it.
+    /// カーソルの行の色が、暗いテーマでは明るく、明るいテーマでは暗くなることを確かめる。
+    /// 失敗すると、明るいテーマで行が黒くなり、文字を読めない。
     #[test]
     fn the_crosshair_shade_follows_the_theme() {
         use crate::render::shade_of_surface;
@@ -78,9 +74,7 @@ use super::*;
         assert!(lum(shade_of_surface(40)) > lum(surface()), "lighter on a dark theme");
         set_theme(ResolvedTheme::GITHUB_LIGHT);
         assert!(lum(shade_of_surface(40)) < lum(surface()), "darker on a light one");
-        // The cursor cell is the page's own two colours swapped, so it stays
-        // legible whatever the line under it is tinted to — the one thing that
-        // must never wash out.
+        // カーソルの桁は背景色と文字色を入れ替えるため、行の色が変わっても読める。
         for t in [ResolvedTheme::DARK, ResolvedTheme::GITHUB_LIGHT] {
             set_theme(t);
             let (fg, bg) = (surface(), crate::render::readable_on(surface()));
@@ -99,14 +93,14 @@ use super::*;
     #[test]
     fn scp_upload_walks_picker_then_browses_the_server() {
         let (_d, mut app) = app_with_ssh();
-        app.active_pane_mut().unwrap().cursor = 1; // a.txt (index 0 is the `..` row)
+        app.active_pane_mut().unwrap().cursor = 1; // a.txt（0番目は `..` の行）
         app.start_scp(ScpDir::Upload);
         assert!(matches!(app.popup, Popup::SshHosts { .. }), "opens the host picker");
         assert!(app.scp_dir.is_some());
 
-        // Pick db1 (single user, has a password) → the WinSCP-style remote browser.
+        // db1（ユーザーが1人で、パスワードがある）を選ぶと、サーバーの一覧が開く。
         app.command_buffer.clear();
-        // Filter to db1 then Enter.
+        // db1 に絞り込んで Enter を押す。
         for c in "db1".chars() {
             app.handle_key(code(KeyCode::Char(c))).unwrap();
         }
@@ -128,7 +122,7 @@ use super::*;
         let (_d, mut app) = app_with_ssh();
         app.active_pane_mut().unwrap().cursor = 1; // a.txt
         app.start_scp(ScpDir::Upload);
-        // F2 from the host picker → type the server by hand.
+        // ホストの選択画面で F2 を押すと、サーバーを手で入力できる。
         app.handle_key(code(KeyCode::F(2))).unwrap();
         assert!(matches!(
             app.popup,
@@ -138,7 +132,7 @@ use super::*;
             app.handle_key(code(KeyCode::Char(c))).unwrap();
         }
         app.handle_key(code(KeyCode::Enter)).unwrap();
-        // Advances to the masked password step, carrying the parsed pieces.
+        // 読み取ったユーザー・ホスト・ポートを持って、伏せ字のパスワードの入力へ進む。
         match &app.popup {
             Popup::TextInput { kind: InputKind::ManualSshPass { user, host, port, for_scp }, .. } => {
                 assert_eq!(user, "deploy");
@@ -153,14 +147,14 @@ use super::*;
     #[test]
     fn scp_needs_a_password_for_the_user() {
         let (_d, mut app) = app_with_ssh();
-        app.active_pane_mut().unwrap().cursor = 1; // a real file, not the `..` row
+        app.active_pane_mut().unwrap().cursor = 1; // `..` の行ではなく、ファイルを選ぶ
         app.start_scp(ScpDir::Upload);
-        // web1 / root has no password configured.
+        // web1 の root にはパスワードを設定していない。
         for c in "web1".chars() {
             app.handle_key(code(KeyCode::Char(c))).unwrap();
         }
-        app.handle_key(code(KeyCode::Enter)).unwrap(); // host web1 → user list
-        app.handle_key(code(KeyCode::Enter)).unwrap(); // first user (root)
+        app.handle_key(code(KeyCode::Enter)).unwrap(); // web1 を選び、ユーザーの一覧へ進む
+        app.handle_key(code(KeyCode::Enter)).unwrap(); // 最初のユーザー（root）を選ぶ
         assert!(app.scp_pending.is_none());
         assert!(app.message.as_deref().unwrap().contains("no password"));
     }
@@ -169,7 +163,7 @@ use super::*;
     fn a_host_name_is_pulled_from_a_terminal_title() {
         assert_eq!(host_from_title("taketan@web01: ~/proj"), Some("web01".into()));
         assert_eq!(host_from_title("root@db-server:/var"), Some("db-server".into()));
-        // No `@` — nothing to take.
+        // `@` が無い題名からは、ホスト名を取り出さない。
         assert_eq!(host_from_title("just a title"), None);
     }
 
@@ -185,14 +179,14 @@ use super::*;
         assert_eq!(filter, "db");
         assert_eq!(app.ssh_matches("db").len(), 1);
 
-        // Backspace widens it again.
+        // Backspace で1文字消すと、絞り込みが広がる。
         app.handle_key(code(KeyCode::Backspace)).unwrap();
         let Popup::SshHosts { filter, .. } = &app.popup else { panic!("no picker") };
         assert_eq!(filter, "d");
     }
 
-    /// A host with several users needs the second stage; one with a single
-    /// user should connect straight away.
+    /// ユーザーが1人だけのホストは、ユーザーを選ぶ画面を出さずに接続することを確かめる。
+    /// 失敗すると、選択肢が1つしか無い画面で毎回 Enter が要る。
     #[test]
     fn a_single_user_host_skips_the_second_stage() {
         let (_d, mut app) = app_with_ssh();
@@ -213,7 +207,7 @@ use super::*;
         let Popup::SshUsers { host, .. } = &app.popup else { panic!("expected the user stage") };
         assert_eq!(app.config.ssh_hosts[*host].name, "web1");
 
-        // Esc steps back to the host list rather than closing outright.
+        // Esc は選択画面を閉じずに、ホストの一覧へ戻す。
         app.handle_key(code(KeyCode::Esc)).unwrap();
         assert!(matches!(app.popup, Popup::SshHosts { .. }));
     }
@@ -221,7 +215,7 @@ use super::*;
     #[test]
     fn connecting_types_the_command_into_the_shell() {
         let (_d, mut app) = app_with_ssh();
-        // No shell yet, so the command has to be queued for the spawn.
+        // シェルがまだ無いため、コマンドは起動を待って送られる。
         assert_eq!(app.shell.count(), 0);
         app.ssh_connect(1, "postgres");
         assert_eq!(app.focused, FocusedPane::Shell, "should hand over to the shell");
@@ -239,7 +233,7 @@ use super::*;
         let (_d, mut app) = app_with_ssh();
         app.ssh_connect(1, "postgres");
         assert!(app.pending_auth.is_some(), "should be waiting for the prompt");
-        // The secret must not appear in anything the user or a log can see.
+        // パスワードが、画面のメッセージにもデバッグの出力にも出ないことを調べる。
         let msg = app.message.clone().unwrap_or_default();
         assert!(!msg.contains("hunter2"), "secret leaked into the status message: {}", msg);
         assert!(!format!("{:?}", app.pending_auth).contains("hunter2"), "secret leaked via Debug");
@@ -256,7 +250,7 @@ use super::*;
     fn the_watcher_gives_up_after_its_window() {
         let (_d, mut app) = app_with_ssh();
         app.ssh_connect(1, "postgres");
-        // Pretend the window has passed with no prompt — a keyed host, say.
+        // パスワードを求められないまま期限が過ぎた状態を作る（鍵で接続した場合など）。
         app.pending_auth = Some(PendingAuth {
             secret: "hunter2".into(),
             deadline: Instant::now() - Duration::from_secs(1),
@@ -266,8 +260,8 @@ use super::*;
         assert!(app.pending_auth.is_none(), "should have expired rather than waiting forever");
     }
 
-    /// The command is queued while the PTY spawns; the password must not be
-    /// sent before the command it answers has even been delivered.
+    /// コマンドがシェルに届く前は、パスワードを送らないことを確かめる。
+    /// 失敗すると、パスワードがシェルのコマンドとして入力され、画面に表示される。
     #[test]
     fn nothing_is_sent_while_the_command_is_still_queued() {
         let (_d, mut app) = app_with_ssh();
@@ -285,11 +279,11 @@ use super::*;
 
         app.note_recent_file(std::path::Path::new("/proj/a.rs"));
         app.note_recent_file(std::path::Path::new("/proj/b.rs"));
-        app.note_recent_file(std::path::Path::new("/proj/a.rs")); // re-open moves to front
+        app.note_recent_file(std::path::Path::new("/proj/a.rs")); // 開き直すと先頭へ移る
         assert_eq!(app.recent_files.len(), 2, "duplicate collapsed");
         assert_eq!(app.recent_files[0], std::path::PathBuf::from("/proj/a.rs"), "most recent first");
 
-        // A downloaded remote temp is not a reopenable local file.
+        // サーバーから取得した一時ファイルは、手元のファイルとして開き直せないため記録しない。
         app.note_recent_file(std::path::Path::new("/tmp/cian-remote/x.log"));
         assert_eq!(app.recent_files.len(), 2, "remote temp not recorded");
     }
@@ -316,10 +310,8 @@ use super::*;
         assert!(matches!(app.focused, FocusedPane::Left));
     }
 
-    /// **サーバのものは、比べる前に断る2つがある。** ディレクトリ（階層を SFTP で
-    /// 歩くのは桁が違う）と、8MB を超えるファイル（エディタの上限と同じ値である。
-    /// 落としても開けないので、落としてから断るのは待たせるだけだ）。
-    /// どちらも通信せずに戻るので、偽のサーバで確かめられる。
+    /// サーバーのディレクトリと 8MB を超えるファイルの比較を、取得する前に断ることを確かめる。
+    /// 失敗すると、利用者は開けないファイルの取得を待つことになる。断る処理は通信しないため、サーバーは要らない。
     #[test]
     fn a_remote_side_is_refused_before_anything_is_fetched() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -356,7 +348,7 @@ use super::*;
         assert!(said.contains("8 MB"), "大きすぎるものは断る: {said}");
         assert!(app.remote_diff.is_none(), "落としにいっていない");
 
-        // 4MB を超えるものは、落とす前に訊く。
+        // 4MB を超えるファイルは、取得する前に確認する。
         let mid = cian_core::Entry { len: cian_scp::ASK_ABOVE_BYTES + 1, ..here.clone() };
         app.message = None;
         assert!(app.start_remote_diff(&here, &mid), "引き受けた");
@@ -368,12 +360,11 @@ use super::*;
         assert!(app.remote_diff.is_none(), "答える前に落としにいっていない");
     }
 
-/// Opening things in a pane that is a server. The rows carry paths that mean
-/// nothing to this disk, so every "open it" route has to go over the network.
+/// リモートペインで項目を開く操作の試験である。行のパスはサーバーのもので、手元のディスクを探してはならない。
 mod remote_pane_opens {
     use super::*;
 
-    /// A pane showing `/var` on a server: `..`, a directory, a file.
+    /// サーバーの `/var` を表示するペインを作る。`..`・ディレクトリ・ファイルが1つずつ並ぶ。
     fn remote(app: &mut App) {
         let entries = vec![
             cian_core::Entry::remote("..", "/", true, 0, true),
@@ -383,8 +374,7 @@ mod remote_pane_opens {
         app.left.active_mut().enter_remote("srv", "/var", entries);
     }
 
-    /// A connection that will refuse — enough for the pane to count as
-    /// connected, without a server being involved.
+    /// 接続を拒否される接続先を設定する。サーバーが無くても、ペインは接続済みとして扱われる。
     fn connected(app: &mut App) {
         app.remote_targets[0] = Some((
             cian_scp::Target {
@@ -439,8 +429,7 @@ mod remote_pane_opens {
     }
 }
 
-/// A server directory with more in it than fits on screen can be walked to the
-/// end of it.
+/// 画面に入りきらないサーバーの一覧を、最後まで移動できることを確かめる。
 mod the_server_browser_scrolls {
     use super::*;
 
@@ -525,7 +514,7 @@ mod the_server_browser_scrolls {
         assert_eq!(cursor_and_scroll(&app).0, 40, "the wheel walks it too");
     }
 
-    /// …and it says how far down it is, so a long listing looks long.
+    /// 長い一覧にはスクロールバーが出ることを確かめる。失敗すると、続きがあることが利用者に伝わらない。
     #[test]
     fn a_long_listing_shows_a_scrollbar() {
         let (_d, mut app) = browsing(200);

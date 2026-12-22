@@ -3,18 +3,15 @@
 use super::*;
 
 impl App {
-    /// `:where` — show exactly which config files cian is reading and writing.
-    /// The one question this answers: when an edit "isn't reflected", which
-    /// `shortcuts.lua` (or init.lua …) is cian actually using? A portable copy
-    /// next to the executable silently wins over `~/.config/cian`.
+    /// `:where` で、cian が読み書きする設定ファイルの場所を表示する。直した設定が適用されない原因を調べるためである。
+    /// 実行ファイルの隣に設定のコピーがある場合、`~/.config/cian` より優先される。
     pub(crate) fn show_config_paths(&mut self) {
         let lines = self.config_report_lines();
         self.open_popup(Popup::Notice { lines });
     }
 
-    /// Which config files cian resolves, where the log is going, and the
-    /// environment that decides both. Split out of `show_config_paths` so
-    /// `:log` can put it under the version block without a second copy.
+    /// 設定ファイルの場所・記録の出力先・関係する環境変数を、表示する行にして返す。
+    /// `:where` と `:log` の両方が使う。
     pub(crate) fn config_report_lines(&self) -> Vec<String> {
         let mut lines: Vec<String> = Vec::new();
         let portable = cian_lua::is_portable();
@@ -23,13 +20,12 @@ impl App {
             if portable { "YES — files next to the .exe win over ~/.config/cian" } else { "no" }
         ));
         lines.push(String::new());
-        // Each config file: the path cian resolves for reading, and its status.
+        // 設定ファイルごとに、読み込むパスと状態を並べる。
         for name in cian_lua::CONFIG_FILES {
             let p = cian_lua::config_read_path(name);
             let (path_str, status) = match &p {
                 Some(p) if p.exists() => {
-                    // For shortcuts.lua, check it actually parses — a bad
-                    // hand-edit is otherwise ignored in silence.
+                    // shortcuts.lua は、読めるかまで確かめる。手で書き間違えた場合、ほかの画面には理由が出ないためである。
                     let st = if name == "shortcuts.lua" {
                         match cian_lua::shortcuts::load(p) {
                             Ok(n) => format!("loaded, {} entr{}", n.len(), if n.len() == 1 { "y" } else { "ies" }),
@@ -49,14 +45,8 @@ impl App {
             }
         }
         lines.push(String::new());
-        // Where diagnostics are going, and whether they are going anywhere.
-        //
-        // Asked here because this is the command someone runs when nothing is
-        // where they expected it, and because the answer may not be the path
-        // they asked for: a `CIAN_LOG` that cannot be written to falls back to
-        // the temp directory rather than to silence. An evening was lost to a
-        // log that was being written to a Desktop folder which, on a machine
-        // whose Desktop is OneDrive's, does not exist.
+        // 診断の記録の実際の出力先を表示する。`CIAN_LOG` で指定した場所と違う場合があるためである。
+        // 指定した場所に書けない場合、記録は一時フォルダに出力される。
         match cian_core::log::destination() {
             Some(p) => {
                 let asked = std::env::var("CIAN_LOG").unwrap_or_default();
@@ -76,7 +66,7 @@ impl App {
             "user config dir: {}",
             cian_lua::user_config_dir().map(|p| p.display().to_string()).unwrap_or_else(|| "?".into())
         ));
-        // The home confusion: a stray HOME (Git Bash/MSYS) redirects ~/.config.
+        // Git Bash や MSYS が HOME を設定していると、`~/.config` の場所が変わるため、両方の値を表示する。
         let home = std::env::var("HOME").unwrap_or_default();
         let up = std::env::var("USERPROFILE").unwrap_or_default();
         if !home.is_empty() {
@@ -91,20 +81,8 @@ impl App {
         lines
     }
 
-    /// `:log` — the one thing to type when something is wrong.
-    ///
-    /// **「ログをとってくれ」that is the sentence**, so this is the verb
- /// (his call). It used to take seven: `:where` `:version`
-    /// `:key` `:ime` `:image` `:legacy` `:enhanced`, each answering a third of
-    /// the question, and knowing which one to type was the hard part. They
-    /// still work — a hand that knows `:where` should not be told it is wrong
-    /// — but this is the one in the palette and the manual.
-    ///
-    ///   `:log`          what this build is, where it reads from, what the
-    ///                   terminal can do — and a copy on disk to send
-    ///   `:log on`       start writing diagnostics (no restart)
-    ///   `:log <path>`   the same, somewhere you choose
-    ///   `:log off`      stop
+    /// `:log` で、版・設定の場所・端末の機能をまとめて表示し、送れるようにファイルにも保存する。
+    /// `:log on` と `:log <パス>` は診断の記録を始め、`:log off` は止める。cian の再起動は要らない。
     pub(crate) fn cmd_log(&mut self, rest: &str) {
         match rest.trim() {
             "" => self.show_state_report(),
@@ -117,9 +95,7 @@ impl App {
             arg => {
                 let asked = (arg != "on").then(|| expand_path(arg));
                 match cian_core::log::start(asked.as_deref()) {
-                    // Where it *went*, which is not always where it was asked
-                    // for: a path that cannot be written to falls back to the
-                    // temp directory rather than to silence.
+                    // 実際の出力先を表示する。指定した場所に書けない場合は一時フォルダに出力し、指定と違うためである。
                     Ok(p) => {
                         self.message =
                             Some(format!("{} → {}", tr(self.lang, "log on", "ログを開始しました"), p.display()))
@@ -130,17 +106,12 @@ impl App {
         }
     }
 
-    /// Everything someone would have to ask for one question at a time.
-    ///
-    /// Written to a file as well as shown, because the reason to look at this
-    /// is that somebody asked what build you are on — and a screenshot of a
-    /// terminal is a worse answer than a file. The last line says where it
-    /// went, or why it could not be written.
+    /// 不具合の調査に要る情報（版・画像・キーボード・IME・端末・設定）をまとめて表示する。
+    /// 端末の画面を撮った画像より扱いやすいファイルにも保存し、保存先か、保存できない理由を表示に加える。
     pub(crate) fn show_state_report(&mut self) {
         let mut lines = vec![crate::version_text()];
-        // What the terminal said it can do. "Images do not show" has two very
-        // different causes: no protocol offered (half-blocks, which should
-        // still appear), and a protocol offered that then draws nothing.
+        // 端末が答えた画像の方式を表示する。画像が出ない場合に、2つの原因を見分けるためである。
+        // 方式が無い場合は半角ブロックで描く。方式があるのに画像が出ない場合は、端末の側で描けていない。
         lines.push(format!(
             "{} {}",
             pad_to("images:", 16),
@@ -150,7 +121,7 @@ impl App {
                     .to_string(),
             }
         ));
-        // The two that answer "that shortcut does nothing on my machine".
+        // キーボードの方式と IME の状態は、「ショートカットが動かない」と言われた場合の手がかりである。
         lines.push(format!(
             "{} {}",
             pad_to("keyboard:", 16),
@@ -170,13 +141,8 @@ impl App {
         lines.push(String::new());
         lines.extend(self.config_report_lines());
 
-        // The copy to send. One fixed name: a second `:log` overwrites it,
-        // which is what someone taking two readings of the same fault wants.
-        //
-        // **The line goes second, not last.** In a real terminal this report
-        // is taller than the popup — the config paths alone are eight lines
-        // of absolute path — so the end of it is cut off. The path to the
-        // file you were told to send is the one line that must not be.
+        // 送るためのファイルを、一時フォルダの同じ名前に毎回上書きする。
+        // 保存先は2行目に入れる。報告はダイアログより長くなる場合があり、末尾に置くと画面に出ないためである。
         let file = std::env::temp_dir().join("cian-state.txt");
         let saved = match std::fs::write(&file, lines.join("\n") + "\n") {
             Ok(()) => format!("{} {}", tr(self.lang, "saved to", "保存しました:"), file.display()),
@@ -186,7 +152,7 @@ impl App {
         self.open_popup(Popup::Notice { lines });
     }
 
-    // ------- Shortcuts -------
+    // ブックマークの一覧を開く処理と、保存する処理を下に並べる。
     pub(crate) fn start_shortcuts(&mut self) {
         self.open_popup(Popup::Shortcuts {
             entries: self.shortcuts.entries.clone(),
@@ -195,16 +161,8 @@ impl App {
         });
     }
 
-    /// Re-open the shortcuts popup at `path`/`cursor` from the saved store (used
-    /// after an add/edit/delete so the view reflects the change).
-    /// Write the bookmarks out and put the list back on screen — or say why
-    /// it could not be written.
-    ///
-    /// One function because there were three copies of this and only one of
-    /// them reported a failure: adding a bookmark said "save failed", while
-    /// deleting one and making a group silently did not persist. A bookmark
-    /// is something the user made, not a preference — losing one quietly is
-    /// worse than an interruption.
+    /// ブックマークを保存して一覧を開き直す。保存できない場合は、理由をダイアログで表示する。
+    /// 追加・編集・削除のどれも、保存にはsave_shortcuts を使う。理由が出ないと、次の起動で変更が消えるためである。
     pub(crate) fn save_shortcuts(&mut self, path: Vec<usize>, cursor: usize, said: &str) {
         match self.shortcuts.save() {
             Ok(()) => {
@@ -231,19 +189,11 @@ impl App {
         }
     }
 
-    /// `:image` — draw pictures with the terminal's own protocol, or with
-    /// half-blocks.
-    ///
-    /// A terminal can advertise a protocol and then show nothing: the escape
-    /// sequences go out through the same pipe as the rest of the drawing, and
-    /// whatever swallowed them is invisible from in here. Rather than leave
-    /// someone with no pictures at all, this turns the offer down. Remembered
-    /// between sessions, since a terminal that did it once will do it again.
+    /// `:image` で、画像を描く方式（端末の方式か半角ブロック）を切り替え、次の起動のために保存する。
+    /// 端末が対応を名乗っても画像が出ない場合があり、cian からは検出できないため、利用者が選べるようにする。
     pub(crate) fn toggle_image_protocol(&mut self) {
-        // auto → iterm2 → kitty → sixel → half-blocks → auto. A terminal can
-        // be wrong about itself: iTerm2 answering the kitty query and then
-        // drawing nothing is what this is for, and its own protocol is one
-        // step away rather than a config file away.
+        // 自動 → iTerm2 → Kitty → Sixel → 半角ブロック → 自動 の順に切り替える。
+        // iTerm2 が Kitty 方式の問い合わせに答えても描けない場合は、1回の実行で iTerm2 の方式に変えられる。
         let next = match state_get("images").as_deref() {
             None | Some("auto") => "iterm2",
             Some("iterm2") => "kitty",
@@ -272,15 +222,11 @@ impl App {
         });
     }
 
-    /// `:version` — which build is running.
-    ///
-    /// Unanswerable from inside a session until it existed, and a cian left
-    /// open across a rebuild looks exactly like a fix that did not work.
+    /// `:version` で、動いているビルドを表示する。
+    /// ビルドし直した後も開いたままの古い cian を、直っていない不具合と取り違えないためである。
     pub(crate) fn show_version(&mut self) {
-        // What the terminal said it can do, because "images do not show" has
-        // two very different causes — a terminal that offered no picture
-        // protocol (half-blocks, and they should still appear) and one that
-        // offered a protocol that then draws nothing.
+        // 端末が答えた画像の方式も表示する。方式が無い場合は半角ブロックで描く。
+        // 方式があるのに画像が出ない場合は、端末の側で描けていないと分かる。
         let gfx = match self.gfx_picker.as_ref() {
             Some(p) => format!("{:?}", p.protocol_type()),
             None => tr(self.lang, "half-blocks (no protocol offered)", "半角ブロック（プロトコルなし）")

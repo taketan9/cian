@@ -1,12 +1,10 @@
-//! The `:` command line: dispatch (`run_command`) and every builtin — cd, mark,
-//! mkdir, touch, transfer, ls, file, wc, head/tail, df, zip, and `!`-to-shell.
-//! Split out of lib.rs as an `impl App` block.
+//! `:` の入力欄を扱う。`run_command` がコマンドを振り分ける。
+//! cd・mkdir・touch・ls・zip など、組み込みのコマンドの処理も `commands.rs` に置く。
 use super::*;
 
 impl App {
-    /// Enter the `:` command line. From the shell this is the only keyboard way
-    /// in (typing `:` there goes to the terminal), reached by Ctrl+Enter or the
-    /// "Command…" menu item.
+    /// `:` の入力欄を開く。シェルで打つ `:` は端末に渡るため、シェルからは Ctrl+Enter か
+    /// メニューの「コマンド入力」で開く。
     pub(crate) fn enter_command_mode(&mut self) {
         self.command_buffer.clear();
         self.command_cursor = 0;
@@ -14,7 +12,7 @@ impl App {
         self.mode = Mode::Command;
     }
 
-    /// `:mask *.log` — the standing filter, kept across directory changes.
+    /// `:mask *.log` の処理で、一覧に絞り込みをかける。ディレクトリを移っても絞り込みは続く。
     pub(crate) fn cmd_mask(&mut self, rest: &str) {
         let Some(pane) = self.active_pane_mut() else { return };
         let was = pane.mask.clone();
@@ -29,13 +27,10 @@ impl App {
             });
             return;
         }
-        // A pattern that cannot be read is refused rather than quietly
-        // matching nothing — a mask that hides everything looks exactly like
-        // an empty directory.
+        // 読めないパターンは断り、理由を表示する。
         let spec = rest.trim().to_string();
         if cian_core::mask_matcher(&spec).is_none() {
-            // 読めないパターンは断る。通知なしに0件にすると、空のディレクトリと
-            // 見分けがつかない。
+            // 0件の一覧にすると、空のディレクトリと見分けがつかないためである。
             self.message = Some(format!(
                 "{}: {spec}",
                 tr(self.lang, "a mask cian cannot read", "読めないマスクです")
@@ -51,29 +46,22 @@ impl App {
         });
     }
 
-    /// Put `text` on the `:` line with the caret after it.
-    ///
-    /// **One door**, because the caret is a second fact about the same line:
-    /// an assignment that forgets it leaves the caret at 0, and the next
-    /// character typed lands at the *front* of what was just put there. That
-    /// is exactly what happened to the paste path the day the caret arrived.
+    /// `:` の入力欄に `text` を入れ、カーソルを末尾に置く。入力欄に文字を入れる処理は `set_command_line` に通す。
+    /// カーソルを動かさずに入れると、次に打つ字が先頭に入るためである。
     pub(crate) fn set_command_line(&mut self, text: impl Into<String>) {
         self.command_buffer = text.into();
         self.command_cursor = self.command_buffer.chars().count();
     }
 
-    /// ↑ and ↓ on the `:` line: the lines already run, newest first.
-    ///
-    /// The line being typed is kept as `command_draft`, so walking up and back
-    /// down again returns what was there rather than an empty line — the
-    /// thing every shell does and nobody notices until it is missing.
+    /// `:` の入力欄の ↑ と ↓ で、実行済みの行を新しい順にたどる。
+    /// 入力中の行は `command_draft` に残し、下へ戻ると元の行が出る。
     pub(crate) fn walk_command_history(&mut self, step: i32) {
         if self.command_history.is_empty() {
             return;
         }
         let n = self.command_history.len();
         let at = match (self.command_hist_at, step) {
-            // First step back: remember what was being typed.
+            // 最初にさかのぼるときに、入力中の行を控える。
             (None, -1) => {
                 self.command_draft = self.command_buffer.clone();
                 Some(n - 1)
@@ -82,7 +70,7 @@ impl App {
             (Some(0), -1) => Some(0),
             (Some(i), -1) => Some(i - 1),
             (Some(i), _) if i + 1 < n => Some(i + 1),
-            // Past the newest: back to what was being typed.
+            // いちばん新しい行より先へ進むと、入力中の行に戻る。
             (Some(_), _) => None,
         };
         self.command_hist_at = at;
@@ -93,16 +81,12 @@ impl App {
         self.command_cursor = self.command_buffer.chars().count();
     }
 
-    /// Tab on the `:` line: finish the verb, or the path being typed.
-    ///
-    /// **One press completes as far as every candidate agrees** (the common
-    /// prefix), and says what the candidates are when more than one is left.
-    /// That is the shell behaviour a hand expects, and it never picks for you
-    /// — a Tab that guesses is a Tab you have to undo.
+    /// `:` の入力欄の Tab で、コマンド名か入力中のパスを補完する。
+    /// すべての候補に共通する部分だけを入れ、候補が2つ以上残る場合は一覧を表示する。1つを勝手に選ぶことはない。
     pub(crate) fn complete_command(&mut self) {
         let head: String = self.command_buffer.chars().take(self.command_cursor).collect();
         let tail: String = self.command_buffer.chars().skip(self.command_cursor).collect();
-        // The word under the caret: everything back to the last space.
+        // カーソルの直前の語を対象にする。直前の空白から後ろが語である。
         let cut = head.rfind(' ').map(|i| i + 1).unwrap_or(0);
         let (before, word) = head.split_at(cut);
         let verb_position = before.trim().is_empty();
@@ -124,7 +108,7 @@ impl App {
         if hits.is_empty() {
             return;
         }
-        // As far as they all agree.
+        // すべての候補に共通する先頭の部分を求める。
         let common = hits.iter().skip(1).fold(hits[0].clone(), |acc, h| {
             let n = acc
                 .chars()
@@ -138,8 +122,7 @@ impl App {
             self.command_cursor = before.chars().count() + common.chars().count();
         }
         if hits.len() > 1 {
-            // Not a popup: the line is being typed, and something that steals
-            // the screen to list eight names is worse than a line of them.
+            // 候補はダイアログではなく1行で示す。ダイアログを開くと、入力中の行から操作が移るためである。
             let mut shown: Vec<String> = hits.iter().take(8).cloned().collect();
             if hits.len() > shown.len() {
                 shown.push(format!("… +{}", hits.len() - shown.len()));
@@ -574,8 +557,7 @@ impl App {
         }
     }
 
-    /// `pwd`: show the focused pane's directory and put it on the clipboard,
-    /// since the usual reason to ask is to paste it somewhere.
+    /// `pwd` の処理で、使用中のペインのディレクトリを表示し、別の場所に貼れるようにクリップボードへ入れる。
     pub(crate) fn cmd_pwd(&mut self) {
         let Some(p) = self.active_pane() else {
             self.message = Some(tr(self.lang, "no active pane", "アクティブなペインがありません").into());
@@ -588,10 +570,8 @@ impl App {
         self.message = Some(format!("{}  (copied)", path));
     }
 
-    /// `cd <path>`: enter a directory directly, without the prompt.
-    /// `:mark <glob>` / `:unmark <glob>` — (un)mark every entry whose name
-    /// matches the wildcard pattern (`*`, `?`; case-insensitive). No pattern
-    /// acts on all entries.
+    /// `:mark <glob>` と `:unmark <glob>` の処理で、名前が一致する項目にマークを付けるか外す。
+    /// `*` と `?` を使え、大文字と小文字は区別しない。パターンが無い場合は、すべての項目が対象になる。
     pub(crate) fn cmd_mark(&mut self, pattern: &str, mark: bool) {
         let pat = pattern.trim();
         let Some(p) = self.active_pane_mut() else { return };
@@ -616,9 +596,9 @@ impl App {
         ));
     }
 
+    /// `cd <path>` の処理で、入力欄のダイアログを出さずにディレクトリへ移る。
     pub(crate) fn cmd_cd(&mut self, arg: &str) -> Result<()> {
-        // `cd -` / `cd ..` / `cd ~` are worth honouring since the muscle memory
-        // is universal; everything else is a path.
+        // シェルと同じ `cd -`・`cd ..`・`cd ~` を受け付け、ほかはパスとして扱う。
         let target = match arg {
             "-" => self.active_pane().and_then(|p| p.history.get(1).cloned()),
             _ => Some(expand_path(arg)),
@@ -642,7 +622,7 @@ impl App {
         Ok(())
     }
 
-    /// `mkdir <name>` / `mkdir -p a/b/c`, created in the focused directory.
+    /// `mkdir <name>` と `mkdir -p a/b/c` の処理で、使用中のペインのディレクトリに作る。
     pub(crate) fn cmd_mkdir(&mut self, args: &[&str]) {
         let parents = args.contains(&"-p");
         let names: Vec<&str> = args.iter().copied().filter(|a| !a.starts_with('-')).collect();
@@ -673,17 +653,8 @@ impl App {
         }
     }
 
-    /// `touch <name>...`: create empty files, or bump the mtime of existing ones.
-    /// `:touch` — `touch(1)`'s two halves, told apart by whether a name is given.
-    ///
-    /// **No name: move the clock on what is selected** (the marks, or the file
-    /// under the cursor) to now. **A name: make that file.** Which is what
- /// `touch(1)` does, and the shape his hand already knows (his
-    /// call). Until then only the second half was here, so the one thing the
-    /// selection could not have was a fresh timestamp.
-    ///
-    /// Directories are included. `ops::touch_now` goes through `filetime`
-    /// rather than an open handle, which is the only way to stamp one.
+    /// `:touch` の処理で、名前があれば空のファイルを作り、無ければ選択した項目の更新日時を今にする。
+    /// ディレクトリも対象にするため、日時は `ops::touch_now` で変える。ファイルを開く方法では変えられない。
     pub(crate) fn cmd_touch(&mut self, args: &[&str]) {
         let names: Vec<&str> = args.iter().copied().filter(|a| !a.starts_with('-')).collect();
         if names.is_empty() {
@@ -717,9 +688,8 @@ impl App {
         }
     }
 
-    /// `cp`/`mv`: no argument moves the selection to the other pane; an
-    /// argument is an explicit destination directory (or, for a single item, a
-    /// new path).
+    /// `cp` と `mv` の処理である。引数が無ければ、選択した項目を反対側のペインへ送る。
+    /// 引数は送り先のディレクトリで、項目が1つなら新しいパスも指定できる。
     pub(crate) fn cmd_transfer(&mut self, op: PendingOp, arg: &str) {
         if arg.is_empty() {
             self.start_transfer(op);
@@ -735,8 +705,7 @@ impl App {
             self.confirm_transfer(op, targets, dest);
             return;
         }
-        // Not an existing directory: only meaningful as a rename/copy of a
-        // single item to that exact path, and only if its parent exists.
+        // 既存のディレクトリでない場合は、項目が1つで、親ディレクトリがあるときだけ、指定のパスへ送る。
         if targets.len() != 1 {
             self.message = Some(if self.lang == crate::theme::Lang::Ja {
             format!("ディレクトリではありません: {}", dest.display())
@@ -759,8 +728,7 @@ impl App {
             PendingOp::Move => std::fs::rename(src, &dest).map_err(anyhow::Error::from),
             PendingOp::Copy => cian_core::ops::copy_one(src, dest.parent().unwrap_or(&dest), Conflict::Overwrite)
                 .and_then(|_| {
-                    // copy_one lands it under the parent with the source name;
-                    // if a different name was asked for, put it right.
+                    // `copy_one` は元の名前で置くため、別の名前の指定がある場合は改名する。
                     let landed = dest.parent().unwrap_or(&dest).join(src.file_name().unwrap_or_default());
                     if landed != dest { std::fs::rename(&landed, &dest)?; }
                     Ok(())
@@ -775,12 +743,9 @@ impl App {
         }
     }
 
-    /// `ls`: refresh the listing. `ls -a` toggles hidden files, which is the
-    /// one flag that makes sense when the pane already *is* the listing.
+    /// `ls` の処理で、一覧の全項目の属性を表示する。`ls -a` は隠しファイルの表示を切り替える。
     pub(crate) fn cmd_ls(&mut self, args: &[&str]) {
-        // `:ls -a` still toggles dotfiles (the long-standing behaviour). A plain
-        // `:ls` now shows the same Attributes window as the menu, but for every
-        // entry in the listing — a detailed `ls -l`-style view.
+        // `-a` が無い場合は、メニューの属性と同じダイアログを、一覧の全項目について `ls -l` のように開く。
         if args.iter().any(|a| a.starts_with('-') && a.contains('a')) {
             self.toggle_hidden();
             return;
@@ -793,8 +758,7 @@ impl App {
             self.message = Some(tr(self.lang, "empty directory", "空のディレクトリです").into());
             return;
         }
-        // Same cap as the Attributes window — the popup is not scrollable, and a
-        // longer list would clip; the trailing "… and N more" says so.
+        // 件数は属性のダイアログと同じ 40 件までとする。ダイアログは送れないため、残りの件数を最後の行に示す。
         self.open_popup(Popup::Notice { lines: self.attributes_lines(&paths, 40) });
     }
     pub(crate) fn cmd_wc(&mut self) {
@@ -826,16 +790,15 @@ impl App {
         self.open_popup(Popup::Notice { lines });
     }
 
-    /// `head`/`tail [-n N]`: the first or last N lines of the selected file.
+    /// `head` と `tail [-n N]` の処理で、選択したファイルの先頭か末尾の N 行を表示する。
     pub(crate) fn cmd_peek(&mut self, end: cian_core::inspect::End, args: &[&str]) {
         let n = parse_dash_n(args).unwrap_or(10);
         let Some(path) = self.active_pane().and_then(|p| p.selected().map(|e| e.path.clone())) else {
             self.message = Some(tr(self.lang, "nothing selected", "選択されていません").into());
             return;
         };
-        // **先頭だけ読む経路でも、開くところで止まる。** 名前付きパイプは
-        // `File::open` が書く側を待ち、`/dev/zero` には終わりがない
- // （所見 S12）。閲覧と同じ理由で、同じ言い方で断る。
+        // 通常のファイル以外は、開く前に断る。名前付きパイプを開くと書く側を待ち続け、
+        // `/dev/zero` には終わりが無いためである。
         if let Some(what) = cian_core::attrs::special(&path) {
             self.message = Some(crate::actions::special_reason(self.lang, &path, what));
             return;
@@ -852,7 +815,7 @@ impl App {
         }
     }
 
-    /// `df [-h|-k|-m|-g]`: free space on the focused pane's filesystem.
+    /// `df [-h|-k|-m|-g]` の処理で、使用中のペインがあるファイルシステムの空き容量を表示する。
     pub(crate) fn cmd_df(&mut self, args: &[&str]) {
         let unit = match args.iter().find(|a| a.starts_with('-')) {
             Some(flag) => match cian_core::inspect::Unit::parse(flag) {
@@ -884,8 +847,8 @@ impl App {
         }
     }
 
-    /// `zip [-e] <name>`: bundle the selection. `-e` asks for a password and
-    /// AES-encrypts the result.
+    /// `zip [-e] <name>` の処理で、選択した項目を zip にまとめる。
+    /// `-e` を付けると、パスワードを尋ねて AES で暗号化する。
     pub(crate) fn cmd_zip(&mut self, args: &[&str]) {
         let encrypt = args.contains(&"-e") || args.contains(&"-p");
         let name = args.iter().copied().find(|a| !a.starts_with('-'));
@@ -913,8 +876,7 @@ impl App {
             return;
         }
         if encrypt {
-            // Collect the password on a masked prompt, then build the zip when
-            // it is submitted.
+            // 伏せ字の入力欄でパスワードを受け取り、確定した時点で zip を作る。
             self.open_popup(text_input(
                 "zip password",
                 "password (AES-256; Explorer cannot open — use 7-Zip):",
@@ -926,16 +888,15 @@ impl App {
         }
     }
 
-    /// Kick off zip creation on a worker, with progress and cancel like the
-    /// other bulk operations.
+    /// 別のスレッドで zip を作り始める。コピーなどと同じく、進み具合の表示と中止ができる。
     pub(crate) fn start_zip(&mut self, dest: PathBuf, sources: Vec<PathBuf>, password: Option<String>) {
         self.start_op("zipping", move |ctl| {
             cian_core::archive::create_zip(&sources, &dest, password.as_deref(), ctl)
         });
     }
 
-    /// `:tar <name>` / `:targz <name>` — tar up the marked files (or the cursor's)
-    /// into the active pane's directory.
+    /// `:tar <name>` と `:targz <name>` の処理で、マークした項目（無ければカーソルの下）を tar にまとめる。
+    /// 作る場所は使用中のペインのディレクトリである。
     pub(crate) fn cmd_tar(&mut self, args: &[&str], gz: bool) {
         let Some(name) = args.iter().copied().find(|a| !a.starts_with('-')) else {
             self.message = Some(
@@ -975,21 +936,21 @@ impl App {
         self.start_tar(dest, sources, gz);
     }
 
-    /// Kick off tar creation on a worker (progress + cancel like zip).
+    /// 別のスレッドで tar を作り始める。zip と同じく、進み具合の表示と中止ができる。
     pub(crate) fn start_tar(&mut self, dest: PathBuf, sources: Vec<PathBuf>, gz: bool) {
         let label = if gz { "tarring gz" } else { "tarring" };
         self.start_op(label, move |ctl| cian_core::archive::create_tar(&sources, &dest, gz, ctl));
     }
 
-    /// From the right-click Compress submenu: gather the selection and ask for
-    /// the archive name; [`Self::finish_text_input`] builds it on submit.
+    /// 右クリックの「圧縮」から、選択した項目をまとめる書庫の名前を尋ねる。
+    /// 確定すると [`Self::finish_text_input`] が書庫を作る。
     pub(crate) fn prompt_compress(&mut self, kind: CompressKind) {
         let sources = self.target_paths();
         if sources.is_empty() {
             self.message = Some(tr(self.lang, "nothing selected to compress", "圧縮対象がありません").into());
             return;
         }
-        // A sensible default name: the single selection's stem, else the folder's.
+        // 初めの名前は、選択が1つなら拡張子を除いた名前、複数ならディレクトリの名前にする。
         let default = sources
             .first()
             .filter(|_| sources.len() == 1)
@@ -1008,8 +969,8 @@ impl App {
         ));
     }
 
-    /// `!cmd`: run a shell command in the shell panel, with `%` substituted by
-    /// the selected paths, `%f` by the current file, `%d` by the directory.
+    /// `!cmd` の処理で、コマンドをシェルのパネルで走らせる。
+    /// `%` は選択したパス、`%f` は今のファイル、`%d` はディレクトリに置き換える。
     pub(crate) fn run_bang(&mut self, cmd: &str) {
         let cmd = cmd.trim();
         if cmd.is_empty() {
@@ -1029,7 +990,7 @@ impl App {
             .collect();
         let sel = sel.join(" ");
 
-        // Longer tokens first so `%f`/`%d` are not eaten by `%`.
+        // 長い記号から置き換える。`%` を先に置き換えると、`%f` と `%d` が崩れるためである。
         let expanded = cmd
             .replace("%f", &shell_quote(&file))
             .replace("%d", &shell_quote(&cwd))

@@ -3,26 +3,21 @@
 use super::*;
 
 impl App {
-    /// Compare the file under the left pane's cursor with the right pane's.
-    ///
-    /// Deliberately not "the focused pane against the other one": the whole
-    /// gesture is to put A on the left and B on the right, and which pane the
-    /// cursor happens to be in at the moment of pressing the key should not
-    /// silently swap the two sides of the result.
+    /// 左のペインのカーソルのファイルと、右のペインのカーソルのファイルを比べる。
+    /// フォーカスの位置では決めない。フォーカスのある側を基準にすると、結果の左右が入れ替わる場合がある。
     pub(crate) fn open_diff(&mut self) {
-        // The `..` row is never a comparison subject; treat it as no selection.
+        // `..` の行は比べる対象にせず、何も選んでいない場合と同じに扱う。
         let pick = |t: &PaneTabs| t.active_ref().selected().filter(|e| !e.is_parent).cloned();
         let (Some(a), Some(b)) = (pick(&self.left), pick(&self.right)) else {
             self.message = Some(tr(self.lang, "select a file (or a folder) in each pane to compare", "比較するには各ペインでファイル（またはディレクトリ）を選んでください").into());
             return;
         };
- // **サーバのものは落としてから比べる**。パスをそのまま
-        // 読んでいたころは、サーバの中のパスが手元に無く「開けません」で終わって
-        // いた。落として比べ、閉じたら消す。読むだけなので書き戻しは無い。
+        // サーバーのファイルは、手元に落としてから比べ、閉じたときに消す。
+        // サーバーのパスは手元のディスクに無く、そのまま読むと開けないためである。
         if self.remote_targets.iter().any(|t| t.is_some()) && self.start_remote_diff(&a, &b) {
             return;
         }
-        // Two directories: a recursive tree comparison. Two files: a line diff.
+        // フォルダ同士は中の階層まで比べ、ファイル同士は行ごとに比べる。
         if a.is_dir && b.is_dir {
             self.start_dir_compare(a.path.clone(), b.path.clone(), a.name.clone(), b.name.clone());
             return;
@@ -34,8 +29,8 @@ impl App {
         self.open_diff_paths(&a.path, &b.path, &a.name, &b.name);
     }
 
-    /// 2つのパスの差分を開く。`open_diff` の後半で、**落としてきた複製でも同じ**
-    /// 見せる名前だけは元のものを渡す（一時ファイルの名前は人に意味が無い）。
+    /// 2つのパスの差分を開く。サーバーから落としたコピーの比較にも使う。
+    /// 一時ファイルの名前では利用者が見分けられないため、表示には元の名前を使う。
     pub(crate) fn open_diff_paths(
         &mut self,
         left: &std::path::Path,
@@ -52,8 +47,7 @@ impl App {
         let b = Named { path: right.to_path_buf(), name: rname.to_string() };
         match cian_core::diff::diff_files(&a.path, &b.path) {
             Ok(result) => {
-                // Identical files get a clear notice rather than a diff of
-                // nothing — the same feedback the folder compare now gives.
+                // 内容が同じ場合は、空の差分ではなく、同一であることを通知で示す。
                 if !result.rows.iter().any(|r| r.is_difference()) {
                     self.open_popup(Popup::Notice {
                         lines: vec![
@@ -73,9 +67,7 @@ impl App {
                     encoding: cian_core::viewer::TextEncoding::Utf8,
                     result,
                     folded,
-                    // Folded to begin with: the differences are what was asked
-                    // for, and on two near-identical files the unfolded view
-                    // opens on a screen of agreement.
+                    // 初めは同じ行を折りたたむ。ほとんど同じファイルでは、折りたたまないと差分の無い画面が開く。
                     fold: true,
                     scroll: 0,
                     find: None,
@@ -90,16 +82,14 @@ impl App {
         }
     }
 
-    /// Compare two directory trees on a worker thread, showing the differing
-    /// paths when it finishes. Esc cancels a long walk.
+    /// 2つのフォルダを別のスレッドで比べ、終わると違うパスの一覧を開く。Esc で中止できる。
     pub(crate) fn start_dir_compare(&mut self, left: PathBuf, right: PathBuf, ln: String, rn: String) {
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, rx) = std::sync::mpsc::channel();
         let worker_cancel = Arc::clone(&cancel);
         let (l, r) = (left.clone(), right.clone());
         std::thread::spawn(move || {
-            // Rate-limit the ticks: the core already reports every 16 entries,
-            // but a huge tree still produces plenty; forward at most ~30/s.
+            // 進み具合の送信を、1秒に約30回までに抑える。大きいフォルダでは通知が多すぎるためである。
             let mut last = Instant::now() - Duration::from_secs(1);
             let mut on_progress = |p: &cian_core::progress::Progress| {
                 if last.elapsed() >= Duration::from_millis(33) {
@@ -123,7 +113,7 @@ impl App {
         });
     }
 
-    /// Drain progress and install the result when the worker finishes.
+    /// 比較の進み具合を受け取り、終わった場合は結果の画面を開く。
     pub(crate) fn poll_diff_job(&mut self) -> bool {
         let Some(job) = &mut self.diff_job else { return false };
         let mut done = None;
@@ -149,8 +139,7 @@ impl App {
             return true;
         }
         if diff.is_identical() {
-            // A clear notice, not just a status line — the compare felt
-            // unresponsive when identical folders only whispered a message.
+            // 同じ内容のフォルダでは、通知の画面を開く。ステータス行だけに出すと、利用者が結果を見落とすためである。
             self.open_popup(Popup::Notice {
                 lines: vec![
                     tr(self.lang, "The two folders are identical", "2つのディレクトリは同一です").to_string(),
@@ -173,8 +162,7 @@ impl App {
         true
     }
 
-    /// Jump both panes to the highlighted diff entry (whichever side has it),
-    /// putting the cursor on it, and close the comparison.
+    /// 両方のペインで、選んだ項目のあるフォルダを開いてカーソルを合わせ、比較の画面を閉じる。
     pub(crate) fn dir_compare_goto(&mut self) {
         let Popup::DirCompare { entries, cursor, left_root, right_root, .. } = &self.popup else {
             return;
@@ -203,7 +191,7 @@ impl App {
         self.message = Some(format!("→ {}", rel.display()));
     }
 
-    /// The open diff (file or folder) rendered as plain text, for copy/save.
+    /// 開いているファイルかフォルダの比較を、コピーと保存のために文字だけの形で返す。
     pub(crate) fn diff_as_text(&self) -> Option<String> {
         use cian_core::diff::Row;
         match &self.popup {
@@ -247,8 +235,7 @@ impl App {
         }
     }
 
-    /// The comparison on screen as a WinMerge-style HTML report (side by side),
-    /// or `None` if no comparison is open.
+    /// 開いている比較を、左右に並べた HTML の報告にして返す。比較を開いていない場合は None を返す。
     pub(crate) fn diff_as_html(&self) -> Option<String> {
         match &self.popup {
             Popup::Diff { left, right, result, .. } => {
@@ -261,7 +248,7 @@ impl App {
         }
     }
 
-    /// The comparison on screen as a side-by-side Markdown table, or `None`.
+    /// 開いている比較を、左右に並べた Markdown の表にして返す。比較を開いていない場合は None を返す。
     pub(crate) fn diff_as_markdown(&self) -> Option<String> {
         match &self.popup {
             Popup::Diff { left, right, result, .. } => {
@@ -274,9 +261,8 @@ impl App {
         }
     }
 
-    /// Move the diff view to the next/previous row whose text matches the
-    /// active search (case-insensitive). `from_here` includes the current row
-    /// (used right after confirming a search).
+    /// 差分の表示を、検索の語に一致する次か前の行へ動かす。大文字と小文字は区別しない。
+    /// `from_here` が true の場合は、今の行も対象にする。検索を決定した直後に使う。
     pub(crate) fn diff_search_jump(&mut self, forward: bool, from_here: bool) {
         use cian_core::diff::Row;
         let Popup::Diff { result, folded, fold, scroll, find, .. } = &mut self.popup else { return };
@@ -308,7 +294,7 @@ impl App {
         }
     }
 
-    /// Copy the diff/compare result to the clipboard.
+    /// 比較の結果をクリップボードにコピーする。
     pub(crate) fn copy_diff(&mut self) {
         let Some(text) = self.diff_as_text() else { return };
         match self.clipboard.as_mut() {
@@ -320,8 +306,7 @@ impl App {
         }
     }
 
-    /// Prompt for a filename and save the diff/compare result into the active
-    /// pane's directory.
+    /// ファイル名を尋ね、比較の結果を選択中のペインのフォルダに保存する。
     pub(crate) fn start_diff_save_as(&mut self) {
         let Some(text) = self.diff_as_text() else { return };
         let html = self.diff_as_html().unwrap_or_default();
@@ -336,17 +321,15 @@ impl App {
         ));
     }
 
-    /// `>` / `<` in the folder compare: copy the highlighted entry across to the
-    /// other tree at the same relative path. `to_right` copies left→right.
-    /// A file or a whole directory; creates missing parent folders; confirms
-    /// before overwriting an existing target.
+    /// フォルダの比較の `>` と `<` で、選んだ項目を反対側の同じ相対パスにコピーする。`to_right` は左から右を表す。
+    /// ファイルもフォルダも扱い、足りない親のフォルダを作る。既にある項目は、確認してから上書きする。
     pub(crate) fn dir_compare_copy(&mut self, to_right: bool) {
         let Popup::DirCompare { entries, cursor, left_root, right_root, .. } = &self.popup else {
             return;
         };
         use cian_core::dirdiff::Status;
         let Some(e) = entries.get(*cursor) else { return };
-        // The source must exist on the side we copy *from*.
+        // コピー元の側に項目が無い場合は、コピーできない。
         let missing_source = (to_right && e.status == Status::OnlyRight)
             || (!to_right && e.status == Status::OnlyLeft);
         if missing_source {
@@ -363,11 +346,8 @@ impl App {
         self.begin_diff_copy(src, dst, is_dir);
     }
 
-    /// `]` / `[` in the folder compare: one-way sync the whole tree. `to_right`
-    /// makes the right match the left — copying every path the left has that the
-    /// right lacks or differs on. It never deletes, so anything that exists only
-    /// on the destination is reported but left in place. Confirms first, listing
-    /// the counts; the copy then runs on the worker (progress + done bell).
+    /// フォルダの比較の `]` と `[` で、階層の全体を片方向に合わせる。件数の確認の後に、別のスレッドでコピーする。
+    /// 削除はしない。コピー先だけにある項目は、件数を表示して残す。
     pub(crate) fn dir_compare_sync(&mut self, to_right: bool) {
         use cian_core::dirdiff::Status;
         let Popup::DirCompare { entries, left_root, right_root, .. } = &self.popup else {
@@ -375,7 +355,7 @@ impl App {
         };
         let (from_root, into_root) =
             if to_right { (left_root, right_root) } else { (right_root, left_root) };
-        // The status that means "source-only" for this direction.
+        // コピー元の側だけにある項目の状態を、向きから決める。
         let source_only = if to_right { Status::OnlyLeft } else { Status::OnlyRight };
         let dest_only = if to_right { Status::OnlyRight } else { Status::OnlyLeft };
         let mut ops = Vec::new();
@@ -391,8 +371,7 @@ impl App {
                 _ => continue,
             }
             let src = from_root.join(&e.rel);
-            // copy_one places the source under a destination *directory* at the
-            // same relative parent, matching the per-entry copy.
+            // `copy_one` はコピー先のフォルダの中に置くため、同じ相対パスの親のフォルダを渡す。
             let dst_parent = into_root.join(&e.rel);
             let Some(dest_dir) = dst_parent.parent().map(Path::to_path_buf) else { continue };
             ops.push((src, dest_dir, e.is_dir));
@@ -409,7 +388,7 @@ impl App {
         self.open_popup(Popup::ConfirmDirSync { to_right, ops, extra, back: Box::new(back) });
     }
 
-    /// Confirmed folder sync: run every queued copy on the worker thread.
+    /// 確認の後に、同期のコピーを別のスレッドで順に行う。
     pub(crate) fn confirm_dir_sync(&mut self) {
         let Popup::ConfirmDirSync { ops, .. } =
             std::mem::replace(&mut self.popup, Popup::None)
@@ -423,9 +402,7 @@ impl App {
                 files_total: total,
                 ..Default::default()
             };
-            // Borrowed, not consumed: op closures are FnMut so a retryable
-            // transfer can run twice (this one has no retries, but the bound
-            // is shared).
+            // `ops` は消費せずに借りる。やり直せる処理と型が共通で、2回呼ばれても動く形が要るためである。
             for (src, dest_dir, _is_dir) in ops.iter() {
                 if ctl.cancel.load(Ordering::Relaxed) {
                     break;
@@ -446,7 +423,7 @@ impl App {
         });
     }
 
-    /// Cancelled folder sync: put the comparison back.
+    /// フォルダの同期を取り消した場合に、比較の画面へ戻す。
     pub(crate) fn cancel_dir_sync(&mut self) {
         if let Popup::ConfirmDirSync { back, .. } =
             std::mem::replace(&mut self.popup, Popup::None)
@@ -455,8 +432,7 @@ impl App {
         }
     }
 
-    /// `>` / `<` in the file diff: copy one side's file over the other. Always an
-    /// overwrite (both files exist), so it always confirms.
+    /// ファイルの差分の `>` と `<` で、片方のファイルをもう片方に上書きする。両方とも既にあるため、毎回確認する。
     pub(crate) fn diff_copy(&mut self, to_right: bool) {
         let Popup::Diff { left_path, right_path, .. } = &self.popup else { return };
         let (src, dst) = if to_right {
@@ -467,9 +443,8 @@ impl App {
         self.begin_diff_copy(src, dst, false);
     }
 
-    /// Shared entry point: copy `src` onto `dst`. Copies straight away when the
-    /// destination does not exist (nothing is lost); otherwise stashes the
-    /// comparison popup and asks before overwriting.
+    /// `src` を `dst` にコピーする。`dst` が無い場合は、失うものが無いためすぐにコピーする。
+    /// `dst` がある場合は、比較の画面を保存し、上書きの確認を出す。
     pub(super) fn begin_diff_copy(&mut self, src: PathBuf, dst: PathBuf, is_dir: bool) {
         if dst.exists() {
             let back = std::mem::replace(&mut self.popup, Popup::None);
@@ -480,7 +455,7 @@ impl App {
         }
     }
 
-    /// Confirmed overwrite: restore the comparison, do the copy, refresh it.
+    /// 上書きの確認の後に、比較の画面を戻してコピーし、比較の内容を新しくする。
     pub(crate) fn confirm_diff_copy(&mut self) {
         let Popup::ConfirmDiffCopy { src, dst, is_dir, back } =
             std::mem::replace(&mut self.popup, Popup::None)
@@ -492,7 +467,7 @@ impl App {
         self.after_diff_copy(&dst);
     }
 
-    /// Cancelled overwrite: just put the comparison back.
+    /// 上書きを取り消した場合に、比較の画面へ戻す。
     pub(crate) fn cancel_diff_copy(&mut self) {
         if let Popup::ConfirmDiffCopy { back, .. } =
             std::mem::replace(&mut self.popup, Popup::None)
@@ -501,9 +476,8 @@ impl App {
         }
     }
 
-    /// Do the copy, reporting success/failure to the status line. Uses
-    /// `ops::copy_one` (a file or a whole directory), creating the destination's
-    /// parent directories first so a deep only-on-one-side path lands.
+    /// `ops::copy_one` でコピーし、結果をステータス行に表示する。
+    /// 片側だけにある深いパスもコピーできるように、先に親のフォルダを作る。
     pub(super) fn perform_diff_copy(&mut self, src: &Path, dst: &Path, _is_dir: bool) {
         let Some(dest_dir) = dst.parent() else {
             self.message = Some(tr(self.lang, "bad destination", "宛先が不正です").into());
@@ -522,10 +496,8 @@ impl App {
         }
     }
 
-    /// After a successful copy-across, refresh the comparison so it reflects the
-    /// now-reconciled state: the folder compare drops the entry (both sides
-    /// match now); the file diff closes (the two files are identical). Both
-    /// panes are reloaded in case the copy landed in a visible directory.
+    /// コピーの後に比較の画面を新しくする。フォルダの比較では同じになった項目を消し、ファイルの差分は閉じる。
+    /// コピー先が一覧に出ている場合があるため、両方のペインを読み直す。
     pub(super) fn after_diff_copy(&mut self, _dst: &Path) {
         match &mut self.popup {
             Popup::DirCompare { entries, cursor, .. } => {
@@ -547,12 +519,12 @@ impl App {
             _ => {}
         }
         self.invalidate_git();
-        // Reload both listings — the copy may have landed in either pane.
+        // どちらのペインにコピーした場合も反映されるように、両方の一覧を読み直す。
         let _ = self.left.active_mut().reload();
         let _ = self.right.active_mut().reload();
     }
 
-    /// Stash the current file diff and open the encoding picker for it.
+    /// 今の差分の画面を保存し、文字コードを選ぶ一覧を開く。
     pub(crate) fn open_diff_encoding_picker(&mut self) {
         if !matches!(self.popup, Popup::Diff { .. }) {
             return;

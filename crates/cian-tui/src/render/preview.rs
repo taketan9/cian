@@ -2,32 +2,24 @@
 
 use super::*;
 
-/// The AI chat, rendered with `&mut App` so it can stash the transcript's rect,
-/// scroll and flat lines for mouse selection.
-/// The image preview. On a terminal that answered the startup graphics query
-/// (kitty / iTerm2 / sixel), the picture renders as real pixels; everywhere
-/// else it falls back to half-block (`▀`) cells — top pixel the glyph's
-/// foreground, bottom pixel its background — which any 24-bit terminal can
-/// show. Both paths decode to fit and cache.
+/// 画像のダイアログを描く。端末が画像の表示（kitty・iTerm2・sixel）に応じる場合は画素で描く。
+/// 応じない場合は `▀` で描き、上の画素を文字色、下の画素を背景色にする。どちらも展開した画像を使い回す。
 pub(super) fn draw_image(f: &mut Frame, area: Rect, app: &mut App) {
     let lang = app.lang;
     let rect = centered_rect(area.width.saturating_sub(2), area.height.saturating_sub(2), area);
     clear_popup(f, rect);
     let inner = rect.inner(Margin { vertical: 1, horizontal: 1 });
     let body_w = inner.width;
-    let body_h = inner.height.saturating_sub(1); // leave a row for the footer
+    let body_h = inner.height.saturating_sub(1); // 1行をキーの案内に残す。
 
-    // Real pixels when the terminal offers them — but only while that path is
-    // actually producing a picture. When it fails (a protocol the terminal
-    // advertised and then would not take, a format the decoder does not
-    // know), the half-block renderer below is a worse picture rather than no
-    // picture, which is the difference between "grainy" and "broken".
+    // 画素で描くのは、端末が画像を表示できている間だけにする。端末が方式を名乗っても表示に失敗する場合や、
+    // 展開できない形式がある。失敗した後は下の半角ブロックで描き、空の画面にしない。
     if app.gfx_picker.is_some() && !app.gfx_failed {
         draw_image_gfx(f, rect, inner, app);
         return;
     }
 
-    // (Re)decode when first shown or after a resize.
+    // 初めて表示するときと、大きさが変わったときに画像を展開する。
     let (title, caption, rows, err) = if let Popup::ImageView { path, title, shown, error } = &mut app.popup {
         if error.is_none() && shown.as_ref().map(|(c, r, _)| (*c, *r)) != Some((body_w, body_h)) {
             match cian_core::image::thumbnail(path, body_w, body_h) {
@@ -72,7 +64,7 @@ pub(super) fn draw_image(f: &mut Frame, area: Rect, app: &mut App) {
             inner,
         );
     } else {
-        // Centre the picture in its box, vertically and horizontally.
+        // 画像を枠の上下左右の中央に置く。
         let img_h = rows.len() as u16;
         let img_w = rows.first().map(|l| l.spans.len() as u16).unwrap_or(0);
         let top = inner.y + (body_h.saturating_sub(img_h)) / 2;
@@ -89,9 +81,8 @@ pub(super) fn draw_image(f: &mut Frame, area: Rect, app: &mut App) {
     );
 }
 
-/// The `:preview` panel, borrowing the shell's area: what the cursor is on,
-/// rendered with the F3 assets — syntax colour for code, pixels for images
-/// where the terminal can, listings for folders and archives.
+/// `:preview` のパネルを、シェルの場所に描く。カーソル位置のファイルに合わせて表示を変える。
+/// ソースは構文の色を付けて、画像は端末が応じれば画素で、フォルダと書庫は一覧で表示する。
 pub(super) fn draw_preview_panel(f: &mut Frame, area: Rect, app: &mut App) {
     let lang = app.lang;
     // 表示するものを決める。表示しない理由がある場合は、理由を文で表示する。
@@ -315,18 +306,17 @@ fn draw_preview_body(f: &mut Frame, inner: Rect, body: &crate::preview::PreviewB
     }
 }
 
-/// The terminal-graphics image path: decode once per file (cached on `App`,
-/// keyed by path), then let ratatui-image resize/encode for the box each
-/// frame in whatever protocol the terminal offered at startup.
+/// 端末の画像の機能で描く。画像はファイルごとに1回だけ展開し、パスと組にして `App` に保存する。
+/// 枠に合わせた縮小と変換は、起動時に端末が答えた方式で ratatui-image が描画のたびに行う。
 pub(super) fn draw_image_gfx(f: &mut Frame, rect: Rect, inner: Rect, app: &mut App) {
     let lang = app.lang;
-    let body_h = inner.height.saturating_sub(1); // the footer keeps its row
+    let body_h = inner.height.saturating_sub(1); // 1行をキーの案内に残す。
     let (path, title) = if let Popup::ImageView { path, title, .. } = &app.popup {
         (path.clone(), title.clone())
     } else {
         return;
     };
-    // (Re)decode when a different image opens.
+    // 別の画像を開いたときに展開する。
     if app.img_proto.as_ref().map(|(p, _)| p != &path).unwrap_or(true) {
         app.img_proto = None;
         if let (Ok(img), Some(picker)) = (image::open(&path), app.gfx_picker.as_ref()) {
@@ -353,17 +343,15 @@ pub(super) fn draw_image_gfx(f: &mut Frame, rect: Rect, inner: Rect, app: &mut A
                 proto,
             );
             if matches!(proto.last_encoding_result(), Some(Err(_))) {
-                // Remembered rather than retried: a protocol that failed once
-                // fails every frame, and the half-block renderer is right
-                // there.
+                // 失敗を記録し、再試行しない。1回失敗した方式は描画のたびに失敗するため、
+                // 次の描画からは半角ブロックで描く。
                 app.gfx_failed = true;
                 app.img_proto = None;
                 app.full_clear = true;
             }
         }
         None => {
-            // Nothing decoded it: say so here, since the half-block path
-            // would have nothing to draw either.
+            // 画像を展開できない場合は、半角ブロックでも描けない。空の枠を残さず、理由を表示する。
             f.render_widget(
                 Paragraph::new(tr(lang, "cannot show image", "画像を表示できません"))
                     .style(Style::default().fg(text_tone(theme().file.archive, surface()))),
@@ -380,5 +368,5 @@ pub(super) fn draw_image_gfx(f: &mut Frame, rect: Rect, inner: Rect, app: &mut A
     );
 }
 
-/// Width of the viewer's blame gutter: `hash(7) + " " + author(11) + " "`.
+/// ビューアの左に出す、行ごとの変更者（blame）の欄の幅である。`hash(7) + " " + author(11) + " "` の合計とする。
 pub(super) const BLAME_W: usize = 20;
