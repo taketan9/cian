@@ -49,7 +49,7 @@ crmaine はこの資材を取り寄せて組み直しています。**名前・�
 
 | 版 | 変わったこと |
 |---|---|
-| （次の版） | `cian-src-win.zip` の `gui/` に `renderer/` フォルダが増えた。画面のソースを分けたためで、`gui/renderer.js` は残っている。`gui/` を丸ごと写す取り寄せはそのまま動く |
+| v3.5.4 | `cian-src-win.zip` の `gui/` に `renderer/` フォルダが増えた。画面のソースを分けたためで、`gui/renderer.js` は残っている。`gui/` を丸ごと写す取り寄せはそのまま動く |
 | v3.4.3 | `cian-src-win.zip` に `vim/` が入った（10MB → 18MB） |
 | v3.3.9 | 画面だけの zip（`cian-gui-win-x64.zip`）が無くなった。画面は `cian-src-win.zip` の `gui/` から。エンジンと端末版は裸の `.exe` が無くなり、`.exe.zip` だけに |
 
