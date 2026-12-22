@@ -1,104 +1,43 @@
 'use strict';
 // ファイルの操作（コピー・移動・削除など）と、入力欄・絞り込み・ファインダーを持つ。
 
-/// Copy, move or delete whatever is marked — or the row under the cursor when
-/// nothing is. The destination is the other pane, which is the whole idea of
-/// two panes side by side.
-async function operate(kind) {
-    const which = state.focus;
-    const pane = state[which];
-    if (!pane) return;
-    // And `d` deletes it, for the same reason.
-    if (pane.archive && kind === 'delete') {
-        const row = pane.entries[pane.cursor];
-        if (row && !row.parent) { await archiveEdit(row, 'delete'); return; }
+// 反対ペインが開いている zip へ、rows を足す。zip へは移動できないため、移動の場合は断る。
+// 書庫の中を見ているペインは入る前のフォルダを記録しているため、普通のコピーでは書庫の隣に置いてしまう。
+async function addToArchive(which, kind, rows, dest) {
+    const zip = dest.archive.split(/[\\/]/).pop();
+    if (kind === 'move') {
+        say(tr('zip takes copies only. move is not supported', 'zip へはコピー（追加）だけです。移動はできません'), true);
+        return;
     }
+    if (!await confirm(tr(`Add ${rows.length} to ${zip}`, `${rows.length} 件を ${zip} に追加`),
+        rows.map((r) => r.name).join('\n')
+        + tr('\n\nthe archive is rebuilt with them in it', '\n\nアーカイブを作り直します'))) {
+        say(tr('stopped', 'やめました'));
+        return;
+    }
+    say(tr('rebuilding the archive…', 'アーカイブを作り直しています…'));
+    const done = await ask('zipadd', { pane: which, paths: rows.map((r) => r.path) });
+    if (!done) return;
+    state.left = done.left;
+    state.right = done.right;
+    draw('left');
+    draw('right');
+    say(tr(`added ${done.added} to ${zip}`, `${done.added} 件を ${zip} に追加しました`));
+}
 
-    // What is about to happen, named, before anything happens. The count comes
-    // from the same rule the engine will use, so the sheet cannot promise one
-    // thing and the engine do another.
-    const chosen = pane.entries.filter((r) => !r.parent && r.marked);
-    const here = pane.entries[pane.cursor];
-    const rows = chosen.length ? chosen : (here && !here.parent ? [here] : []);
-    if (!rows.length) {
-        say(tr('nothing to work on', '対象がありません'));
-        return;
-    }
-    const dest = state[which === 'left' ? 'right' : 'left'];
-    const verb = { copy: tr('copy', 'コピー'), move: tr('move', '移動'), delete: tr('delete', '削除') }[kind];
-    // **The other pane may be standing inside a zip.** An archive view is
-    // synthetic and the pane still remembers the directory it walked in from,
-    // so an ordinary copy landed the files *beside* the archive and said
-    // "copied" — right message, wrong place, nothing on screen to tell you.
-    // cian-tui has asked "add to the zip?" since it could read one
-    // (actions.rs:92). The engine refuses the plain copy as well; this is the
-    // half that can name the archive in the question.
-    if (kind !== 'delete' && dest.archive) {
-        const zip = dest.archive.split(/[\\/]/).pop();
-        if (kind === 'move') {
-            say(tr('zip takes copies only. move is not supported', 'zip へはコピー（追加）だけです。移動はできません'), true);
-            return;
-        }
-        if (!await confirm(tr(`Add ${rows.length} to ${zip}`, `${rows.length} 件を ${zip} に追加`),
-            rows.map((r) => r.name).join('\n')
-            + tr('\n\nthe archive is rebuilt with them in it', '\n\nアーカイブを作り直します'))) {
-            say(tr('stopped', 'やめました'));
-            return;
-        }
-        say(tr('rebuilding the archive…', 'アーカイブを作り直しています…'));
-        const done = await ask('zipadd', { pane: which, paths: rows.map((r) => r.path) });
-        if (!done) return;
-        state.left = done.left;
-        state.right = done.right;
-        draw('left');
-        draw('right');
-        say(tr(`added ${done.added} to ${zip}`, `${done.added} 件を ${zip} に追加しました`));
-        return;
-    }
-    // **A remote pane's `cwd` is where it was before it connected.** Naming
-    // it here told you the copy was going to a local folder while the engine
-    // sent it to a server — the sheet and the machine describing two different
-    // operations, and the sheet is the one you read.
-    const where = dest.remote
-        ? `${dest.remote}:${dest.remote_path ?? ''}`
-        : dest.archive ? dest.archive : dest.cwd;
-    const head = kind === 'delete'
-        ? tr(`${rows.length} to the trash`, `${rows.length} 件をゴミ箱へ`)
-        : tr(`${verb} ${rows.length}: → ${where}`, `${rows.length} 件を${verb}: → ${where}`);
-    // Every name, not a summary. "12 件" tells you nothing about whether the
-    // twelve are the ones you meant.
-    //
-    // **And for a folder going to a server, what is inside it.** `proj/` is
-    // one row and can be four thousand files over somebody else's network;
-    // the sheet said "1 件" and the question could not be answered from what
-    // it showed. The count comes from the planner the transfer itself runs
-    // on, so the sheet cannot promise a number the job then disagrees with.
-    // Local sources only — walking a remote tree to answer a dialog costs a
-    // round trip per directory, and the answer would arrive after you had
-    // decided.
-    // **What the two answers are about.** "Yes" skips the same names and `a`
-    // overwrites them, and the sheet used to list the sources and the
-    // destination and nothing else — so the choice between those two was made
-    // without knowing whether there were any same names, let alone which.
-    // Answered from the destination pane's own listing: it is the directory
-    // being copied into and it is already on screen, so this costs no round
-    // trip and cannot disagree with what the eye can see. Same rule as the
-    // terminal build (`cian_core::ops::clashes`).
+// 確認のパネルに出す本文を返す。名前をすべて挙げ、反対ペインに同じ名前がある行は先頭に ↑ を付けて並べる。
+// 手元のフォルダをサーバへ送る場合は、中のファイルの数と大きさも書く。数は転送が使う計画から取る。
+async function operationBody(kind, pane, dest, rows) {
     const already = kind === 'delete'
         ? new Set()
         : new Set((dest.entries || []).filter((e) => !e.parent).map((e) => e.name));
     const clash = rows.filter((r) => already.has(r.name));
-    // Marked rows first: a collision at position twenty is exactly the one the
-    // sheet most needs to show.
     const ordered = [...clash, ...rows.filter((r) => !already.has(r.name))];
     const mark = (r) => (already.has(r.name) ? '↑ ' : '   ');
     let body = ordered.map((r) => mark(r) + r.name).join('\n');
     if (dest.remote && !pane.remote && rows.some((r) => r.is_dir)) {
         const plan = await ask('transferplan', { paths: rows.map((r) => r.path) });
         if (plan) {
-            // Ordered and marked like the plain list — the plan answers "how
-            // big", not "what is already over there", and both questions are
-            // being asked at once.
             const at = new Map(plan.rows.map((r) => [r.name, r]));
             body = ordered.map((row) => {
                 const r = at.get(row.name) ?? row;
@@ -111,31 +50,20 @@ async function operate(kind) {
                      `\n\n合計 ${plan.files} ファイル・${human(plan.bytes)}`);
         }
     }
-    // Above the list, so it is read before the names it is about.
     if (clash.length) {
         body = tr(`${clash.length} of them are already there (marked ↑)`,
                   `うち ${clash.length} 件は既に向こうにあります（↑ 印）`) + '\n\n' + body;
     }
-    // The terminal build's three answers. The plain yes *skips* what already
-    // exists — it used to overwrite, silently, which is the one outcome a
-    // confirmation exists to prevent. `a` overwrites on purpose; `r` renames
-    // a single item on the way over.
-    const answer = kind === 'delete'
-        ? await confirm(head, body, { yes: tr('to the trash', 'ゴミ箱へ'), extras: [{ key: 'a', label: tr('delete for good', '完全削除') }] })
-        : await confirm(head, body, {
-            yes: tr(`${verb} (skipping same names)`, `${verb}（同名はスキップ）`),
-            extras: [
-                { key: 'a', label: tr('overwrite', '上書き') },
-                ...(rows.length === 1 ? [{ key: 'r', label: tr('rename', '名前を変えて') }] : []),
-            ],
-        });
+    return body;
+}
+
+// 確認のパネルで選ばれた答えに従って、操作を始める。r は1件だけの場合の名前を変えた転送、a は上書きか完全削除である。
+async function startOperation(which, kind, verb, rows, dest, answer) {
     if (!answer) {
         say(tr('stopped', 'やめました'));
         return;
     }
     if (answer === 'r') {
-        // A single-item move/copy can be renamed on the way, seeded with the
-        // name it arrived with.
         const name = await askFor(tr(`the name to ${verb} to`, `${verb}先の名前`), rows[0].name);
         if (!name) { say(tr('stopped', 'やめました')); return; }
         const r = await ask('transferas', {
@@ -150,15 +78,11 @@ async function operate(kind) {
         mode: answer === 'a' ? 'permanent' : 'trash',
     });
     if (!started) return;
-    // A move between two directories on the *same* server is a rename: the
-    // engine does it there and back in one call, so there is no job to watch.
     if (started.renamed !== undefined) {
         await reread();
         say(tr(`moved ${started.renamed} on the server`, `サーバ上で ${started.renamed} 件を移しました`));
         return;
     }
-    // A transfer reports through the same events as a local copy, so the bar
-    // works unchanged — but the word on it should say which way it went.
     if (started.remote) {
         beginOp(started, kind, dest.remote
             ? tr('upload', 'アップロード')
@@ -166,6 +90,53 @@ async function operate(kind) {
         return;
     }
     beginOp(started, kind, verb);
+}
+
+/// Copy, move or delete whatever is marked — or the row under the cursor when
+/// nothing is. The destination is the other pane, which is the whole idea of
+/// two panes side by side.
+async function operate(kind) {
+    const which = state.focus;
+    const pane = state[which];
+    if (!pane) return;
+    // 書庫の中では、d は書庫の中のファイルを削除する。
+    if (pane.archive && kind === 'delete') {
+        const row = pane.entries[pane.cursor];
+        if (row && !row.parent) { await archiveEdit(row, 'delete'); return; }
+    }
+    // 対象はエンジンと同じ規則で決める。マークした行があればマークした行、無ければカーソルの行である。
+    const chosen = pane.entries.filter((r) => !r.parent && r.marked);
+    const here = pane.entries[pane.cursor];
+    const rows = chosen.length ? chosen : (here && !here.parent ? [here] : []);
+    if (!rows.length) {
+        say(tr('nothing to work on', '対象がありません'));
+        return;
+    }
+    const dest = state[which === 'left' ? 'right' : 'left'];
+    const verb = { copy: tr('copy', 'コピー'), move: tr('move', '移動'), delete: tr('delete', '削除') }[kind];
+    if (kind !== 'delete' && dest.archive) {
+        await addToArchive(which, kind, rows, dest);
+        return;
+    }
+    // リモートペインの行き先は、接続先とサーバのパスで書く。`cwd` は繋ぐ前の手元のフォルダを指すためである。
+    const where = dest.remote
+        ? `${dest.remote}:${dest.remote_path ?? ''}`
+        : dest.archive ? dest.archive : dest.cwd;
+    const head = kind === 'delete'
+        ? tr(`${rows.length} to the trash`, `${rows.length} 件をゴミ箱へ`)
+        : tr(`${verb} ${rows.length}: → ${where}`, `${rows.length} 件を${verb}: → ${where}`);
+    const body = await operationBody(kind, pane, dest, rows);
+    // 端末版と同じ3つの答えを出す。そのまま答えると同じ名前を飛ばし、a で上書きし、r で名前を変える。
+    const answer = kind === 'delete'
+        ? await confirm(head, body, { yes: tr('to the trash', 'ゴミ箱へ'), extras: [{ key: 'a', label: tr('delete for good', '完全削除') }] })
+        : await confirm(head, body, {
+            yes: tr(`${verb} (skipping same names)`, `${verb}（同名はスキップ）`),
+            extras: [
+                { key: 'a', label: tr('overwrite', '上書き') },
+                ...(rows.length === 1 ? [{ key: 'r', label: tr('rename', '名前を変えて') }] : []),
+            ],
+        });
+    await startOperation(which, kind, verb, rows, dest, answer);
 }
 
 /// Offer to try a refused transfer again.

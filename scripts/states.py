@@ -153,6 +153,61 @@ def raise_axis(t, axis: Axis) -> bool:
     return axis.mark(t)
 
 
+def measure_pair(d, a, b):
+    """素の画面で A を立ててから B を立て、(lost・blocked・inside・hidden・kept のどれか, 状態行) を返す。
+    A が素の画面から立たない場合は None を返す。"""
+    t = td.start(d)
+    t.pump(3.0)
+    t.send("Esc", 0.3)
+    if not raise_axis(t, a):
+        t.close()
+        return None
+    # B の印が最初から立っている組は測らない。B が A の中に在るか、A が B の印を覆って成り立たせているためである。
+    if b.mark(t):
+        t.close()
+        return ("inside", "")
+    b_on = raise_axis(t, b)
+    a_on = a.mark(t)
+    status = t.status()[:70]
+    # A が見えなくなった場合は、B を閉じて A が戻るかを見る。戻れば、消えたのではなく覆われただけである。
+    covered = False
+    if b_on and not a_on:
+        for _ in range(2):
+            t.send("Esc", 0.6)
+        covered = a.mark(t)
+    t.close()
+    if not b_on:
+        return ("blocked", "")
+    if a_on:
+        return ("kept", "")
+    if covered:
+        return ("hidden", "")
+    return ("lost", status)
+
+
+def print_pairs(show: bool, lost: list, blocked: list, inside: list, hidden: list) -> None:
+    """消えた組の数を表示し、--list の場合は、組の種類ごとに一覧を表示する。"""
+    known = [x for x in lost if (x[0], x[1]) in FINE]
+    print(f"  消えた組 {len(lost)}（理由を書いてあるもの {len(known)}）")
+    if not show:
+        return
+    for a, b, status in lost:
+        why = FINE.get((a, b), "**理由が書かれていません**")
+        print(f"    {a} → {b} を立てると {a} が消えます")
+        print(f"      {why}")
+        print(f"      そのときの状態行: {status}")
+    for title, rows, line in (
+        ("立たなかった組（A の上では B を立てられません）", blocked, "    {a} の上で {b}"),
+        ("B の印が先に立っていた組（測れません）", inside, "    {a} の上では {b} の印が最初から立っています"),
+        ("覆われただけの組（B を閉じたら A が戻りました）", hidden, "    {b} が {a} を覆います"),
+    ):
+        if rows:
+            print()
+            print(f"  {title}")
+            for a, b in rows:
+                print(line.format(a=a, b=b))
+
+
 def main() -> int:
     show = "--list" in sys.argv
     d = sandbox()
@@ -179,86 +234,27 @@ def main() -> int:
         return 1
 
     # ② 掛け合わせ。
-    lost: list[tuple[str, str, str]] = []
-    blocked: list[tuple[str, str]] = []
-    inside: list[tuple[str, str]] = []
-    hidden: list[tuple[str, str]] = []
+    found: dict[str, list] = {"lost": [], "blocked": [], "inside": [], "hidden": [], "kept": []}
     pairs = 0
     for a in standing:
         for b in standing:
             if a.name == b.name:
                 continue
             pairs += 1
-            t = td.start(d)
-            t.pump(3.0)
-            t.send("Esc", 0.3)
-            if not raise_axis(t, a):
-                t.close()
+            got = measure_pair(d, a, b)
+            if got is None:
                 print(f"  ✗ {a.name} が立ちません（素の画面から）")
                 return 1
-            # **B の印が最初から立っているなら、その組は測れない。**
-            # 理由は2つある。B が A の中に在る場合（編集はビューアの中で
-            # 起きるので、`未保存の編集` の上では `閲覧` が既に立っている）
-            # と、A が B の印を**覆って**成り立たせている場合（ヘルプのパネルが
-            # 左ペインを隠すので、「`box.zip` が見えない」で測るフィルタは
-            # 立って見える）。どちらも「この組は測れない」である。測れない
-            # ものを測ると、挿入中の本文に `ggj` と打ち込んで「編集が消えた」
- # と読む（実際にやった）。
-            if b.mark(t):
-                inside.append((a.name, b.name))
-                t.close()
-                continue
-            b_on = raise_axis(t, b)
-            a_on = a.mark(t)
-            status = t.status()[:70]
-            # **消えたのか、覆われただけなのか。** ヘルプのパネルは左ペインを
-            # 覆うので、「`box.zip` が見えない」で測っているフィルタはパネルの
-            # 下に隠れる。B を閉じて A が戻るなら、消えてはいない。
- # 人が確かめるときと同じ手である。
-            covered = False
-            if b_on and not a_on:
-                for _ in range(2):
-                    t.send("Esc", 0.6)
-                covered = a.mark(t)
-            t.close()
-            if not b_on:
-                blocked.append((a.name, b.name))
-                continue
-            if a_on:
-                continue
-            if covered:
-                hidden.append((a.name, b.name))
-                continue
-            lost.append((a.name, b.name, status))
+            kind, status = got
+            found[kind].append((a.name, b.name, status) if kind == "lost" else (a.name, b.name))
+    lost, blocked, inside, hidden = found["lost"], found["blocked"], found["inside"], found["hidden"]
 
     print(f"  組 {pairs} 通りを見ました（立たなかった組 {len(blocked)}"
           f"／B の印が先に立っていた組 {len(inside)}"
           f"／B が A を覆っただけの組 {len(hidden)}）")
     print()
     news = [x for x in lost if (x[0], x[1]) not in FINE]
-    known = [x for x in lost if (x[0], x[1]) in FINE]
-    print(f"  消えた組 {len(lost)}（理由を書いてあるもの {len(known)}）")
-    if show:
-        for a, b, status in lost:
-            why = FINE.get((a, b), "**理由が書かれていません**")
-            print(f"    {a} → {b} を立てると {a} が消えます")
-            print(f"      {why}")
-            print(f"      そのときの状態行: {status}")
-        if blocked:
-            print()
-            print("  立たなかった組（A の上では B を立てられません）")
-            for a, b in blocked:
-                print(f"    {a} の上で {b}")
-        if inside:
-            print()
-            print("  B の印が先に立っていた組（測れません）")
-            for a, b in inside:
-                print(f"    {a} の上では {b} の印が最初から立っています")
-        if hidden:
-            print()
-            print("  覆われただけの組（B を閉じたら A が戻りました）")
-            for a, b in hidden:
-                print(f"    {b} が {a} を覆います")
+    print_pairs(show, lost, blocked, inside, hidden)
     print()
     print("=" * 72)
     if news:

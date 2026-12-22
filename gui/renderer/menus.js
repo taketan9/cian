@@ -334,150 +334,19 @@ function contextRows() {
     if (!inShell) v.push({ label: tr("Shortcuts", 'ショートカット'), value: 's', run: cmdShortcuts });
 
     if (inShell) {
-        // `:` is a character in a shell, so the command line needs a way in
-        // that is not a keystroke — which is why cian-tui puts this row here
-        // and only here (menu.rs). In a file pane the key works, and a row
-        // that duplicates a working key is a row in the way.
-        v.push({ label: tr("Command", 'コマンド入力'), value: 'Ctrl+Enter', run: () => commandLine() });
-        // The shell's own menu: what can be done to a terminal, not to a file.
-        v.push({ label: tr("Paste", '貼り付け'), value: 'Ctrl+V', run: shellPaste });
-        v.push({ label: tr("Copy the selection", '選択をコピー'), value: 'Ctrl+C', run: shellCopy });
- // **Where Ctrl+C went.** the shell's Ctrl+C/X/V are the
-        // clipboard now, which is what hands coming from Windows expect —
-        // so the interrupt needs somewhere to live, and this is the menu
-        // that is already one keystroke away. Right-click opens the same one.
-        v.push({ label: tr("Interrupt  (sends Ctrl+C)", '中断  （Ctrl+C を送る）'), value: 'Ctrl+Q', run: () => ask('shellinput', { text: '\x03' }) });
-        v.push(group(tr('Session ▸', 'セッション ▸'), () => [
-            // Named for what it will do, as cian-tui names it (`StartLog` /
-            // `StopLog`, chosen in `submenu_children` from whether this pane is
-            // already recording). One row that says "start／stop" makes the
-            // reader work out which of the two they are about to get.
-            el.shell.classList.contains('logging')
-                ? { label: tr("Stop session log  \u25cf", 'セッションログ停止  ●'), value: ':sessionlog', run: cmdShellLog }
-                : { label: tr("Start session log", 'セッションログ開始'), value: ':sessionlog', run: cmdShellLog },
-            { label: tr("Text encoding", '文字コード'), value: 'e', run: () => cmdEncoding() },
-            // 同じ理由である。シェルでも `:` は文字なので、ここが唯一の経路である。
-            { label: tr("Watch the keys", 'キーを見る'), value: ':key', run: toggleKeyEcho },
-        ]));
-        v.push(group(tr('Window ▸', 'ウィンドウ ▸'), () => [
-            { label: tr("Split left / right", '左右に分割'), value: 'S-F8', run: () => splitShell(false) },
-            { label: tr("Split top / bottom", '上下に分割'), value: 'S-F9', run: () => splitShell(true) },
-            { label: tr("New tab", '新規タブ'), value: 'F9', run: shellTab },
-            // Whichever close matches what is active — a split pane when this
-            // tab is split, otherwise the tab (cian-tui `WindowMenu`). The
-            // window only ever offered the split one, so from an unsplit shell
-            // the menu's close key answered nothing.
-            ...(shellPaneCount() > 1
-                ? [{ label: tr("Close split pane", '分割パネルを閉じる'), value: 'S-F10', run: () => closePane() }]
-                : [{ label: tr("Close tab", 'タブを閉じる'), value: 'F10', run: () => shellCloseTab() }]),
-            { label: tr("Zoom", 'ズーム'), value: 'F12', run: zoomFocused },
-            { label: tr("This pane only", 'このペインだけ'), value: 'S-F12', run: () => ask('shellpanezoom', {}).then((r) => r && takeShell(r)) },
-        ]));
-        v.push({ label: tr("Name this shell", 'このシェルに名前を付ける'), value: ':shellname', run: cmdShellName });
-        // cian-tui offers this only when there is more than one pane to
-        // synchronise (menu.rs: `if active_pane_count() > 1`). One pane
-        // "broadcasting" to itself is a row that describes nothing.
-        if (shellPaneCount() > 1) {
-            // cian-tui offers the member row only while sync is on: with it
-            // off the group is a thing that does not exist yet, and narrowing
-            // nothing is not an action.
-            if (term.sync) {
-                v.push({ label: tr("Stop synchronize  \u21c4", 'シンクロ入力を停止  ⇄'), value: 'Ctrl+S', run: cmdSync });
-                v.push({ label: tr("Toggle this pane in sync group  \u21c4", 'このペインをシンクロ入力に含める/外す  ⇄'), value: '', run: cmdSyncMember });
-            } else {
-                v.push({ label: tr("Synchronize input  \u21c4", 'シンクロ入力を開始  ⇄'), value: 'Ctrl+S', run: cmdSync });
-            }
-        }
-        v.push({ label: tr("Back to the files", 'ファイルへ戻る'), value: 'Esc', run: () => { setShellFocus(false); say(tr('files', 'ファイル')); } });
-        // and on into the shared block below — the shell menu used to stop
-        // here, so connecting to a server, changing the colours and quitting
-        // were all unreachable by mouse from the shell. cian-tui runs both
-        // menus through the same tail for exactly that reason.
+        contextShellRows(v, pane, row);
     }
 
     // the frequent file operations
     if (has && !inShell) {
-        // cian-tui's order, item for item (menu.rs `open_context_menu`):
-        // copy, the two ways of copying *what it is*, cut, paste, rename,
-        // delete, open in a tab. The window had `開く` first and the three
-        // copies scattered, which is a different menu wearing the same words.
-        v.push({ label: tr("Copy", 'コピー'), value: 'Ctrl+C', run: () => hold('copy') });
-        v.push({ label: tr("Copy path text", 'パスをコピー'), value: 'p', run: copyPaths });
-        v.push({ label: tr("Copy file(s). paste into Finder/Explorer", 'ファイルをコピー。Finder/エクスプローラに貼り付け'), value: 'Shift+P', run: clipFiles });
-        v.push({ label: tr("Cut", '切り取り'), value: 'Ctrl+X', run: () => hold('cut') });
-        v.push({ label: tr("Paste", '貼り付け'), value: 'Ctrl+V', run: paste });
-        v.push({ label: tr("Rename", 'リネーム'), value: 'r', run: rename });
-        v.push({ label: tr("Delete", '削除'), value: 'd', run: () => operate('delete') });
-        v.push({ label: tr("Open in a new tab", '新規タブで開く'), value: 't', run: tabNew });
-        // cian-tui's EditTab: the file in $EDITOR, in a shell tab of its own.
-        // It was reachable only by knowing `:vim`.
-        v.push({ label: tr("Edit in new tab", '新規タブで編集'), value: ':vim', run: () => cmdEditorTab('') });
-        v.push(group(tr("File \u25b8", 'ファイル操作 ▸'), () => [
-            { label: tr("Copy to other pane", '反対ペインへコピー'), value: 'c', run: () => operate('copy') },
-            { label: tr("Move to other pane", '反対ペインへ移動'), value: 'm', run: () => operate('move') },
-            { label: tr("Copy to", '指定先へコピー'), value: ':copyto', run: () => commandLine('copyto ') },
-            { label: tr("Rename by pattern", 'パターンでリネーム'), value: ':renamepattern', run: cmdRenamePattern },
-            { label: tr("Rename in editor", 'エディタでリネーム'), value: ':renamelist', run: cmdRenameList },
-        ]));
-        // cian-tui nests this one: `アーカイブ ▸` holds `圧縮 ▸` and, only on
-        // an archive, `ここに解凍`. Same two levels here.
-        v.push(group(tr("Archive \u25b8", 'アーカイブ ▸'), () => {
-            const rows = [group(tr("Compress \u25b8", '圧縮 ▸'), () => [
-                { label: '→ .zip', value: ':zip', run: () => cmdCompress('zip') },
-                { label: tr("\u2192 .zip  (password)", '→ .zip  (パスワード)'), value: ':zip -e', run: () => cmdCompress('zipenc') },
-                { label: '→ .tar.gz', value: ':targz', run: () => cmdCompress('targz') },
-            ])];
-            if (isArchive(row)) {
-                rows.push({ label: tr("List contents", '中身を見る'), value: ':lsar', run: cmdArchiveList });
-                rows.push({ label: tr("Extract here", 'ここに解凍'), value: ':extract', run: cmdExtract });
-            }
-            return rows;
-        }));
+        contextFileRows(v, pane, row);
     }
 
     // Inspect and the version control groups belong to a listing; cian-tui
     // keeps them inside the non-shell branch, and a shell has no cursor for
     // them to act on.
     if (!inShell) {
-        v.push(group(tr("Inspect \u25b8", '調べる ▸'), () => [
-            { label: tr("Attributes", '属性'), value: ':attr', run: cmdAttr },
-            { label: tr("Checksum", 'チェックサム'), value: ':hash', run: () => cmdHash('') },
-            { label: tr("Compare left \u2194 right", '左右を比較'), value: '=', run: cmdCompare },
-            { label: tr("Count files & steps", 'ファイル・ステップ数を数える'), value: ':count', run: cmdCount },
-            { label: tr("Disk usage", '容量分析'), value: ':du', run: cmdDu },
-            { label: tr("Find duplicate files", '重複ファイルを検出'), value: ':duplicate', run: cmdDedup },
-        ]));
-        // One of the two, and only where there is a repository. Both were
-        // offered everywhere, so a plain directory showed thirteen version
-        // control rows that could only answer "not a repository" — and in a
-        // git checkout, `svn ▸` sat there claiming otherwise. cian-tui matches
-        // on the kind and pushes one (menu.rs `match self.vcs_kind()`).
-        const kind = repo[state.focus] && repo[state.focus].v && repo[state.focus].v.kind;
-        if (kind === 'git') {
-            v.push(group('Git ▸', () => [
-                { label: tr("Stage", 'ステージ'), value: 'git add', run: () => cmdVcs('stage') },
-                { label: tr("Unstage", 'アンステージ'), value: 'git reset', run: () => cmdVcs('unstage') },
-                { label: tr("Discard changes", '変更を破棄'), value: 'git checkout', run: () => cmdVcs('discard') },
-                { label: tr("Diff vs HEAD", 'HEADとの差分'), value: 'git diff', run: () => cmdVcsDiff(null) },
-                { label: tr("History / log", '履歴 / ログ'), value: 'git log', run: () => cmdLog(false) },
-                { label: tr("Commit", 'コミット'), value: ':commit', run: cmdCommit },
-                // cian-tui's GitHistory is one row (repo, or the file's own
-                // history). The file-scoped one has no counterpart there, so
-                // it keeps its own row rather than changing what the shared
-                // one means.
-                { label: tr("This file's history", 'このファイルの履歴'), value: ':filelog', run: () => cmdLog(true) },
-            ]));
-        } else if (kind === 'svn') {
-            v.push(group('SVN ▸', () => [
-                { label: tr("Add", '追加'), value: 'svn add', run: () => cmdSvn('stage') },
-                { label: tr("Discard changes", '変更を破棄'), value: 'svn revert', run: () => cmdSvn('discard') },
-                { label: tr("Resolve conflict", '競合を解決'), value: ':resolve', run: () => cmdSvn('resolve') },
-                { label: tr("Diff vs BASE", 'BASEとの差分'), value: 'svn diff', run: () => cmdVcsDiff('svn') },
-                { label: tr("History / log", '履歴 / ログ'), value: 'svn log', run: () => cmdLog(false, 'svn') },
-                { label: tr("Update", '更新'), value: ':update', run: () => cmdSvn('update') },
-                { label: tr("Commit", 'コミット'), value: ':commit', run: () => cmdSvn('commit') },
-            ]));
-        }
+        contextInspectRows(v, row, has);
     }
     // shared: connect, then appearance, then the way out
     v.push({ label: tr("SSH connect", 'SSH接続'), value: ':ssh', run: cmdSshPicker });
@@ -516,43 +385,7 @@ function contextRows() {
     // The listing's own groups, and the OS group: both act on a file under a
     // cursor, so cian-tui leaves them out of the shell menu.
     if (!inShell) {
-        // cian-tui's ViewMenu, dotfiles, then the switches. Its glyphs too —
-        // they are what the corner switcher shows.
-        //
- // **並びは一つに揃えた**: クラシック → 詳細一覧である。
-        // 最上位の `モード ▸` は `VIEWS` を並べ、ここは同じ順を写す。端末版の
-        // `menu.rs` も同じ順にする。順番が二つあるのは順番が無いのと同じで、
-        // どちらが「正しい並び」か言えなくなる。
-        v.push(group(tr("View \u25b8", '表示 ▸'), () => [
-            { label: tr("\u25a5 Classic", '▥ クラシック'), value: ':view classic', run: () => { setView('classic'); say(tr('listing: classic', '一覧: クラシック')); } },
-            { label: tr("\u25a4 Details", '▤ 詳細一覧'), value: ':view details', run: () => { setView('details'); say(tr('listing: details', '一覧: 詳細一覧')); } },
-            { label: tr("Show / hide dotfiles", 'ドットファイルの表示切替'), value: ':hidden', run: toggleHidden },
-            { label: tr("Theme (this pane)", 'テーマ（このペイン）'), value: '', run: cmdPaneTheme },
-            { label: tr("Switches\u2026", 'トグル…'), value: 'T', run: () => openMenu(TOGGLES) },
-        ]));
-        v.push(group(tr("Open / reveal  \u25b8", '開く / 場所 ▸'), () => {
-            // cian-tui's OsMenu, row for row and gated the same way: a row that
-            // could only answer "not on this platform" is worse than no row.
-            const rows = [
-                { label: tr("Open", '開く'), value: 'Ctrl+Enter', run: openOut },
-            ];
-            if (osCan.open_with) {
-                rows.push({ label: tr("Open with", 'プログラムから開く'), value: '', run: cmdOpenWith });
-            }
-            // Only where there are libraries to resolve against and the file
-            // is one of theirs — an item that can only ever refuse is not
-            // worth the row (cian-tui's words for its own version of this).
-            if (officeTarget(row)) {
-                rows.push({ label: tr("Open in Office (the cloud copy)", 'Office で開く（クラウド側）'), value: ':office', run: () => cmdOffice('office') });
-                rows.push({ label: tr("Shortcut to the cloud copy", 'クラウド側へのショートカットを作成'), value: ':officelink', run: () => cmdOffice('officelink') });
-            }
-            rows.push({ label: tr("Open in my editor", '外部エディタで開く'), value: ':edit', run: cmdEditExternal });
-            rows.push({ label: tr(`Show in ${osCan.file_manager}`, `${osCan.file_manager} で表示`), value: ':revealos', run: cmdRevealOs });
-            if (osCan.properties) {
-                rows.push({ label: ON_MAC ? tr("Get Info", '情報を見る') : tr("Properties", 'プロパティ'), value: '', run: cmdProperties });
-            }
-            return rows;
-        }));
+        contextListingRows(v, pane, row);
     }
  // 設定。**右クリックと Shift+Enter から開ける**（依頼）。
     // コマンドを覚えないと開けない設定画面は、設定画面を必要とする人には
@@ -562,6 +395,193 @@ function contextRows() {
     v.push({ label: tr("Quit cian", 'cian を終了'), value: 'q', run: cmdQuit });
     v.push({ label: tr("Key manual", 'キー一覧'), value: '?', run: openHelp });
     return v;
+}
+
+// シェルにフォーカスがある場合の行（貼り付け・履歴・ペインの操作）を v に足す。
+function contextShellRows(v, pane, row) {
+    // `:` is a character in a shell, so the command line needs a way in
+    // that is not a keystroke — which is why cian-tui puts this row here
+    // and only here (menu.rs). In a file pane the key works, and a row
+    // that duplicates a working key is a row in the way.
+    v.push({ label: tr("Command", 'コマンド入力'), value: 'Ctrl+Enter', run: () => commandLine() });
+    // The shell's own menu: what can be done to a terminal, not to a file.
+    v.push({ label: tr("Paste", '貼り付け'), value: 'Ctrl+V', run: shellPaste });
+    v.push({ label: tr("Copy the selection", '選択をコピー'), value: 'Ctrl+C', run: shellCopy });
+ // **Where Ctrl+C went.** the shell's Ctrl+C/X/V are the
+    // clipboard now, which is what hands coming from Windows expect —
+    // so the interrupt needs somewhere to live, and this is the menu
+    // that is already one keystroke away. Right-click opens the same one.
+    v.push({ label: tr("Interrupt  (sends Ctrl+C)", '中断  （Ctrl+C を送る）'), value: 'Ctrl+Q', run: () => ask('shellinput', { text: '\x03' }) });
+    v.push(group(tr('Session ▸', 'セッション ▸'), () => [
+        // Named for what it will do, as cian-tui names it (`StartLog` /
+        // `StopLog`, chosen in `submenu_children` from whether this pane is
+        // already recording). One row that says "start／stop" makes the
+        // reader work out which of the two they are about to get.
+        el.shell.classList.contains('logging')
+            ? { label: tr("Stop session log  \u25cf", 'セッションログ停止  ●'), value: ':sessionlog', run: cmdShellLog }
+            : { label: tr("Start session log", 'セッションログ開始'), value: ':sessionlog', run: cmdShellLog },
+        { label: tr("Text encoding", '文字コード'), value: 'e', run: () => cmdEncoding() },
+        // 同じ理由である。シェルでも `:` は文字なので、ここが唯一の経路である。
+        { label: tr("Watch the keys", 'キーを見る'), value: ':key', run: toggleKeyEcho },
+    ]));
+    v.push(group(tr('Window ▸', 'ウィンドウ ▸'), () => [
+        { label: tr("Split left / right", '左右に分割'), value: 'S-F8', run: () => splitShell(false) },
+        { label: tr("Split top / bottom", '上下に分割'), value: 'S-F9', run: () => splitShell(true) },
+        { label: tr("New tab", '新規タブ'), value: 'F9', run: shellTab },
+        // Whichever close matches what is active — a split pane when this
+        // tab is split, otherwise the tab (cian-tui `WindowMenu`). The
+        // window only ever offered the split one, so from an unsplit shell
+        // the menu's close key answered nothing.
+        ...(shellPaneCount() > 1
+            ? [{ label: tr("Close split pane", '分割パネルを閉じる'), value: 'S-F10', run: () => closePane() }]
+            : [{ label: tr("Close tab", 'タブを閉じる'), value: 'F10', run: () => shellCloseTab() }]),
+        { label: tr("Zoom", 'ズーム'), value: 'F12', run: zoomFocused },
+        { label: tr("This pane only", 'このペインだけ'), value: 'S-F12', run: () => ask('shellpanezoom', {}).then((r) => r && takeShell(r)) },
+    ]));
+    v.push({ label: tr("Name this shell", 'このシェルに名前を付ける'), value: ':shellname', run: cmdShellName });
+    // cian-tui offers this only when there is more than one pane to
+    // synchronise (menu.rs: `if active_pane_count() > 1`). One pane
+    // "broadcasting" to itself is a row that describes nothing.
+    if (shellPaneCount() > 1) {
+        // cian-tui offers the member row only while sync is on: with it
+        // off the group is a thing that does not exist yet, and narrowing
+        // nothing is not an action.
+        if (term.sync) {
+            v.push({ label: tr("Stop synchronize  \u21c4", 'シンクロ入力を停止  ⇄'), value: 'Ctrl+S', run: cmdSync });
+            v.push({ label: tr("Toggle this pane in sync group  \u21c4", 'このペインをシンクロ入力に含める/外す  ⇄'), value: '', run: cmdSyncMember });
+        } else {
+            v.push({ label: tr("Synchronize input  \u21c4", 'シンクロ入力を開始  ⇄'), value: 'Ctrl+S', run: cmdSync });
+        }
+    }
+    v.push({ label: tr("Back to the files", 'ファイルへ戻る'), value: 'Esc', run: () => { setShellFocus(false); say(tr('files', 'ファイル')); } });
+    // and on into the shared block below — the shell menu used to stop
+    // here, so connecting to a server, changing the colours and quitting
+    // were all unreachable by mouse from the shell. cian-tui runs both
+    // menus through the same tail for exactly that reason.
+}
+
+// カーソルの行に対する、よく使うファイル操作の行を v に足す。
+function contextFileRows(v, pane, row) {
+    // cian-tui's order, item for item (menu.rs `open_context_menu`):
+    // copy, the two ways of copying *what it is*, cut, paste, rename,
+    // delete, open in a tab. The window had `開く` first and the three
+    // copies scattered, which is a different menu wearing the same words.
+    v.push({ label: tr("Copy", 'コピー'), value: 'Ctrl+C', run: () => hold('copy') });
+    v.push({ label: tr("Copy path text", 'パスをコピー'), value: 'p', run: copyPaths });
+    v.push({ label: tr("Copy file(s). paste into Finder/Explorer", 'ファイルをコピー。Finder/エクスプローラに貼り付け'), value: 'Shift+P', run: clipFiles });
+    v.push({ label: tr("Cut", '切り取り'), value: 'Ctrl+X', run: () => hold('cut') });
+    v.push({ label: tr("Paste", '貼り付け'), value: 'Ctrl+V', run: paste });
+    v.push({ label: tr("Rename", 'リネーム'), value: 'r', run: rename });
+    v.push({ label: tr("Delete", '削除'), value: 'd', run: () => operate('delete') });
+    v.push({ label: tr("Open in a new tab", '新規タブで開く'), value: 't', run: tabNew });
+    // cian-tui's EditTab: the file in $EDITOR, in a shell tab of its own.
+    // It was reachable only by knowing `:vim`.
+    v.push({ label: tr("Edit in new tab", '新規タブで編集'), value: ':vim', run: () => cmdEditorTab('') });
+    v.push(group(tr("File \u25b8", 'ファイル操作 ▸'), () => [
+        { label: tr("Copy to other pane", '反対ペインへコピー'), value: 'c', run: () => operate('copy') },
+        { label: tr("Move to other pane", '反対ペインへ移動'), value: 'm', run: () => operate('move') },
+        { label: tr("Copy to", '指定先へコピー'), value: ':copyto', run: () => commandLine('copyto ') },
+        { label: tr("Rename by pattern", 'パターンでリネーム'), value: ':renamepattern', run: cmdRenamePattern },
+        { label: tr("Rename in editor", 'エディタでリネーム'), value: ':renamelist', run: cmdRenameList },
+    ]));
+    // cian-tui nests this one: `アーカイブ ▸` holds `圧縮 ▸` and, only on
+    // an archive, `ここに解凍`. Same two levels here.
+    v.push(group(tr("Archive \u25b8", 'アーカイブ ▸'), () => {
+        const rows = [group(tr("Compress \u25b8", '圧縮 ▸'), () => [
+            { label: '→ .zip', value: ':zip', run: () => cmdCompress('zip') },
+            { label: tr("\u2192 .zip  (password)", '→ .zip  (パスワード)'), value: ':zip -e', run: () => cmdCompress('zipenc') },
+            { label: '→ .tar.gz', value: ':targz', run: () => cmdCompress('targz') },
+        ])];
+        if (isArchive(row)) {
+            rows.push({ label: tr("List contents", '中身を見る'), value: ':lsar', run: cmdArchiveList });
+            rows.push({ label: tr("Extract here", 'ここに解凍'), value: ':extract', run: cmdExtract });
+        }
+        return rows;
+    }));
+}
+
+// 一覧の調べもの（情報・比較）と、バージョン管理の群を v に足す。
+function contextInspectRows(v, row, has) {
+    v.push(group(tr("Inspect \u25b8", '調べる ▸'), () => [
+        { label: tr("Attributes", '属性'), value: ':attr', run: cmdAttr },
+        { label: tr("Checksum", 'チェックサム'), value: ':hash', run: () => cmdHash('') },
+        { label: tr("Compare left \u2194 right", '左右を比較'), value: '=', run: cmdCompare },
+        { label: tr("Count files & steps", 'ファイル・ステップ数を数える'), value: ':count', run: cmdCount },
+        { label: tr("Disk usage", '容量分析'), value: ':du', run: cmdDu },
+        { label: tr("Find duplicate files", '重複ファイルを検出'), value: ':duplicate', run: cmdDedup },
+    ]));
+    // One of the two, and only where there is a repository. Both were
+    // offered everywhere, so a plain directory showed thirteen version
+    // control rows that could only answer "not a repository" — and in a
+    // git checkout, `svn ▸` sat there claiming otherwise. cian-tui matches
+    // on the kind and pushes one (menu.rs `match self.vcs_kind()`).
+    const kind = repo[state.focus] && repo[state.focus].v && repo[state.focus].v.kind;
+    if (kind === 'git') {
+        v.push(group('Git ▸', () => [
+            { label: tr("Stage", 'ステージ'), value: 'git add', run: () => cmdVcs('stage') },
+            { label: tr("Unstage", 'アンステージ'), value: 'git reset', run: () => cmdVcs('unstage') },
+            { label: tr("Discard changes", '変更を破棄'), value: 'git checkout', run: () => cmdVcs('discard') },
+            { label: tr("Diff vs HEAD", 'HEADとの差分'), value: 'git diff', run: () => cmdVcsDiff(null) },
+            { label: tr("History / log", '履歴 / ログ'), value: 'git log', run: () => cmdLog(false) },
+            { label: tr("Commit", 'コミット'), value: ':commit', run: cmdCommit },
+            // cian-tui's GitHistory is one row (repo, or the file's own
+            // history). The file-scoped one has no counterpart there, so
+            // it keeps its own row rather than changing what the shared
+            // one means.
+            { label: tr("This file's history", 'このファイルの履歴'), value: ':filelog', run: () => cmdLog(true) },
+        ]));
+    } else if (kind === 'svn') {
+        v.push(group('SVN ▸', () => [
+            { label: tr("Add", '追加'), value: 'svn add', run: () => cmdSvn('stage') },
+            { label: tr("Discard changes", '変更を破棄'), value: 'svn revert', run: () => cmdSvn('discard') },
+            { label: tr("Resolve conflict", '競合を解決'), value: ':resolve', run: () => cmdSvn('resolve') },
+            { label: tr("Diff vs BASE", 'BASEとの差分'), value: 'svn diff', run: () => cmdVcsDiff('svn') },
+            { label: tr("History / log", '履歴 / ログ'), value: 'svn log', run: () => cmdLog(false, 'svn') },
+            { label: tr("Update", '更新'), value: ':update', run: () => cmdSvn('update') },
+            { label: tr("Commit", 'コミット'), value: ':commit', run: () => cmdSvn('commit') },
+        ]));
+    }
+}
+
+// 一覧そのものの群と、OS の群を v に足す。
+function contextListingRows(v, pane, row) {
+    // cian-tui's ViewMenu, dotfiles, then the switches. Its glyphs too —
+    // they are what the corner switcher shows.
+    //
+ // **並びは一つに揃えた**: クラシック → 詳細一覧である。
+    // 最上位の `モード ▸` は `VIEWS` を並べ、ここは同じ順を写す。端末版の
+    // `menu.rs` も同じ順にする。順番が二つあるのは順番が無いのと同じで、
+    // どちらが「正しい並び」か言えなくなる。
+    v.push(group(tr("View \u25b8", '表示 ▸'), () => [
+        { label: tr("\u25a5 Classic", '▥ クラシック'), value: ':view classic', run: () => { setView('classic'); say(tr('listing: classic', '一覧: クラシック')); } },
+        { label: tr("\u25a4 Details", '▤ 詳細一覧'), value: ':view details', run: () => { setView('details'); say(tr('listing: details', '一覧: 詳細一覧')); } },
+        { label: tr("Show / hide dotfiles", 'ドットファイルの表示切替'), value: ':hidden', run: toggleHidden },
+        { label: tr("Theme (this pane)", 'テーマ（このペイン）'), value: '', run: cmdPaneTheme },
+        { label: tr("Switches\u2026", 'トグル…'), value: 'T', run: () => openMenu(TOGGLES) },
+    ]));
+    v.push(group(tr("Open / reveal  \u25b8", '開く / 場所 ▸'), () => {
+        // cian-tui's OsMenu, row for row and gated the same way: a row that
+        // could only answer "not on this platform" is worse than no row.
+        const rows = [
+            { label: tr("Open", '開く'), value: 'Ctrl+Enter', run: openOut },
+        ];
+        if (osCan.open_with) {
+            rows.push({ label: tr("Open with", 'プログラムから開く'), value: '', run: cmdOpenWith });
+        }
+        // Only where there are libraries to resolve against and the file
+        // is one of theirs — an item that can only ever refuse is not
+        // worth the row (cian-tui's words for its own version of this).
+        if (officeTarget(row)) {
+            rows.push({ label: tr("Open in Office (the cloud copy)", 'Office で開く（クラウド側）'), value: ':office', run: () => cmdOffice('office') });
+            rows.push({ label: tr("Shortcut to the cloud copy", 'クラウド側へのショートカットを作成'), value: ':officelink', run: () => cmdOffice('officelink') });
+        }
+        rows.push({ label: tr("Open in my editor", '外部エディタで開く'), value: ':edit', run: cmdEditExternal });
+        rows.push({ label: tr(`Show in ${osCan.file_manager}`, `${osCan.file_manager} で表示`), value: ':revealos', run: cmdRevealOs });
+        if (osCan.properties) {
+            rows.push({ label: ON_MAC ? tr("Get Info", '情報を見る') : tr("Properties", 'プロパティ'), value: '', run: cmdProperties });
+        }
+        return rows;
+    }));
 }
 
 /// A row that opens a submenu instead of doing something.

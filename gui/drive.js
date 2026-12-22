@@ -432,7 +432,8 @@ async function centreOf(cdp, sel) {
     })()`);
 }
 
-async function main() {
+// 作業用ディレクトリを作り、一周で開くファイル（Shift_JIS・Markdown・差分の組・画像）を置く。作業用ディレクトリのパスを返す。
+function makeSandbox() {
     // Its own sandbox, always. The round presses keys that copy, move and
     // delete; pointed at a home directory it would do all three there. The
     // left pane opens on it, and `z` reaches `to`.
@@ -492,240 +493,243 @@ async function main() {
         }
     }
 
-    // `--values`：**欄に意地の悪い値を入れて、往復させる。**
-    //
-    // 鍵を押す全件検査（`--commands`）は「押したら何か起きるか」を見る。こちらは
-    // **書いたものが同じもので戻るか**を見る。スニペットに複数行を入れると
-    // 保存が壊れていたのがこの型で、押す全件検査では永久に出ない。
-    //
-    // 意地の悪さは、`init.lua` が Lua だからこその形を選ぶ:
-    //
-    //   `"` `\` … 文字列の終わりに見える
-    //   改行      … Lua の "…" は行をまたげない（これで実際に壊れた）
-    //   `--`      … Lua のコメント。引用符の外に出た瞬間、以降が消える
-    //   `}` `,`   … 表の区切りに見える
-    //   `[[` `]]` … Lua の長い文字列
-    //   前後の空白 … 落とされると別の値になる
-    //
-    // 見るのは「保存が通ったか」ではなく、**読み直して同じか**。通ったのに
-    // 中身が変わっているのが、いちばん質の悪い壊れ方である。
-    const NASTY = [
-        ['引用符', 'a"b'],
-        ['バックスラッシュ', 'C:\\Users\\you\\x'],
-        ['両方', 'a"\\b'],
-        ['Lua のコメント', 'echo -- not a comment'],
-        ['閉じ括弧', 'echo } , {'],
-        ['長い文字列', 'echo [[x]]'],
-        ['複数行', 'cd /var/log\ntail -f messages'],
-        // **前後の空白は、わざと落としている。** `to_lua` が trim するので
-        // `editor` や AI のエンドポイントでは `  x  ` が `x` になる。
-        // コマンド行やアドレスに前後の空白を要る場面が無く、打ち間違いの
-        // ほうがずっと多い。**落ちるのが正しい**ので、値の往復では見ない
-        // （見ると、正しい動きが毎回 ✗ で並ぶ）。
-        // ['前後の空白', '  x  '],
-        ['日本語と絵文字', '日本語 🙂 と混ぜる'],
-        ['とても長い', 'x'.repeat(400)],
-        ['タブ', 'a\tb'],
-    ];
-    const keys = process.argv.slice(2).filter((a) => !['--commands', '--values', '--ai', '--ai-real', '--hash'].includes(a));
-    // `--commands`：**辞書にある名前を、一つずつ全部打つ。**
-    //
-    // 端末版には `scripts/sweep.py` があって verb を全部叩く。ウィンドウ版には
-    // 何も無く、`drive.js` の一周が触るのはひと握りだった。**配布はウィンドウ版
-    // 一本**なので、触ったことのない経路がそのまま人の手元へ行く。
-    //
-    // 見るのは `例外 0 件` だけでいい。中身の良し悪しは端末版の全件検査と
-    // `parity.py` が見ているので、ここで重ねない。**同じことを二つのツールに
-    // 見させると、片方を直したときもう片方が何も報告しない。**
-    const commandRound = () => {
-        const src = screenSource();
-        const names = new Set();
-        for (const m of src.matchAll(/\{\s*name:\s*'([^']+)'([\s\S]*?)\},?\n/g)) {
-            names.add(m[1]);
-            const al = /alias:\s*\[([^\]]*)\]/.exec(m[2]);
-            if (al) for (const a of al[1].matchAll(/'([^']+)'/g)) names.add(a[1]);
-        }
-        // このツールでは見られないものである。**「危ないから」ではなく「見られない
-        // から」。** 別の見方があるものは、そちらで見る。
-        const skip = new Set([
-            'q', 'quit',                                  // ウィンドウを閉じる
-            'vi', 'vim', 'nvim', 'e', 'edit',             // 外部エディタ
-            'office', 'officelink',                       // OS の関連付け
-            'finder', 'revealos', 'showinfinder',         // Finder が開く
-            'ssh', 'sftp', 'remote',                      // 相手が要る
-        ]);
-        const out = [];
-        for (const name of [...names].sort()) {
-            if (skip.has(name)) continue;
-            out.push([':', ''], [`type:${name}`, ''], ['Enter', `:${name}`],
-                     ['wait:350', ''], ['Escape', ''], ['Escape', '']);
-        }
-        return out;
-    };
-    /// 設定画面の欄に、意地の悪い値を一つずつ入れて往復させる。
-    ///
-    /// 一つの値につき: 欄に入れる → 保存 → **読み直して比べる**。
-    /// 保存が断られたらそれも1件として数える（断るのは正しいこともあるが、
-    /// **書ける値を断っている**なら壊れている）。
-    const valueRound = () => {
-        const out = [[':', ''], ['type:settings', ''], ['Enter', ''], ['wait:1200', '']];
-        for (const [name, value] of NASTY) {
-            const v = JSON.stringify(value);
-            out.push(['read:' + `(async () => {
-                const one = ${v};
-                const r = [];
-                // ① スニペットのコマンド（複数行が入る欄）
-                if (!settings.snips.snips.some(s => s.name === '検')) {
-                    settings.newSnips = [{ name: '検', cmd: one, enter: true, confirm: false }];
-                    settings.touchedSnips.set('__new0', { name: '検', cmd: one, enter: true, confirm: false });
-                } else {
-                    settings.touchedSnips.set('検', { name: '検', cmd: one, enter: true, confirm: false });
+    return sand;
+}
+
+// `--values`：**欄に意地の悪い値を入れて、往復させる。**
+//
+// 鍵を押す全件検査（`--commands`）は「押したら何か起きるか」を見る。こちらは
+// **書いたものが同じもので戻るか**を見る。スニペットに複数行を入れると
+// 保存が壊れていたのがこの型で、押す全件検査では永久に出ない。
+//
+// 意地の悪さは、`init.lua` が Lua だからこその形を選ぶ:
+//
+//   `"` `\` … 文字列の終わりに見える
+//   改行      … Lua の "…" は行をまたげない（これで実際に壊れた）
+//   `--`      … Lua のコメント。引用符の外に出た瞬間、以降が消える
+//   `}` `,`   … 表の区切りに見える
+//   `[[` `]]` … Lua の長い文字列
+//   前後の空白 … 落とされると別の値になる
+//
+// 見るのは「保存が通ったか」ではなく、**読み直して同じか**。通ったのに
+// 中身が変わっているのが、いちばん質の悪い壊れ方である。
+const NASTY = [
+    ['引用符', 'a"b'],
+    ['バックスラッシュ', 'C:\\Users\\you\\x'],
+    ['両方', 'a"\\b'],
+    ['Lua のコメント', 'echo -- not a comment'],
+    ['閉じ括弧', 'echo } , {'],
+    ['長い文字列', 'echo [[x]]'],
+    ['複数行', 'cd /var/log\ntail -f messages'],
+    // **前後の空白は、わざと落としている。** `to_lua` が trim するので
+    // `editor` や AI のエンドポイントでは `  x  ` が `x` になる。
+    // コマンド行やアドレスに前後の空白を要る場面が無く、打ち間違いの
+    // ほうがずっと多い。**落ちるのが正しい**ので、値の往復では見ない
+    // （見ると、正しい動きが毎回 ✗ で並ぶ）。
+    // ['前後の空白', '  x  '],
+    ['日本語と絵文字', '日本語 🙂 と混ぜる'],
+    ['とても長い', 'x'.repeat(400)],
+    ['タブ', 'a\tb'],
+];
+
+// `--commands`：**辞書にある名前を、一つずつ全部打つ。**
+//
+// 端末版には `scripts/sweep.py` があって verb を全部叩く。ウィンドウ版には
+// 何も無く、`drive.js` の一周が触るのはひと握りだった。**配布はウィンドウ版
+// 一本**なので、触ったことのない経路がそのまま人の手元へ行く。
+//
+// 見るのは `例外 0 件` だけでいい。中身の良し悪しは端末版の全件検査と
+// `parity.py` が見ているので、ここで重ねない。**同じことを二つのツールに
+// 見させると、片方を直したときもう片方が何も報告しない。**
+const commandRound = () => {
+    const src = screenSource();
+    const names = new Set();
+    for (const m of src.matchAll(/\{\s*name:\s*'([^']+)'([\s\S]*?)\},?\n/g)) {
+        names.add(m[1]);
+        const al = /alias:\s*\[([^\]]*)\]/.exec(m[2]);
+        if (al) for (const a of al[1].matchAll(/'([^']+)'/g)) names.add(a[1]);
+    }
+    // このツールでは見られないものである。**「危ないから」ではなく「見られない
+    // から」。** 別の見方があるものは、そちらで見る。
+    const skip = new Set([
+        'q', 'quit',                                  // ウィンドウを閉じる
+        'vi', 'vim', 'nvim', 'e', 'edit',             // 外部エディタ
+        'office', 'officelink',                       // OS の関連付け
+        'finder', 'revealos', 'showinfinder',         // Finder が開く
+        'ssh', 'sftp', 'remote',                      // 相手が要る
+    ]);
+    const out = [];
+    for (const name of [...names].sort()) {
+        if (skip.has(name)) continue;
+        // 下書き（:new）は、未保存の字を守るため Esc を3回押して閉じる。ほかのコマンドは2回で閉じる。
+        const closes = name === 'new' || name === 'scratch' ? 3 : 2;
+        out.push([':', ''], [`type:${name}`, ''], ['Enter', `:${name}`], ['wait:350', ''],
+                 ...Array.from({ length: closes }, () => ['Escape', '']));
+    }
+    return out;
+};
+/// 設定画面の欄に、意地の悪い値を一つずつ入れて往復させる。
+///
+/// 一つの値につき: 欄に入れる → 保存 → **読み直して比べる**。
+/// 保存が断られたらそれも1件として数える（断るのは正しいこともあるが、
+/// **書ける値を断っている**なら壊れている）。
+const valueRound = () => {
+    const out = [[':', ''], ['type:settings', ''], ['Enter', ''], ['wait:1200', '']];
+    for (const [name, value] of NASTY) {
+        const v = JSON.stringify(value);
+        out.push(['read:' + `(async () => {
+            const one = ${v};
+            const r = [];
+            // ① スニペットのコマンド（複数行が入る欄）
+            if (!settings.snips.snips.some(s => s.name === '検')) {
+                settings.newSnips = [{ name: '検', cmd: one, enter: true, confirm: false }];
+                settings.touchedSnips.set('__new0', { name: '検', cmd: one, enter: true, confirm: false });
+            } else {
+                settings.touchedSnips.set('検', { name: '検', cmd: one, enter: true, confirm: false });
+            }
+            // ② SSH のメモ
+            if (!settings.ssh.hosts.some(h => h.name === '検')) {
+                settings.newHosts = [{ name: '検', host: '10.0.0.1', port: '', notes: one, users: '' }];
+                settings.touchedHosts.set('__new0', { name: '検', host: '10.0.0.1', port: '', notes: one, users: '' });
+            } else {
+                settings.touchedHosts.set('検', { name: '検', host: '10.0.0.1', port: '', notes: one, users: '' });
+            }
+            // ③ ふつうの設定（文字列の欄）
+            settings.touched.set('editor', one);
+            // ④ AI のエンドポイント
+            settings.touchedAi.set('endpoint', one);
+            let refused = '';
+            try { await saveSettings(); } catch (e) { refused = String(e); }
+            if (status.bad) { refused = status.msg; }
+            await new Promise(r2 => setTimeout(r2, 400));
+            await openSettings();
+            const snip = (settings.snips.snips.find(s => s.name === '検') || {}).cmd;
+            const host = (settings.ssh.hosts.find(h => h.name === '検') || {}).notes;
+            const opt = settings.fields.find(f => f.name === 'editor').written;
+            const ai = settings.ai.endpoint;
+            // **正規表現を使わない。** 逃がした字を戻すだけなので、
+            // 素直に一字ずつ見るほうが、書くほうも読むほうも間違えない
+            // （最初ここの正規表現がエスケープで潰れて、11 回とも同じ
+            // 例外を返していた。検査が何も報告しないのではなく、検査自身が失敗する形）。
+            const un = (s) => {
+                if (s == null) { return null; }
+                let v = String(s);
+                if (v.startsWith('"') && v.endsWith('"')) { v = v.slice(1, -1); }
+                let o = '';
+                for (let i = 0; i < v.length; i += 1) {
+                    if (v[i] !== String.fromCharCode(92)) { o += v[i]; continue; }
+                    i += 1;
+                    const c = v[i];
+                    o += c === 'n' ? String.fromCharCode(10)
+                        : c === 't' ? String.fromCharCode(9)
+                        : c === 'r' ? String.fromCharCode(13) : c;
                 }
-                // ② SSH のメモ
-                if (!settings.ssh.hosts.some(h => h.name === '検')) {
-                    settings.newHosts = [{ name: '検', host: '10.0.0.1', port: '', notes: one, users: '' }];
-                    settings.touchedHosts.set('__new0', { name: '検', host: '10.0.0.1', port: '', notes: one, users: '' });
-                } else {
-                    settings.touchedHosts.set('検', { name: '検', host: '10.0.0.1', port: '', notes: one, users: '' });
-                }
-                // ③ ふつうの設定（文字列の欄）
-                settings.touched.set('editor', one);
-                // ④ AI のエンドポイント
-                settings.touchedAi.set('endpoint', one);
-                let refused = '';
-                try { await saveSettings(); } catch (e) { refused = String(e); }
-                if (status.bad) { refused = status.msg; }
-                await new Promise(r2 => setTimeout(r2, 400));
-                await openSettings();
-                const snip = (settings.snips.snips.find(s => s.name === '検') || {}).cmd;
-                const host = (settings.ssh.hosts.find(h => h.name === '検') || {}).notes;
-                const opt = settings.fields.find(f => f.name === 'editor').written;
-                const ai = settings.ai.endpoint;
-                // **正規表現を使わない。** 逃がした字を戻すだけなので、
-                // 素直に一字ずつ見るほうが、書くほうも読むほうも間違えない
-                // （最初ここの正規表現がエスケープで潰れて、11 回とも同じ
-                // 例外を返していた。検査が何も報告しないのではなく、検査自身が失敗する形）。
-                const un = (s) => {
-                    if (s == null) { return null; }
-                    let v = String(s);
-                    if (v.startsWith('"') && v.endsWith('"')) { v = v.slice(1, -1); }
-                    let o = '';
-                    for (let i = 0; i < v.length; i += 1) {
-                        if (v[i] !== String.fromCharCode(92)) { o += v[i]; continue; }
-                        i += 1;
-                        const c = v[i];
-                        o += c === 'n' ? String.fromCharCode(10)
-                            : c === 't' ? String.fromCharCode(9)
-                            : c === 'r' ? String.fromCharCode(13) : c;
-                    }
-                    return o;
-                };
-                // **エンジンが返す形が2つある。** スニペットと SSH は
-                // **もう解いた値**であり、設定の欄と AI は**書いてある字面のまま**である
-                // （引用符つき）。
-                // 同じ扱いにすると、前者を二度ほどいて Windows のパスから
-                // 区切りが消えて見える。一度それで、直っているものを壊れて
-                // いると読み取れてしまう。
-                const plain = (got) => got == null ? null : String(got);
-                const cmp = (label, got, raw) => {
-                    const v = raw ? un(got) : plain(got);
-                    if (v !== one) { r.push(label + '=' + JSON.stringify(v)); }
-                };
-                cmp('スニペット', snip, false);
-                cmp('SSH のメモ', host, false);
-                cmp('設定の欄', opt, true);
-                cmp('AI の欄', ai, true);
-                if (refused) r.push('断られた: ' + refused.slice(0, 70));
-                return ${JSON.stringify(name)} + ': ' + (r.length ? '✗ ' + r.join(' / ') : 'ok');
-            })()`, '']);
-        }
-        return out;
-    };
+                return o;
+            };
+            // **エンジンが返す形が2つある。** スニペットと SSH は
+            // **もう解いた値**であり、設定の欄と AI は**書いてある字面のまま**である
+            // （引用符つき）。
+            // 同じ扱いにすると、前者を二度ほどいて Windows のパスから
+            // 区切りが消えて見える。一度それで、直っているものを壊れて
+            // いると読み取れてしまう。
+            const plain = (got) => got == null ? null : String(got);
+            const cmp = (label, got, raw) => {
+                const v = raw ? un(got) : plain(got);
+                if (v !== one) { r.push(label + '=' + JSON.stringify(v)); }
+            };
+            cmp('スニペット', snip, false);
+            cmp('SSH のメモ', host, false);
+            cmp('設定の欄', opt, true);
+            cmp('AI の欄', ai, true);
+            if (refused) r.push('断られた: ' + refused.slice(0, 70));
+            return ${JSON.stringify(name)} + ': ' + (r.length ? '✗ ' + r.join(' / ') : 'ok');
+        })()`, '']);
+    }
+    return out;
+};
 
-    // `--ai`：**AI のコマンド生成を、答えが返るところまで通す。**
-    //
-    // 普段の一巡では「訊くダイアログが開くか」しか見ていない（AI が設定されていない
-    // ため）。`CIAN_CONFIG_DIR` に `auth_mode = "mock"` を書いた設定を渡すと、
-    // ネットワークも SSH 鍵も要らずに**答えが返る側まで**測れる:
-    //
-    //   CIAN_CONFIG_DIR=<mock の設定> node gui/drive.js --ai
-    //
-    // 依頼 702 で直したのは「訊かずに空で呼んでいた」ところだが、壊れうるのは
-    // その後ろ（要求・確認のパネル・プロンプトに置く）も同じだけある。
-    const aiRound = () => [
-        ['J', 'シェルへ'], ['wait:1200', ''],
-        ['read:(()=>{const r=aiRows().find((x)=>x.value===":aicmd");if(!r)return "行が無い";r.run();return "ダイアログ="+(!el.ask.hidden)})()', 'やりたいことを訊くダイアログ'],
-        ['want:!el.ask.hidden', 'ダイアログが開いている'],
-        ['type:ファイルの一覧を出す', ''], ['Enter', '問い合わせる'], ['wait:5000', ''],
-        ['want:!!document.querySelector("#confirm:not([hidden]), #ask:not([hidden])")', '確認のパネルが出る'],
-        ['want:/[Mm]ock/.test(document.body.textContent)', 'mock の答えがパネルに表示されている'],
-        ['Enter', 'プロンプトに置く'], ['wait:2500', ''],
-        ['want:/実行はしていません|nothing has run/.test(document.querySelector("#status").textContent)', '置くだけで実行しないと言う'],
-        ['want:/[Mm]ock/.test((document.querySelector("#s-panes .sgrid.on")||document.querySelector("#s-panes .sgrid")).textContent)', '答えがシェルのプロンプトに載った'],
-    ];
+// `--ai`：**AI のコマンド生成を、答えが返るところまで通す。**
+//
+// 普段の一巡では「訊くダイアログが開くか」しか見ていない（AI が設定されていない
+// ため）。`CIAN_CONFIG_DIR` に `auth_mode = "mock"` を書いた設定を渡すと、
+// ネットワークも SSH 鍵も要らずに**答えが返る側まで**測れる:
+//
+//   CIAN_CONFIG_DIR=<mock の設定> node gui/drive.js --ai
+//
+// 依頼 702 で直したのは「訊かずに空で呼んでいた」ところだが、壊れうるのは
+// その後ろ（要求・確認のパネル・プロンプトに置く）も同じだけある。
+const aiRound = () => [
+    ['J', 'シェルへ'], ['wait:1200', ''],
+    ['read:(()=>{const r=aiRows().find((x)=>x.value===":aicmd");if(!r)return "行が無い";r.run();return "ダイアログ="+(!el.ask.hidden)})()', 'やりたいことを訊くダイアログ'],
+    ['want:!el.ask.hidden', 'ダイアログが開いている'],
+    ['type:ファイルの一覧を出す', ''], ['Enter', '問い合わせる'], ['wait:5000', ''],
+    ['want:!!document.querySelector("#confirm:not([hidden]), #ask:not([hidden])")', '確認のパネルが出る'],
+    ['want:/[Mm]ock/.test(document.body.textContent)', 'mock の答えがパネルに表示されている'],
+    ['Enter', 'プロンプトに置く'], ['wait:2500', ''],
+    ['want:/実行はしていません|nothing has run/.test(document.querySelector("#status").textContent)', '置くだけで実行しないと言う'],
+    ['want:/[Mm]ock/.test((document.querySelector("#s-panes .sgrid.on")||document.querySelector("#s-panes .sgrid")).textContent)', '答えがシェルのプロンプトに載った'],
+];
 
-    // `--ai-real` は、**本物のモデルに訊いて、答えが返るところまでを見る。**
-    //
-    // `--ai` の mock は質問をそのまま返すので、経路は測れても**答えは測れない**。
-    // 手元で本物の答えを得る方法は2つある。どちらも鍵も社内の経路も要らない:
-    //
-    //   CIAN_CONFIG_DIR=~/.cache/cian-cli    node gui/drive.js --ai-real   Claude CLI
-    //   CIAN_CONFIG_DIR=~/.cache/cian-ollama node gui/drive.js --ai-real   Ollama
-    //
-    // **特定の語を期待しない。** モデルが何と答えるかは選べないので、見るのは
-    // 「答えが返り、それが打った説明の echo ではないこと」である。mock はまさに
-    // echo を返すので、mock の設定でこの走行を回すと落ちる（それが変異テスト
-    // になっている）。モデルは遅いので待ちは長い。
-    const prompt = () => '(document.querySelector("#s-panes .sgrid.on")'
-        + ' || document.querySelector("#s-panes .sgrid")).textContent';
-    const aiRealRound = () => [
-        ['J', 'シェルへ'], ['wait:1200', ''],
-        ['read:(()=>{const r=aiRows().find((x)=>x.value===":aicmd");if(!r)return "行が無い";r.run();return "ダイアログ="+(!el.ask.hidden)})()', 'やりたいことを訊くダイアログ'],
-        ['want:!el.ask.hidden', 'ダイアログが開いている'],
-        ['type:ファイルの一覧を出す', ''], ['Enter', '問い合わせる'], ['wait:90000', ''],
-        ['want:!!document.querySelector("#confirm:not([hidden]), #ask:not([hidden])")', '確認のパネルが出る'],
-        ['read:(()=>{const c=document.querySelector("#confirm:not([hidden]), #ask:not([hidden])");return "パネルの文字: "+(c?c.textContent.trim().slice(0,160):"無い")})()', ''],
-        ['Enter', 'プロンプトに置く'], ['wait:2500', ''],
-        ['want:/実行はしていません|nothing has run/.test(document.querySelector("#status").textContent)', '置くだけで実行しないと言う'],
-        [`read:'プロンプトの字: ' + ${prompt()}.trim().slice(-140)`, ''],
-        [`want:(()=>{const t=${prompt()};return /[A-Za-z]/.test(t) && !/mock/i.test(t) && !t.includes('ファイルの一覧を出す')})()`, '本物の答えが載っている（echo ではない）'],
-    ];
+// `--ai-real` は、**本物のモデルに訊いて、答えが返るところまでを見る。**
+//
+// `--ai` の mock は質問をそのまま返すので、経路は測れても**答えは測れない**。
+// 手元で本物の答えを得る方法は2つある。どちらも鍵も社内の経路も要らない:
+//
+//   CIAN_CONFIG_DIR=~/.cache/cian-cli    node gui/drive.js --ai-real   Claude CLI
+//   CIAN_CONFIG_DIR=~/.cache/cian-ollama node gui/drive.js --ai-real   Ollama
+//
+// **特定の語を期待しない。** モデルが何と答えるかは選べないので、見るのは
+// 「答えが返り、それが打った説明の echo ではないこと」である。mock はまさに
+// echo を返すので、mock の設定でこの走行を回すと落ちる（それが変異テスト
+// になっている）。モデルは遅いので待ちは長い。
+const prompt = () => '(document.querySelector("#s-panes .sgrid.on")'
+    + ' || document.querySelector("#s-panes .sgrid")).textContent';
+const aiRealRound = () => [
+    ['J', 'シェルへ'], ['wait:1200', ''],
+    ['read:(()=>{const r=aiRows().find((x)=>x.value===":aicmd");if(!r)return "行が無い";r.run();return "ダイアログ="+(!el.ask.hidden)})()', 'やりたいことを訊くダイアログ'],
+    ['want:!el.ask.hidden', 'ダイアログが開いている'],
+    ['type:ファイルの一覧を出す', ''], ['Enter', '問い合わせる'], ['wait:90000', ''],
+    ['want:!!document.querySelector("#confirm:not([hidden]), #ask:not([hidden])")', '確認のパネルが出る'],
+    ['read:(()=>{const c=document.querySelector("#confirm:not([hidden]), #ask:not([hidden])");return "パネルの文字: "+(c?c.textContent.trim().slice(0,160):"無い")})()', ''],
+    ['Enter', 'プロンプトに置く'], ['wait:2500', ''],
+    ['want:/実行はしていません|nothing has run/.test(document.querySelector("#status").textContent)', '置くだけで実行しないと言う'],
+    [`read:'プロンプトの字: ' + ${prompt()}.trim().slice(-140)`, ''],
+    [`want:(()=>{const t=${prompt()};return /[A-Za-z]/.test(t) && !/mock/i.test(t) && !t.includes('ファイルの一覧を出す')})()`, '本物の答えが載っている（echo ではない）'],
+];
 
-    // `--hash` は、**チェックサムが裏の仕事から返ってくるところまでを見る。**
-    //
-    // 2GB のファイルの sha256 は要求の処理の中で数十秒かかり、その間
-    // エンジンは次の要求を読まないのでウィンドウ全体が止まっていた（所見 S3）。
-    // 裏に回したので結果は返事ではなく `hash` の通知で届く。つまり
-    // **ハンドラが無ければパネルは空のまま開く**ので、この走行はその経路を測る。
-    // 本物の桁を見るのは、何もせずに番号だけ返す実装に ok を出さないため。
-    const sheet = () => '(report.rows[0] || {})';
-    const hashRound = () => [
-        // **置いた場所を確かめてから頼む。** 最初に書いたときは作業用ディレクトリに無い
-        // 名前（`Cargo.lock`）を探していて、カーソルは動かないまま偶然
-        // 乗っていた実ファイルが測られていた。走行は緑だった。
-        [`read:(()=>{const p=state[state.focus];const i=p.entries.findIndex((e)=>e.name==="z.bin");`
-            + `if(i<0)return "z.bin が一覧にありません";jumpTo(i);`
-            + `return "カーソル="+p.entries[p.cursor].name;})()`, 'カーソルを実ファイルへ'],
-        [`want:(state[state.focus].entries[state[state.focus].cursor] || {}).name === 'z.bin'`,
-            'カーソルは測るつもりのファイルにいる'],
-        ['read:(()=>{cmdHash("");return "頼みました";})()', ':hash'],
-        ['wait:4000', ''],
-        ['top:#report', '結果のパネルがいちばん上に見えている'],
-        [`read:'先頭の行: ' + JSON.stringify(${sheet()})`, ''],
-        [`want:${sheet()}.label === 'z.bin'`, '測ったのは、カーソルが指していたもの'],
-        [`want:/^[0-9a-f]{64}$/.test(String(${sheet()}.sub || ''))`,
-            '本物の sha256 が載っている（裏の仕事から返っている）'],
-        ['want:/チェックサム 1 件|1 checksums/.test(document.querySelector("#status").textContent)',
-            '「計算中」のままにならない'],
-        ['Esc', '閉じる'],
-    ];
+// `--hash` は、**チェックサムが裏の仕事から返ってくるところまでを見る。**
+//
+// 2GB のファイルの sha256 は要求の処理の中で数十秒かかり、その間
+// エンジンは次の要求を読まないのでウィンドウ全体が止まっていた（所見 S3）。
+// 裏に回したので結果は返事ではなく `hash` の通知で届く。つまり
+// **ハンドラが無ければパネルは空のまま開く**ので、この走行はその経路を測る。
+// 本物の桁を見るのは、何もせずに番号だけ返す実装に ok を出さないため。
+const sheet = () => '(report.rows[0] || {})';
+const hashRound = () => [
+    // **置いた場所を確かめてから頼む。** 最初に書いたときは作業用ディレクトリに無い
+    // 名前（`Cargo.lock`）を探していて、カーソルは動かないまま偶然
+    // 乗っていた実ファイルが測られていた。走行は緑だった。
+    [`read:(()=>{const p=state[state.focus];const i=p.entries.findIndex((e)=>e.name==="z.bin");`
+        + `if(i<0)return "z.bin が一覧にありません";jumpTo(i);`
+        + `return "カーソル="+p.entries[p.cursor].name;})()`, 'カーソルを実ファイルへ'],
+    [`want:(state[state.focus].entries[state[state.focus].cursor] || {}).name === 'z.bin'`,
+        'カーソルは測るつもりのファイルにいる'],
+    ['read:(()=>{cmdHash("");return "頼みました";})()', ':hash'],
+    ['wait:4000', ''],
+    ['top:#report', '結果のパネルがいちばん上に見えている'],
+    [`read:'先頭の行: ' + JSON.stringify(${sheet()})`, ''],
+    [`want:${sheet()}.label === 'z.bin'`, '測ったのは、カーソルが指していたもの'],
+    [`want:/^[0-9a-f]{64}$/.test(String(${sheet()}.sub || ''))`,
+        '本物の sha256 が載っている（裏の仕事から返っている）'],
+    ['want:/チェックサム 1 件|1 checksums/.test(document.querySelector("#status").textContent)',
+        '「計算中」のままにならない'],
+    ['Esc', '閉じる'],
+];
 
-    const round = process.argv.includes('--hash') ? hashRound()
-        : process.argv.includes('--ai-real') ? aiRealRound()
-        : process.argv.includes('--ai') ? aiRound()
-        : process.argv.includes('--values') ? valueRound()
-        : process.argv.includes('--commands') ? commandRound()
-        : keys.length ? keys.map((k) => [k, '']) : [
+
+// 既定の一周のうち、並べ替え・トグル・メニュー・サーバのペインの枠を確かめる手の並びを返す。
+function roundMenusAndToggles(sand) {
+    return [
         [',', 'ソート'], [',', 'ソートもう一度'],
         // The first row is 隠しファイル in both builds now (cian-tui's
         // `toggle_rows` order). It said 配色を送る and pressed whatever was
@@ -810,6 +814,12 @@ async function main() {
         // 落ちた。経路は1つ、閉じ方も1つ。
         ['want:(()=>{const keep=[term.on,term.focused];term.on=true;term.focused=true;const r=aiRows().find((x)=>x.value===":aicmd");term.on=keep[0];term.focused=keep[1];if(!r)return "その行が無い";r.run();const head=el.ask.querySelector(".head").textContent;return !el.ask.hidden&&head.length>0&&!head.includes(":aicmd")})()', 'AI のコマンド生成は、やりたいことを訊く'],
         ['Esc', '訊くウィンドウを閉じる'],
+    ];
+}
+
+// 既定の一周のうち、シェルの状態・キーの無いパネル・シェルから拾った行・AI の会話パネルを確かめる手の並びを返す。
+function roundShellAndPanels(sand) {
+    return [
 
         // シェルの状態（記録中・シンクロ）は**自分の border** で言うので、
         // 焦点枠（padding box の内側）とは枠が別である。覆われない。太さが 0 に
@@ -872,6 +882,12 @@ async function main() {
         ['shot:ai-chat@#chat', 'AI の会話パネル'],
         ['Escape', '閉じる'], ['wait:300', ''],
         ['read:\'閉じたら一覧に戻る: \' + (!chat.on && (state.left.entries||[]).length > 0)', ''],
+    ];
+}
+
+// 既定の一周のうち、コピーの後の一覧とパネルを確かめる手の並びを返す。
+function roundAfterCopy(sand) {
+    return [
 
         ['Space', 'マーク'], ['V', '反転'], ['Ctrl+a', '全マーク'],
         ['Tab', 'ペイン切替'], ['Ctrl+l', '右へ'], ['Ctrl+h', '左へ'],
@@ -931,6 +947,12 @@ async function main() {
         ['i', '挿入モードへ'], ['type:XX', '打つ'], ['Esc', 'ノーマルへ'],
         ['Mod+s', '保存'], ['wait:900', ''],
         ['Esc', ''], ['Esc', ''], ['Esc', '3回で閉じる'],
+    ];
+}
+
+// 既定の一周のうち、嵌まったパネルを確かめる手の並びを返す。
+function roundDockedPanels(sand) {
+    return [
 
         // 嵌まったパネル：開いた場所に収まり、キーは行き来する
         //
@@ -1000,6 +1022,12 @@ async function main() {
         ['Esc', ''], ['Esc', ''], ['Esc', '3回で閉じる'], ['wait:800', ''],
         ['want:el.view.parentElement.id !== "panes"', '閉じたら元の場所へ戻る'],
         ['want:getComputedStyle(el.left).display !== "none" && getComputedStyle(el.right).display !== "none"', '両方の一覧が戻る'],
+    ];
+}
+
+// 既定の一周のうち、移動・マーク・見た目・検索のキーを確かめる手の並びを返す。
+function roundKeysMoveAndFind(sand) {
+    return [
 
         // ここから下は「押したことがある」を増やすための一周 ───────────
         //
@@ -1084,6 +1112,12 @@ async function main() {
         ['C', 'コマンドパレット'], ['wait:600', ''], ['Esc', ''], ['wait:300', ''],
         ['Ctrl+Shift+P', '同じものの別名'], ['wait:600', ''], ['Esc', ''], ['wait:300', ''],
         ['Ctrl+,', '同じものの三つ目'], ['wait:600', ''], ['Esc', ''], ['wait:300', ''],
+    ];
+}
+
+// 既定の一周のうち、タブ・シェル・エディタのキーを確かめる手の並びを返す。
+function roundKeysTabsShellEditor(sand) {
+    return [
 
         // タブ
         ['F9', '新規タブ'], ['wait:400', ''], ['Enter', '確認'], ['wait:700', ''],
@@ -1167,6 +1201,12 @@ async function main() {
         ['Shift+Enter', 'エディタのメニュー'], ['wait:600', ''], ['Esc', ''], ['wait:400', ''],
         ['u', 'エディタの外へ出す前に'], ['wait:200', ''],
         ['Esc', ''], ['Esc', ''], ['Esc', '閉じる'], ['wait:600', ''],
+    ];
+}
+
+// 既定の一周のうち、エディタの filter（`:%!cmd`）と、タグの中身を確かめる手の並びを返す。
+function roundEditorFilter(sand) {
+    return [
 
         // `:%!cmd`：vi の filter
         //
@@ -1237,6 +1277,12 @@ async function main() {
         ["want:viewer.ed.getValue() === '<a><b>x</b><c>QQ</c></a>'", 'cit がカーソルを含む要素の中身を替えた'],
         ['type:u', ''], ['type:u', ''], ['type:u', ''], ['wait:600', ''],
         ['want:viewer.ed.getValue() === window.__t', 'u で元の中身に戻った'],
+    ];
+}
+
+// 既定の一周のうち、括弧の内側・矩形のあとのマクロ・取り消しの単位・ヘルプに書いたキーを確かめる手の並びを返す。
+function roundEditorObjects(sand) {
+    return [
 
         // 行をまたぐ括弧の内側：括弧を元の行に残す
         //
@@ -1315,6 +1361,12 @@ async function main() {
         ['Esc', ''], ['type:u', ''], ['type:u', ''], ['wait:600', ''],
         ['want:viewer.ed.getValue() === window.__t', 'u で元の中身に戻った（2回目）'],
         ['Esc', ''], ['Esc', ''], ['Esc', '閉じる'], ['wait:600', ''],
+    ];
+}
+
+// 既定の一周のうち、状態を作らないと届かないキー・grep の結果・差分・並べた画面を確かめる手の並びを返す。
+function roundGrepAndDiff(sand) {
+    return [
 
         // 残りの四つ。**どれも「状態を作らないと届かない」キー**
         //
@@ -1398,6 +1450,12 @@ async function main() {
         ['want:viewer.ed.getModel().getLineContent(1).endsWith("ZZ")', '書いたものがファイルに残っている'],
         ['Esc', ''], ['Esc', ''], ['Esc', ''], ['wait:600', ''],
         ['Tab', '左へ戻す'], ['wait:400', ''],
+    ];
+}
+
+// 既定の一周のうち、アーカイブの中の `l`・コピーの取り消し・全角のあとのカーソルを確かめる手の並びを返す。
+function roundArchiveAndWidth(sand) {
+    return [
 
         // アーカイブの中で `l`（素の `l` が「入る」になる唯一の場所）
         ['Bksp', '作業用ディレクトリの最上位へ'], ['wait:800', ''],
@@ -1482,6 +1540,12 @@ async function main() {
             + 'return w===term.at.col;})()', '★ 全角の行でもカーソルの桁が合う'],
         ['read:(async()=>{await window.cian.call(\'shellinput\',{text:\'\\r\'});return \'read を終わらせた\';})()', ''],
         ['wait:600', ''],
+    ];
+}
+
+// 既定の一周のうち、全角と半角が混ざった行・F12 で広げたパネル・上書きの確認を確かめる手の並びを返す。
+function roundWideAndZoom(sand) {
+    return [
 
         // **全角と半角が混ざった行で、カーソルが打った字の後ろに居るか。**
         //
@@ -1562,6 +1626,12 @@ async function main() {
         // from の中に立ったまま渡すと land が外れ、Enter が別のものを開いて、
         // コピーの検査が通知なしに 0 行を数える。実際に一度そうした。
         ['z', 'パスで移動'], ['wait:600', ''], [`type:${sand}`, ''], ['Enter', '最上位へ戻る'], ['wait:800', ''],
+    ];
+}
+
+// 既定の一周のうち、コピーのやり直しを確かめる手の並びを返す。
+function roundRedoCopy(sand) {
+    return [
 
         ['Tab', '右へ'],
         ['A', 'ディレクトリを作る'], ['type:undo'], ['Enter', ''], ['wait:900', ''],
@@ -1595,6 +1665,28 @@ async function main() {
         // 出すので、素で数えると「取り消したのに 1 行ある」と読める。
         // 実際にそう読んで、自分の直したところを疑いに行った。
     ];
+}
+
+// 引数を付けずに走らせる、既定の一周の手の並びを返す。
+function defaultRound(sand) {
+    return [...roundMenusAndToggles(sand), ...roundShellAndPanels(sand), ...roundAfterCopy(sand), ...roundDockedPanels(sand),
+        ...roundKeysMoveAndFind(sand), ...roundKeysTabsShellEditor(sand), ...roundEditorFilter(sand), ...roundEditorObjects(sand),
+        ...roundGrepAndDiff(sand), ...roundArchiveAndWidth(sand), ...roundWideAndZoom(sand), ...roundRedoCopy(sand)];
+}
+
+// 引数（--hash・--ai-real・--ai・--values・--commands・キーの並び）に合わせて、走らせる手の並びを選ぶ。
+function chooseRound(sand) {
+    const keys = process.argv.slice(2).filter((a) => !['--commands', '--values', '--ai', '--ai-real', '--hash'].includes(a));
+    return process.argv.includes('--hash') ? hashRound()
+        : process.argv.includes('--ai-real') ? aiRealRound()
+        : process.argv.includes('--ai') ? aiRound()
+        : process.argv.includes('--values') ? valueRound()
+        : process.argv.includes('--commands') ? commandRound()
+        : keys.length ? keys.map((k) => [k, '']) : defaultRound(sand);
+}
+
+// 設定のディレクトリを用意し、エンジンを建て、ウィンドウ版を起動する。ウィンドウ版が出した例外は crashes に集める。
+function launchElectron(sand) {
 
     // Its own config directory, inside the sandbox.
     //
@@ -1647,12 +1739,486 @@ async function main() {
         });
     }
 
-    let bad = 0;
-    // 撮れなかった写真。`bad` とも `crashes` とも別に数える。
-    let unshot = 0;
+    return { el, crashes };
+}
+
+// What a state looks like in one line. Written once: the `click:` and
+// `ime:` steps printed only the status, so a menu that opened was
+// invisible in the report — which is the fault that once made a
+// working F3 read as dead.
+function marksOf(after) {
+    const asking = after.prompt ? `  ｜: ${after.prompt}  枠 ${after.frame}`
+        : (after.asking ? `  ⟨${after.asking}⟩ 焦点=${after.focused}` : null);
+    const menu = after.sheet && after.rows
+        ? `  ▣ ${after.rows}項目（${after.at + 1}番目）`
+        : null;
+    const sh = after.shell
+        ? `  ▸ ${after.shell.about}  [${after.shell.panes}]  «${after.shell.text}»`
+        : null;
+    const rep = after.report
+        ? `  ▤ ${after.report.name} ｜${after.report.about}｜ ${after.report.rows}行  «${after.report.first}»`
+        : null;
+    const vst = after.vstate && after.vstate !== 'off' ? `  ◈${after.vstate}` : '';
+    const view = after.view
+        ? (after.view.pic
+            ? `  ▦ ${after.view.about}  ${after.view.pic}`
+            : `  ｜${after.view.foot}  ${after.view.about}  «${after.view.first}»`)
+        : null;
+    return vst + (asking ?? rep ?? menu ?? view ?? sh
+        ?? (after.marks.length ? `  [${after.marks.join(' ')}]` : ''));
+}
+
+// **打った字が、開くはずだった欄に入ったか。**
+//
+// `z` の入力欄は非同期に開く（`goToPath` から `askFor` を呼ぶ）。開く前に打つと、
+// パスの字が**ウィンドウそのものへの打鍵**になる。そして作業用ディレクトリのパスは
+// mac では `/var/folders/…/T/cian-drive-XXXXXX` で、**`/T/` の `T` が
+// トグルを開く**。あとの字はメニューの中を歩き（`j` が下、`k` が上）、
+// 次の `Enter` がそこの行を実行する。実際に「言語」の行に当たって
+// 表示が英語になり、**40 手あとの衝突シートの件数が合わない**という
+// 顔で出た。日本語の正規表現が当たらないだけで、
+// 衝突の数え方はどこも壊れていなかった。
+//
+// **作業用ディレクトリの名前は毎回違うので、当たる行も毎回違う。** だから「たまに
+// 落ちる検査」に見える。打ち終わった時点でメニューが開いていないかを
+// 見る。開いていたら、その字は欄ではなくダイアログが食べている。
+//
+// `:` の入力欄は `menu.spec` を使わない（`openPrompt`）ので、
+// コマンドを打つ手はここに掛からない。
+async function typedIntoAMenu(ctx, spec) {
+    const open = await ctx.cdp.read('menu.spec ? (menuRows()[0]?.label ?? "(名前なし)") : null');
+    if (!open) return false;
+    // **`例外` に数える。** `bad`（動かなかったキー）は普段から 44 件
+    // あるので、そこへ混ぜると見えない。基準は `例外 0 件` のほう。
+    ctx.crashes.push(`打った字がメニューに入った: ${JSON.stringify(spec.slice(5, 40))} → 「${open}」が開いている`);
+    return true;
+}
+
+// `list` reads instead of pressing: every row of whatever sheet is
+// open, with its right-hand column. The menus were compared with
+// cian-tui's by reading source on both sides, which is how six
+// labels drifted without anything noticing — a menu nobody ever
+// reads back is a menu that says whatever it last said.
+// `shot:name` writes a PNG next to the sandbox. Reading rows back
+// says what a menu *says*; only a picture says whether it fits.
+async function stepShot(ctx, key, what) {
+    const { cdp } = ctx;
+        // `shot:name@<css>` — その要素だけを3倍で撮る。
+        //
+        // **CSS の後勝ちは全景では見えない。** 2pxの枠が消えている、
+        // 線が二本ある、列がずれている。どれも1200px幅に縮めた絵の
+        // 中では1画素の話になる。毎回 sips でオフセットを当てて
+        // いたが、当て損なうと真っ黒な絵を見て「問題ない」と言う
+        // ことになるので、位置は要素に訊く。
+        const [name, sel] = key.slice(5).split('@');
+        let clip = null;
+        if (sel) {
+            const box = await cdp.read(`(() => {
+                const n = document.querySelector(${JSON.stringify(sel)});
+                if (!n || n.hidden) return null;
+                const b = n.getBoundingClientRect();
+                if (!b.width || !b.height) return null;
+                return { x: b.left, y: b.top, width: b.width, height: b.height };
+            })()`);
+            if (!box) {
+                console.log(`  shot    ${sel} が見つかりません`);
+                ctx.bad++;
+                return;
+            }
+            clip = { ...box, scale: 3 };
+        }
+        // 撮れなくても走行は続ける。**写真は証拠であって、検査では
+        // ない。** 撮れないことと cian が壊れていることは別の話で、
+        // 混ぜると「今日は画面が撮れないから全部赤」になる。
+        let png;
+        try {
+            png = await cdp.send('Page.captureScreenshot',
+                clip ? { format: 'png', clip, captureBeyondViewport: true } : { format: 'png' },
+                20000);
+        } catch (e) {
+            console.log(`  shot    ${what || name} を撮れません（${e.message}）`);
+            ctx.unshot++;
+            return;
+        }
+        // Not in the sandbox: that is deleted when the run ends, and
+        // a picture you cannot open afterwards is not evidence.
+        const dir = path.join(os.tmpdir(), 'cian-shots');
+        fs.mkdirSync(dir, { recursive: true });
+        const at = path.join(dir, `${name}.png`);
+        fs.writeFileSync(at, Buffer.from(png.data, 'base64'));
+        console.log(`  shot    ${what || name}${sel ? ` (${sel} ×3)` : ''}  → ${at}`);
+        return;
+}
+
+// `click:<css>` — press the mouse on the first match. The whole
+// mouse surface was untestable: every check up to now sent keys,
+// and the differences that kept surviving (the ◀ ▶ arrows, the
+// breadcrumb segments, the dividers) are all things you can only
+// reach with a pointer.
+// `edit:copy` / `edit:paste` / `edit:selectAll`：**本物の編集命令**。
+//
+// 合成した Cmd+C は、ブラウザから見れば「信用できない入力」なので
+// 本物のコピーを起こさない。選択が 74,000 字あっても、
+// クリップボードは一文字も変わらない。`Input.dispatchKeyEvent` の
+// `commands` は、macOS の編集命令をキーに添えて送る経路で、これが
+// 人が押したときと同じ経路を通す唯一の手だ。
+// **コピーと貼り付けは、これが無いと一度も試せない。**
+async function stepEdit(ctx, key, what) {
+    const { cdp } = ctx;
+        const cmd = key.slice(5);
+        const before = await cdp.read(LOOK);
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await cdp.send('Input.dispatchKeyEvent', {
+                type,
+                key: cmd === 'paste' ? 'v' : cmd === 'copy' ? 'c' : 'a',
+                code: cmd === 'paste' ? 'KeyV' : cmd === 'copy' ? 'KeyC' : 'KeyA',
+                windowsVirtualKeyCode: cmd === 'paste' ? 86 : cmd === 'copy' ? 67 : 65,
+                modifiers: 4,
+                commands: type === 'rawKeyDown' ? [cmd] : undefined,
+            });
+        }
+        await sleep(400);
+        const after = await cdp.read(LOOK);
+        const moved = JSON.stringify(before) !== JSON.stringify(after);
+        console.log(`${moved ? '  ' : '× '}${key.padEnd(8)}${(what || '').padEnd(16)} ${after.status}`);
+        if (!moved) ctx.bad++;
+        return;
+}
+
+// `click` の手を処理する。
+async function stepClick(ctx, key, what) {
+    const { cdp } = ctx;
+        const sel = key.slice(6);
+        const box = await centreOf(cdp, sel);
+        if (!box) {
+            console.log(`× ${key.padEnd(8)}${(what || '').padEnd(16)} 見つかりません`);
+            ctx.bad++;
+            return;
+        }
+        const before = await cdp.read(LOOK);
+        for (const type of ['mousePressed', 'mouseReleased']) {
+            await cdp.send('Input.dispatchMouseEvent', {
+                type, x: box.x, y: box.y, button: 'left', clickCount: 1,
+            });
+        }
+        await sleep(250);
+        const after = await cdp.read(LOOK);
+        const moved = JSON.stringify(before) !== JSON.stringify(after);
+        console.log(`${moved ? '  ' : '× '}${key.padEnd(8)}${(what || '').padEnd(16)} ${after.status}${marksOf(after)}`);
+        if (!moved) ctx.bad++;
+        return;
+}
+
+// `hover:<css>`：マウスを要素の真ん中へ動かすだけで、押さない。
+// **止まっているマウスの下に何かが現れる**形を作るための段である。
+// メニューを開いた瞬間、マウスの下に現れた行がカーソルを奪い、
+// `T` → Enter が「マウスの乗っている行」を切り替えていた
+// 押す段しか無いと、この形は作れない。
+async function stepHover(ctx, key, what) {
+    const { cdp } = ctx;
+        const sel = key.slice(6);
+        const box = await centreOf(cdp, sel);
+        if (!box) {
+            console.log(`× ${key.padEnd(8)}${(what || '').padEnd(16)} 見つかりません`);
+            ctx.bad++;
+            return;
+        }
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
+        await sleep(200);
+        console.log(`  ${key.padEnd(8)}${(what || '').padEnd(16)} (${box.x}, ${box.y})`);
+        return;
+}
+
+// `ime:j` — the keydown a browser reports while an input method
+// holds the character: `Process`, virtual key 229, and the
+// physical key still named. It is the only way to test the IME
+// road without a Japanese IME on this machine, and the road exists
+// precisely because a terminal never sees this event at all.
+async function stepIme(ctx, key, what) {
+    const { cdp } = ctx;
+        const ch = key.slice(4);
+        const before = await cdp.read(LOOK);
+        for (const type of ['rawKeyDown', 'keyUp']) {
+            await cdp.send('Input.dispatchKeyEvent', {
+                type,
+                key: 'Process',
+                code: `Key${ch.toUpperCase()}`,
+                windowsVirtualKeyCode: 229,
+                nativeVirtualKeyCode: 229,
+                modifiers: ch === ch.toUpperCase() && /[A-Z]/.test(ch) ? 8 : 0,
+            });
+        }
+        await sleep(200);
+        const after = await cdp.read(LOOK);
+        const moved = JSON.stringify(before) !== JSON.stringify(after);
+        console.log(`${moved ? '  ' : '× '}${key.padEnd(8)}${(what || '').padEnd(16)} ${after.status}${marksOf(after)}`);
+        if (!moved) ctx.bad++;
+        return;
+}
+
+// `drag:<css>:dx,dy` — press on the first match, move by that
+// many pixels, release. The dividers and the file rows are the
+// two things in this window that only a held pointer can work,
+// and neither could be reached from here.
+async function stepDrag(ctx, key, what) {
+    const { cdp } = ctx;
+        const cut = key.lastIndexOf(':');
+        const sel = key.slice(5, cut);
+        const [dx, dy] = key.slice(cut + 1).split(',').map(Number);
+        const box = await centreOf(cdp, sel);
+        if (!box) {
+            console.log(`× ${key.padEnd(8)}${(what || '').padEnd(16)} 見つかりません`);
+            ctx.bad++;
+            return;
+        }
+        const before = await cdp.read(LOOK);
+        const at = { x: box.x, y: box.y };
+        await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
+        // In steps: a drag handler that follows the pointer needs
+        // moves to follow, and one jump is not a drag.
+        for (let i = 1; i <= 5; i++) {
+            await cdp.send('Input.dispatchMouseEvent', {
+                type: 'mouseMoved',
+                x: box.x + Math.round((dx * i) / 5),
+                y: box.y + Math.round((dy * i) / 5),
+                button: 'left', buttons: 1,
+            });
+            await sleep(40);
+        }
+        await cdp.send('Input.dispatchMouseEvent', {
+            type: 'mouseReleased', x: box.x + dx, y: box.y + dy, button: 'left', clickCount: 1,
+        });
+        await sleep(300);
+        const after = await cdp.read(LOOK);
+        const moved = JSON.stringify(before) !== JSON.stringify(after);
+        console.log(`${moved ? '  ' : '× '}${key.padEnd(8)}${(what || '').padEnd(16)} ${after.status}${marksOf(after)}`);
+        if (!moved) ctx.bad++;
+        return;
+}
+
+// `read:<expr>` — evaluate something in the page and print it.
+// Added the third time a state was diagnosed by reasoning about
+// which listener ran first, which is a way of being wrong slowly.
+async function stepRead(ctx, key, what) {
+    const { cdp } = ctx;
+        let out;
+        try {
+            out = await cdp.read(key.slice(5));
+        } catch (err) {
+            out = `例外: ${err.message}`;
+        }
+        console.log(`  read    ${what || key.slice(5)} = ${JSON.stringify(out)}`);
+        return;
+}
+
+// `must:<式>` — **真でなければ落ちる。**
+//
+// `read:` は値を印刷するだけで、間違った値でも `例外 0 件` のまま
+// 通る。それは記録であって検査ではない。一覧を広げたまま
+// Shift+J したときにシェルが `display:none` のままだったのを
+// `read:` で見ていて、値は毎回画面に出ていたのに緑だった。
+//
+// `bad`（動かなかったキー）には混ぜない。あれは「押しても何も
+// 起きないことがある」を承知の上の報告であり、落とさないと決めて
+// あるものだからである。ここは落ちるべきものなので `crashes` に入れる。
+async function stepMust(ctx, key, what) {
+    const { cdp } = ctx;
+        const expr = key.slice(5);
+        let ok, out;
+        try {
+            out = await cdp.read(expr);
+            ok = out === true;
+        } catch (err) {
+            out = `例外: ${err.message}`;
+            ok = false;
+        }
+        console.log(`  must    ${what || expr} → ${ok ? 'ok' : JSON.stringify(out)}`);
+        if (!ok) ctx.crashes.push(`満たされなかった: ${what || expr} → ${JSON.stringify(out)}`);
+        return;
+}
+
+// `top:<css>` — そのパネルが**本当にいちばん上に見えているか**。
+//
+// 二度やった: 状態（`report.on === true`、タイトルも正しい）だけ見て
+// 「出た」と判断し、実際には `#view` の**裏**に開いていた。
+// 同じ z-index の兄弟は文書順で重なるので、後に書いたほうが勝つ
+// index.html のコメントがその形を書いている場所であり、また
+// 起きた。**状態ではなく画素を見る**。
+// `want:<式>`：式が `true` を返すこと。返さなければ**例外に数える**。
+//
+// `top:` と同じ理由でここにある: 画面の*見え方*についての約束は、
+// 打鍵では動かないので「動かなかったキー」には出ず、絵を見るまで
+// 誰も気づかない。計算後のスタイルは数えられるので、数える。
+//
+// **壊して確かめるには** `gui/index.html` の
+// `.pane.active.remote::after` の行を消す。焦点のあるリモートペインが
+// シアンに戻り、この一歩が例外1件で落ちる。
+async function stepWant(ctx, key, what) {
+    const { cdp } = ctx;
+        const expr = key.slice(5);
+        const out = await cdp.read(expr);
+        console.log(`  want    ${what || expr.slice(0, 40)} → ${out}`);
+        if (String(out) !== 'true') {
+            ctx.crashes.push(`約束が守られていません: ${what || expr} → ${out}`);
+        }
+        return;
+}
+
+// `top` の手を処理する。
+async function stepTop(ctx, key, what) {
+    const { cdp } = ctx;
+        const sel = key.slice(4);
+        const out = await cdp.read(
+            `(() => { const n = document.querySelector(${JSON.stringify(sel)});
+               if (!n || n.hidden) return 'ない';
+               const r = n.getBoundingClientRect();
+               const at = document.elementFromPoint(r.left + r.width / 2, r.top + 40);
+               if (!at) return '取れない';
+               return at.closest(${JSON.stringify(sel)}) ? 'ok'
+                   : ('隠れている ← ' + (at.closest('[id]') || at).id); })()`,
+        );
+        console.log(`  top     ${sel} → ${out}`);
+        // **`例外` に数える。** ここはパネルの重なりを見る唯一のツールで、
+        // 失敗を `bad`（動かなかったキー）に混ぜていたせいで、その
+        // 註が「混ぜると見えない」と書いているとおりに見えなくなって
+        // いた。エディタの上にキー一覧が出るかを見る一歩は、しばらく
+        // 前から毎回「ない」と言い、毎回 44 件の中に埋もれていた
+        //
+        // **壊して確かめる:**
+        //   node gui/drive.js land:c.rs Enter wait:2500 ? wait:800 \
+        //     'read:(()=>{el.report.style.zIndex="0";return "裏へ"})()' top:#report
+        // → `隠れている ← v-body`、例外 1 件、終了コード 1。
+        if (out !== 'ok') ctx.crashes.push(`パネルの重なり: ${sel} が最前面にない（${out}）`);
+        return;
+}
+
+// `land:<name>` — put the cursor on a named row. A step that
+// depends on *which* file is under the cursor should say which
+// file, not a number of Downs.
+async function stepLand(ctx, key, what) {
+    const { cdp } = ctx;
+        const want = key.slice(5);
+        const at = await cdp.read(
+            `(() => { const p = state[state.focus];
+               const i = p.entries.findIndex((e) => e.name === ${JSON.stringify(want)});
+               if (i < 0) return 'なし';
+               p.cursor = i; draw(state.focus); return String(i); })()`,
+        );
+        console.log(`  land    ${want} → 行 ${at}`);
+        // これも例外。**その行に居ないまま次の手が走る**ので、あとの
+        // 一歩がぜんぶ別のファイルの話になる。全件検査が自分の誤りで誤判定した
+        // 三つのうちの一つがこの形だった。`bad` に入れると 40 件台の
+        // 中に埋もれる。
+        if (at === 'なし') ctx.crashes.push(`${want} がその一覧にない（land が空振り）`);
+        return;
+}
+
+// `list` の手を処理する。
+async function stepList(ctx, key, what) {
+    const { cdp } = ctx;
+        const rows = await cdp.read(`[...document.querySelectorAll('#find:not([hidden]) .hit, #report:not([hidden]) .hit')]
+            .map((e) => e.textContent.replace(/\\s+/g, ' ').trim())`);
+        console.log(`  list    ${what}`);
+        for (const r of rows) console.log(`            ${r}`);
+        return;
+}
+
+// キーを1つ押し、画面が変わったかを表示する。変わらなかった手は「動かなかったキー」に数える。
+async function stepPress(ctx, key, what) {
+    const { cdp } = ctx;
+    const before = await cdp.read(LOOK);
+    await cdp.press(key);
+    // 打ち終わった直後に見る。あとで見ると、次の手が閉じてしまう。
+    if (key.startsWith('type:')) await typedIntoAMenu(ctx, key);
+    const after = await cdp.read(LOOK);
+    // **A wait is not a key.** It was counted with them, so the
+    // number at the bottom grew by one for every `wait:` in the round
+    // — and when the round doubled, so did the noise. The count is
+    // meant to say "this many keys did nothing"; a pause doing
+    // nothing is what a pause is for.
+    const isWait = key.startsWith('wait:');
+    const moved = isWait || JSON.stringify(before) !== JSON.stringify(after);
+    const note = what ? `  ${what}` : '';
+    // The viewer before the shell. The shell panel is open from
+    // startup now, so a report that prefers it can never show the
+    // viewer — which read as "F3 did nothing" for a whole afternoon
+    // while F3 was working fine.
+    console.log(`${moved ? '  ' : '× '}${key.padEnd(8)}${note.padEnd(16)} ${after.status}${marksOf(after)}`);
+    if (!moved) ctx.bad++;
+}
+
+// 手の頭（`shot:` など）と、手を処理する関数の対応である。
+const STEP_KINDS = [
+    ['shot:', stepShot], ['edit:', stepEdit], ['click:', stepClick], ['hover:', stepHover], ['ime:', stepIme], ['drag:', stepDrag],
+    ['read:', stepRead], ['must:', stepMust], ['want:', stepWant], ['top:', stepTop], ['land:', stepLand],
+];
+
+// 1手を、頭に合う関数で処理する。`list` は開いている一覧を読み、ほかはキーとして押す。
+async function runStep(ctx, key, what) {
+    const kind = STEP_KINDS.find(([head]) => key.startsWith(head));
+    if (kind) return kind[1](ctx, key, what);
+    if (key === 'list') return stepList(ctx, key, what);
+    return stepPress(ctx, key, what);
+}
+
+// 一周の後に、遅かった要求と、作業用ディレクトリに残ったファイルを表示する。5秒を超えた要求は例外に数える。
+async function reportEnd(ctx) {
+    // **5秒の締切は、エンジン自身の記録で見る。**
+    //
+    // `ask` を包んで測ると、`window.cian.call` は contextBridge の
+    // 読み取り専用の入口で代入ができず、`ask` を包むと**一部の要求しか
+    // 通らなかった**（`T`＋Enter で記録は1件だけ）。エンジンは要求を
+    // 1本ずつ処理し、`note_slow` がその1本の所要時間を必ず測るので、
+    // そこが唯一の正しい測り場所になる。
+    //
+// 上限は5秒である。重い操作でも5秒は待てるという判断で、5秒を超えた
+    // ものは例外に数え、1秒から5秒のものは情報として出す（遅くなっていく
+    // 過程は、超える前に見えていたほうがよい）。
+    const diag = await ctx.cdp.read('(async()=>{const r=await ask("diag",{});return r&&r.slow?r.slow:[]})()');
+    if (Array.isArray(diag) && diag.length) {
+        const over = diag.filter((x) => x.ms > 5000);
+        const near = diag.filter((x) => x.ms <= 5000);
+        if (near.length) {
+            console.log(`  遅い要求  ${near.map((x) => `${x.method} ${x.ms}ms`).join('  ')}`);
+        }
+        for (const one of over) {
+            ctx.crashes.push(`5秒の締切を超えた要求: ${one.method} ${one.ms}ms`);
+        }
+    }
+
+    // Let the last job finish before looking. A copy started by the
+    // final key is still running when the loop ends.
+    await sleep(600);
+    console.log(`\n最後の状態: ${(await ctx.cdp.read(LOOK)).status}`);
+    console.log('作業用ディレクトリ:');
+    for (const extra of ['from/展開先']) {
+        const at = path.join(ctx.sand, ...extra.split('/'));
+        if (fs.existsSync(at)) {
+            console.log(`  ${extra}/  ${fs.readdirSync(at).sort().join('  ') || '(空)'}`);
+        }
+    }
+    // Bytes, not just names: the editor's whole promise is that a file
+    // goes back the way it came, and a name tells you nothing about that.
+    const edited = path.join(ctx.sand, 'from', 'あ.txt');
+    const raw = fs.readFileSync(edited);
+    const head = [...raw.subarray(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join(' ');
+    console.log(`  あ.txt  ${raw.length} バイト  先頭: ${head}`);
+    for (const dir of ['from', 'to']) {
+        const at = path.join(ctx.sand, dir);
+        const names = fs.readdirSync(at).sort().join('  ');
+        console.log(`  ${dir}/  ${names || '(空)'}`);
+    }
+}
+
+async function main() {
+    const sand = makeSandbox();
+    const round = chooseRound(sand);
+    const { el, crashes } = launchElectron(sand);
+    const ctx = { cdp: null, sand, crashes, bad: 0, unshot: 0 };
     let said = [];
     try {
         const cdp = await Cdp.open(await target());
+        ctx.cdp = cdp;
         said = cdp.said;
         await cdp.send('Runtime.enable');
         await cdp.send('Log.enable');
@@ -1673,426 +2239,8 @@ async function main() {
         await cdp.send('Page.bringToFront').catch(() => {});
         await settle(cdp, sand);
 
-        // What a state looks like in one line. Written once: the `click:` and
-        // `ime:` steps printed only the status, so a menu that opened was
-        // invisible in the report — which is the fault that once made a
-        // working F3 read as dead.
-        const marks = (after) => {
-            const asking = after.prompt ? `  ｜: ${after.prompt}  枠 ${after.frame}`
-                : (after.asking ? `  ⟨${after.asking}⟩ 焦点=${after.focused}` : null);
-            const menu = after.sheet && after.rows
-                ? `  ▣ ${after.rows}項目（${after.at + 1}番目）`
-                : null;
-            const sh = after.shell
-                ? `  ▸ ${after.shell.about}  [${after.shell.panes}]  «${after.shell.text}»`
-                : null;
-            const rep = after.report
-                ? `  ▤ ${after.report.name} ｜${after.report.about}｜ ${after.report.rows}行  «${after.report.first}»`
-                : null;
-            const vst = after.vstate && after.vstate !== 'off' ? `  ◈${after.vstate}` : '';
-            const view = after.view
-                ? (after.view.pic
-                    ? `  ▦ ${after.view.about}  ${after.view.pic}`
-                    : `  ｜${after.view.foot}  ${after.view.about}  «${after.view.first}»`)
-                : null;
-            return vst + (asking ?? rep ?? menu ?? view ?? sh
-                ?? (after.marks.length ? `  [${after.marks.join(' ')}]` : ''));
-        };
-
-        // **打った字が、開くはずだった欄に入ったか。**
-        //
-        // `z` の入力欄は非同期に開く（`goToPath` から `askFor` を呼ぶ）。開く前に打つと、
-        // パスの字が**ウィンドウそのものへの打鍵**になる。そして作業用ディレクトリのパスは
-        // mac では `/var/folders/…/T/cian-drive-XXXXXX` で、**`/T/` の `T` が
-        // トグルを開く**。あとの字はメニューの中を歩き（`j` が下、`k` が上）、
-        // 次の `Enter` がそこの行を実行する。実際に「言語」の行に当たって
-        // 表示が英語になり、**40 手あとの衝突シートの件数が合わない**という
- // 顔で出た。日本語の正規表現が当たらないだけで、
-        // 衝突の数え方はどこも壊れていなかった。
-        //
-        // **作業用ディレクトリの名前は毎回違うので、当たる行も毎回違う。** だから「たまに
-        // 落ちる検査」に見える。打ち終わった時点でメニューが開いていないかを
-        // 見る。開いていたら、その字は欄ではなくダイアログが食べている。
-        //
-        // `:` の入力欄は `menu.spec` を使わない（`openPrompt`）ので、
-        // コマンドを打つ手はここに掛からない。
-        const typedIntoAMenu = async (spec) => {
-            const open = await cdp.read('menu.spec ? (menuRows()[0]?.label ?? "(名前なし)") : null');
-            if (!open) return false;
-            // **`例外` に数える。** `bad`（動かなかったキー）は普段から 44 件
-            // あるので、そこへ混ぜると見えない。基準は `例外 0 件` のほう。
-            crashes.push(`打った字がメニューに入った: ${JSON.stringify(spec.slice(5, 40))} → 「${open}」が開いている`);
-            return true;
-        };
-
-        for (const [key, what] of round) {
-            // `list` reads instead of pressing: every row of whatever sheet is
-            // open, with its right-hand column. The menus were compared with
-            // cian-tui's by reading source on both sides, which is how six
-            // labels drifted without anything noticing — a menu nobody ever
-            // reads back is a menu that says whatever it last said.
-            // `shot:name` writes a PNG next to the sandbox. Reading rows back
-            // says what a menu *says*; only a picture says whether it fits.
-            if (key.startsWith('shot:')) {
-                // `shot:name@<css>` — その要素だけを3倍で撮る。
-                //
-                // **CSS の後勝ちは全景では見えない。** 2pxの枠が消えている、
-                // 線が二本ある、列がずれている。どれも1200px幅に縮めた絵の
-                // 中では1画素の話になる。毎回 sips でオフセットを当てて
-                // いたが、当て損なうと真っ黒な絵を見て「問題ない」と言う
-                // ことになるので、位置は要素に訊く。
-                const [name, sel] = key.slice(5).split('@');
-                let clip = null;
-                if (sel) {
-                    const box = await cdp.read(`(() => {
-                        const n = document.querySelector(${JSON.stringify(sel)});
-                        if (!n || n.hidden) return null;
-                        const b = n.getBoundingClientRect();
-                        if (!b.width || !b.height) return null;
-                        return { x: b.left, y: b.top, width: b.width, height: b.height };
-                    })()`);
-                    if (!box) {
-                        console.log(`  shot    ${sel} が見つかりません`);
-                        bad++;
-                        continue;
-                    }
-                    clip = { ...box, scale: 3 };
-                }
-                // 撮れなくても走行は続ける。**写真は証拠であって、検査では
-                // ない。** 撮れないことと cian が壊れていることは別の話で、
-                // 混ぜると「今日は画面が撮れないから全部赤」になる。
-                let png;
-                try {
-                    png = await cdp.send('Page.captureScreenshot',
-                        clip ? { format: 'png', clip, captureBeyondViewport: true } : { format: 'png' },
-                        20000);
-                } catch (e) {
-                    console.log(`  shot    ${what || name} を撮れません（${e.message}）`);
-                    unshot++;
-                    continue;
-                }
-                // Not in the sandbox: that is deleted when the run ends, and
-                // a picture you cannot open afterwards is not evidence.
-                const dir = path.join(os.tmpdir(), 'cian-shots');
-                fs.mkdirSync(dir, { recursive: true });
-                const at = path.join(dir, `${name}.png`);
-                fs.writeFileSync(at, Buffer.from(png.data, 'base64'));
-                console.log(`  shot    ${what || name}${sel ? ` (${sel} ×3)` : ''}  → ${at}`);
-                continue;
-            }
-            // `click:<css>` — press the mouse on the first match. The whole
-            // mouse surface was untestable: every check up to now sent keys,
-            // and the differences that kept surviving (the ◀ ▶ arrows, the
-            // breadcrumb segments, the dividers) are all things you can only
-            // reach with a pointer.
-            // `edit:copy` / `edit:paste` / `edit:selectAll`：**本物の編集命令**。
-            //
-            // 合成した Cmd+C は、ブラウザから見れば「信用できない入力」なので
-            // 本物のコピーを起こさない。選択が 74,000 字あっても、
-            // クリップボードは一文字も変わらない。`Input.dispatchKeyEvent` の
-            // `commands` は、macOS の編集命令をキーに添えて送る経路で、これが
-            // 人が押したときと同じ経路を通す唯一の手だ。
-            // **コピーと貼り付けは、これが無いと一度も試せない。**
-            if (key.startsWith('edit:')) {
-                const cmd = key.slice(5);
-                const before = await cdp.read(LOOK);
-                for (const type of ['rawKeyDown', 'keyUp']) {
-                    await cdp.send('Input.dispatchKeyEvent', {
-                        type,
-                        key: cmd === 'paste' ? 'v' : cmd === 'copy' ? 'c' : 'a',
-                        code: cmd === 'paste' ? 'KeyV' : cmd === 'copy' ? 'KeyC' : 'KeyA',
-                        windowsVirtualKeyCode: cmd === 'paste' ? 86 : cmd === 'copy' ? 67 : 65,
-                        modifiers: 4,
-                        commands: type === 'rawKeyDown' ? [cmd] : undefined,
-                    });
-                }
-                await sleep(400);
-                const after = await cdp.read(LOOK);
-                const moved = JSON.stringify(before) !== JSON.stringify(after);
-                console.log(`${moved ? '  ' : '× '}${key.padEnd(8)}${(what || '').padEnd(16)} ${after.status}`);
-                if (!moved) bad++;
-                continue;
-            }
-            if (key.startsWith('click:')) {
-                const sel = key.slice(6);
-                const box = await centreOf(cdp, sel);
-                if (!box) {
-                    console.log(`× ${key.padEnd(8)}${(what || '').padEnd(16)} 見つかりません`);
-                    bad++;
-                    continue;
-                }
-                const before = await cdp.read(LOOK);
-                for (const type of ['mousePressed', 'mouseReleased']) {
-                    await cdp.send('Input.dispatchMouseEvent', {
-                        type, x: box.x, y: box.y, button: 'left', clickCount: 1,
-                    });
-                }
-                await sleep(250);
-                const after = await cdp.read(LOOK);
-                const moved = JSON.stringify(before) !== JSON.stringify(after);
-                console.log(`${moved ? '  ' : '× '}${key.padEnd(8)}${(what || '').padEnd(16)} ${after.status}${marks(after)}`);
-                if (!moved) bad++;
-                continue;
-            }
-            // `hover:<css>`：マウスを要素の真ん中へ動かすだけで、押さない。
-            // **止まっているマウスの下に何かが現れる**形を作るための段である。
-            // メニューを開いた瞬間、マウスの下に現れた行がカーソルを奪い、
-            // `T` → Enter が「マウスの乗っている行」を切り替えていた
- // 押す段しか無いと、この形は作れない。
-            if (key.startsWith('hover:')) {
-                const sel = key.slice(6);
-                const box = await centreOf(cdp, sel);
-                if (!box) {
-                    console.log(`× ${key.padEnd(8)}${(what || '').padEnd(16)} 見つかりません`);
-                    bad++;
-                    continue;
-                }
-                await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
-                await sleep(200);
-                console.log(`  ${key.padEnd(8)}${(what || '').padEnd(16)} (${box.x}, ${box.y})`);
-                continue;
-            }
-            // `ime:j` — the keydown a browser reports while an input method
-            // holds the character: `Process`, virtual key 229, and the
-            // physical key still named. It is the only way to test the IME
-            // road without a Japanese IME on this machine, and the road exists
-            // precisely because a terminal never sees this event at all.
-            if (key.startsWith('ime:')) {
-                const ch = key.slice(4);
-                const before = await cdp.read(LOOK);
-                for (const type of ['rawKeyDown', 'keyUp']) {
-                    await cdp.send('Input.dispatchKeyEvent', {
-                        type,
-                        key: 'Process',
-                        code: `Key${ch.toUpperCase()}`,
-                        windowsVirtualKeyCode: 229,
-                        nativeVirtualKeyCode: 229,
-                        modifiers: ch === ch.toUpperCase() && /[A-Z]/.test(ch) ? 8 : 0,
-                    });
-                }
-                await sleep(200);
-                const after = await cdp.read(LOOK);
-                const moved = JSON.stringify(before) !== JSON.stringify(after);
-                console.log(`${moved ? '  ' : '× '}${key.padEnd(8)}${(what || '').padEnd(16)} ${after.status}${marks(after)}`);
-                if (!moved) bad++;
-                continue;
-            }
-            // `drag:<css>:dx,dy` — press on the first match, move by that
-            // many pixels, release. The dividers and the file rows are the
-            // two things in this window that only a held pointer can work,
-            // and neither could be reached from here.
-            if (key.startsWith('drag:')) {
-                const cut = key.lastIndexOf(':');
-                const sel = key.slice(5, cut);
-                const [dx, dy] = key.slice(cut + 1).split(',').map(Number);
-                const box = await centreOf(cdp, sel);
-                if (!box) {
-                    console.log(`× ${key.padEnd(8)}${(what || '').padEnd(16)} 見つかりません`);
-                    bad++;
-                    continue;
-                }
-                const before = await cdp.read(LOOK);
-                const at = { x: box.x, y: box.y };
-                await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
-                // In steps: a drag handler that follows the pointer needs
-                // moves to follow, and one jump is not a drag.
-                for (let i = 1; i <= 5; i++) {
-                    await cdp.send('Input.dispatchMouseEvent', {
-                        type: 'mouseMoved',
-                        x: box.x + Math.round((dx * i) / 5),
-                        y: box.y + Math.round((dy * i) / 5),
-                        button: 'left', buttons: 1,
-                    });
-                    await sleep(40);
-                }
-                await cdp.send('Input.dispatchMouseEvent', {
-                    type: 'mouseReleased', x: box.x + dx, y: box.y + dy, button: 'left', clickCount: 1,
-                });
-                await sleep(300);
-                const after = await cdp.read(LOOK);
-                const moved = JSON.stringify(before) !== JSON.stringify(after);
-                console.log(`${moved ? '  ' : '× '}${key.padEnd(8)}${(what || '').padEnd(16)} ${after.status}${marks(after)}`);
-                if (!moved) bad++;
-                continue;
-            }
-            // `read:<expr>` — evaluate something in the page and print it.
-            // Added the third time a state was diagnosed by reasoning about
-            // which listener ran first, which is a way of being wrong slowly.
-            if (key.startsWith('read:')) {
-                let out;
-                try {
-                    out = await cdp.read(key.slice(5));
-                } catch (err) {
-                    out = `例外: ${err.message}`;
-                }
-                console.log(`  read    ${what || key.slice(5)} = ${JSON.stringify(out)}`);
-                continue;
-            }
-            // `must:<式>` — **真でなければ落ちる。**
-            //
-            // `read:` は値を印刷するだけで、間違った値でも `例外 0 件` のまま
-            // 通る。それは記録であって検査ではない。一覧を広げたまま
-            // Shift+J したときにシェルが `display:none` のままだったのを
-            // `read:` で見ていて、値は毎回画面に出ていたのに緑だった。
-            //
-            // `bad`（動かなかったキー）には混ぜない。あれは「押しても何も
-            // 起きないことがある」を承知の上の報告であり、落とさないと決めて
-            // あるものだからである。ここは落ちるべきものなので `crashes` に入れる。
-            if (key.startsWith('must:')) {
-                const expr = key.slice(5);
-                let ok, out;
-                try {
-                    out = await cdp.read(expr);
-                    ok = out === true;
-                } catch (err) {
-                    out = `例外: ${err.message}`;
-                    ok = false;
-                }
-                console.log(`  must    ${what || expr} → ${ok ? 'ok' : JSON.stringify(out)}`);
-                if (!ok) crashes.push(`満たされなかった: ${what || expr} → ${JSON.stringify(out)}`);
-                continue;
-            }
-            // `top:<css>` — そのパネルが**本当にいちばん上に見えているか**。
-            //
-            // 二度やった: 状態（`report.on === true`、タイトルも正しい）だけ見て
-            // 「出た」と判断し、実際には `#view` の**裏**に開いていた。
-            // 同じ z-index の兄弟は文書順で重なるので、後に書いたほうが勝つ
-            // index.html のコメントがその形を書いている場所であり、また
-            // 起きた。**状態ではなく画素を見る**。
-            // `want:<式>`：式が `true` を返すこと。返さなければ**例外に数える**。
-            //
-            // `top:` と同じ理由でここにある: 画面の*見え方*についての約束は、
-            // 打鍵では動かないので「動かなかったキー」には出ず、絵を見るまで
-            // 誰も気づかない。計算後のスタイルは数えられるので、数える。
-            //
-            // **壊して確かめるには** `gui/index.html` の
-            // `.pane.active.remote::after` の行を消す。焦点のあるリモートペインが
-            // シアンに戻り、この一歩が例外1件で落ちる。
-            if (key.startsWith('want:')) {
-                const expr = key.slice(5);
-                const out = await cdp.read(expr);
-                console.log(`  want    ${what || expr.slice(0, 40)} → ${out}`);
-                if (String(out) !== 'true') {
-                    crashes.push(`約束が守られていません: ${what || expr} → ${out}`);
-                }
-                continue;
-            }
-            if (key.startsWith('top:')) {
-                const sel = key.slice(4);
-                const out = await cdp.read(
-                    `(() => { const n = document.querySelector(${JSON.stringify(sel)});
-                       if (!n || n.hidden) return 'ない';
-                       const r = n.getBoundingClientRect();
-                       const at = document.elementFromPoint(r.left + r.width / 2, r.top + 40);
-                       if (!at) return '取れない';
-                       return at.closest(${JSON.stringify(sel)}) ? 'ok'
-                           : ('隠れている ← ' + (at.closest('[id]') || at).id); })()`,
-                );
-                console.log(`  top     ${sel} → ${out}`);
-                // **`例外` に数える。** ここはパネルの重なりを見る唯一のツールで、
-                // 失敗を `bad`（動かなかったキー）に混ぜていたせいで、その
-                // 註が「混ぜると見えない」と書いているとおりに見えなくなって
-                // いた。エディタの上にキー一覧が出るかを見る一歩は、しばらく
-                // 前から毎回「ない」と言い、毎回 44 件の中に埋もれていた
-                //
-                // **壊して確かめる:**
-                //   node gui/drive.js land:c.rs Enter wait:2500 ? wait:800 \
-                //     'read:(()=>{el.report.style.zIndex="0";return "裏へ"})()' top:#report
-                // → `隠れている ← v-body`、例外 1 件、終了コード 1。
-                if (out !== 'ok') crashes.push(`パネルの重なり: ${sel} が最前面にない（${out}）`);
-                continue;
-            }
-            // `land:<name>` — put the cursor on a named row. A step that
-            // depends on *which* file is under the cursor should say which
-            // file, not a number of Downs.
-            if (key.startsWith('land:')) {
-                const want = key.slice(5);
-                const at = await cdp.read(
-                    `(() => { const p = state[state.focus];
-                       const i = p.entries.findIndex((e) => e.name === ${JSON.stringify(want)});
-                       if (i < 0) return 'なし';
-                       p.cursor = i; draw(state.focus); return String(i); })()`,
-                );
-                console.log(`  land    ${want} → 行 ${at}`);
-                // これも例外。**その行に居ないまま次の手が走る**ので、あとの
-                // 一歩がぜんぶ別のファイルの話になる。全件検査が自分の誤りで誤判定した
-                // 三つのうちの一つがこの形だった。`bad` に入れると 40 件台の
-                // 中に埋もれる。
-                if (at === 'なし') crashes.push(`${want} がその一覧にない（land が空振り）`);
-                continue;
-            }
-            if (key === 'list') {
-                const rows = await cdp.read(`[...document.querySelectorAll('#find:not([hidden]) .hit, #report:not([hidden]) .hit')]
-                    .map((e) => e.textContent.replace(/\\s+/g, ' ').trim())`);
-                console.log(`  list    ${what}`);
-                for (const r of rows) console.log(`            ${r}`);
-                continue;
-            }
-            const before = await cdp.read(LOOK);
-            await cdp.press(key);
-            // 打ち終わった直後に見る。あとで見ると、次の手が閉じてしまう。
-            if (key.startsWith('type:')) await typedIntoAMenu(key);
-            const after = await cdp.read(LOOK);
-            // **A wait is not a key.** It was counted with them, so the
-            // number at the bottom grew by one for every `wait:` in the round
-            // — and when the round doubled, so did the noise. The count is
-            // meant to say "this many keys did nothing"; a pause doing
-            // nothing is what a pause is for.
-            const isWait = key.startsWith('wait:');
-            const moved = isWait || JSON.stringify(before) !== JSON.stringify(after);
-            const note = what ? `  ${what}` : '';
-            // The viewer before the shell. The shell panel is open from
-            // startup now, so a report that prefers it can never show the
-            // viewer — which read as "F3 did nothing" for a whole afternoon
-            // while F3 was working fine.
-            console.log(`${moved ? '  ' : '× '}${key.padEnd(8)}${note.padEnd(16)} ${after.status}${marks(after)}`);
-            if (!moved) bad++;
-        }
-        // **5秒の締切は、エンジン自身の記録で見る。**
-        //
-        // `ask` を包んで測ると、`window.cian.call` は contextBridge の
-        // 読み取り専用の入口で代入ができず、`ask` を包むと**一部の要求しか
-        // 通らなかった**（`T`＋Enter で記録は1件だけ）。エンジンは要求を
-        // 1本ずつ処理し、`note_slow` がその1本の所要時間を必ず測るので、
-        // そこが唯一の正しい測り場所になる。
-        //
- // 上限は5秒である。重い操作でも5秒は待てるという判断で、5秒を超えた
-        // ものは例外に数え、1秒から5秒のものは情報として出す（遅くなっていく
-        // 過程は、超える前に見えていたほうがよい）。
-        const diag = await cdp.read('(async()=>{const r=await ask("diag",{});return r&&r.slow?r.slow:[]})()');
-        if (Array.isArray(diag) && diag.length) {
-            const over = diag.filter((x) => x.ms > 5000);
-            const near = diag.filter((x) => x.ms <= 5000);
-            if (near.length) {
-                console.log(`  遅い要求  ${near.map((x) => `${x.method} ${x.ms}ms`).join('  ')}`);
-            }
-            for (const one of over) {
-                crashes.push(`5秒の締切を超えた要求: ${one.method} ${one.ms}ms`);
-            }
-        }
-
-        // Let the last job finish before looking. A copy started by the
-        // final key is still running when the loop ends.
-        await sleep(600);
-        console.log(`\n最後の状態: ${(await cdp.read(LOOK)).status}`);
-        console.log('作業用ディレクトリ:');
-        for (const extra of ['from/展開先']) {
-            const at = path.join(sand, ...extra.split('/'));
-            if (fs.existsSync(at)) {
-                console.log(`  ${extra}/  ${fs.readdirSync(at).sort().join('  ') || '(空)'}`);
-            }
-        }
-        // Bytes, not just names: the editor's whole promise is that a file
-        // goes back the way it came, and a name tells you nothing about that.
-        const edited = path.join(sand, 'from', 'あ.txt');
-        const raw = fs.readFileSync(edited);
-        const head = [...raw.subarray(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join(' ');
-        console.log(`  あ.txt  ${raw.length} バイト  先頭: ${head}`);
-        for (const dir of ['from', 'to']) {
-            const at = path.join(sand, dir);
-            const names = fs.readdirSync(at).sort().join('  ');
-            console.log(`  ${dir}/  ${names || '(空)'}`);
-        }
+        for (const [key, what] of round) await runStep(ctx, key, what);
+        await reportEnd(ctx);
     } finally {
         el.kill();
         fs.rmSync(sand, { recursive: true, force: true });
@@ -2108,8 +2256,8 @@ async function main() {
     }
     // A key that changed nothing is not always wrong — pressing `,` twice only
     // reverses — so this reports rather than fails. The crashes are the failure.
-    console.log(`\n動かなかったキー ${bad} 件、例外 ${crashes.length} 件`
-        + (unshot ? `、撮れなかった写真 ${unshot} 件` : ''));
+    console.log(`\n動かなかったキー ${ctx.bad} 件、例外 ${crashes.length} 件`
+        + (ctx.unshot ? `、撮れなかった写真 ${ctx.unshot} 件` : ''));
     process.exit(crashes.length ? 1 : 0);
 }
 

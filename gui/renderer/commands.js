@@ -23,6 +23,11 @@ function commands() {
 }
 
 function buildCommands() {
+  return [...buildCommandsFirst(), ...buildCommandsSecond()];
+}
+
+// `:` で打てるコマンドの前半を返す。1件は名前・別名・説明・引数・実行する関数を持つ。
+function buildCommandsFirst() {
   return [
     { name: 'count', alias: ['step'], about: tr("count files, lines and steps", 'ファイル・ステップ数を数える'), run: cmdCount },
     { name: 'du', alias: ['diskusage'], about: tr("disk usage. what's biggest here", '容量分析。何が大きいか'), run: cmdDu },
@@ -113,6 +118,12 @@ function buildCommands() {
     { name: 'mark', alias: ['select'], about: tr("mark by wildcard (:mark *.rs)", 'ワイルドカードでマーク（:mark *.rs）'), arg: tr('pattern', 'パターン'), run: (a) => cmdMarkGlob(a, true) },
     { name: 'unmark', alias: ['deselect'], about: tr("unmark by wildcard", 'ワイルドカードでマークを外す'), arg: tr('pattern', 'パターン'), run: (a) => cmdMarkGlob(a, false) },
     { name: 'copyto', about: tr("copy to a named place", '指定した場所へコピー'), arg: tr('where to', '行き先'), run: (a) => cmdTo('copyto', a) },
+  ];
+}
+
+// `:` で打てるコマンドの後半を返す。
+function buildCommandsSecond() {
+  return [
     { name: 'moveto', about: tr("move to a named place", '指定した場所へ移動'), arg: tr('where to', '行き先'), run: (a) => cmdTo('moveto', a) },
     { name: 'revealos', alias: ['showinfinder'], about: tr("reveal in Finder / Explorer", 'Finder / エクスプローラで表示'), run: cmdRevealOs },
     { name: 'edit', alias: ['e'], about: tr("open in the external editor ($EDITOR)", '外部エディタで開く（$EDITOR）'), run: cmdEditExternal },
@@ -497,6 +508,29 @@ async function goTab(which, how) {
 /// column inherited the indent and sat at a margin of its own.
 let scPath = [];
 
+// エンジンが深さ優先で返したショートカットの行 rows を階層に組み直し、開いていた階層（scPath）の中身を返す。
+// 開いていたまとめが改名・削除で無くなった場合は、無くなった階層から先を閉じる。
+function shortcutLevel(rows) {
+    const roots = [];
+    const stack = [{ kids: roots, depth: -1 }];
+    for (const x of rows) {
+        while (stack.length > 1 && stack[stack.length - 1].depth >= x.depth) stack.pop();
+        const node = { ...x, kids: x.group ? [] : null };
+        stack[stack.length - 1].kids.push(node);
+        if (x.group) stack.push({ kids: node.kids, depth: x.depth });
+    }
+    let here = roots;
+    const open = [];
+    for (const name of scPath) {
+        const found = here.find((n) => n.group && n.name === name);
+        if (!found) break;
+        open.push(name);
+        here = found.kids;
+    }
+    scPath = open;
+    return here;
+}
+
 /// `s` — the bookmarks.
 ///
 /// `keepLevel` is for the calls this function makes to itself: walking into a
@@ -511,28 +545,7 @@ async function cmdShortcuts(keepLevel = false) {
     if (!keepLevel) scPath = [];
     const r = await ask('shortcuts', {});
     if (!r) return;
-    // The engine hands back a depth-first walk with a depth on each row.
-    // Rebuild the shape it walked, so a level can be asked for.
-    const roots = [];
-    const stack = [{ kids: roots, depth: -1 }];
-    for (const x of r.rows) {
-        while (stack.length > 1 && stack[stack.length - 1].depth >= x.depth) stack.pop();
-        const node = { ...x, kids: x.group ? [] : null };
-        stack[stack.length - 1].kids.push(node);
-        if (x.group) stack.push({ kids: node.kids, depth: x.depth });
-    }
-    // Walk down to whatever was open. A folder that has since been renamed or
-    // deleted drops the path rather than showing an empty level with no way
-    // back — the list is re-read after every edit, so this happens.
-    let here = roots;
-    const open = [];
-    for (const name of scPath) {
-        const found = here.find((n) => n.group && n.name === name);
-        if (!found) break;
-        open.push(name);
-        here = found.kids;
-    }
-    scPath = open;
+    const here = shortcutLevel(r.rows);
 
     const rows = here.map((x) => ({
         n: x.group ? '▸' : '',

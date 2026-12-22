@@ -21,93 +21,49 @@ async function okToFetch(r) {
         tr('comparing copies it here first', '比べるには、まず手元へ複製します'));
 }
 
-async function cmdCompare() {
-    say(tr('comparing…', '比べています…'));
-    comparing = true;
-    let agreed = false;
-    let r = await ask('compare', { folded: diffFolded, enc: diffEnc || undefined });
-    if (r && r.needs_ok) {
-        if (!await okToFetch(r)) { say(tr('stopped', 'やめました')); return; }
-        agreed = true;
-        say(tr('fetching…', '取り寄せています…'));
-        r = await ask('compare', { folded: diffFolded, enc: diffEnc || undefined, ok: true });
-    }
-    if (!r) return;
-    if (r.kind === 'dirs') {
-        // Same as the file case, and for the same reason (actions.rs:1276):
-        // two identical folders used to open a list with nothing in it.
-        if (!r.rows.length) {
-            show(tr('The two folders are identical', '2つのディレクトリは同一です'),
-                `${r.left}  ↔  ${r.right}`, [], { foot: tr('Esc close', 'Esc 閉じる') });
-            return;
-        }
-        const mark = { left: tr('◀ left only', '◀ 左だけ'), right: tr('right only ▶', '右だけ ▶'), differ: tr('≠ differ', '≠ 違う') };
-        const roots = { left: r.left, right: r.right };
-        show(tr('Folder comparison', 'ディレクトリ比較'), tr(`${r.left}   ↔   ${r.right}   ${r.rows.length}${r.truncated ? ' (stopped at the cap)' : ''}`, `${r.left}   ↔   ${r.right}   ${r.rows.length} 件${r.truncated ? '（打ち切り）' : ''}`),
-            r.rows.map((x) => ({
-                n: mark[x.status],
-                label: x.rel + (x.is_dir ? '/' : ''),
-                rel: x.rel,
-                status: x.status,
-            })),
-            {
-                foot: tr('Enter takes both panes there   > to the right   < to the left   ] match the right   [ match the left   c copy   w save   Esc', 'Enter 両ペインをそこへ   > 右へ   < 左へ   ] 右を揃える   [ 左を揃える   c コピー   w 保存   Esc'),
-                // Enter takes both panes to the entry, which is what you want
-                // after finding the difference: cian-tui does it, and without
-                // it you memorise a path and type it twice.
-                pick: async (row) => {
-                    closeReport();
-                    const dir = (root) => `${root}/${row.rel}`.replace(/[\\/][^\\/]+$/, '');
-                    await landOn(dir(r.left), true);
-                    state.focus = state.focus === 'left' ? 'right' : 'left';
-                    await landOn(dir(r.right), true);
-                    state.focus = state.focus === 'left' ? 'right' : 'left';
-                    draw('left'); draw('right');
-                    say(row.rel);
-                },
-                act: {
-                    '>': () => copyAcross(roots, 'left', 'right'),
-                    '<': () => copyAcross(roots, 'right', 'left'),
-                    ']': () => syncTree(roots, 'left', 'right'),
-                    '[': () => syncTree(roots, 'right', 'left'),
-                    c: () => copyReport(tr('Folder comparison', 'ディレクトリ比較')),
-                    w: () => saveReport(`${r.left} ↔ ${r.right}`),
-                },
-            });
+// フォルダの比較の結果 r を一覧で出す。同じ場合は「同一です」を出す。
+// Enter で両ペインをその場所へ移し、> < でファイルをコピーし、] [ で片側に揃える。
+function showFolderComparison(r) {
+    if (!r.rows.length) {
+        show(tr('The two folders are identical', '2つのディレクトリは同一です'),
+            `${r.left}  ↔  ${r.right}`, [], { foot: tr('Esc close', 'Esc 閉じる') });
         return;
     }
-    if (r.kind === 'files') {
-        // Said in a sheet, not whispered in the status line.
-        //
-        // "a screen saying identical over an empty list is a screen that
-        // wasted a keystroke" was the argument for a one-liner, and the
-        // terminal build had already been through it and come back the other
-        // way: "the compare felt unresponsive when identical folders only
-        // whispered a message" (actions.rs:1276). It is exactly what
-        // happened here — `=` reported as doing nothing at all. The keystroke
-        // is not wasted; "they are the same" is the answer.
-        if (!r.added && !r.removed && !r.changed) {
-            show(tr('The two files are identical', '2つのファイルは同一です'),
-                `${r.left}  ↔  ${r.right}`, [], { foot: tr('Esc close', 'Esc 閉じる') });
-            return;
-        }
-        // Two files go to the **diff editor**, not to a list of lines.
-        //
-        // cian-tui shows a list because a terminal has no diff editor; the
-        // window has had one all along, one keystroke behind the list. Side by
-        // side, coloured within the line, foldable, and both halves editable —
-        // that is what a comparison is *for*, and it was the second thing you
-        // reached rather than the first. `L` still gets the list, which keeps
-        // what a list is better at: `f` to unfold, `c` and `w` to take it out
-        // of the window, `x` to ask about it.
-        // **承知は引き継ぐ。** `=` は差分と並べる画面でエンジンに二度訊くので、
-        // 渡さないと同じファイルについて二度訊かれる。
-        if (!compareAsList) { closeReport(); await cmdDiffEdit(agreed); return; }
-        compareAsList = false;
-    }
-    // A difference is read by its differences, so the identical runs between
-    // them are folded away — the engine did that; here they are one row
-    // saying how many went past.
+    const mark = { left: tr('◀ left only', '◀ 左だけ'), right: tr('right only ▶', '右だけ ▶'), differ: tr('≠ differ', '≠ 違う') };
+    const roots = { left: r.left, right: r.right };
+    show(tr('Folder comparison', 'ディレクトリ比較'), tr(`${r.left}   ↔   ${r.right}   ${r.rows.length}${r.truncated ? ' (stopped at the cap)' : ''}`, `${r.left}   ↔   ${r.right}   ${r.rows.length} 件${r.truncated ? '（打ち切り）' : ''}`),
+        r.rows.map((x) => ({
+            n: mark[x.status],
+            label: x.rel + (x.is_dir ? '/' : ''),
+            rel: x.rel,
+            status: x.status,
+        })),
+        {
+            foot: tr('Enter takes both panes there   > to the right   < to the left   ] match the right   [ match the left   c copy   w save   Esc', 'Enter 両ペインをそこへ   > 右へ   < 左へ   ] 右を揃える   [ 左を揃える   c コピー   w 保存   Esc'),
+            pick: async (row) => {
+                closeReport();
+                const dir = (root) => `${root}/${row.rel}`.replace(/[\\/][^\\/]+$/, '');
+                await landOn(dir(r.left), true);
+                state.focus = state.focus === 'left' ? 'right' : 'left';
+                await landOn(dir(r.right), true);
+                state.focus = state.focus === 'left' ? 'right' : 'left';
+                draw('left'); draw('right');
+                say(row.rel);
+            },
+            act: {
+                '>': () => copyAcross(roots, 'left', 'right'),
+                '<': () => copyAcross(roots, 'right', 'left'),
+                ']': () => syncTree(roots, 'left', 'right'),
+                '[': () => syncTree(roots, 'right', 'left'),
+                c: () => copyReport(tr('Folder comparison', 'ディレクトリ比較')),
+                w: () => saveReport(`${r.left} ↔ ${r.right}`),
+            },
+        });
+}
+
+// ファイルの比較の結果 r を、行の一覧で出す。同じ行が続く部分は、エンジンが1行にまとめて返す。
+// 一覧から Enter で差分エディタへ移り、f・e で畳み方と文字コードを変えて比べ直す。
+function showFileComparisonList(r) {
     const glyph = { same: ' ', changed: '~', removed: '-', added: '+', skipped: '⋯' };
     const rows = r.rows.map((x) => {
         if (x.kind === 'skipped') return { n: '⋯', label: tr(`：${x.lines} identical lines ──`, `：同じ ${x.lines} 行 ──`), sub: '' };
@@ -124,32 +80,51 @@ async function cmdCompare() {
         act: {
             c: () => copyReport(`${r.left} ↔ ${r.right}`),
             w: () => saveReport(`${r.left} ↔ ${r.right}`),
-            // The same three cian-tui puts on this screen. A long diff is a
-            // list you search, and the folded runs are folded until you want
-            // one of them.
             '/': () => diffFind(),
             n: () => diffHop(1),
             N: () => diffHop(-1),
-            // Re-running from the list stays in the list. Without this,
-            // changing the folding or the encoding threw you into the diff
-            // editor — the answer to a question you asked *of the list*.
             f: () => { diffFolded = !diffFolded; compareAsList = true; closeReport(); cmdCompare(); },
             x: () => { closeReport(); runCommand(findCommand('aidiff'), ''); },
-            // cian-tui's `e` on this screen, cycling the same list its viewer
-            // offers. Both sides are decoded again and compared afresh.
             e: () => {
                 diffEnc = DIFF_ENCS[(DIFF_ENCS.indexOf(diffEnc) + 1) % DIFF_ENCS.length];
                 compareAsList = true;
                 closeReport();
                 cmdCompare();
             },
-            // And `>` / `<`: put one side's file over the other. The whole
-            // point of standing two files next to each other is often to make
-            // one of them the other, and the window could only look.
             '>': () => copyOneOver(r, 'right'),
             '<': () => copyOneOver(r, 'left'),
         },
     });
+}
+
+async function cmdCompare() {
+    say(tr('comparing…', '比べています…'));
+    comparing = true;
+    let agreed = false;
+    let r = await ask('compare', { folded: diffFolded, enc: diffEnc || undefined });
+    if (r && r.needs_ok) {
+        if (!await okToFetch(r)) { say(tr('stopped', 'やめました')); return; }
+        agreed = true;
+        say(tr('fetching…', '取り寄せています…'));
+        r = await ask('compare', { folded: diffFolded, enc: diffEnc || undefined, ok: true });
+    }
+    if (!r) return;
+    if (r.kind === 'dirs') {
+        showFolderComparison(r);
+        return;
+    }
+    // 同じファイルは、同一であることをパネルで伝える。違うファイルは、一覧ではなく差分エディタで開く。
+    if (r.kind === 'files') {
+        if (!r.added && !r.removed && !r.changed) {
+            show(tr('The two files are identical', '2つのファイルは同一です'),
+                `${r.left}  ↔  ${r.right}`, [], { foot: tr('Esc close', 'Esc 閉じる') });
+            return;
+        }
+        // 取り寄せの承知は差分エディタへ引き継ぐ。引き継がないと、同じファイルについて二度訊くためである。
+        if (!compareAsList) { closeReport(); await cmdDiffEdit(agreed); return; }
+        compareAsList = false;
+    }
+    showFileComparisonList(r);
 }
 
 /// Ask for the list rather than the diff editor, once. Set by `L` from the

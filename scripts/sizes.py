@@ -164,6 +164,25 @@ def brace_end(blanked: str, start: int) -> int | None:
     return None
 
 
+def expr_end(blanked: str, start: int) -> int | None:
+    """start から始まる式の終わり（括弧の外で最初の ; か、式を囲む括弧が閉じる位置）を返す。
+
+    本体が { で始まらないアロー関数（`() => [ … ]`）を測るためにある。{ を探すと、式の後ろにある別の関数の本体まで数えるためである。
+    """
+    depth = 0
+    for j in range(start, len(blanked)):
+        c = blanked[j]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth < 0:
+                return j - 1
+        elif c in ";," and depth == 0:
+            return j
+    return None
+
+
 def functions(rel: str) -> list[tuple[str, int, int]]:
     """rel の関数を (名前, 始まりの行, 行数) の一覧で返す。Rust と JS は中括弧の対応、Python は ast で数える。"""
     src = read(rel)
@@ -194,7 +213,11 @@ def functions(rel: str) -> list[tuple[str, int, int]]:
             name = m.group(1) or m.group(2) or m.group(3)
             if name in JS_KEYWORDS:
                 continue
-            end = brace_end(blanked, m.end() - 1 if blanked[m.end() - 1] == "{" else m.end())
+            after = blanked[m.end():].lstrip()
+            if blanked[m.end() - 2:m.end()] == "=>" and not after.startswith("{"):
+                end = expr_end(blanked, m.end())
+            else:
+                end = brace_end(blanked, m.end() - 1 if blanked[m.end() - 1] == "{" else m.end())
             if end is not None:
                 a, b = src.count("\n", 0, m.start()) + 1, src.count("\n", 0, end) + 1
                 out.append((name, a, b - a + 1))

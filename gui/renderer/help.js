@@ -39,7 +39,8 @@ function viewerHelp() {
         });
 }
 
-function helpRows() {
+// ヘルプ（?）の移動・検索・コマンドの章を、（章の名前, [キー, 説明] の一覧）の並びで返す。
+function helpRowsMoveAndFind() {
   return [
     [tr("Navigation", '移動'), [
         ['j / k / ↑ ↓', tr("one down / up", 'ひとつ下 / 上')],
@@ -110,6 +111,12 @@ function helpRows() {
         [':reload', tr("re-read init.lua", 'init.lua を読み直す')],
         [':office / :officelink', tr("open the cloud copy of an Office document / write a .url to it", 'Office 文書のクラウド側を開く / .url を作る')],
     ]],
+  ];
+}
+
+// ヘルプ（?）のサーバ・AI・シェルの章を、（章の名前, [キー, 説明] の一覧）の並びで返す。
+function helpRowsServersAiShell() {
+  return [
     [tr("Servers (SFTP)", 'サーバ（SFTP）'), [
         ['Shift+S', tr("the SSH picker. the hosts in init.lua\u2019s cian.ssh", 'SSHピッカー。init.lua の cian.ssh から選ぶ')],
         [':remote  /  :ssh', tr("or type one. user@host[:port][:/path]", '手で打つなら。user@host[:port][:/path]')],
@@ -155,6 +162,12 @@ function helpRows() {
         [':preview', tr("follow the cursor and show what it is on (again stops)", 'カーソルのファイルを追って表示（もう一度で止める）')],
         ['@  /  :macro', tr("run a macro. it splits and opens the layout it describes", 'マクロを実行します。レイアウトどおりに分割して開きます')],
     ]],
+  ];
+}
+
+// ヘルプ（?）の読み書きの章を、（章の名前, [キー, 説明] の一覧）の並びで返す。
+function helpRowsReading() {
+  return [
     [tr("Reading and writing (F3 / Enter)", '読み書き（F3・Enter）'), [
         [tr("where it opens", '開く場所'), tr("in the pane you opened it from. the other listing and the shell stay where they are", '開いたペインの中に開きます。反対の一覧も下のシェルもそのまま残ります')],
         ['F12', tr("fill the window with it, and back", 'ウィンドウいっぱいに広げる／戻す')],
@@ -206,6 +219,12 @@ function helpRows() {
         ['jj  /  ｊｊ  /  っｊ', tr("leave insert mode. the last two are what a Japanese IME makes of pressing j twice", '挿入モードを抜ける。後ろ2つは、IME オンで j を2回押したときに出るもの')],
         ['ZZ  /  ZQ', tr("save and close / close without saving", '保存して閉じる ／ 保存せずに閉じる')],
     ]],
+  ];
+}
+
+// ヘルプ（?）のマーク・ファイル操作・ウィンドウの章を、（章の名前, [キー, 説明] の一覧）の並びで返す。
+function helpRowsMarksAndWindow() {
+  return [
     [tr("Marks and file operations", 'マークと操作'), [
         ['Space', tr("toggle the mark and step down", 'マーク切替して下へ')],
         ['Shift+Space', tr("toggle the mark and step up", 'マーク切替して上へ')],
@@ -250,6 +269,10 @@ function helpRows() {
         [':version', tr("which build this is. the first thing to ask when a fix seems not to have landed", 'いま動いている版です。直らないときは、まずこれを確認してください')],
     ]],
   ];
+}
+
+function helpRows() {
+  return [...helpRowsMoveAndFind(), ...helpRowsServersAiShell(), ...helpRowsReading(), ...helpRowsMarksAndWindow()];
 }
 
 const help = { on: false };

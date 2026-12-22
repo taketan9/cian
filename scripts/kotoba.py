@@ -1034,33 +1034,28 @@ def show(rows, listing, limit=20):
         print(f"    …ほか {len(rows) - limit} 件（--list で全部）")
 
 
-def main() -> int:
-    listing = "--list" in sys.argv
-    if "--docs" in sys.argv:
-        rows = doc_words()
-        print("=" * 72)
-        print("  画面の外の読み物。画面で言い換えた言葉が残っていないか")
-        print("=" * 72)
-        for rel, n, line, better in rows:
-            print(f"    {rel}:{n}")
-            print(f"      {line[:88]}")
-            print(f"      → {better}")
-        print(f"\n  {len(rows)} 件。**上限は無い。** 言い換えを説明している行も混ざるので、")
-        print("  直すかどうかは読んで決める（`kotoba.py` 本体は画面の字だけを見る）")
-        return 0
+def print_docs() -> None:
+    """--docs の一覧（画面の外の読み物に残った、画面で言い換えた言葉）を表示する。"""
+    rows = doc_words()
+    print("=" * 72)
+    print("  画面の外の読み物。画面で言い換えた言葉が残っていないか")
+    print("=" * 72)
+    for rel, n, line, better in rows:
+        print(f"    {rel}:{n}")
+        print(f"      {line[:88]}")
+        print(f"      → {better}")
+    print(f"\n  {len(rows)} 件。**上限は無い。** 言い換えを説明している行も混ざるので、")
+    print("  直すかどうかは読んで決める（`kotoba.py` 本体は画面の字だけを見る）")
+
+
+def check_english_and_dashes(listing: bool) -> list:
+    """① 英語しか言えないメッセージと、② ダッシュでつないだ一文を数える。"""
+    bad = []
     eng_rs = english_only_rs()
     eng_js = english_only_js()
     dash = dashes()
     dash_rs = [d for d in dash if d[0].startswith("crates")]
     dash_js = [d for d in dash if d[0].startswith("gui")]
-    stock = stock_phrases()
-    stiff = stiff_words()
-
-    print("=" * 72)
-    print("  画面に出る言葉。規則は theme.rs の tr() の doc コメント")
-    print("=" * 72)
-    bad = []
-
     print(f"\n  ① 英語しか言えないメッセージ   端末版 {len(eng_rs):3} 件"
           f"（上限 {ENGLISH_ONLY_CEILING}）  ウィンドウ版 {len(eng_js)} 件"
           f"（上限 {ENGLISH_ONLY_JS_CEILING}）")
@@ -1082,7 +1077,14 @@ def main() -> int:
         bad.append(f"② 端末版が {len(dash_rs)} 件に増えました（上限 {DASH_CEILING_RS}）")
     if len(dash_js) > DASH_CEILING_JS:
         bad.append(f"② ウィンドウ版が {len(dash_js)} 件に増えました（上限 {DASH_CEILING_JS}）")
+    return bad
 
+
+def check_stiff_and_stock(listing: bool) -> list:
+    """④ 硬い言い方と、③ 型どおりの言い回しを数える。"""
+    bad = []
+    stock = stock_phrases()
+    stiff = stiff_words()
     print(f"\n  ④ 硬い言い方               {len(stiff)} 件（上限 {STIFF_CEILING}）")
     print("     日常語を、その人が声に出して言わない一字の漢語で書いている")
     if stiff:
@@ -1104,7 +1106,12 @@ def main() -> int:
         bad.append(f"③ 型どおりの言い回しが {len(stock)} 件入りました")
     else:
         print("     入っていません")
+    return bad
 
+
+def check_coined_and_prose_dashes(listing: bool) -> list:
+    """⑤ 作った言い回しと、⑥ コメントと文書のダッシュを、ファイルの種類ごとに数える。"""
+    bad = []
     coined = coined_words()
     by = {}
     for rel, *_ in coined:
@@ -1139,7 +1146,12 @@ def main() -> int:
     for g, top in PROSE_DASH_CEILING.items():
         if pby.get(g, 0) > top:
             bad.append(f"⑥ {g} が {pby[g]} 件に増えました（上限 {top}）")
+    return bad
 
+
+def check_dates_and_politeness(listing: bool) -> list:
+    """⑦ コメントの日付と、⑧ コメントの敬体を数える。"""
+    bad = []
     cdates = comment_dates()
     print(f"\n  ⑦ コメントの日付           {len(cdates)} 件（上限 {DATE_CEILING}）")
     print("     経緯は git と記録ファイルで辿る。値の説明は数えない")
@@ -1159,7 +1171,12 @@ def main() -> int:
             print(f"      {line[:80]}")
     if len(polite) > POLITE_CEILING:
         bad.append(f"⑧ コメントの敬体が {len(polite)} 件に増えました（上限 {POLITE_CEILING}）")
+    return bad
 
+
+def check_refusals_and_taigen(listing: bool) -> list:
+    """⑨ エンジンが返す断り文と、⑩ コメントの体言止めを数える。"""
+    bad = []
     core_bail, other_bail = engine_refusals()
     print(f"\n  ⑨ エンジンが返す断り文     cian-core {len(core_bail)} 件"
           f"（上限 {CORE_BAIL_CEILING}）  それ以外 {len(other_bail)} 件"
@@ -1185,6 +1202,21 @@ def main() -> int:
             print(f"    {rel}:{n}  {said}")
     if len(taigen) > TAIGEN_CEILING:
         bad.append(f"⑩ 体言止めが {len(taigen)} 件に増えました（上限 {TAIGEN_CEILING}）")
+    return bad
+
+
+def main() -> int:
+    listing = "--list" in sys.argv
+    if "--docs" in sys.argv:
+        print_docs()
+        return 0
+    print("=" * 72)
+    print("  画面に出る言葉。規則は theme.rs の tr() の doc コメント")
+    print("=" * 72)
+    bad = []
+    for check in (check_english_and_dashes, check_stiff_and_stock, check_coined_and_prose_dashes,
+                  check_dates_and_politeness, check_refusals_and_taigen):
+        bad += check(listing)
 
     print()
     print("=" * 72)

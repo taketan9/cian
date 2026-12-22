@@ -93,9 +93,9 @@ def viewer_verbs() -> list[list[str]]:
 def gui_commands() -> list[list[str]]:
     """ウィンドウ版の `buildCommands()`。`name` が本名、`alias` が別名。"""
     text = guisrc.renderer_text()
-    start = text.index("function buildCommands()")
-    end = text.index("\n}", start)
-    body = text[start:end]
+    # 表は `buildCommandsFirst()` などに分けてあるため、名前が buildCommands で始まる関数をすべて読む。
+    body = "".join(text[m.start():text.index("\n}", m.start())]
+                   for m in re.finditer(r"function buildCommands\w*\(\)", text))
     out = []
     for m in re.finditer(r"\{\s*name:\s*'([^']+)'(?:,\s*alias:\s*\[([^\]]*)\])?", body):
         names = [m.group(1)]

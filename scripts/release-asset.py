@@ -125,6 +125,89 @@ def assets_of(tag: str, repo: str) -> list[str]:
     return [a["name"] for a in json.loads(out)["assets"]]
 
 
+def prepare_zip(args, have: list, work: Path) -> tuple:
+    """Release に載っている資材を落とし、公開の SHA256SUMS で照合してから zip で包む。(名前, 包んだファイル) を返す。"""
+    if args.zip not in have:
+        sys.exit(f"✗ {args.zip} は {args.tag} に無い")
+    name = args.zip + ".zip"
+    if name in have:
+        sys.exit(f"✗ {name} は既にある（差し替えはこのツールの仕事ではない）")
+
+    # ① 公開されているものを落とす。作り直さない。
+    print(f"① {args.zip} を落とす")
+    run("gh", "release", "download", args.tag, "-R", args.repo,
+        "-p", args.zip, "-p", SUMS, "-D", str(work))
+    src = work / args.zip
+
+    # ② 落とした資材を、公開されている SHA256SUMS で照合する。
+    sums = (work / SUMS).read_text()
+    want = next((l.split()[0] for l in sums.splitlines()
+                 if l.split(maxsplit=1)[1:] == [args.zip]), None)
+    if want is None:
+        sys.exit(f"✗ {SUMS} に {args.zip} の行が無い")
+    got = sha256(src)
+    if got != want:
+        sys.exit(f"✗ 落としたものが公開ハッシュと違う\n  {want}\n  {got}")
+    print(f"② 照合 ok  {got}")
+
+    # ③④ 包んで、取り出して確かめる。
+    out = work / name
+    make_zip(src, out)
+    zip_holds_exactly(out, args.zip, got)
+    print(f"③④ {name}：中身 1つ・{out.stat().st_size:,} バイト・取り出してバイト一致 ok")
+    return name, out
+
+
+def prepare_local(args, have: list, work: Path) -> tuple:
+    """手元のファイルを作業用ディレクトリにコピーし、公開の SHA256SUMS を落とす。(名前, コピー) を返す。"""
+    local = Path(args.add)
+    if not local.is_file():
+        sys.exit(f"✗ {local} が無い")
+    name = local.name
+    if name in have:
+        sys.exit(f"✗ {name} は既にある（差し替えはこのツールの仕事ではない）")
+    out = work / name
+    shutil.copy2(local, out)
+    run("gh", "release", "download", args.tag, "-R", args.repo,
+        "-p", SUMS, "-D", str(work))
+    print(f"①〜④ {name} をそのまま足す（{out.stat().st_size:,} バイト）")
+    return name, out
+
+
+def append_sums(work: Path, name: str, out: Path) -> None:
+    """SHA256SUMS に1行を足す。既にある行が1つでも変わった場合は中止する。"""
+    # ⑤ SHA256SUMS に追記。既存行は触らない。
+    before = (work / SUMS).read_text()
+    after = merge_sums(before, name, sha256(out))
+    kept = [l for l in after.splitlines() if not l.endswith(f"  {name}")]
+    if sorted(kept) != sorted(l for l in before.splitlines() if l.strip()):
+        sys.exit("✗ 既存の行が変わってしまった。中止")
+    (work / SUMS).write_text(after)
+    print(f"⑤ {SUMS} に1行追記（既存 {len(kept)} 行は無傷）")
+
+
+def verify_release(args, work: Path) -> None:
+    """Release の資材をすべて落とし直し、SHA256SUMS と1点ずつ照合する。合わない場合は中止する。"""
+    # ⑦ Release に載っている資材を落とし直して照合する。照合が通った時点で、資材を置いたと判断する。
+    check = work / "verify"
+    check.mkdir()
+    run("gh", "release", "download", args.tag, "-R", args.repo, "-D", str(check))
+    sums = (check / SUMS).read_text()
+    bad = []
+    for line in sums.splitlines():
+        if not line.strip():
+            continue
+        digest, fname = line.split(maxsplit=1)
+        f = check / fname
+        if not f.is_file():
+            bad.append(f"{fname}: 落ちてこない")
+        elif sha256(f) != digest:
+            bad.append(f"{fname}: ハッシュが合わない")
+    if bad:
+        sys.exit("✗ 上げた後の照合で問題:\n  " + "\n  ".join(bad))
+    print(f"⑦ 落とし直して全 {len(sums.splitlines())} 点を照合：ok")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="公開済みの Release に資材を1つ足す")
     ap.add_argument("tag", nargs="?", help="足す先のタグ（例: v3.0.1）")
@@ -151,55 +234,10 @@ def main() -> int:
         print(f"{args.tag} の資材: {', '.join(have)}")
 
         if args.zip:
-            if args.zip not in have:
-                sys.exit(f"✗ {args.zip} は {args.tag} に無い")
-            name = args.zip + ".zip"
-            if name in have:
-                sys.exit(f"✗ {name} は既にある（差し替えはこのツールの仕事ではない）")
-
-            # ① 公開されているものを落とす。作り直さない。
-            print(f"① {args.zip} を落とす")
-            run("gh", "release", "download", args.tag, "-R", args.repo,
-                "-p", args.zip, "-p", SUMS, "-D", str(work))
-            src = work / args.zip
-
-            # ② それが本物か、公開されている SHA256SUMS で確かめる。
-            sums = (work / SUMS).read_text()
-            want = next((l.split()[0] for l in sums.splitlines()
-                         if l.split(maxsplit=1)[1:] == [args.zip]), None)
-            if want is None:
-                sys.exit(f"✗ {SUMS} に {args.zip} の行が無い")
-            got = sha256(src)
-            if got != want:
-                sys.exit(f"✗ 落としたものが公開ハッシュと違う\n  {want}\n  {got}")
-            print(f"② 照合 ok  {got}")
-
-            # ③④ 包んで、取り出して確かめる。
-            out = work / name
-            make_zip(src, out)
-            zip_holds_exactly(out, args.zip, got)
-            print(f"③④ {name}：中身 1つ・{out.stat().st_size:,} バイト・取り出してバイト一致 ok")
+            name, out = prepare_zip(args, have, work)
         else:
-            local = Path(args.add)
-            if not local.is_file():
-                sys.exit(f"✗ {local} が無い")
-            name = local.name
-            if name in have:
-                sys.exit(f"✗ {name} は既にある（差し替えはこのツールの仕事ではない）")
-            out = work / name
-            shutil.copy2(local, out)
-            run("gh", "release", "download", args.tag, "-R", args.repo,
-                "-p", SUMS, "-D", str(work))
-            print(f"①〜④ {name} をそのまま足す（{out.stat().st_size:,} バイト）")
-
-        # ⑤ SHA256SUMS に追記。既存行は触らない。
-        before = (work / SUMS).read_text()
-        after = merge_sums(before, name, sha256(out))
-        kept = [l for l in after.splitlines() if not l.endswith(f"  {name}")]
-        if sorted(kept) != sorted(l for l in before.splitlines() if l.strip()):
-            sys.exit("✗ 既存の行が変わってしまった。中止")
-        (work / SUMS).write_text(after)
-        print(f"⑤ {SUMS} に1行追記（既存 {len(kept)} 行は無傷）")
+            name, out = prepare_local(args, have, work)
+        append_sums(work, name, out)
 
         if args.dry_run:
             print(f"\n--dry-run なのでここで止めます。作ったものは {work}")
@@ -211,25 +249,7 @@ def main() -> int:
             "-R", args.repo, "--clobber")
         print("⑥ 上げました")
 
-        # ⑦ 落とし直して、Release に載っているもので確かめる。
-        #    ここまでやって初めて「置いた」と言える。
-        check = work / "verify"
-        check.mkdir()
-        run("gh", "release", "download", args.tag, "-R", args.repo, "-D", str(check))
-        sums = (check / SUMS).read_text()
-        bad = []
-        for line in sums.splitlines():
-            if not line.strip():
-                continue
-            digest, fname = line.split(maxsplit=1)
-            f = check / fname
-            if not f.is_file():
-                bad.append(f"{fname}: 落ちてこない")
-            elif sha256(f) != digest:
-                bad.append(f"{fname}: ハッシュが合わない")
-        if bad:
-            sys.exit("✗ 上げた後の照合で問題:\n  " + "\n  ".join(bad))
-        print(f"⑦ 落とし直して全 {len(sums.splitlines())} 点を照合：ok")
+        verify_release(args, work)
         print(f"\n✓ {args.tag} に {name} を足しました")
         return 0
     finally:

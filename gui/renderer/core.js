@@ -481,18 +481,8 @@ function rowHeight(rows) {
     return css > 0 ? css : 26;
 }
 
-function draw(which) {
-    const pane = state[which];
-    const root = el[which];
-    root.classList.toggle('active', state.focus === which);
-    markFocus();
-    if (!pane) return;
-    root.classList.toggle('remote', !!pane.remote);
-    // What this pane is showing, said in the one line people actually read.
-    // A server's rows look exactly like a local directory's, and mistaking
-    // somebody's server for your own disk is worth a word and a frame.
-    // The tab strip, drawn only when there is a second tab: a row of chrome
-    // showing one tab is a row of chrome saying nothing.
+// ペインのタブが2つ以上ある場合だけ、タブの列を描く。タブが1つの列は、何も伝えないためである。
+function drawTabStrip(which, root, pane) {
     const strip = root.querySelector('.tabs');
     if (!pane.tabs || pane.tabs.length < 2) {
         strip.replaceChildren();
@@ -505,45 +495,29 @@ function draw(which) {
             return t;
         }));
     }
-    // **リモートペインの `cwd` は、繋ぐ前に立っていたローカルのディレクトリを指す。**
-    // それをここに出していたので、ウィンドウ版でいちばん読まれる行だけがローカルを指し、
-    // 行と下の状態行はサーバを指していた。同じペインが2つの場所を名乗り、
-    // 上に出ていたほうが間違っていた。コピーの確認シートは同じ原因で既に
-    // 直してある（下の `dest.remote_path`）が、パンくずは直っていなかった。
+}
+
+// ペインが見ている場所を、パンくずと履歴の ◀ ▶ で描く。
+// リモートペインは `cwd` ではなく接続先とサーバのパスを出す。`cwd` は繋ぐ前の手元のフォルダを指すためである。
+function drawCrumb(which, root, pane) {
     const where = pane.remote
         ? `${pane.remote}:${pane.remote_path ?? ''}`
         : pane.archive
             ? tr(`inside ${pane.archive.split(/[\\/]/).pop()}`, `${pane.archive.split(/[\\/]/).pop()} の中`)
             : (pane.flat ? `${pane.flat} — ${pane.cwd}` : pane.cwd);
-    // Which side you are on, but only when the other side is not on screen.
-    // With both panes visible the highlight says it; with one, Tab would
-    // otherwise change everything and announce nothing.
-    // **どちら側かは、下の状態行が示している。** 状態行の先頭に `L` / `R` が
-    // 出ているのに、パンくずの頭にも `[左]` と書いていた。同じことを2回
-    // 言っていて、しかも読む場所として悪い方（一番読まれる行の頭）を
-    // 使っていた。
-    const lead = '';
-    // A breadcrumb rather than a grey string: the parents dim, the folder you
-    // are *in* in the text colour. It is the most-read line in the window and
-    // it was set smaller than the date column and in the same ink as the
-    // things nobody reads.
     const crumb = root.querySelector('.crumb');
     const cut = Math.max(where.lastIndexOf('/'), where.lastIndexOf('\\'));
     const here = cut >= 0 && cut < where.length - 1 ? where.slice(cut + 1) : '';
     const parents = here ? where.slice(0, cut + 1) : where;
-    // One isolated run holding both parts, so the right-to-left box clips the
-    // head without reordering anything inside it.
     const path = document.createElement('span');
     path.className = 'path';
-    // Each ancestor is its own target. cian-tui registers a click rect per
-    // segment (mouse.rs:803) — a path you can read and not click is a path
-    // you retype into `z`.
+    // 手元のフォルダでは、親フォルダを1つずつ押下して移動できるようにする。
     const clickable = !pane.remote && !pane.archive && !pane.flat;
     if (clickable) {
         let sofar = '';
-        for (const seg of (lead + parents).split(/(?<=[\\/])/)) {
+        for (const seg of parents.split(/(?<=[\\/])/)) {
             sofar += seg;
-            const at = sofar.slice(lead.length);
+            const at = sofar;
             const s2 = document.createElement('span');
             s2.className = 'seg';
             s2.textContent = seg;
@@ -558,17 +532,12 @@ function draw(which) {
             path.append(s2);
         }
     } else {
-        path.append(document.createTextNode(lead + parents));
+        path.append(document.createTextNode(parents));
     }
     const tail = document.createElement('span');
     tail.className = 'here';
     tail.textContent = here;
     path.append(tail);
-    // ◀ ▶ — this pane's history, one click each. cian-tui puts them in the
-    // pane's title bar (`nav_rects`, mouse.rs:791) and the window had the
-    // journey on Alt+← / Alt+→ and nowhere a hand holding a mouse could find
-    // it. Drawn always, dimmed when there is nowhere to go: a control that
-    // appears and disappears is a control you cannot aim at.
     const nav = document.createElement('span');
     nav.className = 'nav';
     for (const [glyph, fwd, what] of [['◀', false, tr("back", '戻る')], ['▶', true, tr("forward", '進む')]]) {
@@ -585,29 +554,12 @@ function draw(which) {
         nav.append(b);
     }
     crumb.replaceChildren(nav, path);
+}
 
-    const rows = root.querySelector('.rows');
-    // Rebuilt whole. A listing is a few hundred rows and Chromium does not
-    // notice; the moment it does, this is where a windowed list goes.
-    const frag = document.createDocumentFragment();
-    rows.classList.toggle('details', viewMode === 'details');
-    rows.classList.toggle('classic', viewMode === 'classic');
-    // The columns that fit, decided by the pane's real width — the terminal
-    // build's progressive drop (render.rs: the date needs ~52 columns, the
-    // size ~34), translated through the half-width cell of the current size.
-    const ch = FONT.at / 2;
-    root.classList.toggle('no-when', viewMode !== 'details' && root.clientWidth < 52 * ch);
-    root.classList.toggle('no-size', viewMode !== 'details' && root.clientWidth < 34 * ch);
-    // The ☁ column only where something is actually in the cloud, as the
-    // terminal build allocates it — two blank cells on every row otherwise.
-    root.classList.toggle('no-cloud', !pane.entries.some((e) => e.cloud));
-    // The column header, in classic and details both — the terminal build
-    // draws one in every list view, and a table without its sort marker is a
-    // table you have to remember about. Clicking a heading sorts by it.
+// 一覧の列の見出しを描き、並べ替えている列に ↑ か ↓ を付ける。見出しを押下すると、押下した列で並べ替える。
+function drawColumnHeader(root, pane) {
     const head = root.querySelector('.dhead');
     if (head.dataset.built !== `${viewMode}/${lang}`) {
-        // Keyed by the language too: the headings are words, and a cache on
-        // the view alone kept 名前 / サイズ / 日時 after the switch.
         head.dataset.built = `${viewMode}/${lang}`;
         head.replaceChildren();
         const cols = viewMode === 'details'
@@ -628,10 +580,6 @@ function draw(which) {
         }
     }
     if (!head.hidden) {
-        // Which column the listing is actually sorted by. Explorer marks it,
-        // and a table that does not is a table you have to remember about.
-        // The pane's own order, not a global — sorting is per pane, and a
-        // remembered "current sort" described the wrong pane after a Tab.
         for (const c of head.children) {
             c.textContent = c.textContent.replace(/ [↑↓]$/, '');
             if (c.dataset.key && c.dataset.key === pane.sort_key) {
@@ -639,30 +587,111 @@ function draw(which) {
             }
         }
     }
-    // **Only the rows you can see.**
-    //
-    // Every entry became a DOM node, and `draw()` runs on every cursor move —
-    // so one `j` in `C:\Windows\System32` built five thousand nodes and threw
-    // five thousand away. Measured here: 645ms a keystroke at 5000 rows,
-    // against 2ms at eight. That is the whole of "もっさりする"; the engine
-    // reads the directory once and is not the slow part.
-    //
-    // Rows are a fixed height (`--cell-h`), so the window is arithmetic: two
-    // spacers stand in for what is above and below, and the scrollbar keeps
-    // the size and position it would have had. Below `VIRTUAL_FROM` nothing
-    // changes at all — a directory of forty files was never the problem, and
-    // a mechanism that only runs where it is needed cannot break the case
-    // where it is not.
-    //
+}
+
+// 1行の列（git・アイコン・名前・☁・大きさ・種類・日時）を、表示モードの並び順で返す。
+function rowCells(which, row) {
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = row.parent ? '..' : row.name;
+    if (viewMode === 'details') {
+        const g = document.createElement('span');
+        g.className = 'glyph';
+        g.textContent = glyphFor(row);
+        const cl = document.createElement('span');
+        cl.className = 'cloud';
+        cl.textContent = row.cloud ? '☁' : '';
+        const len = document.createElement('span');
+        len.className = 'size';
+        len.textContent = size(row);
+        const kind = document.createElement('span');
+        kind.className = 'kind';
+        kind.textContent = kindOf(row);
+        const gb = gitBadge(which, row);
+        const w = document.createElement('span');
+        w.className = 'when';
+        w.textContent = when(row);
+        return [gb, g, name, cl, len, kind, w];
+    } else {
+        const mk = document.createElement('span');
+        mk.className = 'mark';
+        mk.textContent = row.marked ? '●' : '';
+        const g = document.createElement('span');
+        g.className = 'glyph';
+        g.textContent = iconFor(row);
+        const cl = document.createElement('span');
+        cl.className = 'cloud';
+        cl.textContent = row.cloud ? '☁' : '';
+        const len = document.createElement('span');
+        len.className = 'size';
+        len.textContent = size(row);
+        const w = document.createElement('span');
+        w.className = 'when';
+        w.textContent = when(row);
+        return [gitBadge(which, row), cl, mk, g, name, len, w];
+    }
+}
+
+// 一覧の i 行目の要素を作る。押下・ダブルクリック・右クリック・ドラッグの処理も付ける。
+// 修飾キー付きの押下はカーソルを動かさずにマークを足す。修飾キーは Mac が Cmd、ほかは Ctrl である。
+function rowNode(which, pane, row, i) {
+    const div = document.createElement('div');
+    div.className = 'row'
+        + (row.is_dir ? ' dir' : '')
+        + kindClassOf(row)
+        + (row.marked ? ' marked' : '')
+        + (i === pane.cursor ? ' cursor' : '');
+    if (!row.parent && !pane.remote && !pane.archive && window.cian.startDrag) {
+        div.draggable = true;
+        div.addEventListener('dragstart', (e) => {
+            const marked = pane.entries.filter((x) => x.marked && !x.parent);
+            const paths = (marked.length ? marked : [row]).map((x) => x.path);
+            e.preventDefault();
+            window.cian.startDrag(paths);
+        });
+    }
+    div.append(...rowCells(which, row));
+    div.addEventListener('mousedown', async (e) => {
+        state.focus = which;
+        if (ADD_TO_MARKS(e)) {
+            e.preventDefault();
+            const next = await ask('mark', { pane: which, at: i });
+            if (next) { state[which] = next; draw(which); }
+            return;
+        }
+        pane.cursor = i;
+        draw('left'); draw('right');
+    });
+    div.addEventListener('dblclick', () => { state.focus = which; enter(); });
+    div.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        state.focus = which;
+        pane.cursor = i;
+        draw('left'); draw('right');
+        openMenu(CONTEXT);
+    });
+    return div;
+}
+
+// 一覧の行を描く。行の数が VIRTUAL_FROM 以上の場合は、見えている行の前後だけを作り、残りは空白の要素で高さを保つ。
+// カーソルを動かすたびに全行を作り直すと、5,000行のフォルダで1打鍵に約0.6秒かかるためである。
+function drawRows(which, root, pane) {
+    const rows = root.querySelector('.rows');
+    const frag = document.createDocumentFragment();
+    rows.classList.toggle('details', viewMode === 'details');
+    rows.classList.toggle('classic', viewMode === 'classic');
+    // 端末版と同じく、ペインの幅が足りない場合は日時と大きさの列を外す。
+    const ch = FONT.at / 2;
+    root.classList.toggle('no-when', viewMode !== 'details' && root.clientWidth < 52 * ch);
+    root.classList.toggle('no-size', viewMode !== 'details' && root.clientWidth < 34 * ch);
+    root.classList.toggle('no-cloud', !pane.entries.some((e) => e.cloud));
+    drawColumnHeader(root, pane);
     const virtual = pane.entries.length >= VIRTUAL_FROM;
     const cellH = virtual ? rowHeight(rows) : 0;
     let from = 0;
     let to = pane.entries.length;
     if (virtual) {
         const seen = Math.max(1, Math.ceil(rows.clientHeight / cellH));
-        // Centred on whichever of the cursor and the scroll position is
-        // driving: `j` moves the cursor, the wheel moves the scroll, and both
-        // have to end up drawn.
         const top = Math.floor(rows.scrollTop / cellH);
         const lo = Math.min(top, pane.cursor);
         const hi = Math.max(top + seen, pane.cursor);
@@ -670,137 +699,37 @@ function draw(which) {
         to = Math.min(pane.entries.length, hi + VIRTUAL_PAD);
         if (from > 0) frag.append(spacer(from * cellH));
     }
-    pane.entries.slice(from, to).forEach((row, n) => {
-        const i = from + n;
-        const div = document.createElement('div');
-        div.className = 'row'
-            + (row.is_dir ? ' dir' : '')
-            + kindClassOf(row)
-            + (row.marked ? ' marked' : '')
-            + (i === pane.cursor ? ' cursor' : '');
-        // Draggable out of the window — to the desktop, to Finder or
-        // Explorer, to a mail draft, to another application. **cian-tui
-        // cannot do this at any price**: a terminal program is not a drag
-        // source, which is why its answer is `Shift+P` and the clipboard.
-        // The marked files if there are any, otherwise this one.
-        if (!row.parent && !pane.remote && !pane.archive && window.cian.startDrag) {
-            div.draggable = true;
-            div.addEventListener('dragstart', (e) => {
-                const marked = pane.entries.filter((x) => x.marked && !x.parent);
-                const paths = (marked.length ? marked : [row]).map((x) => x.path);
-                // Electron takes the drag over from here; the browser's own
-                // would carry text, not files.
-                e.preventDefault();
-                window.cian.startDrag(paths);
-            });
-        }
-        const name = document.createElement('span');
-        name.className = 'name';
-        name.textContent = row.parent ? '..' : row.name;
-        if (viewMode === 'details') {
-            // Explorer's details, in Explorer's order: icon, name, size,
-            // kind, date. The icon belongs here too — a details list with no
-            // picture in it reads as a table of strings, and the kind of a
-            // file is the first thing the eye wants.
-            const g = document.createElement('span');
-            g.className = 'glyph';
-            g.textContent = glyphFor(row);
-            const cl = document.createElement('span');
-            cl.className = 'cloud';
-            cl.textContent = row.cloud ? '☁' : '';
-            const len = document.createElement('span');
-            len.className = 'size';
-            len.textContent = size(row);
-            const kind = document.createElement('span');
-            kind.className = 'kind';
-            kind.textContent = kindOf(row);
-            const gb = gitBadge(which, row);
-            const w = document.createElement('span');
-            w.className = 'when';
-            w.textContent = when(row);
-            div.append(gb, g, name, cl, len, kind, w);
-        } else {
-            // Classic, in the terminal build's column order: mark, icon,
-            // name, then the numbers. The ● column is what makes ten marked
-            // rows readable at a glance — a colour on the name alone
-            // vanishes into whichever row is the cursor.
-            const mk = document.createElement('span');
-            mk.className = 'mark';
-            mk.textContent = row.marked ? '●' : '';
-            const g = document.createElement('span');
-            g.className = 'glyph';
-            g.textContent = iconFor(row);
-            const cl = document.createElement('span');
-            cl.className = 'cloud';
-            cl.textContent = row.cloud ? '☁' : '';
-            const len = document.createElement('span');
-            len.className = 'size';
-            len.textContent = size(row);
-            const w = document.createElement('span');
-            w.className = 'when';
-            w.textContent = when(row);
-            // The terminal build's column order: git, ☁, mark, icon, name,
-            // then the numbers.
-            div.append(gitBadge(which, row), cl, mk, g, name, len, w);
-        }
-        div.addEventListener('mousedown', async (e) => {
-            state.focus = which;
-            // Add to the marks rather than moving the cursor — cian-tui's
-            // grid does this (grid.rs:352), and it is what every list in
-            // every OS does with that modifier.
-            //
-            // Which modifier, though, is the platform's: on macOS Ctrl+click
-            // *is* the secondary click, so binding this to Ctrl there marks a
-            // row and opens the context menu on the same press. Cmd is the
-            // Mac's add-to-selection and Ctrl is everywhere else's.
-            if (ADD_TO_MARKS(e)) {
-                e.preventDefault();
-                const next = await ask('mark', { pane: which, at: i });
-                if (next) { state[which] = next; draw(which); }
-                return;
-            }
-            pane.cursor = i;
-            draw('left'); draw('right');
-        });
-        div.addEventListener('dblclick', () => { state.focus = which; enter(); });
-        // Right-click opens the same menu Shift+Enter does, on the row you
-        // pointed at. A file manager where the right button does nothing is a
-        // file manager that feels broken before you have tried anything.
-        div.addEventListener('contextmenu', (e) => {
-            e.preventDefault();
-            state.focus = which;
-            pane.cursor = i;
-            draw('left'); draw('right');
-            openMenu(CONTEXT);
-        });
-        frag.append(div);
-    });
+    pane.entries.slice(from, to).forEach((row, n) => frag.append(rowNode(which, pane, row, from + n)));
     if (virtual && to < pane.entries.length) frag.append(spacer((pane.entries.length - to) * cellH));
     rows.replaceChildren(frag);
 
-    // Keep the cursor on screen without yanking the view about.
     const at = virtual
         ? rows.querySelector('.row.cursor')
         : rows.children[pane.cursor];
     if (at) at.scrollIntoView({ block: 'nearest' });
-    // Scrolling reveals rows that were never built. Attached once per pane —
-    // the listener outlives the rows it draws.
     if (virtual && !rows.dataset.watching) {
         rows.dataset.watching = '1';
         rows.addEventListener('scroll', () => {
             if (scrollSoon[which]) return;
-            // One repaint per frame at most: a wheel spin fires scroll far
-            // faster than anything can usefully be drawn.
             scrollSoon[which] = requestAnimationFrame(() => {
                 scrollSoon[which] = 0;
                 if (state[which]) draw(which);
             });
         }, { passive: true });
     }
+}
 
-    // The chip row follows every repaint — the counts, the marks and the
-    // name under the cursor are all things a repaint may have changed — and
-    // the disk chip refreshes itself only when the pane landed somewhere new.
+function draw(which) {
+    const pane = state[which];
+    const root = el[which];
+    root.classList.toggle('active', state.focus === which);
+    markFocus();
+    if (!pane) return;
+    root.classList.toggle('remote', !!pane.remote);
+    drawTabStrip(which, root, pane);
+    drawCrumb(which, root, pane);
+    drawRows(which, root, pane);
+    // 再描画のたびに状態行を描き直す。ディスクの空きは、別の場所へ移った場合だけ読み直す。
     drawStatus();
     freshenDisk(which);
     placeGrips();

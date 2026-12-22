@@ -142,84 +142,13 @@ function closeSettings() {
     drawHints();
 }
 
-function drawSettings() {
-    const L = lang === 'en' ? 'en' : 'ja';
-    // **開いてあるセクションを覚える。** `innerHTML` で描き直すと `<details>` の開閉は
-    // 消えるので、「ホストを追加」を押した瞬間にセクションごと畳まれて、足した枠が
-    // 見えなくなった。開いたのは人の判断で、描き直しの都合で畳んでよいもの
-    // ではない。
-    const wasOpen = new Set(
-        [...el.seBody.querySelectorAll('details[data-g]')]
-            .filter((d) => d.open)
-            .map((d) => d.dataset.g),
-    );
-    const first = el.seBody.children.length === 0;
-    el.seName.textContent = tr('Settings', '設定');
-    el.seAbout.textContent = settings.path;
-    const cats = [];
-    for (const f of settings.fields) {
-        const name = f.category[L];
-        let g = cats.find((c) => c.name === name);
-        if (!g) { g = { name, items: [] }; cats.push(g); }
-        g.items.push(f);
-    }
-    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+// 設定画面の HTML に入れる文字の &・<・>・" を、文字参照に置き換える。
+const seEsc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
         .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    // **書いてあるものだけを「設定済み」と数える。**
-    // **「設定済み」は、ファイルに書いてあるかで数える。** 読み込んだあとの
-    // 値には計算した既定が混じっていて、何も書いていないのに「1件設定済み」に
-    // なる。画面で触ったぶんは、触ったほうを正とする。
-    const isSet = (f) => (settings.touched.has(f.name)
-        ? settings.touched.get(f.name) !== null && settings.touched.get(f.name) !== ''
-        : f.written !== null && f.written !== undefined);
 
- // **「（既定）」と書かない**。
-    //
-    // 既定が classic と分かっているものを「（既定）」と出すのは、答えを
-    // 持っているのに何も表示しないのと同じである。決まっているならその値を選んだ形で
-    // 出し、決まっていないもの（枠の角は端末ごと、メニューの言葉は画面に従う）
-    // だけ、先頭に**その事情を言葉で**置く。
-    const rowHtml = (f) => {
-        const v = seValue(f);
-        // 何も書いていないときに選ばれているものである。
-        const shown = v !== '' ? v : (f.default_value ?? '');
-        let input;
-        const pick = (opts) => `<select data-k="${esc(f.name)}">`
-            + (f.default_value ? ''
-                : `<option value=""${shown === '' ? ' selected' : ''}>${esc(f.default[L])}</option>`)
-            + opts.map(([val, label]) =>
-                `<option value="${esc(val)}"${shown === val ? ' selected' : ''}>${esc(label)}</option>`).join('')
-            + '</select>';
-        if (f.kind === 'bool') {
-            input = pick([['true', tr('on', '入')], ['false', tr('off', '切')]]);
-        } else if (f.kind === 'choice') {
-            // `{ value, label }` のうち、シェルだけは二つが違う（書くのは
-            // `powershell.exe`、出すのは「Windows PowerShell」）。
-            input = pick(f.choices.map((c) => [c.value, c.label]));
-        } else {
-            input = `<input type="text" data-k="${esc(f.name)}" value="${esc(v)}" `
-                + `placeholder="${esc(f.default[L])}" autocomplete="off" spellcheck="false">`;
-        }
-        // **書いてあるものは、消せる。** 「（既定）」を落とした代わりの手段である。
-        // 依頼は「更新・登録・削除」で、削除を落としてはいけない。
-        const drop = isSet(f)
-            ? `<button class="sdrop" data-drop="${esc(f.name)}" `
-              + `title="${esc(tr('remove this line from init.lua', 'この行を init.lua から消します'))}">`
-              + esc(tr('remove', '消す')) + '</button>'
-            : '';
-        // 片方にしか適用されない設定は、そう言う。**適用されない設定を、適用されるふりで
-        // 並べない。** cian で最頻のバグは「設定を直したのに適用されない」。
-        const only = f.applies === 'tui'
-            ? `<span class="sonly">${esc(tr('terminal build only', '端末版だけ'))}</span>`
-            : f.applies === 'gui'
-                ? `<span class="sonly">${esc(tr('window build only', 'ウィンドウ版だけ'))}</span>`
-                : '';
-        return `<div class="srow${isSet(f) ? ' set' : ''}" data-row="${esc(f.name)}">`
-            + `<div class="slabel">${esc(f.label[L])}<span class="sname">${esc(f.name)}${only}</span></div>`
-            + `<div class="sin">${input}</div>${drop}</div>`
-            + `<div class="shelp">${esc(f.help[L])}</div>`;
-    };
-
+// AI の接続先の欄を並べた HTML を返す。
+function settingsAiHtml(wasOpen) {
+    const esc = seEsc;
     // AI は既定オフ。**endpoint が書いてあるかどうかが「オン」**で、
     // 別のスイッチを足さない。状態を持つものが二つあると、必ず食い違う。
     const aiRow = (key, label, help) => {
@@ -255,7 +184,12 @@ function drawSettings() {
                    'モデルをパスではなく本文で受けるゲートウェイ向けです'))
         + aiRow('python', tr('Python', 'Python'), tr('the interpreter that runs the client', 'クライアントを動かすインタプリタです'))
         + '</details>';
+    return ai;
+}
 
+// SSH のホストごとのフォームを並べた HTML を返す。
+function settingsSshHtml(wasOpen) {
+    const esc = seEsc;
     // SSH ホスト
     //
     // **1行に1つで編集させない。** object の配列を1行に1つで編集させると
@@ -308,7 +242,12 @@ function drawSettings() {
         + sshWhere + sshWarn + rows2
         + `<div class="srow"><button id="se-addhost">${esc(tr('add a host', 'ホストを追加'))}</button></div>`
         + '</details>';
+    return ssh;
+}
 
+// キー割当の欄を並べた HTML を返す。
+function settingsKeysHtml(L, wasOpen) {
+    const esc = seEsc;
     // キー割当
     //
     // **綴りを打たせない。押させる。** 利用者が求めているのは「よくあるアプリケーションのように、
@@ -353,7 +292,12 @@ function drawSettings() {
                 'ここで割り当てたキーが先に適用されます。割り当てていないキーは今までどおり動きます。既定の一覧は ? にあります'))}</div>`
           + keysWhere + settings.keys.binds.map(keyRow).join('') + '</details>'
         : '';
+    return keys;
+}
 
+// スニペットの欄を並べた HTML を返す。
+function settingsSnipsHtml(wasOpen) {
+    const esc = seEsc;
     // スニペット
     //
     // シェルへ送る一行に名前を付けたものである。**同梱の見本に一行も無い**ので、
@@ -412,7 +356,12 @@ function drawSettings() {
         + snipRows
         + `<div class="srow"><button id="se-addsnip">${esc(tr('add a snippet', 'スニペットを追加'))}</button></div>`
         + '</details>';
+    return snips;
+}
 
+// 設定画面では直せない設定と、直す場所を並べた HTML を返す。
+function settingsElsewhereHtml(L, wasOpen) {
+    const esc = seEsc;
     // ここでは直せないもの
     //
     // **画面に出ないものは、無いことにされる。** cian が読む設定はこの画面の
@@ -429,21 +378,11 @@ function drawSettings() {
           + `<summary>${esc(tr('Edited elsewhere', 'ここでは直せないもの'))}`
           + `<span class="snum">${settings.elsewhere.length}</span></summary>${others}</details>`
         : '';
+    return elsewhere;
+}
 
-    const bad = settings.error
-        ? `<div class="sbad">${esc(tr('init.lua does not read as Lua. nothing is saved until it does',
-              'init.lua が Lua として読めません。直すまで保存できません'))}\n${esc(settings.error)}</div>`
-        : '';
-    el.seBody.innerHTML = bad + cats.map((g, i) => {
-        const n = g.items.filter(isSet).length;
-        const open = wasOpen.has(g.name) || (first && i === 0);
-        return `<details class="sgrp" data-g="${esc(g.name)}"${open ? ' open' : ''}>`
-            + `<summary>${esc(g.name)}<span class="snum">${g.items.length}</span>`
-            // 「通知 2 1 件」と読めてしまったので、何の数か言う。
-            + (n ? `<span class="sset">${esc(tr(`${n} set`, `${n} 件設定済み`))}</span>` : '')
-            + '</summary>' + g.items.map(rowHtml).join('') + '</details>';
-    }).join('') + keys + ai + ssh + snips + elsewhere;
-
+// 設定画面の欄・ボタンに、入力と押下の処理を付ける。
+function bindSettingsBody() {
     for (const node of el.seBody.querySelectorAll('[data-k]')) {
         node.addEventListener('input', () => {
             settings.touched.set(node.dataset.k, node.value === '' ? null : node.value);
@@ -539,6 +478,107 @@ function drawSettings() {
             drawSettingsFoot();
         });
     }
+}
+
+// 設定 f が init.lua に書いてあるかを返す。画面で触った設定は、触った値で判断する。
+// 読み込んだ値には計算した既定が混じるため、値の有無では数えない。
+function seIsSet(f) {
+    return (settings.touched.has(f.name)
+        ? settings.touched.get(f.name) !== null && settings.touched.get(f.name) !== ''
+        : f.written !== null && f.written !== undefined);
+}
+
+// 設定 f の1行（名前・入力欄・消すボタン・説明）の HTML を返す。
+// 既定が決まっている設定は、既定の値を選んだ形で出す。決まっていない設定だけ、先頭に事情を書いた選択肢を置く。
+function settingsRowHtml(f, L) {
+    const esc = seEsc;
+    const isSet = seIsSet;
+        const v = seValue(f);
+        // 何も書いていないときに選ばれているものである。
+        const shown = v !== '' ? v : (f.default_value ?? '');
+        let input;
+        const pick = (opts) => `<select data-k="${esc(f.name)}">`
+            + (f.default_value ? ''
+                : `<option value=""${shown === '' ? ' selected' : ''}>${esc(f.default[L])}</option>`)
+            + opts.map(([val, label]) =>
+                `<option value="${esc(val)}"${shown === val ? ' selected' : ''}>${esc(label)}</option>`).join('')
+            + '</select>';
+        if (f.kind === 'bool') {
+            input = pick([['true', tr('on', '入')], ['false', tr('off', '切')]]);
+        } else if (f.kind === 'choice') {
+            // `{ value, label }` のうち、シェルだけは二つが違う（書くのは
+            // `powershell.exe`、出すのは「Windows PowerShell」）。
+            input = pick(f.choices.map((c) => [c.value, c.label]));
+        } else {
+            input = `<input type="text" data-k="${esc(f.name)}" value="${esc(v)}" `
+                + `placeholder="${esc(f.default[L])}" autocomplete="off" spellcheck="false">`;
+        }
+        // init.lua に書いてある設定には、行を消すボタンを付ける。依頼は「更新・登録・削除」で、削除も要るためである。
+        const drop = isSet(f)
+            ? `<button class="sdrop" data-drop="${esc(f.name)}" `
+              + `title="${esc(tr('remove this line from init.lua', 'この行を init.lua から消します'))}">`
+              + esc(tr('remove', '消す')) + '</button>'
+            : '';
+        // 片方にしか適用されない設定は、そう言う。**適用されない設定を、適用されるふりで
+        // 並べない。** cian で最頻のバグは「設定を直したのに適用されない」。
+        const only = f.applies === 'tui'
+            ? `<span class="sonly">${esc(tr('terminal build only', '端末版だけ'))}</span>`
+            : f.applies === 'gui'
+                ? `<span class="sonly">${esc(tr('window build only', 'ウィンドウ版だけ'))}</span>`
+                : '';
+        return `<div class="srow${isSet(f) ? ' set' : ''}" data-row="${esc(f.name)}">`
+            + `<div class="slabel">${esc(f.label[L])}<span class="sname">${esc(f.name)}${only}</span></div>`
+            + `<div class="sin">${input}</div>${drop}</div>`
+            + `<div class="shelp">${esc(f.help[L])}</div>`;
+}
+
+function drawSettings() {
+    const L = lang === 'en' ? 'en' : 'ja';
+    // 開いていたセクションを記録し、描き直した後も開いたままにする。innerHTML で描き直すと <details> の開閉が失われるためである。
+    const wasOpen = new Set(
+        [...el.seBody.querySelectorAll('details[data-g]')]
+            .filter((d) => d.open)
+            .map((d) => d.dataset.g),
+    );
+    const first = el.seBody.children.length === 0;
+    el.seName.textContent = tr('Settings', '設定');
+    el.seAbout.textContent = settings.path;
+    const cats = [];
+    for (const f of settings.fields) {
+        const name = f.category[L];
+        let g = cats.find((c) => c.name === name);
+        if (!g) { g = { name, items: [] }; cats.push(g); }
+        g.items.push(f);
+    }
+    const esc = seEsc;
+    const isSet = seIsSet;
+    const rowHtml = (f) => settingsRowHtml(f, L);
+
+    const ai = settingsAiHtml(wasOpen);
+
+    const ssh = settingsSshHtml(wasOpen);
+
+    const keys = settingsKeysHtml(L, wasOpen);
+
+    const snips = settingsSnipsHtml(wasOpen);
+
+    const elsewhere = settingsElsewhereHtml(L, wasOpen);
+
+    const bad = settings.error
+        ? `<div class="sbad">${esc(tr('init.lua does not read as Lua. nothing is saved until it does',
+              'init.lua が Lua として読めません。直すまで保存できません'))}\n${esc(settings.error)}</div>`
+        : '';
+    el.seBody.innerHTML = bad + cats.map((g, i) => {
+        const n = g.items.filter(isSet).length;
+        const open = wasOpen.has(g.name) || (first && i === 0);
+        return `<details class="sgrp" data-g="${esc(g.name)}"${open ? ' open' : ''}>`
+            + `<summary>${esc(g.name)}<span class="snum">${g.items.length}</span>`
+            // 「通知 2 1 件」と読めてしまったので、何の数か言う。
+            + (n ? `<span class="sset">${esc(tr(`${n} set`, `${n} 件設定済み`))}</span>` : '')
+            + '</summary>' + g.items.map(rowHtml).join('') + '</details>';
+    }).join('') + keys + ai + ssh + snips + elsewhere;
+
+    bindSettingsBody();
     drawSettingsFoot();
 }
 
