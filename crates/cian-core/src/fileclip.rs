@@ -1,35 +1,25 @@
-//! The OS clipboard, when what is on it is *files* rather than text.
-//!
-//! Three platforms, three unrelated mechanisms: an AppleScript, a
-//! `wl-copy`/`xclip` uri-list, and a PowerShell `Set-Clipboard`. Down here
-//! because both front ends need it and a three-way split copied by hand is
-//! one that ends up with a platform quietly missing — which is exactly how
-//! `os_open` came to live here too.
+//! OS のクリップボードにあるファイルを読み書きする。macOS は AppleScript、Windows は PowerShell の Set-Clipboard を使う。
+//! 両前端が使うため cian-core に置く。前端ごとに書き写すと、OS の分岐が片方だけ欠けるためである。
 
 use std::path::PathBuf;
 
 use anyhow::Result;
 use std::process::Stdio;
 
-/// Files currently on the OS clipboard, e.g. copied in Explorer or Finder.
-///
-/// Every candidate is checked against the filesystem before being returned:
-/// the platform queries happily hand back plain clipboard *text* interpreted
-/// as a path (copying the word "hello" yields `/hello` on macOS), and acting
-/// on that would be at best a confusing error.
+/// エクスプローラーや Finder でコピーされ、OS のクリップボードにあるファイルの一覧を返す。
+/// OS の問い合わせは文字列もパスとして返すため、実在するパスだけを返す（「hello」が `/hello` になる）。
 pub fn files() -> Vec<PathBuf> {
     keep_existing(files_raw())
 }
 
-/// Drop anything that is not actually a file or directory on disk.
+/// ディスクに実在しないファイルとディレクトリを一覧から除く。
 pub fn keep_existing(paths: Vec<PathBuf>) -> Vec<PathBuf> {
     paths.into_iter().filter(|p| p.exists()).collect()
 }
 
 #[cfg(target_os = "macos")]
 fn files_raw() -> Vec<PathBuf> {
-    // `the clipboard as «class furl»` only ever yields one file; coercing to a
-    // list handles both the single- and multi-file cases.
+    // `«class furl»` への変換は1つのファイルしか返さないため、リストに変換して複数のファイルも取る。
     const SCRIPT: &str = r#"set out to ""
 try
   set items_ to the clipboard as list
@@ -80,7 +70,7 @@ fn files_raw() -> Vec<PathBuf> {
         let o = crate::proc::quiet(cmd).args(args).output().ok()?;
         o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
     };
-    // Wayland first, then X11, mirroring the write side.
+    // 書き込みと同じ順に、Wayland の wl-paste を先に試し、次に X11 の xclip を試す。
     let text = read("wl-paste", &["--type", "text/uri-list"])
         .or_else(|| read("xclip", &["-selection", "clipboard", "-t", "text/uri-list", "-o"]))
         .unwrap_or_default();
@@ -91,7 +81,7 @@ fn files_raw() -> Vec<PathBuf> {
         .collect()
 }
 
-/// Turn `%20`-style escapes in a `file://` URI back into bytes.
+/// `file://` の URI にある `%20` 形式のエスケープをバイトに戻す。
 #[cfg(target_os = "linux")]
 fn percent_decode(s: &str) -> String {
     let b = s.as_bytes();
@@ -119,7 +109,7 @@ pub fn put_files(paths: &[PathBuf]) -> Result<()> {
         .map(|p| format!("file://{}", p.display()))
         .collect::<Vec<_>>()
         .join("\n");
-    // try wl-copy first (wayland), then xclip
+    // Wayland の wl-copy を先に試し、使えない場合は xclip を使う
     if let Ok(mut child) = crate::proc::quiet("wl-copy")
         .args(["--type", "text/uri-list"])
         .stdin(Stdio::piped())
@@ -168,13 +158,11 @@ fn files_raw() -> Vec<PathBuf> {
 
 #[cfg(target_os = "windows")]
 pub fn put_files(paths: &[PathBuf]) -> Result<()> {
-    // Was a stub that always failed, so Shift+P did nothing on the platform
-    // where Explorer interop matters most.
+    // PowerShell の Set-Clipboard でファイルをクリップボードに置き、エクスプローラーへ貼り付けられるようにする。
     if paths.is_empty() {
         return Ok(());
     }
-    // Single-quoted PowerShell literals: the only escape needed is a doubled
-    // quote, which leaves spaces and backslashes alone.
+    // パスは PowerShell の単一引用符の文字列で渡す。エスケープは引用符を重ねるだけで、空白と円記号はそのまま通る。
     let list = paths
         .iter()
         .map(|p| format!("'{}'", p.display().to_string().replace('\'', "''")))

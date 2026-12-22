@@ -1,7 +1,5 @@
-//! Filesystem operations used by the file panes.
-//!
-//! Every routine here is non-interactive: it succeeds, fails, or returns a
-//! conflict so the UI layer can decide how to react (overwrite / skip / etc).
+//! ファイルのペインが使うファイル操作をまとめる。
+//! どの関数も利用者に問い合わせず、成功・失敗・衝突を返し、上書きや飛ばしの判断は UI の層が行う。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,9 +10,9 @@ use fs_extra::file::{self, CopyOptions as FileCopyOptions};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Conflict {
-    /// Skip a single destination if it already exists.
+    /// 行き先に同じ名前が既にある場合は、該当の1件を飛ばす。
     Skip,
-    /// Overwrite the destination unconditionally.
+    /// 行き先に同じ名前があっても、問い合わせずに上書きする。
     Overwrite,
 }
 
@@ -23,11 +21,11 @@ pub struct OpReport {
     pub ok: usize,
     pub skipped: usize,
     pub errors: Vec<String>,
-    /// Optional trailing note for the summary line (e.g. which transport a
-    /// transfer used). Not an error; purely informational.
+    /// 結果の行に添える補足である（転送に使った手段など）。
+    /// 誤りではなく、表示のためだけに使う。
     pub note: Option<String>,
-    /// At least one error was an OS "permission denied". On Windows this is the
-    /// signal to offer an elevated (administrator) retry.
+    /// 誤りの1つ以上が OS の「権限がない」である場合に true になる。
+    /// Windows では、管理者として再実行する案内を出す判断に使う。
     pub permission_denied: bool,
 }
 
@@ -46,45 +44,22 @@ impl OpReport {
     }
 }
 
-/// Give `dst` the modification time `src` has.
-///
-/// **A copy is not a new file.** Every other tool that moves bytes around —
-/// `cp -p`, robocopy, Explorer, Finder, afxw — hands the destination the
-/// source's date, because the date is part of what was being copied: it is how
-/// a backup is read, how "which of these two is current" is answered, and how
-/// a delivery is dated. cian used to stamp every copy with the moment it ran,
-/// which quietly flattened whole trees to "today" and could not be noticed
-/// afterwards — `dirdiff` compares by content, so cian's own comparison is
-/// deliberately blind to exactly this.
-///
-/// Best-effort, like the permission copy beside it: a destination whose time
-/// could not be set is still a good copy of the bytes, and failing the whole
-/// operation over the date would be the worse trade.
+/// `src` の更新日時を `dst` に付ける。日時はバックアップの読み方や新旧の判断に使うため、コピーでも保つ。
+/// 日時を付けられなくても中身のコピーは正しいため、失敗は無視して操作全体は続ける。
 pub fn copy_times(src: &Path, dst: &Path) {
     if let Ok(t) = fs::symlink_metadata(src).and_then(|m| m.modified()) {
         set_mtime(dst, t);
     }
 }
 
-/// Stamp one path — file **or directory** — with a modification time.
-///
-/// Through `filetime` rather than `File::set_modified`, which needs the path
-/// opened for writing: a directory cannot be opened that way on Unix at all,
-/// and a read-only file cannot either, so half the paths that need a date
-/// would silently keep the wrong one. `utimensat` / `SetFileTime` take the
-/// path instead and answer for both.
+/// ファイルとディレクトリの両方に、更新日時を付ける。
+/// `File::set_modified` は書き込みで開く必要があり、ディレクトリと読み取り専用のファイルに使えないため、`filetime` を使う。
 pub fn set_mtime(path: &Path, t: std::time::SystemTime) {
     let _ = filetime::set_file_mtime(path, filetime::FileTime::from_system_time(t));
 }
 
-/// Every path under `root`, with its modification time, as paths relative to
-/// `root`. Taken **before** a transfer, so a move that had to fall back to
-/// copy-and-delete can still be given the dates it destroyed.
-///
-/// Files come first and directories last, deepest first: a directory's own
-/// mtime is reset by the filesystem every time something is written inside it,
-/// so a parent stamped before its children is stamped again by the next child
-/// and the work is thrown away.
+/// `root` の下の全パスと更新日時を、`root` からの相対パスで返す。移動がコピーと削除に切り替わっても日時を戻せるように、転送の前に取る。
+/// ディレクトリは中に書き込むと日時が変わるため、ファイルを先に、ディレクトリを深い順に後へ並べる。
 pub fn times_of(root: &Path) -> Vec<(PathBuf, std::time::SystemTime)> {
     let mut files = Vec::new();
     let mut dirs = Vec::new();
@@ -118,7 +93,7 @@ pub fn times_of(root: &Path) -> Vec<(PathBuf, std::time::SystemTime)> {
     files
 }
 
-/// Put back what [`times_of`] took, against a destination root.
+/// [`times_of`] が取った日時を、行き先の `root` の下に付け直す。
 pub fn apply_times(dst_root: &Path, times: &[(PathBuf, std::time::SystemTime)]) {
     for (rel, t) in times {
         let p = if rel.as_os_str().is_empty() { dst_root.to_path_buf() } else { dst_root.join(rel) };
@@ -126,27 +101,18 @@ pub fn apply_times(dst_root: &Path, times: &[(PathBuf, std::time::SystemTime)]) 
     }
 }
 
-/// Are these two paths the same file on disk?
-///
-/// Compared by what the filesystem says rather than by the text, because the
-/// same file has many spellings — a symlinked folder, a case-insensitive
-/// volume, `.` in the middle — and the one that matters is whichever the user
-/// typed by accident.
+/// 2つのパスがディスク上で同じファイルかを、文字列ではなくファイルシステムに問い合わせて返す。
+/// リンク・大文字小文字を区別しないボリューム・途中の `.` で、同じファイルの書き方が複数あるためである。
 fn same_file(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
-        // A destination that does not exist yet cannot be the source.
+        // まだ存在しない行き先は、元のファイルと同じではない。
         _ => false,
     }
 }
 
-/// Why `src` cannot go into `dest_dir` at all, if it cannot: it is already
-/// there, or it is a folder being put inside itself.
-///
-/// One answer for both ways of carrying files. `transfer_one` had these two
-/// guards and `progress::copy_many` / `move_many` — the ones `c` and `m`
-/// actually use — did not: two panes on one folder turned a copy into a
-/// zero-byte file and a move into a deletion, both reported as success
+/// `src` を `dest_dir` に置けない場合に、理由を返す（既に同じ場所にある・フォルダを自分の中に入れる）。
+/// `transfer_one` と `progress::copy_many` / `move_many` が共に呼び、空のファイルや削除を成功と報告しない。
 pub fn cannot_place(src: &Path, dest_dir: &Path) -> Option<String> {
     if same_file(src, &dest_for(src, dest_dir)) {
         return Some(format!("{} は同じ場所です。自分自身にはコピーできません", src.display()));
@@ -169,25 +135,14 @@ fn dest_for(src: &Path, dest_dir: &Path) -> PathBuf {
     dest_dir.join(name)
 }
 
-/// Copy one entry into `dest_dir`, keeping its name. `false` means the target
-/// was already there and the conflict rule said to leave it.
+/// 1件を名前を保って `dest_dir` へコピーする。
+/// `false` は、行き先に既にあり、衝突の決まりにより残したことを表す。
 pub fn copy_one(src: &Path, dest_dir: &Path, on_conflict: Conflict) -> Result<bool> {
     transfer_one(src, dest_dir, on_conflict, false)
 }
 
-/// What copying `srcs` into `dest_dir` would bring into being: the destination
-/// roots that are not there yet.
-///
-/// This is the whole safety argument for undoing a copy. A copy is additive,
-/// so taking one back means deleting — and a key that sometimes deletes is
-/// only trustworthy if it can never reach something that was not the copy's.
-/// A root that already exists was either skipped or written over, and in both
-/// cases what is under that name is partly or wholly somebody else's; it is
-/// left out here and the copy of it is simply not undoable. What is left is
-/// exactly what did not exist a moment ago.
-///
-/// Derived *before* the work, like the pairs a move remembers — afterwards
-/// every root exists and the two cases are indistinguishable.
+/// `srcs` を `dest_dir` へコピーした場合に新しく生まれる行き先を返す。既にある行き先は上書きか飛ばしで他人の物を含むため除き、取り消しの削除が届かないようにする。
+/// コピーの後では全部が存在して区別できないため、作業の前に求める。
 pub fn copy_creates(srcs: &[PathBuf], dest_dir: &Path) -> Vec<PathBuf> {
     srcs.iter()
         .filter(|src| src.file_name().is_some())
@@ -196,12 +151,8 @@ pub fn copy_creates(srcs: &[PathBuf], dest_dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Which of `srcs` would land on something that is already there.
-///
-/// The other half of [`copy_creates`], and the one the person has to see
-/// *before* deciding: the confirmation offers "skip the duplicates" and
-/// "overwrite", and until this was on screen both were answered blind — there
-/// was no way to tell one collision from thirty, or to know there were none.
+/// `srcs` のうち、行き先に同じ名前が既にあるものを返す。
+/// 確認のダイアログで「重複を飛ばす」か「上書き」かを決める前に、衝突の件数を見せるために使う。
 pub fn clashes(srcs: &[PathBuf], dest_dir: &Path) -> Vec<PathBuf> {
     srcs.iter()
         .filter(|src| src.file_name().is_some())
@@ -210,14 +161,12 @@ pub fn clashes(srcs: &[PathBuf], dest_dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The same, but the source does not survive it.
+/// `copy_one` と同じだが、元のファイルを残さない。
 pub fn move_one(src: &Path, dest_dir: &Path, on_conflict: Conflict) -> Result<bool> {
     transfer_one(src, dest_dir, on_conflict, true)
 }
 
-/// The two above. They were written out twice and differed in one call each —
-/// `dir::copy` against `dir::move_dir`, `file::copy` against `file::move_file`
-/// — plus the verb in the message when it goes wrong.
+/// `copy_one` と `move_one` の共通の処理である。違いは `moving` で選ぶ呼び出しと、失敗の文の動詞だけである。
 fn transfer_one(
     src: &Path,
     dest_dir: &Path,
@@ -226,15 +175,8 @@ fn transfer_one(
 ) -> Result<bool> {
     let target = dest_for(src, dest_dir);
 
-    // Where it already is, and where it cannot go.
-    //
-    // Copying a file into its own directory used to be carried out: the
-    // destination resolved to the same path, the copy opened it for writing —
-    // the same inode — truncated it, and wrote the nothing it could now read.
-    // Eight bytes in, zero out, reported as a success. Two panes on one folder
-    // is a keystroke away, so this was reachable by accident.
-    //
-    // A directory into itself is the other shape of it, and never ends.
+    // 行き先が元と同じ場所の場合と、フォルダを自分の中に入れる場合は断る。
+    // 同じファイルへのコピーは行き先を書き込みで開いた時点で中身が空になり、自分の中へのコピーは終わらないためである。
     if same_file(src, &target) {
         anyhow::bail!("{} は同じ場所です。自分自身にはコピーできません", src.display());
     }
@@ -245,9 +187,8 @@ fn transfer_one(
     if target.exists() && on_conflict == Conflict::Skip {
         return Ok(false);
     }
-    // Read before the work, because the work can destroy the answer: a move is
-    // a rename where it can be, and copy-and-delete where it cannot, and in the
-    // second case the source is gone by the time anyone could ask it.
+    // 更新日時は作業の前に読む。
+    // 移動がコピーと削除に切り替わった場合、作業の後では元が消えて読めないためである。
     let times = times_of(src);
     let verb = if moving { "move" } else { "copy" };
     if src.is_dir() {
@@ -278,14 +219,13 @@ fn transfer_one(
     Ok(true)
 }
 
-/// How a delete disposes of its targets.
+/// 削除が対象をどう片付けるかを表す。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeleteMode {
-    /// Move to the OS trash (Finder's Trash / the Windows Recycle Bin), so the
-    /// user can undo a mistake. The default: `d` is one keystroke away from
-    /// destroying work, and a file manager used daily must be forgiving.
+    /// OS のゴミ箱（Finder のゴミ箱・Windows の Recycle Bin）へ移し、利用者が誤りを戻せるようにする。
+    /// `d` は1打で作業を消せるため、初期設定はゴミ箱である。
     Trash,
-    /// Unlink immediately. Unrecoverable.
+    /// すぐに削除する。元に戻せない。
     Permanent,
 }
 
@@ -309,12 +249,8 @@ pub fn rename_in_place(src: &Path, new_name: &str) -> Result<PathBuf> {
         .parent()
         .with_context(|| format!("no parent for {}", src.display()))?;
     let dest = parent.join(new_name);
-    // **An existing name is refused, unless it is this same file** (only the
-    // case differs, on a volume that does not tell case apart). `fs::rename`
-    // overwrites without asking, and the four places that rename disagreed
-    // about it: `r` replaced the other file and could not undo it, a swap in
-    // the window's bulk rename lost one of the two, and the window's own
- // check refused `Report.txt` → `report.txt`.
+    // 行き先の名前が既にあれば断る。ただし、大文字小文字だけが違う同じファイルは通す。
+    // `fs::rename` は問い合わせずに上書きし、別のファイルを元に戻せない形で消すためである。
     if dest.symlink_metadata().is_ok() && !same_file(src, &dest) {
         anyhow::bail!("{} はすでにあります", dest.display());
     }
@@ -323,18 +259,15 @@ pub fn rename_in_place(src: &Path, new_name: &str) -> Result<PathBuf> {
     Ok(dest)
 }
 
-/// 一括リネームが断る理由である。**言葉は前端が決める。**
-///
-/// `String` で返していたら、core が日本語で書いた文が英語の画面にそのまま
-/// 出た（テストが掴んだ）。何が起きたかは core が知っていて、どう言うかは
-/// 画面が決める。境目はそこだ。
+/// 一括リネームが断る理由である。core は何が起きたかだけを返し、利用者への文は前端が書く。
+/// core が文を書くと、日本語の文が英語の画面にそのまま出るためである。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
-    /// その名前は既にあり、しかも今回動かすものではない（通行人が消える）。
+    /// 新しい名前が既にあり、今回動かす対象でもない（通すと既にあるファイルが消える）。
     Exists(String),
     /// 同じ名前へ行くものが2つある（あとの1件が前の1件を消す）。
     Duplicate(String),
-    /// OS が断った（権限、その FS で使えない名前）。
+    /// OS が断った（権限や、ファイルシステムが受け付けない名前）。
     Failed { name: String, why: String },
 }
 
@@ -350,23 +283,8 @@ impl std::fmt::Display for Refused {
     }
 }
 
-/// 一括リネームを**二段で**適用する。`dir` の中の `(いまの名前, 新しい名前)`。
-///
-/// **`a↔b` の入れ替えを通すためにある。** 1件ずつ `rename_in_place` を呼ぶと、
-/// `a → b` の時点で `b` がまだ在るので断られる。断らずに上書きすると、
-/// `b` が消える。全部を一時名へ逃がしてから本名へ
-/// 下ろせば、順番も巡回も関係なくなる。
-///
-/// **端末版は前からこれをやっていて、ウィンドウ版だけが素朴な繰り返しだった**
-/// 同じ操作が前端で違う結果になるのは、どちらが正しいかを
-/// 人に覚えさせることになる。だからここへ出して、両方から呼ぶ。
-///
-/// 断るのは2つ: **巡回の外に既にある名前**（通せば通行人が消える）と、
-/// **同じ名前へ行く2件**（あとの1件が前の1件を消す）。どちらも、やってから
-/// 謝るのではなく、始める前に止める。
-///
-/// 途中で失敗したら、**staged を全部戻してから**返す。半分だけ一時名のまま
-/// 残るのがいちばん悪い（名前が `.cian-rename-…` のファイルが並ぶ）。
+/// 一括リネームを、全件を一時名へ移してから新しい名前へ移す二段で行う。`a↔b` の入れ替えや巡回も通すためである。
+/// 既にある名前と同じ名前へ行く2件は始める前に断り、途中で失敗した場合は一時名の全件を元に戻す。
 pub fn rename_batch(dir: &Path, pairs: &[(String, String)]) -> Result<usize, Refused> {
     use std::collections::HashSet;
     let moving_away: HashSet<&str> = pairs.iter().map(|(from, _)| from.as_str()).collect();
@@ -393,7 +311,7 @@ pub fn rename_batch(dir: &Path, pairs: &[(String, String)]) -> Result<usize, Ref
     let mut done = 0usize;
     for ((orig, tmp), (_, to)) in staged.iter().zip(pairs) {
         if let Err(e) = fs::rename(tmp, dir.join(to)) {
-            // 下ろせなかったものは元の名前へ戻す（権限・その FS で使えない名前）。
+            // 新しい名前へ移せなかったものは元の名前へ戻す（権限や、使えない名前）。
             let _ = fs::rename(tmp, orig);
             return Err(Refused::Failed { name: to.clone(), why: e.to_string() });
         }
@@ -402,11 +320,8 @@ pub fn rename_batch(dir: &Path, pairs: &[(String, String)]) -> Result<usize, Ref
     Ok(done)
 }
 
-/// Strip a UTF-8 byte-order mark from the head of `path`, in place (via a
-/// sibling temp + rename, so a crash never half-writes). Returns what
-/// happened: `Some(true)` stripped, `Some(false)` no UTF-8 BOM to strip, and
-/// `None` for a UTF-16 BOM — which is left alone on purpose: without it a
-/// UTF-16 file's byte order is anyone's guess, so there it is load-bearing.
+/// `path` の先頭の UTF-8 の BOM を、隣の一時ファイルと rename で外す。
+/// `Some(true)` は外した、`Some(false)` は無かった、`None` は UTF-16 の BOM のため残したことを表す。
 pub fn strip_utf8_bom(path: &Path) -> Result<Option<bool>> {
     let bytes = fs::read(path).with_context(|| format!("read {}", path.display()))?;
     if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
@@ -439,12 +354,8 @@ pub fn create_dir(parent: &Path, name: &str) -> Result<PathBuf> {
     Ok(p)
 }
 
-/// `mkdir`, optionally `-p`.
-///
-/// `spec` may contain path separators (`a/b/c`); without `parents` every
-/// component but the last must already exist, matching plain `mkdir`. With
-/// `parents` the whole chain is made and an existing target is not an error,
-/// matching `mkdir -p`.
+/// `mkdir` を行い、`parents` が true なら `mkdir -p` として親も作る。`spec` は `a/b/c` のように区切りを含んでよい。
+/// `parents` が false なら最後以外は存在している必要があり、true なら既にある行き先を誤りにしない。
 pub fn make_dir(parent: &Path, spec: &str, parents: bool) -> Result<PathBuf> {
     let p = parent.join(spec);
     if parents {
@@ -458,7 +369,7 @@ pub fn make_dir(parent: &Path, spec: &str, parents: bool) -> Result<PathBuf> {
     Ok(p)
 }
 
-/// `touch`: create the file if missing, otherwise bump its modification time.
+/// `touch` を行う。ファイルが無ければ作り、あれば更新日時を今にする。
 pub fn touch(parent: &Path, name: &str) -> Result<PathBuf> {
     let p = parent.join(name);
     let existed = p.exists();
@@ -468,33 +379,23 @@ pub fn touch(parent: &Path, name: &str) -> Result<PathBuf> {
         .open(&p)
         .with_context(|| format!("touch {}", p.display()))?;
     if existed {
-        // Only worth moving the clock on a file that was already there; a
-        // fresh one is already stamped now.
+        // 既にあったファイルだけ更新日時を進める。
+        // 新しく作ったファイルは、作った時点で今の日時を持つためである。
         f.set_modified(std::time::SystemTime::now())
             .with_context(|| format!("touch {}", p.display()))?;
     }
     Ok(p)
 }
 
-/// What the other pane should do when this one moves from `was` to `now`.
-///
-/// **The same step, not the same place.** Into `2026/` on one side takes the
-/// other into its own `2026/`; up one level takes it up one. A move that is
-/// not a step from where the pane was — a jump to an unrelated path — has no
-/// mirror image, and says so rather than dragging the other side somewhere it
-/// was never asked to go.
-///
-/// In `cian-core` so the rule is one rule: the terminal build follows it after
-/// every keystroke, the engine after every call the window makes, and a
-/// mirror that meant two different things depending on which front end was
-/// open would be worse than none.
+/// 一方のペインが `was` から `now` へ移ったとき、もう一方のペインの移り先を同じ一歩として返す。
+/// 両前端で意味が揃うように cian-core に置き、関係のないパスへの移動には `NotAStep` を返す。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MirrorStep {
-    /// Go here (it exists).
+    /// 移り先が存在するので、相手のペインも移り先へ移る。
     Go(PathBuf),
-    /// The step is right but there is nothing there on that side.
+    /// 一歩としては合っているが、相手のペインの側に移り先が無い。
     Missing(PathBuf),
-    /// Not a step at all — nothing to mirror.
+    /// 一歩の移動ではないため、相手のペインは動かない。
     NotAStep,
 }
 
@@ -520,19 +421,11 @@ pub fn mirror_step(was: &Path, now: &Path, other: &Path) -> MirrorStep {
     }
 }
 
-/// What could finish `word` as a path, relative to `cwd`, spelled the way it
-/// was typed (so the answer can be put back where it came from).
-///
-/// Directories come back with a trailing `/`, which is both a hint and what
-/// lets the next Tab carry on into them.
-///
-/// In `cian-core` because **both front ends complete the same way** — one
-/// walking the disk itself, the other asking the engine. A window that only
-/// offered the names already on screen would be a second, quieter rule about
-/// what Tab means.
+/// `cwd` から見て `word` を補完できるパスを、入力された書き方のまま返す。ディレクトリには末尾に `/` を付け、次の Tab で中へ進めるようにする。
+/// 両前端が同じ補完をするように cian-core に置く（端末版は直接、ウィンドウ版はエンジン経由で呼ぶ）。
 pub fn path_completions(cwd: &Path, word: &str) -> Vec<String> {
     let typed = PathBuf::from(word);
-    // Where to look, and the part of the last component already typed.
+    // 探すディレクトリと、最後の要素のうち入力済みの部分を求める。
     let (dir, stem, shown) = if word.ends_with('/') || word.ends_with('\\') {
         (cwd.join(&typed), String::new(), word.to_string())
     } else {
@@ -563,25 +456,15 @@ pub fn path_completions(cwd: &Path, word: &str) -> Vec<String> {
     out
 }
 
-/// Move an existing path's clock to now, without creating or opening it.
-///
-/// **Not [`touch`].** That one is the `touch(1)` that makes a file, and it
-/// bumps the clock through an open handle — which a directory does not have
-/// on any platform, and which would create the path if it were gone. This is
-/// the other half of the verb: the thing already exists, and only its
-/// timestamp is the point (`filetime`, the same crate the transfers use to
-/// carry mtimes across).
-///
-/// Both times are set. Leaving atime alone means reading the file back with
-/// `filetime::set_file_times` twice, and "last accessed" moving with "last
-/// modified" is what `touch` itself does.
+/// 既にあるパスの更新日時とアクセス日時を、作らず開かずに今にする。
+/// [`touch`] はファイルを開いて作ることもあり、ディレクトリを開けないため、`filetime` で日時だけを変える。
 pub fn touch_now(path: &Path) -> Result<()> {
     let now = filetime::FileTime::now();
     filetime::set_file_times(path, now, now)
         .with_context(|| format!("touch {}", path.display()))
 }
 
-/// Bulk copy with a single conflict policy applied to every source.
+/// 全件に同じ衝突の決まりを当てて、まとめてコピーする。
 pub fn copy_many(srcs: &[PathBuf], dest_dir: &Path, on_conflict: Conflict) -> OpReport {
     let mut report = OpReport::default();
     for src in srcs {
@@ -611,11 +494,8 @@ pub fn delete_many(srcs: &[PathBuf], mode: DeleteMode) -> OpReport {
     for src in srcs {
         match delete_one(src, mode) {
             Ok(()) => report.ok += 1,
-            // `{e:#}` rather than `{e}`: anyhow's plain Display prints only
-            // the outermost context, so every trash failure read "move to
-            // trash: <path>" and named no cause at all. The cause underneath
-            // is the half that says what to do — a permission macOS is
-            // withholding reads nothing like a volume that has no trash.
+            // `{e:#}` で原因まで表示する。`{e}` では外側の文脈しか出ず、
+            // 権限の不足とゴミ箱が無いボリュームを利用者が区別できないためである。
             Err(e) => report.note_error(format!("{}: {:#}", src.display(), e)),
         }
     }
@@ -626,13 +506,8 @@ pub fn delete_many(srcs: &[PathBuf], mode: DeleteMode) -> OpReport {
 mod transfer_tests {
     use super::*;
 
-    /// Copying a file into the directory it is already in destroyed it.
-    ///
-    /// Two panes showing the same folder is one keystroke away — they start
-    /// there — and `c` then asked the filesystem to copy a file over itself.
-    /// It opened the destination for writing, which is the same inode,
-    /// truncated it to nothing, and copied the nothing. Nine bytes in, zero
-    /// bytes out, reported as a success.
+    /// 同じフォルダの中へのコピーは、中身を空にせずに断る。
+    /// 2つのペインが同じフォルダを表示していると、`c` の1打で起きる操作である。
     #[test]
     fn a_copy_onto_itself_is_refused_rather_than_emptying_the_file() {
         let d = tempfile::tempdir().unwrap();
@@ -648,7 +523,7 @@ mod transfer_tests {
         assert!(f.exists(), "still there");
     }
 
-    /// And a directory cannot be given a home inside itself, which never ends.
+    /// ディレクトリを自分の中へ入れる操作も断る。断らないとコピーが終わらない。
     #[test]
     fn a_directory_is_refused_a_home_inside_itself() {
         let d = tempfile::tempdir().unwrap();
@@ -670,14 +545,14 @@ mod make_touch_tests {
         let made = make_dir(d.path(), "a/b/c", true).unwrap();
         assert!(made.is_dir());
         assert!(d.path().join("a/b/c").is_dir());
-        // -p run twice is not an error.
+        // -p を2回実行しても誤りにならない。
         assert!(make_dir(d.path(), "a/b/c", true).is_ok());
     }
 
     #[test]
     fn plain_mkdir_needs_the_parent_and_refuses_an_existing_dir() {
         let d = tempfile::tempdir().unwrap();
-        // No parent yet: plain mkdir fails.
+        // 親がまだ無い場合、-p の無い mkdir は失敗する。
         assert!(make_dir(d.path(), "x/y", false).is_err());
         make_dir(d.path(), "x", false).unwrap();
         make_dir(d.path(), "x/y", false).unwrap();
@@ -690,12 +565,11 @@ mod make_touch_tests {
         let d = tempfile::tempdir().unwrap();
         let p = touch(d.path(), "note.txt").unwrap();
         assert!(p.is_file());
-        // Content is preserved when touched again (append mode, nothing written).
+        // もう一度 touch しても中身は残る（追記で開き、何も書かない）。
         fs::write(&p, b"keep me").unwrap();
         let before = fs::metadata(&p).unwrap().modified().unwrap();
-        // Force a distinctly older stamp, then touch and confirm it advanced.
-        // The handle must be writable to set times on Windows, so open for
-        // write rather than read.
+        // 更新日時を明らかに古くしてから touch し、日時が進んだことを確かめる。
+        // Windows では日時を変えるハンドルが書き込み可能である必要があるため、書き込みで開く。
         let old = before - std::time::Duration::from_secs(120);
         fs::OpenOptions::new().write(true).open(&p).unwrap().set_modified(old).unwrap();
         touch(d.path(), "note.txt").unwrap();
@@ -711,8 +585,7 @@ mod make_touch_tests {
         fs::write(src.path().join("new.txt"), b"a").unwrap();
         fs::write(src.path().join("clash.txt"), b"b").unwrap();
         fs::create_dir(src.path().join("tree")).unwrap();
-        // Already at the destination: whatever happens to it, undoing the copy
-        // must not reach it.
+        // 行き先に既にあるファイルは、コピーの取り消しで削除してはいけない。
         fs::write(dst.path().join("clash.txt"), b"theirs").unwrap();
 
         let srcs = vec![
@@ -743,15 +616,8 @@ mod renaming {
         assert_eq!(fs::read_to_string(d.path().join("a.txt")).unwrap(), "AAA");
     }
 
-    /// **断る理由は、起きたことに合わせる。**
-    ///
-    /// 書き込めないディレクトリでの改名は権限で失敗する。行き先が在るかを
-    /// 見ずに「すでにあります」と言うと、利用者は在りもしない同名のファイルを
-    /// 探すことになる。会社の共有フォルダと ACL ではこちらのほうが多い。
-    /// **Unix だけで走る。** Windows では、ディレクトリの読み取り専用属性は
-    /// 中のファイルの改名を止めないため、この条件を作れない。Windows で
-    /// 改名が権限で失敗するのは共有違反（開かれているファイル）のときで、
-    /// それは `UNREACHED.ja.md` に書いてある。
+    /// 改名が権限で失敗した場合は、「すでにあります」ではなく権限の理由で断る。Unix でだけ試験する。
+    /// Windows ではディレクトリの読み取り専用属性が改名を止めず、権限の失敗を作れないためである。
     #[cfg(unix)]
     #[test]
     fn a_rename_that_fails_for_permission_is_not_reported_as_a_name_clash() {
@@ -782,12 +648,8 @@ mod renaming {
         let to = rename_in_place(&d.path().join("Report.txt"), "report.txt").unwrap();
         assert_eq!(fs::read_to_string(to).unwrap(), "r");
     }
-    /// **`a↔b` の入れ替えが通る。**
-    ///
-    /// 1件ずつ改名すると `a → b` の時点で `b` がまだ在るので断られる
-    /// （断らずに上書きすると、行き先のファイルが消える）。
-    /// 一括では一時名を経由して巡回を解く。中身まで見るのは、**名前だけ
-    /// 見ても入れ替わったか分からない**からである。片方が消えても名前は揃う。
+    /// 一括リネームで `a↔b` の入れ替えが通ることを確かめる。
+    /// 名前だけでは入れ替わったか分からないため、中身まで比べる。
     #[test]
     fn a_batch_can_swap_two_names() {
         let d = tempfile::tempdir().unwrap();
@@ -821,7 +683,7 @@ mod renaming {
         assert!(d.path().join("a.txt").exists(), "断ったのだから元のまま");
     }
 
-    /// 同じ名前へ行くものが2つあれば、**始める前に**止める。
+    /// 同じ名前へ行くものが2つあれば、始める前に止める。
     #[test]
     fn a_batch_refuses_two_names_going_to_one() {
         let d = tempfile::tempdir().unwrap();

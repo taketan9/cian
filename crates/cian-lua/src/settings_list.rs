@@ -1,17 +1,10 @@
-//! `{ … }, { … }` が並ぶところを読む。SSH ホストとスニペットで同じ形である。
-//!
-//! **括ったのは「読む」ところだけである。** 書き戻す形（どの項目をどう並べるか）は
-//! 二つで違うので、そちらは括っていない。「似ている」だけで括ると、片方
-//! だけ将来変わったときに分けるより高くつく。ここで括ったのは**壊れ方が同じ**
-//! ところ: 釣り合った括弧を数える、コメントの中を数えない、行末の注を値に
-//! 混ぜない。三つとも一度ずつ間違えている。
+//! `{ … }, { … }` が並ぶ表を読む。SSH ホストとスニペットが同じ読み方を共用する。
+//! 書き戻す形は2つで違うため、共用するのは読む処理（括弧の釣り合い・コメント・行末の注）だけである。
 
 use crate::settings_edit::braces;
 
-/// `start` から `end` のあいだに並ぶ `{ … }` の、それぞれの行範囲である。
-///
-/// `start` は開き括弧のある行（`hosts = {` や `cian.snippets{`）で、その行に
-/// 最初の `{` があるので**次の行から**見る。
+/// `start` から `end` のあいだに並ぶ `{ … }` の、それぞれの行範囲を返す。
+/// `start` は表の開き括弧の行（`hosts = {` など）のため、次の行から読む。
 pub(crate) fn entries_in(lines: &[String], start: usize, end: usize) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut i = start;
@@ -33,7 +26,7 @@ pub(crate) fn entries_in(lines: &[String], start: usize, end: usize) -> Vec<(usi
     }
     out
 }
-/// その範囲の `key = 値` を取り出す。`users` は入れ子なので字面のままである。
+/// 行範囲の中の `key = 値` を取り出す。`users` は入れ子のため、字面のまま返す。
 pub(crate) fn field_of(lines: &[String], from: usize, to: usize, key: &str) -> String {
     let body = lines[from..=to].join("\n");
     let head = format!("{key} =");
@@ -46,12 +39,8 @@ pub(crate) fn field_of(lines: &[String], from: usize, to: usize, key: &str) -> S
             at = i + head.len();
             continue;
         }
-        // コメントの中は数えない。
-        //
-        // **`entries` の同じ判定と二重になっている。** 片方を外しても検査は
-        // 何も報告しない（もう片方が拾う）ので、変異テストで確かめるときは**両方**を
-        // 外すことである。片方だけ外すと「検査が動いていない」と読み取れる。
-        // 片方だけ消すのも駄目で、そのときは報告されないまま通る。
+        // コメントの中は数えない。`entries` にも同じ判定があり、片方を外しても試験は通る。
+        // 変異テストでは両方を外して、試験が失敗することを確かめる。
         let line_start = body[..i].rfind('\n').map(|b| b + 1).unwrap_or(0);
         if body[line_start..i].trim_start().starts_with("--") {
             at = i + head.len();
@@ -70,9 +59,8 @@ fn value_at(rest: &str) -> String {
         let mut out = String::new();
         let mut i = 1;
         while i < chars.len() && chars[i] != q {
-            // **逃がした文字を、戻す。** `\\n` を「`n` という字」として読んで
-            // いたので、複数行のスニペットを書いて読み直すと `cd /var/logntail`
-            // になった。書く側だけ直しても、往復で壊れる。
+            // エスケープした文字を元に戻す。`\\n` を `n` と読むと、複数行の
+            // スニペットを読み直したときに `cd /var/logntail` のように行がつながるためである。
             if chars[i] == '\\' && i + 1 < chars.len() {
                 i += 1;
                 out.push(match chars[i] {
@@ -89,10 +77,8 @@ fn value_at(rest: &str) -> String {
         }
         return out;
     }
-    // Lua の長括弧 `[[ … ]]`（`[=[ … ]=]` も）。**手で書く人はこれを使う。**
-    // 手で書いた `init.lua` はこの形になる。設定画面が `[[` の2文字
-    // だけを値として見せていて、複数行のスニペットが丸ごと消えて見えた。
-    // 開き括弧の**直後の改行は1つだけ落とす**（Lua の規則）。
+    // Lua の長括弧 `[[ … ]]`（`[=[ … ]=]` も）を、閉じ括弧までの複数行として読む。
+    // Lua の規則に合わせ、開き括弧の直後の改行を1つ除く。
     if chars.first() == Some(&'[') {
         let mut eq = 0;
         while chars.get(1 + eq) == Some(&'=') {
@@ -107,8 +93,8 @@ fn value_at(rest: &str) -> String {
             let rest_str: String = chars[open..].iter().collect();
             let body = match rest_str.find(&close) {
                 Some(at) => &rest_str[..at],
-                // 閉じていないものは、そこまで。**空を返さない。** 書いた
-                // 人には見えているものが、画面から消えるのがいちばん困る。
+                // 閉じていない長括弧は、残りの文字列すべてを値として返す。空を返すと、
+                // 利用者が書いた値が設定画面から消えて見えるためである。
                 None => &rest_str[..],
             };
             return body.strip_prefix("\r\n").or_else(|| body.strip_prefix('\n')).unwrap_or(body).to_string();
@@ -130,19 +116,12 @@ fn value_at(rest: &str) -> String {
         }
         return out;
     }
-    // 数やそのほか。`,`・行末・**閉じ括弧**までを値とする。`port = 2222 }` を
-    // `2222 }` と読み、そのまま書き戻してしまう。
+    // 数などは `,`・行末・閉じ括弧までを値とする。閉じ括弧で止めないと、
+    // `port = 2222 }` を `2222 }` と読み、そのまま書き戻すためである。
     rest.split([',', '\n', '}']).next().unwrap_or("").trim().to_string()
 }
-/// 複数行を、手で書く人の形のまま書き戻す。`[[ … ]]`。
-///
-/// **`quote` と分けてある。** 長括弧は行をまたぐので、使えるのは
-/// **読む側も行をまたげるところだけ**だ。`{ … }` が並ぶ表（スニペットと
-/// SSH ホスト）は釣り合う括弧で範囲を取るので、またげる。`cian.set_option`
-/// は1行1設定で書き換えるので、またいだ瞬間に次の書き換えが行を半分だけ
-/// 置き換えて設定ファイルを壊す。だから options 側は `quote` のままである。
-///
-/// 中に `]]` があるときは `=` を足して避ける（Lua の規則）。
+/// 複数行の文字列を長括弧 `[[ … ]]` で書き出す。中に `]]` があれば `=` を足す。
+/// 使うのは `{ … }` の表だけである。1行1設定の `cian.set_option` で使うと、書き換えが行を半分だけ置き換えるためである。
 pub(crate) fn quote_block(s: &str) -> String {
     if !(s.contains('\n') || s.contains('\r')) {
         return quote(s);
@@ -158,15 +137,15 @@ pub(crate) fn quote_block(s: &str) -> String {
                 .chain(std::iter::repeat('=').take(eq))
                 .chain(std::iter::once('['))
                 .collect();
-            // 開き括弧の直後の改行は Lua が1つ落とすので、こちらから1つ
-            // 足す。足さないと、読み直すたびに先頭の行が詰まる。
+            // 開き括弧の直後の改行は Lua が1つ除くため、改行を1つ足す。
+            // 足さないと、読み直すたびに先頭の行が1行目に詰まるためである。
             return format!("{open}\n{s}{close}");
         }
         eq += 1;
     }
 }
 
-/// Lua の文字列に入れられる形に。**行をまたげないことを忘れない。**
+/// 文字列をエスケープし、1行に収まる Lua の文字列リテラルにする。
 pub(crate) fn quote(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
@@ -174,10 +153,8 @@ pub(crate) fn quote(s: &str) -> String {
         match c {
             '\\' => out.push_str("\\\\"),
             '"' => out.push_str("\\\""),
-            // **改行を生のまま入れない。** Lua の `"…"` は行をまたげないので、
-            // 生の改行を書くと `unfinished string` で落ちる。複数行の
-            // スニペット（`cd /var/log` してから `tail -f`）や、複数行の
-            // サーバのメモが、そのまま壊れた設定になる。
+            // 改行は `\n` にエスケープする。Lua の `"…"` に生の改行を入れると、
+            // `unfinished string` のエラーで設定ファイルが読めなくなるためである。
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),

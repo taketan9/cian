@@ -77,17 +77,12 @@ impl Session {
             anyhow::bail!("{name} はアーカイブではありません");
         }
         let cwd = self.pane_mut(&which)?.cwd.clone();
-        // One member where the caller named one, the whole archive
-        // otherwise. `extract` has taken a member list since it was
-        // written; only the whole-archive call was ever made, so the
-        // list screen could show a file it could not get out.
+        // 呼び出し側がメンバーを指定した場合は1つだけを、指定が無い場合は書庫全体を展開する。
         let members: Vec<String> = match req.params["member"].as_str() {
             Some(m) if !m.is_empty() => vec![m.to_string()],
             _ => Vec::new(),
         };
-        // **The whole archive goes into a new folder**, as the terminal
-        // front end does: into the current folder, a `README.md` in the
-        // archive silently overwrote the one already there.
+        // 書庫全体は新しいフォルダへ展開する。現在のフォルダへ展開すると、同じ名前の `README.md` を通知せずに上書きするためである。
         let into = if members.is_empty() {
             cian_core::archive::unique_dir(&cwd, &cian_core::archive::archive_stem(&name))
         } else {
@@ -103,11 +98,7 @@ impl Session {
         }))
     }
 
-    // Walk into an archive as though it were a directory.
-    //
-    // The rows come from cian-core, which is where they came from for
-    // the terminal build too — two front ends disagreeing about what
-    // is inside one zip would be a strange thing to ship.
+    // 書庫をディレクトリのように開く。行は端末版と同じ cian-core が作る。
     pub(super) fn on_enterarchive(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let sub = req.params["sub"].as_str().unwrap_or("").to_string();
@@ -129,12 +120,7 @@ impl Session {
         }))
     }
 
-    // Read a member of the archive being browsed.
-    //
-    // Extracted to a temporary file and opened from there, because
-    // everything downstream — the viewer, the editor, the encoding
-    // switch — works on a path. The temporary is remembered so a save
-    // knows which member it came from.
+    // 閲覧中の書庫のメンバーを読む。一時ファイルに展開して開き、保存の際に元のメンバーが分かるよう一時ファイルの場所を記録する。
     pub(super) fn on_archiveview(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let (archive, sub) = {
@@ -166,27 +152,16 @@ impl Session {
         }))
     }
 
-    // Put an edited member back into the archive it came from.
-    //
-    // Rebuilt rather than patched: a zip is a container with an index,
-    // and rewriting one entry in place is how archives get corrupted.
-    // cian-core's `zip_modify` writes a fresh one, which is slower and
-    // is the only version that is safe to interrupt.
+    // 編集したメンバーを、元の書庫へ書き戻す。中のエントリを書き換えると書庫が壊れるため、`zip_modify` で新しい zip を作る。
     pub(super) fn on_archivesave(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let Some((archive, member, at)) = self.member.clone() else {
             anyhow::bail!("アーカイブから開いたファイルがありません");
         };
-        // zip only, and said so. `zip_modify` rebuilds a zip; pointed
-        // at a tar it would write a zip with a tar's name, which is
-        // strictly worse than refusing.
+        // 書き戻せるのは zip だけで、それ以外は断る。`zip_modify` を tar に使うと、tar の名前の zip を書くためである。
         if !zip_writable(&archive) {
             anyhow::bail!("書き戻せるのは zip だけです（tar はまだ）");
         }
-        // The window sends what it is holding, and that is written to
-        // the temporary before it is packed. Relying on something else
-        // having written the temporary already is how a save reports
-        // success and repacks the file it extracted a moment ago —
-        // which is exactly what the first version did.
+        // ウィンドウ版が持っている内容を一時ファイルに書いてから詰める。一時ファイルを書いた前提で詰めると、展開した直後の内容で上書きするためである。
         if let Some(lines) = lines_of(req) {
             let original = cian_core::grepedit::read_text(&at)?;
             let file = cian_core::grepedit::TextFile { lines, ..original };
@@ -205,11 +180,7 @@ impl Session {
     }
 
     pub(super) fn on_zipadd(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
-        // Takes the *source* pane, like `copy` does, and finds the
-        // archive on the other side itself. The window would otherwise
-        // need the sub-path inside the zip, which it has never been
-        // sent — and adding a field for one caller to hand straight
-        // back is a second place for it to be wrong.
+        // コピーと同じく元のペインを受け取り、反対側の書庫はエンジンが探す。ウィンドウ版は zip の中のパスを受け取っていないためである。
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let named = paths_of(req);
         let paths = if named.is_empty() { self.targets(&which)? } else { named };
@@ -230,10 +201,7 @@ impl Session {
         if !report.errors.is_empty() {
             anyhow::bail!("{}", report.errors.join(" / "));
         }
-        // **Read the zip again, not the directory** — an archive view
-        // is synthetic and `reload()` would only re-sort the rows it
-        // already holds, so the addition would not appear until you
-        // walked out and back in.
+        // ディレクトリではなく zip を読み直す。`reload()` は持っている行を並べ替えるだけで、足したファイルが一覧に出ないためである。
         let members = cian_core::archive::list(&archive)?;
         for side in ["left", "right"] {
             let pane = self.pane_mut(side)?;
@@ -277,13 +245,8 @@ impl Session {
         if !report.errors.is_empty() {
             anyhow::bail!("{}", report.errors.join(" / "));
         }
-        // **Read the zip again, not the directory.** An archive view is
-        // synthetic — its rows were made from the member list when you
-        // walked in — so `reload()` only re-sorts and re-filters the
-        // rows it already holds. The zip on disk had the new name and
-        // the listing kept the old one until you left the directory
-        // and came back, which is where "renamed it but the pane still
-        // shows the old name" came from.
+        // ディレクトリではなく zip を読み直す。書庫の一覧は入った時にメンバーの一覧から作るため、`reload()` は並べ替えしか行わない。
+        // zip を読み直さないと、名前を変えた後も古い名前が一覧に残るためである。
         let (archive, sub) = {
             let pane = self.pane_mut(&which)?;
             let Some((a, sub)) = pane.archive_view() else {
@@ -296,8 +259,7 @@ impl Session {
         let pane = self.pane_mut(&which)?;
         let was = pane.cursor;
         pane.enter_archive(archive, sub, rows);
-        // Stay where the hand was. A rebuilt listing that jumps to the
-        // top makes renaming three files in a row three journeys.
+        // カーソルを元の位置に残す。一覧の先頭へ飛ぶと、3つのファイルの名前を続けて変える際に毎回探し直すためである。
         pane.cursor = was.min(pane.entries.len().saturating_sub(1));
         let mut reply = self.view(&which)?;
         reply["member"] = serde_json::json!(member);

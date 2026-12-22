@@ -1,13 +1,5 @@
-//! Reading a file for display without leaving the file manager.
-//!
-//! The point of an F3 viewer is to answer "what is in here" in a second, so
-//! this reads a bounded prefix rather than the whole file: opening a 4 GB log
-//! to look at its first page should not cost 4 GB of memory or any noticeable
-//! wait. Binary files are rendered as hex instead of as mojibake.
-//!
-//! The raw prefix is kept so the text can be re-decoded in another encoding on
-//! demand — a Shift_JIS or UTF-16 file opened as UTF-8 is mojibake until the
-//! viewer is told which encoding it really is.
+//! ファイルマネージャーから出ずに、表示のためにファイルを読む。先頭の一定量だけを読み、バイナリは16進で表示する。
+//! 読んだバイト列を保持し、利用者が選んだ別の文字コードで読み直せるようにする。
 
 use std::fs;
 use std::io::Read;
@@ -15,47 +7,32 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-/// How much of a file is read. Generous enough that ordinary files are shown
-/// whole, small enough that a huge one is still instant.
+/// 表示のために読む量を表す。普通のファイルは全体を表示でき、巨大なファイルもすぐ開ける量である。
 pub const VIEW_LIMIT: u64 = 4 * 1024 * 1024;
 
-/// How wide a tab is drawn, as a process-wide setting.
-///
-/// One number, so the viewer's rendering, the mouse's idea of which character
-/// was clicked, the block selection and `:expand`'s default cannot disagree
-/// about where a tab stop is.
-///
-/// Worth changing rather than assuming: a tab-separated file lines up only
-/// when every field is narrower than the stop. With stops every four, `col1`
-/// fills one exactly and its tab moves on to the next — so the column after
-/// it starts at eight, while a two-column `あ` in the same place starts at
-/// four. That is what tabs do, and eight is the width at which such a file
-/// reads as a table.
+/// タブの幅を、プロセス全体で1つの設定として持つ。描画・クリック位置・矩形選択・`:expand` の
+/// 初期値が同じタブ位置を使うためである。
 static TAB_WIDTH: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(4);
 
 pub fn tab_width() -> usize {
     TAB_WIDTH.load(std::sync::atomic::Ordering::Relaxed).max(1)
 }
 
-/// Set from `cian.set_option("tab_width", n)` at startup and on reload.
+/// 起動時と再読み込みの時に、`cian.set_option("tab_width", n)` の値を設定する。
 pub fn set_tab_width(n: usize) {
     TAB_WIDTH.store(n.clamp(1, 16), std::sync::atomic::Ordering::Relaxed);
 }
 
-/// How much of the prefix is inspected when deciding text vs binary.
+/// テキストかバイナリかを判定するため、先頭から調べるバイト数を表す。
 const SNIFF: usize = 8000;
 
-/// A file's line ending, detected on read and written back unchanged.
-///
-/// `str::lines()` swallows the difference, so without carrying it explicitly
-/// the viewer would silently rewrite every CRLF file as LF the first time it
-/// was saved — a change nobody asked for, invisible until some Windows tool
-/// downstream complained.
+/// ファイルの改行コードを表す。読んだ時に判定し、保存の時に同じ改行コードで書き戻す。
+/// `str::lines()` は改行コードの違いを消すため、保持しないと CRLF のファイルを LF で保存してしまう。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Eol {
     Lf,
     Crlf,
-    /// Classic Mac. Rare, but cheap to keep once the other two are carried.
+    /// 古い Mac の CR を表す。少ないが、ほかの2つと同じ手間で保持できる。
     Cr,
 }
 
@@ -76,8 +53,7 @@ impl Eol {
         }
     }
 
-    /// The dominant ending in `text`. Ties and empty files read as LF, which
-    /// is the safer default on every platform cian runs on.
+    /// `text` で最も多い改行コードを返す。同数と空のファイルは、どの OS でも扱える LF とみなす。
     pub fn detect(text: &str) -> Eol {
         let crlf = text.matches("\r\n").count();
         let lf = text.matches('\n').count() - crlf;
@@ -92,16 +68,15 @@ impl Eol {
     }
 }
 
-/// What the viewer is showing.
+/// ビューアが何を表示しているかを表す。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewKind {
     Text,
-    /// Rendered as a hex dump because it is not text.
+    /// テキストでないため、16進ダンプで表示する。
     Binary,
 }
 
-/// Text encodings the viewer can decode. Deliberately short — the ones that
-/// actually turn up on a Japanese Windows machine.
+/// ビューアが読める文字コードを表す。日本語の Windows で実際に出会う文字コードだけに絞っている。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextEncoding {
     Utf8,
@@ -111,7 +86,7 @@ pub enum TextEncoding {
 }
 
 impl TextEncoding {
-    /// All encodings, in the order a picker offers them.
+    /// 選択の一覧に並べる順の、すべての文字コードを持つ。
     pub const ALL: [TextEncoding; 4] = [
         TextEncoding::Utf8,
         TextEncoding::ShiftJis,
@@ -128,7 +103,7 @@ impl TextEncoding {
         }
     }
 
-    /// The next encoding in a cycle, for a "switch encoding" key.
+    /// 「文字コードの切り替え」のキーのため、順に次の文字コードを返す。
     pub fn next(self) -> Self {
         match self {
             TextEncoding::Utf8 => TextEncoding::ShiftJis,
@@ -147,19 +122,13 @@ impl TextEncoding {
         }
     }
 
-    /// Decode `bytes` in this encoding. Strips a leading BOM and never fails —
-    /// invalid bytes become U+FFFD, which is what a viewer (or a terminal
-    /// showing a mis-encoded stream) wants.
+    /// `bytes` を `self` の文字コードで読む。先頭の BOM を除き、誤ったバイトは U+FFFD にして失敗しない。
     pub fn decode(self, bytes: &[u8]) -> String {
         self.engine().decode(bytes).0.into_owned()
     }
 
-    /// Encode `text` back to this encoding, for saving an edited file in the
-    /// encoding it was read in. UTF-16 is not one of encoding_rs' output
-    /// encodings, so those two are written by hand.
-    /// The characters this encoding cannot hold, in the order they first
-    /// appear. encoding_rs writes them as `&#128512;` and reports success, so
- /// a save that does not ask first leaves that text in the file.
+    /// Shift_JIS で表せない文字を、最初に出た順に返す。encoding_rs は `&#128512;` と書いて成功を返すため、
+    /// 保存の前に確認しないと、文字参照のままファイルに残る。
     pub fn cannot_hold(self, text: &str) -> Vec<char> {
         let mut out: Vec<char> = Vec::new();
         if self != TextEncoding::ShiftJis || !self.engine().encode(text).2 {
@@ -174,6 +143,8 @@ impl TextEncoding {
         out
     }
 
+    /// 編集したファイルを読んだ時の文字コードで保存するため、`text` を `self` の文字コードに変換する。
+    /// encoding_rs は UTF-16 を出力できないため、UTF-16 の2つは自前で変換する。
     pub fn encode(self, text: &str) -> Vec<u8> {
         match self {
             TextEncoding::Utf8 => text.as_bytes().to_vec(),
@@ -187,38 +158,28 @@ impl TextEncoding {
 #[derive(Debug, Clone)]
 pub struct View {
     pub kind: ViewKind,
-    /// Display lines, already split and expanded, in the current encoding.
+    /// 表示する行を、分割済みで、今の文字コードで読んだ形で持つ。
     pub lines: Vec<String>,
-    /// Total size of the file, which may exceed what was read.
+    /// ファイル全体の大きさを持つ。読んだ量より大きい場合がある。
     pub total_bytes: u64,
-    /// True when the file was longer than [`VIEW_LIMIT`].
+    /// ファイルが [`VIEW_LIMIT`] より長い場合に true になる。
     pub truncated: bool,
-    /// The encoding `lines` were decoded with.
+    /// `lines` を読んだ文字コードを持つ。
     pub encoding: TextEncoding,
-    /// The file opened with a byte-order mark. Worth a badge: an invisible
-    /// three bytes at the start of a script is a classic way to break it.
+    /// ファイルが BOM で始まっていたかを持つ。スクリプトの先頭の見えない3バイトは実行を失敗させるため、表示に印を出す。
     pub bom: bool,
-    /// The line ending the file arrived with, and the one a save writes back.
+    /// 読んだ時の改行コードを持ち、保存の時は同じ改行コードで書き戻す。
     pub eol: Eol,
-    /// **元のファイルが末尾に改行を持っていたか。**
-    ///
-    /// `str::lines()` は末尾の改行を落とすので、これを覚えておかないと
-    /// 書き戻すときに区別がつかない。端末版は `join(sep) + sep` で**必ず
-    /// 足して**いて、改行で終わっていないファイルを開いて保存しただけで
-    /// 1バイト増えていた（ウィンドウ版は `grepedit::write_text` を通るので元のまま
-        /// で、前端どうしでずれる。「元のまま」に
-    /// 揃える）。見ただけのファイルが git の差分に出るのは、会社で困る。
+    /// 元のファイルが末尾に改行を持っていたかを持つ。`str::lines()` は末尾の改行を落とすため、
+    /// 保存の時に区別できるよう保持する。見ただけのファイルが git の差分に出るのを防ぐためである。
     pub trailing_eol: bool,
-    /// The raw prefix that was read, kept so [`View::redecode`] can rebuild
-    /// `lines` in a different encoding.
+    /// 読んだ先頭のバイト列を持つ。[`View::redecode`] が別の文字コードで `lines` を作り直すために使う。
     bytes: Vec<u8>,
 }
 
 impl View {
-    /// Build a text view from already-extracted text (e.g. an Office/PDF
-    /// document decoded by [`crate::office`]). The text itself becomes the kept
-    /// bytes, so the encoding switch and everything else in the viewer behave
-    /// exactly as for a real text file.
+    /// 取り出し済みの文字列（[`crate::office`] が読んだ Office や PDF など）からテキストの表示を作る。
+    /// 文字列をバイト列として持つため、文字コードの切り替えなどは普通のテキストと同じに動作する。
     pub fn from_text(text: String, total_bytes: u64, truncated: bool) -> View {
         let eol = Eol::detect(&text);
         let trailing_eol = text.ends_with('\n') || text.ends_with('\r');
@@ -227,8 +188,7 @@ impl View {
         View { kind: ViewKind::Text, lines, total_bytes, truncated, encoding: TextEncoding::Utf8, bom: false, eol, trailing_eol, bytes }
     }
 
-    /// Re-decode the kept bytes as `enc`, switching to text if it was showing
-    /// hex (choosing an encoding is a deliberate "read this as text").
+    /// 保持したバイト列を `enc` で読み直す。16進の表示中でも、文字コードを選んだ場合はテキストの表示に切り替える。
     pub fn redecode(&mut self, enc: TextEncoding) {
         self.encoding = enc;
         self.kind = ViewKind::Text;
@@ -239,17 +199,13 @@ impl View {
     }
 }
 
-/// Split decoded text into lines, exactly as they are.
-///
-/// Tabs are deliberately left alone. Expanding them here — which this used to
-/// do, so that columns lined up on screen — made every save write the file
-/// back with its tabs spent, quietly turning a Makefile into one that does not
-/// build. Drawing is the renderer's job; this is the buffer a save writes.
+/// 読んだ文字列を、そのままの形で行に分ける。保存は分けた行を書き戻すため、タブを空白に展開しない。
+/// 展開すると Makefile などのタブが失われるためである。タブの描画は描画の側が行う。
 fn to_lines(text: &str) -> Vec<String> {
     text.lines().map(str::to_string).collect()
 }
 
-/// Guess the encoding from a byte-order mark, if present.
+/// BOM がある場合、BOM から文字コードを判定する。
 fn bom_encoding(bytes: &[u8]) -> Option<TextEncoding> {
     if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
         Some(TextEncoding::Utf8)
@@ -262,7 +218,7 @@ fn bom_encoding(bytes: &[u8]) -> Option<TextEncoding> {
     }
 }
 
-/// Read the beginning of `path` for display.
+/// 表示のために `path` の先頭を読む。
 pub fn view_file(path: &Path) -> Result<View> {
     let meta = fs::metadata(path).with_context(|| format!("stat {}", path.display()))?;
     if meta.is_dir() {
@@ -278,8 +234,7 @@ pub fn view_file(path: &Path) -> Result<View> {
         .read_to_end(&mut buf)
         .with_context(|| format!("read {}", path.display()))?;
 
-    // A UTF-16 BOM means text even though the bytes are full of NULs; honour it
-    // before the NUL sniff writes the file off as binary.
+    // UTF-16 の BOM があればテキストとして読む。UTF-16 は NUL を多く含み、NUL の判定ではバイナリとみなされるためである。
     if let Some(enc) = bom_encoding(&buf) {
         let decoded = enc.decode(&buf);
         let eol = Eol::detect(&decoded);
@@ -288,32 +243,24 @@ pub fn view_file(path: &Path) -> Result<View> {
         return Ok(View { kind: ViewKind::Text, lines, total_bytes, truncated, encoding: enc, bom: true, eol, trailing_eol, bytes: buf });
     }
 
-    // A NUL in the first few KB is the usual signal; UTF-8 text does not
-    // contain one, and every binary format seems to within its header.
+    // 先頭の数 KB に NUL があればバイナリとみなす。UTF-8 の文字列は NUL を含まず、バイナリは大半がヘッダーに含むためである。
     let binary = buf[..buf.len().min(SNIFF)].contains(&0);
     if binary {
         let lines = hex_dump(&buf);
-        let eol = Eol::Lf; // a hex dump has no line endings of its own
+        let eol = Eol::Lf; // 16進ダンプは独自の改行コードを持たない
         return Ok(View {
             kind: ViewKind::Binary,
             lines,
             total_bytes,
             truncated,
             encoding: TextEncoding::Utf8,
-            // 16進は**生のバイトをそのまま書き戻す**経路なので、この値は読まれない。
+            // 16進の表示は生のバイト列を書き戻すため、`trailing_eol` の値は読まれない。
             bom: false, eol, trailing_eol: false, bytes: buf,
         });
     }
 
-    // UTF-8 first; when that trips on invalid sequences, try Shift_JIS — the
-    // same fallback grep uses, because the logs this viewer meets (Oracle
-    // alert logs, AIX batch output) are still written in it. Only a clean
-    // SJIS decode wins; otherwise the U+FFFD-marked UTF-8 stands, which at
-    // least shows *where* the bytes are broken.
- // **A file cut at the limit is judged on whole lines**. The
-    // cut can land inside a two-byte Shift_JIS character, the SJIS decode
-    // then fails on that last byte alone, and a whole 4MB log fell back to
-    // UTF-8 and showed as nothing but U+FFFD.
+    // UTF-8 で読めない場合は Shift_JIS で読み直し、誤りなく読めた場合だけ採用する。
+    // 上限で切ったファイルは最後の改行までで判定する。2バイト文字の途中で切れると SJIS の判定が失敗するためである。
     if truncated {
         if let Some(end) = buf.iter().rposition(|&b| b == b'\n') {
             buf.truncate(end + 1);
@@ -337,14 +284,12 @@ pub fn view_file(path: &Path) -> Result<View> {
 }
 
 impl View {
-    /// The raw bytes backing the view (the read prefix of the file).
+    /// 表示の元のバイト列（ファイルの先頭の読んだ分）を返す。
     pub fn raw_bytes(&self) -> &[u8] {
         &self.bytes
     }
 
-    /// Overwrite one byte and regenerate just its hex-dump line. The unit of
-    /// the hex editor: overwrite-only, so offsets never shift and the file
-    /// size cannot change out from under anyone.
+    /// `idx` の1バイトを上書きし、16進ダンプの該当の1行だけを作り直す。上書きだけのため、位置もファイルの大きさも変わらない。
     pub fn hex_set_byte(&mut self, idx: usize, val: u8) {
         if idx >= self.bytes.len() || self.kind != ViewKind::Binary {
             return;
@@ -358,7 +303,7 @@ impl View {
         }
     }
 
-    /// Replace the whole buffer (the hex editor's undo) and re-render.
+    /// バッファ全体を置き換えて表示を作り直す。16進の編集を元に戻す時に使う。
     pub fn set_raw_bytes(&mut self, bytes: Vec<u8>) {
         self.bytes = bytes;
         if self.kind == ViewKind::Binary {
@@ -367,13 +312,8 @@ impl View {
     }
 }
 
-/// One `offset  hex bytes  |ascii|` line of the dump (16 bytes).
-///
-/// **1行あたり 17 回の `format!` を呼んでった。** 4MB の16進は 262,144 行
-/// そのため、2GB のファイルを開くと、読むのは先頭 4MB だけなのに
-/// 組み立てだけで 1.8 秒かかっていた（所見 S7）。
-/// 桁を自分で書き出す。出す字は1字も変えていない
-/// （`the_fast_hex_line_says_exactly_what_the_plain_one_said` が縛る）。
+/// 16進ダンプの `offset  hex bytes  |ascii|` の1行（16バイト）を作る。`format!` を使わずに桁を書き出す。
+/// 大きいファイルで組み立てが遅くなるのを防ぐためで、出力は `plainly` と一致する。
 fn hex_dump_line(index: usize, chunk: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     // 位置 8 桁 ＋ 空白 2 ＋ 16進の欄 49 ＋ 縦棒2本 ＋ ascii
@@ -419,7 +359,7 @@ fn hex_dump_line(index: usize, chunk: &[u8]) -> String {
     s
 }
 
-/// `offset  hex bytes  |ascii|`, sixteen bytes to a line.
+/// 16バイトずつ、`offset  hex bytes  |ascii|` の形の行にする。
 fn hex_dump(bytes: &[u8]) -> Vec<String> {
     bytes.chunks(16).enumerate().map(|(i, chunk)| hex_dump_line(i, chunk)).collect()
 }
@@ -428,10 +368,8 @@ fn hex_dump(bytes: &[u8]) -> Vec<String> {
 mod tests {
     use super::*;
 
-    /// 素直な `format!` の版。**速い組み立てが、遅いものと1字でも違ってはいけない。**
-    /// 位置の桁・空白の数・8バイト目の余分な空白・左詰めの 49 桁・ascii 欄は
-    /// どれも画面の桁に出る。比べる相手を別の書き方で持っておく。
-    /// 同じ関数で測り直す検査は、その関数自身の誤りに ok を返し続ける。
+    /// `format!` で書いた16進の1行を返し、速い `hex_dump_line` と比べる基準にする。
+    /// 同じ関数で測り直すと、`hex_dump_line` 自身の誤りを検知できないためである。
     fn plainly(index: usize, chunk: &[u8]) -> String {
         let mut hex = String::new();
         for (j, b) in chunk.iter().enumerate() {
@@ -467,9 +405,7 @@ mod tests {
         }
     }
 
-    /// The buffer is what a save writes back, so it holds the file's own
-    /// characters — tabs included. Drawing them four columns wide is the
-    /// renderer's business; doing it here spent every tab on the first save.
+    /// 保存は行を書き戻すため、タブを展開せずに保持することを確かめる。
     #[test]
     fn text_is_split_into_lines_with_its_tabs_intact() {
         let d = tempfile::tempdir().unwrap();
@@ -482,8 +418,7 @@ mod tests {
         assert_eq!(v.encoding, TextEncoding::Utf8);
     }
 
-    /// Showing a compiled file as text produces a screen of mojibake that
-    /// answers nothing; hex at least shows the header.
+    /// コンパイル済みのファイルは文字化けではなく16進で表示することを確かめる。16進ならヘッダーを読める。
     #[test]
     fn binary_becomes_a_hex_dump() {
         let d = tempfile::tempdir().unwrap();
@@ -518,7 +453,7 @@ mod tests {
     fn invalid_utf8_is_shown_rather_than_refused() {
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("latin.txt");
-        // Not valid UTF-8, but no NUL either: still meant to be readable.
+        // UTF-8 として誤っていても NUL が無ければ、テキストとして読むことを確かめる。
         fs::write(&f, b"caf\xe9 au lait\n").unwrap();
         let v = view_file(&f).unwrap();
         assert_eq!(v.kind, ViewKind::Text);
@@ -541,9 +476,7 @@ mod tests {
         assert!(view_file(d.path()).is_err());
     }
 
-    /// A Shift_JIS file opens readable straight away: UTF-8 trips on its
-    /// bytes, so the automatic fallback decodes it — no trip through the
-    /// encoding picker. The picker still works for overriding.
+    /// Shift_JIS のファイルを、文字コードを選ばずに開けることを確かめる。選択で別の読み方にも切り替えられる。
     #[test]
     fn shift_jis_auto_decodes_on_open() {
         let d = tempfile::tempdir().unwrap();
@@ -555,31 +488,30 @@ mod tests {
         assert_eq!(v.kind, ViewKind::Text);
         assert_eq!(v.lines[0], "日本語", "auto-detected as Shift_JIS");
         assert_eq!(v.encoding, TextEncoding::ShiftJis, "so saving writes SJIS back");
-        // The picker can still force another reading of the same bytes.
+        // 文字コードの選択で、同じバイト列を別の文字コードで読み直せることを確かめる。
         v.redecode(TextEncoding::Utf8);
         assert_ne!(v.lines[0], "日本語", "an override still overrides");
     }
 
     #[test]
     fn encode_round_trips_each_encoding() {
-        // What the in-viewer editor relies on to save in the file's own encoding.
+        // ビューアの編集機能が、ファイルの元の文字コードで保存するために使う変換を確かめる。
         let text = "日本語 abc\n";
         for enc in TextEncoding::ALL {
             let bytes = enc.encode(text);
             assert_eq!(enc.decode(&bytes), text, "{:?} round-trips", enc);
         }
-        // Shift_JIS and UTF-16 really change the bytes (not just UTF-8).
+        // Shift_JIS と UTF-16 では、UTF-8 とバイト列が変わることを確かめる。
         assert_ne!(TextEncoding::ShiftJis.encode(text), text.as_bytes());
         assert_ne!(TextEncoding::Utf16Le.encode(text), text.as_bytes());
     }
 
-    /// A UTF-16LE file has NULs, so it is hex by default; choosing UTF-16
-    /// switches it to readable text.
+    /// BOM の無い UTF-16LE は NUL を含むため16進で開き、UTF-16 を選ぶとテキストになることを確かめる。
     #[test]
     fn utf16_without_bom_is_hex_until_chosen() {
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("u16.txt");
-        // "Hi" in UTF-16LE, no BOM.
+        // UTF-16LE の "Hi" を BOM 無しで書く。
         fs::write(&f, [0x48, 0x00, 0x69, 0x00]).unwrap();
         let mut v = view_file(&f).unwrap();
         assert_eq!(v.kind, ViewKind::Binary, "NULs make it look binary");
@@ -588,7 +520,7 @@ mod tests {
         assert_eq!(v.lines[0], "Hi");
     }
 
-    /// A UTF-16LE BOM is recognised as text straight away.
+    /// UTF-16LE の BOM があれば、すぐにテキストとして読むことを確かめる。
     #[test]
     fn a_utf16_bom_is_read_as_text() {
         let d = tempfile::tempdir().unwrap();

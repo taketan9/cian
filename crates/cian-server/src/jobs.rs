@@ -1,16 +1,5 @@
-//! Work that outlives the call that asked for it.
-//!
-//! Copying four thousand files takes long enough that the front end must stay
-//! answerable while it runs — the cursor still moves, the other pane still
-//! reads. So the call returns an operation number at once and the work goes to
-//! a thread, which reports against that number until it is finished.
-//!
-//! **One runs at a time, and the rest wait in line.** A second operation used
-//! to be refused outright ("実行中です") — but the answer to "I have started a
-//! long copy and now want to move something else" is not *no*, and the
-//! terminal build has said so since it grew `:queue`. The queue is the reason
-//! that key exists: a file manager copying ten thousand files should be able
-//! to say which ten thousand, and let you drop one without stopping the rest.
+//! 呼び出しより長く続く処理を扱う。呼び出しにはすぐ操作の番号を返し、処理はスレッドで行い、番号を付けて進捗を通知する。
+//! 一度に実行するのは1つで、ほかは列で待つ（`:queue`）。長いコピーの最中に、ほかの操作を断らずに受け付けるためである。
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -23,14 +12,10 @@ use cian_core::progress::{self, Ctl, Progress};
 use crate::undo::{Stack, Undo};
 use crate::wire::Out;
 
-/// How often a running operation is allowed to speak.
-///
-/// A copy of ten thousand files that reported each one would put ten thousand
-/// lines through the pipe for a bar that moves in pixels. Once every this many
-/// milliseconds is enough to look continuous and cheap enough to ignore.
+/// 実行中の操作が進捗を通知する間隔（ミリ秒）である。ファイルごとに通知すると、パイプに大量の行が流れるためである。
 const REPORT_EVERY_MS: u128 = 80;
 
-/// What a running operation is doing, for the front end's benefit.
+/// 前端に伝える、実行中の操作の状態である。
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Copy,
@@ -48,9 +33,7 @@ impl Kind {
     }
 }
 
-/// What to do and how to do it — the operation and the caller's answers to
-/// the two questions the confirmation sheet asks: what happens to a name that
-/// is already there, and where a delete sends things.
+/// 操作と、確認のダイアログの2つの質問への答えである。既にある名前をどう扱うかと、削除したものをどこへ送るかである。
 #[derive(Clone, Copy)]
 pub struct Plan {
     pub kind: Kind,
@@ -59,13 +42,13 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// The terminal build's defaults: skip what exists, trash what is deleted.
+    /// 端末版と同じ初期設定を返す。既にある名前は飛ばし、削除はゴミ箱へ送る。
     pub fn of(kind: Kind) -> Self {
         Plan { kind, conflict: Conflict::Skip, delete: DeleteMode::Trash }
     }
 }
 
-/// Everything an operation needs, before it has a thread of its own.
+/// スレッドで実行する前の操作が必要とする情報である。
 struct Pending {
     op: u64,
     plan: Plan,
@@ -77,8 +60,7 @@ struct Pending {
 }
 
 impl Pending {
-    /// How many files, and where to — what `:queue` shows about a job that
-    /// has not started and so has no progress to report.
+    /// `:queue` に、まだ始まっていないジョブのファイル数と行き先を表示する。
     fn line(&self, state: &'static str) -> serde_json::Value {
         serde_json::json!({
             "op": self.op,
@@ -91,7 +73,7 @@ impl Pending {
     }
 }
 
-/// The operation actually on a thread right now.
+/// 今スレッドで実行中の操作である。
 struct Live {
     op: u64,
     kind: &'static str,
@@ -103,32 +85,22 @@ struct Live {
 #[derive(Default)]
 struct Inner {
     next: AtomicU64,
-    /// At most one. The terminal build runs one operation at a time — two
-    /// copies competing for the same disk finish no sooner together and make
-    /// the progress of each unreadable.
+    /// 実行中の操作で、最大1つである。同じディスクを2つのコピーが取り合っても早く終わらず、両方の進捗が読めなくなるためである。
     running: Mutex<Option<Live>>,
     waiting: Mutex<VecDeque<Pending>>,
-    /// Long work that takes no seat in the queue above.
-    ///
-    /// A checksum only reads. Making it wait behind a copy would buy nothing
-    /// and cost the one thing the window cannot show — a job in line reports
-    /// no progress, so "計算しています" would sit there unmoving for as long
-    /// as the copy took. Listed and cancellable all the same: that is what
-    /// this is for, rather than letting such a job hold the single seat and
-    /// hide the copy that already had it.
+    /// ジョブの列の実行枠を取らない長い処理の一覧である。チェックサムは読むだけのため、コピーの後ろで待たせない。
+    /// 待つジョブは進捗を通知しないためである。一覧に載せ、取り消しはできる。
     side: Mutex<Vec<Live>>,
 }
 
-/// The operations in flight, so they can be numbered, listed and called off.
+/// 実行中の操作の一覧で、番号を付け、一覧を返し、取り消すために持つ。
 #[derive(Default)]
 pub struct Jobs {
     inner: Arc<Inner>,
 }
 
 impl Jobs {
-    /// Start one, or put it in line. Returns the number it will report under
-    /// — immediately, before any file has been touched — and how many jobs
-    /// are waiting ahead of it (`0` means it started).
+    /// 操作を始めるか、列に入れる。ファイルに触れる前に、報告に使う番号と、前に待っているジョブの数（`0` は開始済み）を返す。
     pub fn start(
         &self,
         plan: Plan,
@@ -140,7 +112,7 @@ impl Jobs {
     ) -> (u64, usize) {
         let op = self.inner.next.fetch_add(1, Ordering::Relaxed) + 1;
         let job = Pending { op, plan, paths, dest, out, undo, redo };
-        // The two locks are never held at once, here or anywhere below.
+        // 2つのロックを同時には持たない。`start` 以外の関数も同じである。
         let busy = self.inner.running.lock().unwrap().is_some();
         if busy {
             let mut waiting = self.inner.waiting.lock().unwrap();
@@ -151,14 +123,12 @@ impl Jobs {
         (op, 0)
     }
 
-    /// The next operation number, for work that reports through the same
-    /// events but is not a job in this queue (a connection being made).
-    /// One counter, so two numbers can never mean two different things.
+    /// ジョブの列に入らないが同じ通知で報告する処理（接続）に、次の操作の番号を返す。カウンタを1つにし、番号の重複を防ぐ。
     pub fn next_op(&self) -> u64 {
         self.inner.next.fetch_add(1, Ordering::Relaxed) + 1
     }
 
-    /// The line, runner first — for `:queue`.
+    /// `:queue` のために、実行中のジョブを先頭にして列を返す。
     pub fn listing(&self) -> Vec<serde_json::Value> {
         let mut rows = Vec::new();
         if let Some(j) = self.inner.running.lock().unwrap().as_ref() {
@@ -185,11 +155,8 @@ impl Jobs {
         rows
     }
 
-    /// Ask an operation to stop, or take it out of the line before it starts.
-    ///
-    /// A running one stops between files, never inside one — a half-copied
-    /// file is worse than a slow cancel. A waiting one simply never happens,
-    /// and says so, so nothing is left watching for a job that will not run.
+    /// 操作を止めるか、始まる前に列から外す。実行中の操作はファイルの間で止め、ファイルの途中では止めない。
+    /// 列から外した操作も `done` を送る。実行されないジョブを、前端が待ち続けないためである。
     pub fn cancel(&self, op: u64) -> bool {
         if let Some(j) = self.inner.running.lock().unwrap().as_ref() {
             if j.op == op {
@@ -223,20 +190,8 @@ impl Jobs {
         }
     }
 
-    /// Checksums for the selection, off the thread that answers requests.
-    ///
-    /// **The engine answers one request at a time.** Computing a sha256 of
-    /// two gigabytes inside the handler held that thread for as long as the
-    /// disk took, and for all of it the window was unanswerable — the cursor
- /// did not move and the other pane did not read (所見 S3).
-    /// So this returns an operation number at once, as a copy does, and the
-    /// rows arrive afterwards in a `hash` event carrying that number. The
-    /// terminal build has run its own checksums on a worker since it grew
-    /// `start_op`; this is the same promise kept in the engine.
-    ///
-    /// Reports bytes as well as files, because the selection worth
-    /// checksumming is often one large file — for which a count of files
-    /// moves once, at the end.
+    /// 選択したファイルのチェックサムを、要求を処理するスレッドの外で計算する。すぐに操作の番号を返し、結果は番号の付いた `hash` の通知で送る。
+    /// エンジンは要求を1つずつ処理し、中で計算するとウィンドウ全体が止まるためである。大きいファイル1つでも進むように、バイト数も通知する。
     pub fn start_hash(
         &self,
         paths: Vec<PathBuf>,
@@ -273,9 +228,7 @@ impl Jobs {
                     .file_name()
                     .map(|s| s.to_string_lossy().into_owned())
                     .unwrap_or_else(|| path.display().to_string());
-                // **通常ファイル以外は、読む前に断る。** 名前付きパイプは
-                // 書く側が現れるまで返らず、`/dev/zero` は終わらない。裏に
-                // 回したあとも、返らないものは返らないままである（所見 S1・S2）。
+                // 通常ファイル以外は、読む前に断る。名前付きパイプは書く側が現れるまで返らず、`/dev/zero` は終わらないためである。
                 if let Some(what) = special(path) {
                     rows.push(serde_json::json!({ "name": name, "sum": special_label(what) }));
                     continue;
@@ -302,13 +255,9 @@ impl Jobs {
                 };
                 match hash_file_watching(path, kind, &cancel, &mut tell) {
                     Ok(Some(sum)) => rows.push(serde_json::json!({ "name": name, "sum": sum })),
-                    // Cancelled mid-file. Whatever was already summed stays in
-                    // the rows: half an answer that says it is half is worth
-                    // more than nothing.
+                    // ファイルの途中で取り消した場合は、計算済みの行を返す。途中と分かる結果は、何も無いより役に立つためである。
                     Ok(None) => break,
-                    // **Per row, not per request.** One unreadable file used
-                    // to fail the whole call, so a selection of ten with one
-                    // locked file returned nine checksums to nobody.
+                    // 読めないファイルは、ファイルの行だけを失敗にする。要求全体を失敗にすると、ほかのファイルのチェックサムが返らないためである。
                     Err(e) => rows.push(serde_json::json!({
                         "name": name,
                         "sum": format!("（読めません: {}）", e.root_cause()),
@@ -386,7 +335,7 @@ fn done_json(
     })
 }
 
-/// Put one job on a thread, and start the next when it is done.
+/// 1つのジョブをスレッドで実行し、終わったら次のジョブを始める。
 fn run(inner: Arc<Inner>, job: Pending) {
     let cancel = Arc::new(AtomicBool::new(false));
     *inner.running.lock().unwrap() = Some(Live {
@@ -408,9 +357,7 @@ fn run(inner: Arc<Inner>, job: Pending) {
 
         let undo_step = undo_step_for(plan.kind, &paths, dest.as_deref());
 
-        // Rate-limited, and always truthful about which file it is on. The
-        // chunked copy calls back on every megabyte; forwarding all of that
-        // would repaint far more often than a screen can show.
+        // 通知の頻度を絞り、今のファイルの名前は正しく送る。コピーは1MB ごとにコールバックを呼び、画面は同じ頻度で表示できないためである。
         let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
         let out_for_progress = out.clone();
         let mut on_progress = |p: &Progress| {
@@ -433,16 +380,12 @@ fn run(inner: Arc<Inner>, job: Pending) {
         };
         let mut ctl = Ctl { cancel: &cancel, on_progress: &mut on_progress };
 
-        // Through cian-core, which counts bytes as it goes. It was a loop of
-        // `copy_one` here — the per-file calls that cannot say where inside a
-        // file they have got to, so a single four-gigabyte file showed "1 / 1"
-        // and then nothing for two minutes.
+        // cian-core で、バイト数を数えながらコピーする。ファイル単位の `copy_one` では、大きなファイル1つの進捗が終わるまで動かないためである。
         let report: OpReport = match (plan.kind, dest.as_ref()) {
             (Kind::Copy, Some(d)) => progress::copy_many(&paths, d, plan.conflict, &mut ctl),
             (Kind::Move, Some(d)) => progress::move_many(&paths, d, plan.conflict, &mut ctl),
             (Kind::Delete, _) => ops::delete_many(&paths, plan.delete),
-            // A copy or move with nowhere to go. Caught before starting, so
-            // this is only here to make the match total.
+            // 行き先の無いコピーと移動は始める前に断る。`_` の分岐は match を網羅するためだけに置く。
             _ => {
                 let mut r = OpReport::default();
                 r.note_error("no destination");
@@ -456,16 +399,8 @@ fn run(inner: Arc<Inner>, job: Pending) {
                 crate::did_step(&undo, &redo, step);
             }
         }
-        // **実行枠を空けてから `done` を言う。** 逆だと、`done` を受けて `:queue` を
-        // 読み直した前端に、終わった仕事がまだ「実行中」で見える。次の描画で
-        // 消えるので画面では一瞬だが、`done` が「もう並んでいない」の保証に
-        // なっていない、ということでもある。`jobs::tests::
-        // a_second_operation_waits_its_turn_and_then_runs` が CI の macOS で
- // ときどき落ちていたのはこれで、負荷が高いと `done` と
-        // 実行枠を空ける間に thread が降ろされる。
-        //
-        // `Drop` ではなくここに書くのは、次の仕事がこの thread の持つ lock の
-        // 上で始まってはいけないからである。その理由は前と同じである。
+        // 実行枠を空けてから `done` を送る。逆の順では、`done` を受けて `:queue` を読み直した前端に、終わったジョブが「実行中」と表示される。
+        // `Drop` で空けずに `run` の中で空ける。次のジョブが、終わったスレッドの持つロックの上で始まらないためである。
         *inner.running.lock().unwrap() = None;
         out.event("done", done_json(op, &report, stopped, &plan, &paths, dest.as_deref(), began));
 
@@ -625,23 +560,14 @@ impl RemoteRun<'_> {
     }
 }
 
-/// A transfer that crosses the local/remote boundary.
-///
-/// **`c` between a local pane and a remote one used to copy locally.** A
-/// remote pane's `cwd` still points at the directory it walked in from, so
-/// `other_cwd()` handed back a path on this machine, the file went there, and
-/// the job said "1 copied". The server was never touched and nothing on
-/// screen said so. cian-tui has had `try_remote_pane_transfer` since it grew a
-/// remote pane; this is the same four cases for the engine.
+/// ローカルとリモートをまたぐ転送である。リモートのペインの `cwd` はローカルの元の場所を指すため、`other_cwd()` で送るとローカルにコピーされる。
+/// 端末版の `try_remote_pane_transfer` と同じ4つの場合を、エンジンで扱う。
 pub enum Remote {
-    /// Local files up to a directory on the server.
+    /// ローカルのファイルをサーバのディレクトリへ送る。
     Up { target: cian_scp::Target, files: Vec<PathBuf>, dest: String },
-    /// Remote files down to a local directory.
+    /// リモートのファイルをローカルのディレクトリへ受け取る。
     Down { target: cian_scp::Target, files: Vec<String>, dest: PathBuf },
-    /// Server to server, relayed through this machine.
-    ///
-    /// There is no server-to-server SFTP, and a segmented network usually
-    /// could not do A→B directly even if there were.
+    /// サーバからサーバへ、cian の動く機械を経由して送る。SFTP にはサーバ間の転送が無く、分かれたネットワークでは直接届かないためである。
     Across {
         src: cian_scp::Target,
         dst: cian_scp::Target,
@@ -668,14 +594,8 @@ impl Remote {
 }
 
 impl Jobs {
-    /// Start a cross-boundary transfer. It reports through the same
-    /// `started` / `progress` / `done` events as a local operation, so the
-    /// window's bar needs to know nothing about SFTP — and it takes an op
-    /// number from the same counter, so `:queue` and cancel keep working.
-    ///
-    /// Off the local queue on purpose: a copy over the network and a copy over
-    /// the disk are not competing for the same thing, and making one wait for
-    /// the other would be a rule with no reason behind it.
+    /// ローカルとリモートをまたぐ転送を始める。ローカルの操作と同じ `started`・`progress`・`done` の通知と、同じ番号の連番を使う。
+    /// ローカルの列には入れない。ネットワークのコピーとディスクのコピーは同じ資源を取り合わないためである。
     pub fn start_remote(
         &self,
         plan: Remote,
@@ -684,14 +604,11 @@ impl Jobs {
         out: Out,
     ) -> (u64, usize) {
         let op = self.inner.next.fetch_add(1, Ordering::Relaxed) + 1;
-        // What was *asked for*. A folder becomes many files once the plan is
-        // built, and the bar is told the real number then.
+        // 頼まれた数を進捗の合計にする。フォルダは計画を作ると多数のファイルになり、計画を作った後に実際の数を進捗バーに送る。
         let total = plan.count();
         let kind = plan.kind();
         let cancel = Arc::new(AtomicBool::new(false));
-        // Registered as the running job so `:queue` lists it and Ctrl+C can
-        // stop it. A transfer nobody can call off is the one thing worse than
-        // a slow transfer.
+        // 実行中のジョブとして登録し、`:queue` に載せて Ctrl+C で止められるようにする。
         *self.inner.running.lock().unwrap() = Some(Live {
             op,
             kind,
@@ -703,13 +620,9 @@ impl Jobs {
         std::thread::spawn(move || {
             out.event("started", serde_json::json!({ "op": op, "kind": kind, "total": total }));
             let began = std::time::Instant::now();
-            // Rate limited the same way a local copy is: the callback fires on
-            // every chunk and a screen cannot show that.
+            // ローカルのコピーと同じく、通知の頻度を絞る。コールバックはまとまりごとに呼ばれ、画面は同じ頻度で表示できないためである。
             let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
-            // `of` (the running total) is a parameter rather than something
-            // the closure captures: the plan rewrites it once the tree is
-            // walked, and a closure holding a borrow of it could not be called
-            // afterwards.
+            // `of`（合計）はクロージャに借用させず、引数で渡す。辿り終えた後に計画が `of` を書き換えるためである。
             let mut report = |done: usize, all: usize, name: &str, bytes: u64, of: u64, force: bool| {
                 if !force && last.elapsed().as_millis() < REPORT_EVERY_MS {
                     return;
@@ -781,14 +694,8 @@ mod tests {
     use crate::wire::Line;
     use std::sync::mpsc::Receiver;
 
-    /// A sandbox with one source file big enough that copying it cannot be
-    /// over before the next statement runs.
-    ///
-    /// Not a synchronisation primitive, and it does not pretend to be: the
-    /// two `start` calls are microseconds apart and this copy takes tens of
-    /// milliseconds anywhere, a margin of three orders of magnitude. What the
-    /// test actually guarantees is the end state — both jobs finish, and the
-    /// files land — which is what a lost or deadlocked queue would break.
+    /// 次の文が実行される前にコピーが終わらない大きさのファイルを1つ持つ、作業用ディレクトリを作る。
+    /// 2つの `start` の間は数マイクロ秒で、コピーは数十ミリ秒かかる。試験が確かめるのは、両方のジョブが終わりファイルが届くことである。
     fn sandbox(name: &str) -> (PathBuf, PathBuf, Vec<PathBuf>) {
         let root = std::env::temp_dir().join(format!("cian-jobs-{}-{}", name, std::process::id()));
         let from = root.join("from");
@@ -805,7 +712,7 @@ mod tests {
         (root, to, paths)
     }
 
-    /// Every `done` event, in order, until `want` of them have arrived.
+    /// `want` 件の `done` の通知が届くまで、届いた順に返す。
     fn wait_done(rx: &Receiver<Line>, want: usize) -> Vec<serde_json::Value> {
         let mut out = Vec::new();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -823,7 +730,7 @@ mod tests {
         out
     }
 
-    /// The first event of a kind, or nothing within the deadline.
+    /// 指定の種類の最初の通知を返す。時間の上限までに届かない場合は `None` を返す。
     fn wait_event(rx: &Receiver<Line>, name: &str) -> Option<serde_json::Value> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while std::time::Instant::now() < deadline {
@@ -842,13 +749,7 @@ mod tests {
 
     #[test]
     fn checksums_arrive_as_an_event_and_say_what_they_summed() {
-        // The failure this pins: a checksum computed inside the request
-        // handler held the engine, and the engine answers one request at a
-        // time — so the whole window stopped for as long as the disk took
- // Moved to a worker, the rows have to come back by
-        // event, and they have to be the real sums: a job that returns an
-        // operation number and nothing else would look identical from the
-        // call side.
+        // チェックサムをワーカーで計算し、正しい値が通知で届くことを確かめる。要求の処理の中で計算すると、ウィンドウ全体が止まるためである。
         let root = std::env::temp_dir().join(format!("cian-hash-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let mut paths = Vec::new();
@@ -880,18 +781,14 @@ mod tests {
             assert_eq!(row["name"], path.file_name().unwrap().to_string_lossy().as_ref());
             assert_eq!(row["sum"], want, "the sum is the file's own");
         }
-        // Nothing left holding a place in `:queue`.
+        // `:queue` に場所を持つジョブが残らないことを確かめる。
         assert!(jobs.listing().is_empty());
         std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]
     fn a_checksum_is_listed_and_stoppable_without_taking_the_copy_s_seat() {
-        // Two failures at once. A checksum that took the single seat would
-        // push the running copy out of `:queue` and out of reach of Ctrl+C;
-        // one registered nowhere could not be stopped at all. The margin is
-        // the same as the queue test above: these calls are microseconds
-        // apart and the copy takes tens of milliseconds.
+        // チェックサムが実行枠を取らず、`:queue` に載ることを確かめる。実行枠を取るとコピーが Ctrl+C で止められず、載らないとチェックサムが止められない。
         let (root, to, big) = sandbox("side");
         let (out, rx) = Out::piped();
         let (undo, redo) = (Stack::default(), Stack::default());
@@ -910,9 +807,7 @@ mod tests {
         assert!(ops.contains(&hash), "and the checksum has one of its own");
         assert!(jobs.cancel(hash), "a checksum can be called off");
 
-        // Both report, in whichever order they land — waiting for one and
-        // then the other would be a test that depends on which job is
-        // faster, and the first wait would swallow the other's event.
+        // 2つの通知を届いた順に受け取る。1つずつ待つと、ジョブの速さで結果が変わり、最初の待ちが他方の通知を読み落とすためである。
         let (mut said_hash, mut said_copy) = (false, false);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while (!said_hash || !said_copy) && std::time::Instant::now() < deadline {
@@ -936,9 +831,7 @@ mod tests {
 
     #[test]
     fn a_second_operation_waits_its_turn_and_then_runs() {
-        // The failure this pins: the front end used to be told 実行中です and
-        // the second operation simply did not happen. Starting one while
-        // another runs must queue it — and the queue must actually drain.
+        // 実行中に始めた2つ目の操作が列に入り、列が最後まで進むことを確かめる。2つ目が断られて実行されない誤りを検知するためである。
         let (root, to, paths) = sandbox("queue");
         let (out, rx) = Out::piped();
         let (undo, redo) = (Stack::default(), Stack::default());
@@ -957,7 +850,7 @@ mod tests {
         );
         assert_eq!(ahead, 1, "the second one waits rather than being refused");
 
-        // And says so while it waits: one running, one queued behind it.
+        // 待つ間も、`:queue` が実行中の1件と待ちの1件を返すことを確かめる。
         let listing = jobs.listing();
         assert_eq!(listing.len(), 2);
         assert_eq!(listing[0]["state"], "running");
@@ -972,7 +865,7 @@ mod tests {
             assert_eq!(d["ok"], 2);
             assert_eq!(d["cancelled"], false);
         }
-        // The queue emptied itself; nothing is left holding the seat.
+        // 列が空になり、実行枠を持つジョブが残らないことを確かめる。
         assert!(jobs.listing().is_empty());
         assert!(second_dest.join("big-0.bin").exists(), "the queued copy really ran");
         std::fs::remove_dir_all(&root).ok();
@@ -980,8 +873,7 @@ mod tests {
 
     #[test]
     fn cancelling_a_waiting_job_takes_it_out_of_the_line() {
-        // A job dropped before it starts still has to say `done`, or the
-        // front end waits for ever for something that will never run.
+        // 始まる前に取り消したジョブも `done` を送ることを確かめる。送らないと、前端が実行されないジョブを待ち続けるためである。
         let (root, to, paths) = sandbox("cancel");
         let (out, rx) = Out::piped();
         let (undo, redo) = (Stack::default(), Stack::default());

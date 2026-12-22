@@ -1,24 +1,5 @@
-// Put the editor's runtime under gui/vendor/, trimmed to what is actually run.
-//
-//     node gui/vendor.js
-//
-// Not committed, and not downloaded either — copied out of node_modules, which
-// is where `npm install` has already put it. The same reasoning as the bundled
-// font: several megabytes that never change do not belong in every clone
-// forever, and the release workflow is the place that assembles them.
-//
-// **The language services are in, and they were not at first.** They are 7 MB —
-// the TypeScript compiler among them — and leaving them out looked obviously
-// right: colouring comes from `basic-languages`, which is 640 KB for
-// eighty-one languages, and shipping a compiler to colour a batch file would
-// be absurd.
-//
-// It was wrong. Monaco asks for `vs/language/typescript/tsMode` the moment a
-// `.js` file is opened, and without it every such file threw on the way in.
-// The file displayed and the colouring worked, so the damage was one exception
-// per open — the kind of thing that is fine until it is the exception hiding
-// the real one. Seven megabytes inside a bundle that is already 173 is not a
-// saving worth an error message.
+// エディタの実行に要るファイルを、node_modules から gui/vendor/ にコピーする（実行: `node gui/vendor.js`）。
+// 言語サービス（7 MB）も入れる。Monaco は `.js` を開くと tsMode を読み込み、無いと開くたびに例外を出すためである。
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -27,33 +8,26 @@ const HERE = __dirname;
 const MODULES = path.join(HERE, 'node_modules');
 const OUT = path.join(HERE, 'vendor');
 
-/// Everything the editor loads at runtime, and nothing else.
+/// エディタが実行時に読み込むものの一覧である。
 const WANTED = [
     ['monaco-editor/min/vs/loader.js', 'monaco/vs/loader.js'],
     ['monaco-editor/min/vs/base', 'monaco/vs/base'],
     ['monaco-editor/min/vs/editor', 'monaco/vs/editor'],
     ['monaco-editor/min/vs/basic-languages', 'monaco/vs/basic-languages'],
     ['monaco-editor/min/vs/language', 'monaco/vs/language'],
-    // Japanese only. The other eight locales are 1.5 MB for languages this
-    // is not offered in; English is built into editor.main.js.
+    // 日本語の文言だけを入れる。英語は editor.main.js に入っており、他の言語は画面が使わないためである。
     ['monaco-editor/min/vs/nls.messages.ja.js', 'monaco/vs/nls.messages.ja.js'],
     ['monaco-vim/dist/monaco-vim.umd.js', 'monaco-vim.js'],
-    // The diagrams. 3.4 MB, which in a 173 MB bundle is not a number worth an
-    // argument — and it is the second thing (after real type) that a window
-    // can do with Markdown that a terminal cannot: the terminal build folds a
-    // mermaid graph into an arrow list, and this draws the graph.
+    // 図を描く mermaid を入れる。端末版は mermaid の図を矢印の一覧に畳むが、ウィンドウ版は図を描く。
     ['mermaid/dist/mermaid.min.js', 'mermaid.js'],
     ['mermaid/LICENSE', 'mermaid.LICENSE'],
-    // The licences travel with the code they cover. Both are MIT, and a
-    // release that shipped the minified JavaScript without them would be
-    // distributing someone's work with the terms filed off.
+    // ライセンスの文書をコードと一緒に配る。どちらも MIT で、minify した JavaScript だけを配ると条件を満たさないためである。
     ['monaco-editor/LICENSE', 'monaco-editor.LICENSE'],
     ['monaco-editor/ThirdPartyNotices.txt', 'monaco-editor.ThirdPartyNotices.txt'],
     ['monaco-vim/LICENSE', 'monaco-vim.LICENSE'],
 ];
 
-/// Source maps double the size and are read by nobody here — this is a
-/// dependency being run, not one being debugged.
+/// ファイルとフォルダをコピーする。source map は大きさが倍になり、実行には使わないためコピーしない。
 function copy(from, to) {
     const stat = fs.statSync(from);
     if (stat.isDirectory()) {
@@ -87,18 +61,8 @@ if (missing.length) {
 fs.rmSync(OUT, { recursive: true, force: true });
 for (const [from, to] of WANTED) copy(path.join(MODULES, from), path.join(OUT, to));
 
-// The font: HackGen Console NF — Japanese, monospaced, Nerd glyphs — carried
-// with the app rather than hoped for on the machine. Relying on it being
-// installed put the whole listing in Hiragino (proportional) and drew the
-// shell prompt as tofu on any Mac without it, which is most Macs. Copied,
-// never downloaded: the release workflow fetches it once into `vendor-font/`
-// and this takes it from there.
-//
-// **It used to live in `crates/cian-gui/fonts/`**, fetched for the winit
-// build and borrowed by this one. That crate left and the
-// borrow would have gone with it — the release's "the font, or stop" guard
-// would have caught it, loudly, in CI. Moved somewhere that belongs to
-// nobody instead.
+// フォント（HackGen Console NF）を vendor/fonts/ にコピーする。OS に無い場合、一覧が等幅にならないためである。
+// 探す順は CIAN_FONT・release.yml が置く vendor-font/・OS のフォントで、vendor.js はダウンロードしない。
 const FONT_SOURCES = [
     process.env.CIAN_FONT,
     path.join(HERE, '..', 'vendor-font', 'cian.ttf'),

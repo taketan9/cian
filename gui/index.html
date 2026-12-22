@@ -2,28 +2,19 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<!-- Still nothing from the network. The additions are all `self` or inline
-     data: the editor's runtime sits beside this file, it spawns a worker from
-     that same directory, and it draws its icons from a font it ships. `blob:`
-     is there because the AMD loader hands the worker its bootstrap that way
-     when the page is on file://. -->
+<!-- ネットワークからは何も読み込まない。追加した許可は `self` とインラインの data だけである。
+     `blob:` は、file:// のページで AMD ローダーが worker の起動コードを blob で渡すために許す。 -->
 <meta http-equiv="Content-Security-Policy"
       content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' blob:;
                worker-src 'self' blob:; child-src 'self' blob:;
                font-src 'self'; img-src 'self' data:;">
 <title>cian — Comfortable Interface for Agile file explorer Navigation</title>
 <style>
-/* The look is the whole reason this build exists, so the type comes first.
-   The face is bundled (vendor/fonts, via `node gui/vendor.js`) — nothing from
-   the network, same as ever; it ships beside the app the way the window
-   build's font does. Chromium still draws it with DirectWrite on Windows,
-   which is the whole point of this front end. */
+/* 書体は gui/vendor/fonts に同梱したものを使い、ネットワークから読み込まない（`node gui/vendor.js` が置く）。
+   Windows では Chromium が DirectWrite で描く。 */
 :root {
-  /* 白磁 — the default.
-     Colour where it means something and nowhere else: a directory, a mark,
-     the cursor. Everything else is spacing and a hairline. Rows are open
-     enough to be read by somebody who does not live in a file manager, which
-     is who this build is for. */
+  /* 白磁（既定の配色）である。色は、ディレクトリ・マーク・カーソルのように意味のあるところだけに使う。
+     ほかは余白と細い線で区切り、ファイラーに慣れていない人でも読める行の間隔にする。 */
   --bg:        #f7f8f8;
   --pane:      #ffffff;
   --pane-off:  #f3f5f5;
@@ -34,16 +25,13 @@
   --accent:    #0e9e8f;
   --accent-dim:#e6f1ef;
   --on-accent: #ffffff;
-  /* The selected row in the pane that has the keys, and the row under the
-     pointer. Both are grounds rather than fills — a saturated bar across a
-     row is the loudest thing on a light screen and says no more than a tint
-     does. */
+  /* キーのあるペインの選択行と、マウスの下の行の背景色である。
+     明るい画面で濃い色を敷くと目立ちすぎるため、薄い色を敷く。 */
   --sel-strong:#c8e4df;
   --row-hover: #eef2f1;
   --mark:      #bf6b34;
-  /* What kind of file a name is, said in its colour — the terminal build's
-     FilePalette (theme.rs), quietened for 白磁's ground. Directory is --dir,
-     dotfiles are --dim; these seven cover the rest. */
+  /* ファイルの種類ごとの名前の色である。端末版の FilePalette（theme.rs）を、白磁の背景に合わせて抑えた色にする。
+     ディレクトリは --dir、ドットファイルは --dim で、残りの7種類を下に定義する。 */
   --k-code:    #7a6a2f;
   --k-config:  #2f6f74;
   --k-doc:     #4a5a8a;
@@ -51,81 +39,52 @@
   --k-media:   #2f6f74;
   --k-archive: #9a4a3a;
   --k-exec:    #3a7a4a;
-  /* What mode the keys are in, in the colours cian-tui uses for exactly this
-     (render.rs `focus_badge_color`). Copied value for value rather than
-     chosen again: a person who knows that green means "searching" in one
-     build must not have to learn a second vocabulary for the other.
-     Not themed — they say *which mode*, and a mode that changed colour with
-     the palette would be a fact you had to re-learn per theme. */
+  /* キーのモードを、端末版と同じ色で表す（render.rs の `focus_badge_color` の値をそのまま写す）。
+     両前端で同じ色の意味を覚えればよいように、配色には合わせて変えない。 */
   --m-visual:  rgb(255, 140, 0);
   --m-search:  rgb(80, 200, 120);
   --m-command: rgb(200, 100, 200);
-  /* A pane showing somebody else's server. cian-tui's CRMAINE, and the one
-     confusion worth spending a colour on. */
+  /* 他人のサーバーを表示しているペインの色である。端末版の CRMAINE と同じ色にする。 */
   --m-remote:  rgb(214, 45, 70);
-  /* **cian's own cyan, and it never moves.** The colour of the icon's bright
-     stop (`packaging/icon.py` G1) — the two colours he said he liked the look
-     of. The frame round the surface holding the keys wears this in the
-     ordinary mode, and wears it in every palette.
-     2026-09-06: 「どんなテーマでも同じ枠色にしてほしい。シアンっぽい色に
-     なっていたはずだ。今はテーマにあわせて色が変わっているが固定がいい」。
-     It used to be `--accent`, which is the palette's, so the frame was a
-     different colour in each of the eighteen — and the one thing the frame
-     says (**this side has the keys**) is the same sentence in all of them.
-     The four mode colours beside it were already fixed for exactly that
-     reason; this was the odd one out. */
+  /* キーのあるパネルの枠の色で、cian のアイコンの明るい色（`packaging/icon.py` の G1）である。
+     どの配色でも同じ色にする。枠が伝えることは「キーはこちら」の1つで、配色によって変わらないためである。 */
   --cian:      rgb(22, 203, 225);
-  /* What kind of news a message carries — cian-tui's `message_color`, again
-     value for value. A failure must never wear a success's clothes. */
+  /* メッセージの種類の色で、端末版の `message_color` と同じ値である。失敗を成功と同じ色で表示しないためである。 */
   --msg-good:  rgb(110, 200, 130);
   --msg-warn:  rgb(235, 200, 100);
   --msg-bad:   rgb(235, 110, 110);
-  /* The veil behind a dialog. A hardcoded near-black sat over 白磁 and
-     github-light alike; now the dark looks and palettes deepen it below. */
+  /* ダイアログの後ろに敷く背景である。暗い配色と暗いパレットは、下の定義でさらに濃くする。 */
   --scrim:     rgba(23, 26, 31, .45);
   --bad-bg:    #5a2233;
   --bad-fg:    #ffd7de;
   --cell-h:    22px;
-  /* The two fixed bars at the foot. Measured at runtime rather than declared:
-     the text in them is set at a size the person can change, so a number
-     written here would be right until the first Ctrl+= and wrong after. */
+  /* 下端に固定した2つのバーの高さである。文字の大きさは利用者が変えられるため、値は実行時に測って入れる。 */
   --status-h:  20px;
   --hints-h:   0px;
   --size:      15px;
-  /* What `cian.font{ face = "…" }` asked for, ahead of everything else.
-     Defaults to the bundled face, so a config that says nothing gets exactly
-     what it got before this existed — and a config that names one is only
-     moving the front of the queue, never emptying it: every fallback below
-     is still there for the characters the chosen face has no glyph for. */
+  /* `cian.font{ face = "…" }` で指定した書体を先頭に置く。既定は同梱の書体である。
+     指定した書体に無い字は、後ろに並べた書体で描く。 */
   --user-face: "cian gothic";
-  /* The face the listing and the code use. Named so the preview can borrow
-     it for code while setting prose in something proportional. */
+  /* 一覧とコードに使う書体である。プレビューが、コードだけを等幅で描くために名前で参照する。 */
   --mono: var(--user-face), "cian gothic", "HackGen Console NF",
           "HackGen35 Console NF", Menlo,
           Consolas, "BIZ UDGothic", ui-monospace, monospace;
-  /* The bundled face first — HackGen Console NF, carried in gui/vendor/fonts
-     the way the window build carries the same file. Hoping HackGen was
-     installed put the listing in Hiragino (proportional) and drew the shell
-     prompt as tofu on most Macs. After the bundled and installed Nerd faces,
-     the fallbacks are *monospaced* — this is a grid program, and columns cut
-     in a proportional face never line up — ending on `monospace` rather than
-     nothing, so a miss lands on a gothic grid and never on 明朝. */
+  /* 同梱の HackGen Console NF を先頭に置く。インストールに頼ると、一覧がプロポーショナル書体になり、プロンプトが豆腐になるためである。
+     代わりの書体もすべて等幅にし、最後は `monospace` にして明朝で描かないようにする。 */
   --face: var(--user-face), "cian gothic", "HackGen Console NF",
           "HackGen35 Console NF",
           "UDEV Gothic NF", "Cica", Menlo, "Osaka-Mono", "MS Gothic",
           "BIZ UDGothic", ui-monospace, monospace;
 }
 
-/* The bundled font. When gui/vendor/fonts is absent (a checkout that has not
-   run `node gui/vendor.js`), this fails quietly and the stack above walks on. */
+/* 同梱のフォントである。gui/vendor/fonts が無い場合は読み込みに失敗し、上の書体の並びで次の書体を使う。 */
 @font-face {
   font-family: "cian gothic";
   src: url("vendor/fonts/cian.ttf") format("truetype");
   font-display: swap;
 }
 
-/* 陰翳 — dark kept dark, and only what matters catches the light.
-   The ground is not black but a deep brown; one gold and one vermilion. */
+/* 陰翳（暗い配色）である。背景は黒ではなく深い茶色にし、金と朱の2色だけを明るくする。 */
 :root[data-look="inei"] {
   --bg:        #14110f;
   --pane:      #1c1714;
@@ -149,8 +108,7 @@
   --k-exec:    #9ac07a;
 }
 
-/* 端末譲り — the terminal build, not disowned.
-   Monospace throughout, rows tight, ANSI bright colours as they are. */
+/* 端末譲り（端末版に近い配色）である。すべて等幅で行を詰め、ANSI の明るい色をそのまま使う。 */
 :root[data-look="terminal"] {
   --bg:        #0c0c0c;
   --pane:      #111111;
@@ -182,39 +140,27 @@
 html, body {
   margin: 0; height: 100%;
   background: var(--bg); color: var(--text);
-  /* Written out rather than as the `font` shorthand. The shorthand takes a
-     size and a family together, and one unparseable piece throws away the
-     whole declaration — which lands on the browser default, and on Japanese
-     Windows that default is 明朝. Three properties fail one at a time. */
+  /* 書体を `font` の一括指定ではなく3つの属性で書く。一括指定は1つ読めないと全体が無効になり、日本語 Windows では明朝で描かれるためである。 */
   font-family: var(--face);
   font-size: var(--size);
   line-height: var(--cell-h);
-  /* A file manager is not a document: nothing here should be draggable text. */
+  /* ファイラーは文書ではないため、画面の文字をドラッグで選択できないようにする。 */
   user-select: none; cursor: default;
   overflow: hidden;
 }
-/* The two splits, as percentages, the way the terminal build holds them:
-   `--main-pct` is the height given to the *files* (so the shell gets the
-   rest) and `--panes-pct` the width given to the left pane. Ctrl+Shift+arrow
-   moves them, and they are remembered. The shell was a hardcoded 40%, which
-   on an 800px window left thirteen rows for a listing and three hundred
-   pixels of empty terminal. */
+/* 2つの分割の割合で、端末版と同じ持ち方である。`--main-pct` はファイルの高さ、`--panes-pct` は左ペインの幅である。
+   Ctrl+Shift+矢印で動かし、値は保存する。 */
 :root { --main-pct: 75%; --panes-pct: 50%; }
 /* キーの無いパネルの濃さ。ファイル一覧もシェルも同じ数を使う。「いまどこに
    いるか」は1つの問いで、答えがパネルごとに違う必要はない。 */
 :root { --off-tone: .45; }
-/* One hairline down the middle and nothing else. The listing is the window;
-   every pixel spent on a frame around it is a row not shown. */
+/* ペインの間は中央の細い線1本だけで区切る。枠に画素を使うと、表示できる行が減るためである。 */
 #panes { flex: 1 1 auto; display: flex; background: var(--line); gap: 1px; min-height: 0; }
-/* The two dividers, grabbable. cian-tui drags its borders with the mouse
-   (`set_divider_ratio`) and this could only be moved by a key — and on macOS
-   that key is Mission Control's. A hairline is not a target, so each handle
-   is a few pixels of transparent hit area straddling the seam. */
+/* 2つの区切りをマウスでつかめるようにする（端末版の `set_divider_ratio` と同じ）。
+   細い線はつかみにくいため、つかむ部分は線をまたぐ数画素の透明な領域にする。 */
 #grip-panes, #grip-main { position: fixed; z-index: 5; }
-/* パネルが嵌まっているあいだ、縦の境界はパネルの縁にある。掴み手（5）が
-   パネル（10）の下だと、9px のうち半分がパネルに食われて、一覧側からしか
-   掴めない。浮いているときは逆で、ウィンドウを覆うパネルの下に隠れているのが正しい
-   （動かす境界が画面に無い）。**だから嵌まっているときだけ上げる。** */
+/* パネルが嵌まっている間だけ、つかむ部分（z-index 5）をパネル（10）より上げる。下にあると、半分がパネルに隠れるためである。
+   パネルが浮いている間は、ウィンドウを覆うパネルの下に隠す（動かす境界が画面に無い）。 */
 #work[data-dock="left"] #grip-panes,
 #work[data-dock="right"] #grip-panes { z-index: 11; }
 #grip-panes { cursor: col-resize; width: 9px; }
@@ -222,14 +168,10 @@ html, body {
 #grip-panes:hover, #grip-main:hover, .dragging #grip-panes, .dragging #grip-main {
   background: var(--accent); opacity: .35;
 }
-/* While a drag is on, nothing else takes the pointer — a listing that
-   selects rows under a divider drag is a listing fighting the gesture. */
+/* ドラッグ中は他の要素がマウスを受けないようにする。区切りのドラッグ中に一覧が行を選択しないためである。 */
 .dragging, .dragging * { cursor: inherit !important; user-select: none !important; }
 .pane[data-pane="left"] { flex: 0 0 var(--panes-pct); }
-/* **並び順を数で書く。** 文書順のままでも同じ並びになるが、嵌まったパネル
-   （`order: 1`、下）が「左ペインと右ペインのあいだ」に入れるのは、両側に
-   数がついているときだけである。既定の 0 が並んでいると、パネルだけが後ろに
-   行き、左に嵌めたつもりが右に出て、一覧のほうが左へずれた。 */
+/* 並び順を数で書く。嵌まったパネル（`order: 1`）が左右のペインの間に入るのは、両側に数がある場合だけのためである。 */
 .pane[data-pane="left"]  { order: 0; }
 .pane[data-pane="right"] { order: 2; }
 .pane[data-pane="right"] { flex: 1 1 auto; }
@@ -238,23 +180,17 @@ html, body {
   background: var(--pane-off);
   position: relative;   /* the active frame above hangs off this */
 }
-/* Two different questions, and they were one class.
-   `.active` is *which pane is the current one* — what Tab switches, what the
-   one-pane views show, what F12 zooms. `#work[data-focus]` is *where the keys
-   actually are*, which the shell can take. Conflated, the file pane kept its
-   accent frame while you were typing into the shell, so two surfaces claimed
-   the keyboard at once. */
+/* `.active` は現在のペイン（Tab の切り替え先・F12 の拡大先）、`#work[data-focus]` はキーのある場所を表す。
+   2つを分けないと、シェルに入力中もファイルのペインが枠を表示し、2つの場所がキーを持つように見える。 */
 .pane.active { background: var(--pane); }
-/* A diagram parked in the editor, under the fence that makes it. White ground
-   whatever the theme: mermaid draws for a page, and its own dark theme still
-   assumes ink darker than the lines it draws. */
+/* エディタの中の図を、図を作るコードの下に置く。背景はどの配色でも白にする。
+   mermaid の暗いテーマも、線より暗い文字を前提に描くためである。 */
 .zone-diagram {
   display: flex; align-items: flex-start; justify-content: center;
   padding: 8px 0; overflow: auto;
 }
 .zone-diagram svg { max-width: 100%; height: auto; }
-/* A proportion under the name. Behind the text and quiet: it is there to be
-   compared at a glance, not read. */
+/* 名前の下に割合を示す棒を、文字の後ろに薄く描く。読むためではなく、一目で比べるためである。 */
 #report .hit.barred { position: relative; }
 #report .hit .bar {
   position: absolute; left: 0; top: 2px; bottom: 2px;
@@ -262,12 +198,8 @@ html, body {
   pointer-events: none;
 }
 #report .hit.on .bar { opacity: 0.28; }
-/* The desktop's own icon, in the tiles. Sized to the glyph it replaces so a
-   tile does not change shape when the picture arrives. */
-/* A picture you can zoom. `fit` is the state it opens in; once scaled it is
-   positioned by transform, which does not reflow anything around it. */
-/* The git column. One character wide, and it keeps its width in a repository
-   or out of one so the names do not shift as you walk between them. */
+/* タイルの OS のアイコンは置き換える字と同じ大きさにし、拡大できる画像は transform で動かして周りを組み直さない。
+   git の列は1字分の幅をリポジトリの外でも保ち、移動しても名前の位置がずれないようにする。 */
 .row .git { flex: 0 0 auto; width: 1.1em; text-align: center; opacity: 0.9; }
 .row .git[data-git="staged"] { color: var(--k-exec); }
 .row .git[data-git="modified"] { color: var(--k-code); }
@@ -278,13 +210,8 @@ html, body {
 .vpic img.zoomable:active { cursor: grabbing; }
 .vpic img.zoomable.fit { max-width: 100%; max-height: 100%; cursor: default; }
 .zone-diagram.bad { color: var(--k-archive); font-size: 0.9em; justify-content: flex-start; padding-left: 12px; }
-/* The two history arrows in the breadcrumb. Quiet until the pointer is on
-   them: they are always drawn (a control that comes and goes cannot be aimed
-   at) and they are not what the line is for. */
-/* The crumb box is right-to-left so a long path clips at the head; that also
-   reversed these two, so they read ▶ ◀. Isolated as their own left-to-right
-   run. They sit at the trailing edge, which in an RTL box is the end that
-   never gets clipped. */
+/* パンくずの2つの履歴の矢印は常に描き、マウスが乗るまで目立たない色にする（出たり消えたりするボタンは押しにくい）。
+   右から左の枠の中で順が逆にならないよう、矢印を左から右の run として分ける。 */
 .crumb .nav {
   margin-left: 6px; white-space: nowrap;
   direction: ltr; unicode-bidi: isolate;
@@ -294,16 +221,14 @@ html, body {
   color: var(--dim); user-select: none;
 }
 .crumb .navb:hover { color: var(--accent); }
-/* The same two arrows in the viewer's title, for stepping between the files
-   F3 opened together. */
+/* ビューアのタイトルにも同じ2つの矢印を置き、F3 で一緒に開いたファイルの間を移る。 */
 .vhead .vnavb {
   display: inline-block; padding: 0 4px; cursor: pointer;
   color: var(--dim); user-select: none;
 }
 .vhead .vnavb:hover { color: var(--accent); }
 .vhead .vat { color: var(--dim); margin: 0 2px; }
-/* One tab per file F3 opened together. Named, so the strip answers "what else
-   is open" and not only "how many". */
+/* F3 で一緒に開いたファイルごとのタブに名前を表示し、件数だけでなく何を開いているかを示す。 */
 .vhead .vtabs {
   display: inline-flex; gap: 2px; overflow-x: auto; vertical-align: bottom;
   max-width: 62vw; scrollbar-width: none;
@@ -319,132 +244,60 @@ html, body {
   color: var(--accent); background: var(--pane); font-weight: 600;
   box-shadow: inset 0 -2px 0 var(--accent);
 }
-/* The handle on an inner shell split. Four pixels of hit area, invisible
-   until the pointer is on it — the boundary is already drawn by the two
-   panes; this is only somewhere to take hold of it. */
+/* シェルの内側の分割をつかむ部分である。境界は2つのパネルが描くため、つかむ部分は4画素の透明な領域にする。 */
 .scut { position: absolute; z-index: 3; }
 .scut.v { width: 5px; margin-left: -2px; cursor: col-resize; }
 .scut.h { height: 5px; margin-top: -2px; cursor: row-resize; }
 .scut:hover, .dragging .scut { background: var(--accent); opacity: 0.35; }
-/* Tone alone used to be the whole answer, on the argument that a frame is the
-   loudest way to say something the cursor already says. It was asked about
-   three times — on a light palette the two grounds are a couple of percent
-   apart and the argument does not survive that. So: a frame, and only while
-   the files actually hold the keys. */
-/* The active frame, drawn over everything the pane contains.
-   It was `box-shadow: inset` on `.pane`, which paints beneath the children —
-   so on Windows, where a scrollbar takes real width and sits hard against the
-   right edge of `.rows`, the right side of the frame was painted over by the
-   scrollbar and simply was not there. macOS never showed it because an
-   overlay scrollbar takes no layout. A pseudo-element on top, with no pointer
-   events of its own, is the same two pixels where they can be seen. */
-/* Three, not two. At two it is tasteful and easy to miss, and the frame's
-   whole job is to be seen without being looked for — on a light palette
-   especially, where the two grounds are a couple of percent apart and the
-   frame is the only thing saying which side has the keys. */
+/* ファイルにキーがある間だけ、アクティブなペインに 3px の枠を、子要素より上の疑似要素で描く。
+   inset の影では Windows のスクロールバーが枠を覆い、明るい配色では背景の差だけで見分けられないためである。 */
 #work[data-focus="files"] .pane.active::after {
   content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none;
   border: 3px solid var(--mode-accent);
 }
-/* **サーバを見ているペインは、焦点があってもカーマイン。**
-   上の焦点枠（3px・`z-index: 3`）が、`.pane.remote` の 2px のアウトラインを
-   完全に覆っていた。リモートペインは「いま操作しているペイン」であることが
-   ほとんどなので、実質いつもシアンに見えていた（2026-09-20、本人が実機で気づいた）。
-   端末版は焦点に関わらずカーマインを描く（render.rs、`is_remote()` の分岐が
-   焦点の分岐より後にある）。太さの差（3px か 2px か）が焦点を言い続けるので、
-   色は「ここはサーバだ」の一言だけに使う。 */
+/* サーバーを表示しているペインの枠は、フォーカスがあってもカーマインで描く（端末版の render.rs の `is_remote()` と同じ）。
+   フォーカスは枠の太さ（3px と 2px）で表し、色はサーバーであることだけを表す。 */
 #work[data-focus="files"] .pane.active.remote::after { border-color: var(--m-remote); }
-/* The mode's colour, on the frame of the surface holding the keys — which is
-   where cian-tui puts it (`focus_badge_color`, render.rs:2134). It was only
-   on the prompt row at the very bottom of the screen, which is the one place
-   the eye is not while you narrow a listing. Same four colours, same
-   meanings; with no mode in particular the frame is cian's own cyan, which
-   is fixed — see `--cian` above for why it stopped being the palette's
-   accent on 2026-09-06. */
+/* キーのあるパネルの枠を、モードの色で描く（端末版の `focus_badge_color` と同じ4色）。
+   モードが無い場合は、配色に依らない `--cian` で描く。 */
 #work { --mode-accent: var(--cian); }
 #work[data-mode="search"]  { --mode-accent: var(--m-search); }
 #work[data-mode="cmd"]     { --mode-accent: var(--m-command); }
 #work[data-mode="visual"]  { --mode-accent: var(--m-visual); }
-/* **シェルは金をやめた**（2026-09-06 の依頼 154）。「アクティブなパネルは
-   シアン」で、シェルパネルもパネルの1つ。どちらに鍵があるかを言う色がパネルごとに
-   違うと、覚えることが1つ増えるだけになる。シェル用の上書きを1行まるごと
-   落として、既定（`--cian`）に落ちるようにした。緑（検索）と紫（コマンド）は**何を
-   しているか**を言う色なので、そちらは残す。 */
-/* And the pane that is not current steps back rather than merely being a
-   shade darker — the eye should land on the live one without being asked.
-
-   **濃さは1か所で決める**（`--off-tone`）。パネルごとに数を書くと、片方だけ
-   直した日に「一覧は退くのにシェルは退かない」が生まれる。実際それが
-   起きていて、シェルは焦点があってもなくても同じ色だった（本人、
-   2026-10-06「アクティブパネルがどこか誤ってしまう」）。
-   **0.62 → 0.45。** 一段落とした。これ以上暗くすると、反対の一覧を
-   読みながら作業する2画面ファイラの本分が削れる。退くのであって、
-   消えるのではない。 */
-/* **元の大きさに戻るのは、キーのあるパネルだけ。**
-   最初はここが `.pane:not(.active)` だけで、シェルに移ったとき直前まで
-   操作していた一覧が元の大きさのまま残った。枠はシェルを指しているのに、
-   濃さは一覧を指す。実機で見つかった（本人、2026-10-06）。`.active` は
-   「2つのうちどちらの一覧か」の答えで、「キーがそこにあるか」の答えでは
-   ない。問いが2つあるのだから、条件も2つ要る。 */
+/* アクティブでないパネルは `--off-tone` の1つの値で薄くし、キーのあるパネルだけを元の濃さにする。
+   `.active` は2つの一覧のどちらかを示すだけのため、シェルにキーがある場合も薄くする条件に入れる。 */
 :is(.pane:not(.active), #work[data-focus="shell"] .pane)
 :is(.rows, .crumb, .dhead, .tabs) { opacity: var(--off-tone); }
 
-/* The details view takes the whole window: it is the Explorer arrangement,
-   where the listing is the thing you are looking at. Tab still crosses to the
-   other pane; it simply comes to the front rather than sitting beside. */
+/* 詳細の表示はウィンドウ全体を1つのペインに使う。Tab は他方のペインへ移り、並べずに前面に出す。 */
 #panes.one .pane { display: none; }
 #panes.one .pane.active { display: flex; flex: 1 1 100%; }
-/* Where the drop will land, said plainly. Two panes means a drop is always
-   about to go into one of them and not the other. */
+/* ドロップする先のペインを破線の枠で示す。2つのペインのどちらに落ちるかを見分けるためである。 */
 .pane.dropping { outline: 2px dashed var(--accent); outline-offset: -3px; }
-/* A pane showing a server wears a different frame. The terminal build uses a
-   carmine border for exactly this: the rows look like files, and mistaking
-   somebody's server for your own disk is the one confusion worth spending a
-   colour on. */
-/* `-3px`。焦点枠（3px）の枠線をちょうど外す。`-2px` だと重なって、上に描かれる
-   ほうに負ける（それが 2026-09-20 に「サーバの枠がシアン」になっていた正体だ）。
-   色は `.pane.active.remote::after` でも直してあるので、これは二重の備え:
-   どちらか片方が消えても、カーマインは残る。`.dropping` が最初から `-3px` な
-   のと同じ理由。 */
-/* **どちらの状態でも 3px。** リモートかどうかは「いまどちらのペインにいるか」
-   とは無関係な事実なので、焦点で太さが変わるのは筋が通らない（本人、
-   2026-09-23）。アクティブのときは焦点の枠（3px）がカーマインに染まるので、
-   内側の線は引っ込める。重ねると 6px になり、他のペインより太くなる。 */
+/* サーバーを表示しているペインは、フォーカスに関わらず 3px のカーマインの枠で描く（端末版と同じ）。
+   `outline-offset: -3px` でフォーカスの枠と重ねず、アクティブのときは内側の線を引っ込めて 6px にしない。 */
 .pane.remote { outline: 3px solid var(--m-remote); outline-offset: -3px; }
 #work[data-focus="files"] .pane.active.remote { outline: none; }
-/* Where you are. The most-read line in a file manager, and it was set two
-   points smaller than the date column and in the dim colour — the priorities
-   the wrong way round. Full size now, with the parents dim and the folder you
-   are actually in in the text colour.
-
-   `flex: 0 0 auto` is the fix for the clipping: a flex item shrinks by
-   default, and this one was being squeezed to 30px around 38px of content, so
-   the descenders were cut. (ASCII survived it; Japanese would not have.) */
+/* 現在のパスを、日付の列より小さくせず、本文の色で描く。親のフォルダは薄い色にする。
+   `flex: 0 0 auto` で縮まないようにする。縮むと日本語の下の部分が切れるためである。 */
 .crumb {
   flex: 0 0 auto;
   padding: 3px 10px 1px;
   color: var(--dim);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  /* The path is the one thing here worth copying out. */
+  /* パスはコピーできるように、文字を選択できるようにする。 */
   user-select: text; cursor: text;
-  /* Clipped at the *head*, so a deep path keeps the end that says where you
-     are. The box is right-to-left, which is what moves the ellipsis to that
-     side; the run inside it is isolated back to left-to-right so the
-     characters keep their order. `unicode-bidi: plaintext` here instead put
-     the direction back to auto — the box behaved left-to-right again and
-     truncated the only part worth keeping. */
+  /* 深いパスは先頭を省略し、現在のフォルダの名前を残す。枠を右から左にして、省略記号を左側に出す。
+     中の文字の並びは、下の `.path` で左から右に戻す。 */
   direction: rtl; text-align: left;
 }
-/* *One* isolate holding the whole path. Two of them — parents and here — are
-   two runs, and in a right-to-left box two runs are laid out right to left:
-   the folder you are in went off the left edge and only its parents showed. */
+/* パス全体を1つの isolate にする。2つに分けると、右から左の枠で現在のフォルダが左端の外に出るためである。 */
 .crumb > .path { unicode-bidi: isolate; direction: ltr; }
 .crumb .here { color: var(--text); font-weight: 600; }
-/* Each ancestor is clickable, and says so on the way past. */
+/* 親のフォルダはマウスで押せるため、マウスが乗ると下線を引く。 */
 .crumb .seg:hover { color: var(--accent); text-decoration: underline; cursor: pointer; }
 #work[data-focus="files"] .pane.active .crumb .here { color: var(--accent); }
-/* The tab strip, and only when there is more than one — a row of chrome
-   showing a single tab is a row of chrome saying nothing. */
+/* タブの列は、タブが2つ以上ある場合だけ表示する。 */
 .tabs { display: flex; gap: 2px; padding: 2px 4px 0; overflow: hidden; }
 .tabs:empty { display: none; }
 .tabs span {
@@ -457,13 +310,8 @@ html, body {
 .pane.active .tabs span.on { color: var(--accent); }
 .rows { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; }
 
-/* The scrollbars.
-   Chromium's default on Windows is the wide grey trough with two arrow
-   buttons, which is a 1995 control sitting inside a window that is trying not
-   to look like one — and it is opaque, so it also hid the pane frame. These
-   are drawn from the theme: no track, no buttons, a thumb that firms up when
-   you are pointing at it. `--dim` and `--line` are per-palette, so this
-   follows the eighteen looks without a rule each. */
+/* スクロールバーを配色から描く。Windows の Chromium の既定は太い灰色で矢印のボタンがあり、ペインの枠も隠すためである。
+   `--dim` と `--line` は配色ごとの値のため、18 の配色に合わせて変わる。 */
 * {
   scrollbar-width: thin;                        /* Firefox, and a hint to the UA */
   scrollbar-color: var(--line) transparent;
@@ -473,14 +321,13 @@ html, body {
 ::-webkit-scrollbar-thumb {
   background: var(--line);
   border-radius: 5px;
-  /* Inset by a transparent border rather than by width, so the thumb is
-     narrow while the *hit area* stays a comfortable ten pixels. */
+  /* つまみは透明な border で細く描き、つかめる範囲は10画素に保つ。 */
   border: 2px solid transparent;
   background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover { background: var(--dim); background-clip: content-box; }
 ::-webkit-scrollbar-corner { background: transparent; }
-/* The arrow buttons at the ends, which nothing here wants. */
+/* 両端の矢印のボタンは描かない。 */
 ::-webkit-scrollbar-button { display: none; }
 .row {
   display: flex; align-items: center; gap: 8px;
@@ -489,35 +336,26 @@ html, body {
 }
 .row .name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .row .size { flex: 0 0 auto; color: var(--dim); font-variant-numeric: tabular-nums; }
-/* details — Explorer's columns, in Explorer's widths. Each fixed so they
-   read as columns; a ☁ for a file that is listed but lives in the cloud. */
+/* 詳細の表示は、エクスプローラと同じ列と幅で並べる。列ごとに幅を固定し、クラウドにあるファイルには ☁ を表示する。 */
 .row .when { flex: 0 0 12ch; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
 .row .cloud { flex: 0 0 2ch; text-align: center; color: var(--dim); }
 .row .kind { flex: 0 0 12ch; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The mark column — the terminal build's `● `, in the mark colour. A colour
-   on the name alone disappears the moment the row is the cursor; a bullet in
-   its own column survives every background. */
+/* マークの列は、端末版と同じ `● ` をマークの色で描く。名前の色だけでは、カーソル行の背景で見えなくなるためである。 */
 .row .mark { flex: 0 0 2ch; color: var(--mark); font-weight: 600; }
-/* The small leading icon, in classic and details both — the terminal build
-   puts a Nerd glyph on every row, and the bundled font carries them. The
-   tiles' much larger one overrides below. */
+/* 行の先頭の小さなアイコンを、classic と details の両方で表示する（端末版の Nerd の字と同じ）。タイルの大きなアイコンは下で上書きする。 */
 .row .glyph { flex: 0 0 1.6em; font-size: 1em; text-align: center; }
 .rows.details .row .size { flex: 0 0 9ch; text-align: right; }
 .rows.classic .row .size { flex: 0 0 8ch; text-align: right; }
 .rows.details { padding-top: 0; }
-/* The columns that no longer fit, dropped in the terminal build's order:
-   the date first, then the size — the name is the last thing to go. */
+/* 幅に収まらない列は、端末版と同じく日付、サイズの順に隠す。名前は最後まで残す。 */
 .pane.no-when .row .when, .pane.no-when .dhead .when { display: none; }
 .pane.no-size .row .size, .pane.no-size .dhead .size { display: none; }
-/* And the ☁ column only when something is actually in the cloud. */
+/* ☁ の列は、クラウドにあるファイルがある場合だけ表示する。 */
 .pane.no-cloud .row .cloud { display: none; }
-/* The column header. Built from the same class names as a row, so a column
-   and its heading cannot drift apart in width. */
+/* 列の見出しは行と同じクラス名で組み、列と見出しの幅がずれないようにする。 */
 .dhead {
   flex: 0 0 auto; color: var(--dim); font-size: .78em;
-  /* No band. A heading that is the same weight as the rows below it competes
-     with them; a hairline and lighter ink is enough to say "this is the
-     label row". */
+  /* 見出しは背景を塗らず、細い線と薄い文字で行と区別する。 */
   border-bottom: 1px solid var(--line);
   cursor: default; user-select: none;
 }
@@ -525,18 +363,12 @@ html, body {
 .dhead .size { flex: 0 0 9ch; text-align: right; }
 .dhead .sortable { cursor: pointer; }
 .dhead .sortable:hover { color: var(--text); text-decoration: underline; }
-/* `hidden` is only `display: none` in the browser's own stylesheet, and any
-   author rule beats it — `.row { display: flex }` did, so the header stayed
-   laid out in classic view as an empty band under the path. Said here, where
-   it wins. */
+/* `hidden` の `display: none` は作者の規則に負けるため、`.dhead[hidden]` に改めて書く。
+      書かないと、classic の表示で空の見出しが残る。 */
 .dhead[hidden] { display: none; }
 
-/* The row under the cursor.
-   It was a full-bleed bar of saturated accent with white text — the shape a
-   file manager had in 2005, and the loudest thing on a 白磁 screen. A tint
-   with a marker down its edge says the same thing without shouting it, and
-   it lets a name keep the colour that says what kind of file it is. The
-   marker is what survives on the palettes where a tint is nearly nothing. */
+/* カーソル行は、薄い背景と左端の印で示す。濃い色で塗ると、名前の色（ファイルの種類）が見えなくなるためである。
+   背景の差がほとんど無い配色でも、左端の印は見える。 */
 .row.cursor {
   background: var(--accent-dim);
   box-shadow: inset 3px 0 0 var(--accent);
@@ -546,11 +378,10 @@ html, body {
   background: var(--sel-strong);
   box-shadow: inset 4px 0 0 var(--accent);
 }
-/* The pointer gets an answer too. Nothing here responded to it at all. */
+/* マウスの下の行にも背景色を付ける。 */
 .row:hover:not(.cursor) { background: var(--row-hover); }
 
-/* The terminal build's file palette: the kind of a file is its colour, a
-   directory and an executable are bold, dotfiles recede. */
+/* 端末版のファイルの配色に合わせ、ディレクトリと実行ファイルは太字、ドットファイルは薄くする。 */
 .row.dir .name { color: var(--dir); font-weight: 600; }
 .row.k-code .name { color: var(--k-code); }
 .row.k-config .name { color: var(--k-config); }
@@ -561,22 +392,18 @@ html, body {
 .row.k-exec .name { color: var(--k-exec); font-weight: 600; }
 .row.k-muted .name { color: var(--dim); }
 .row.marked .name { color: var(--mark); }
-/* The name stands out a little in the selected row without changing hue —
-   the colour is already saying what kind of file it is. */
+/* カーソル行の名前は、色を変えずに太くする。色はファイルの種類を表すためである。 */
 .row.cursor .name { font-weight: 600; }
 #status {
   position: fixed; left: 0; right: 0; bottom: 0;
   display: flex; align-items: center; gap: .9em;
   padding: 0 12px 0 0; font-size: .78em; line-height: 2.1;
-  /* The pane's own ground with one hairline above it. It was a solid band of
-     `--line`, which is the shape a status bar had on Windows 95 and reads as
-     a slab of chrome under the thing you are looking at. */
+  /* 状態行は、ペインの背景色に上の細い線1本で区切る。 */
   background: var(--pane); color: var(--dim);
   border-top: 1px solid var(--line);
   white-space: nowrap; overflow: hidden;
 }
-/* The pane-and-mode badge, first and never dropped. Its colour is the mode's:
-   the terminal build gives "am I in visual?" one glance, not a guess. */
+/* ペインとモードのバッジを先頭に置き、幅が足りなくても隠さない。色はモードの色で、端末版と同じく一目でモードが分かる。 */
 #st-badge {
   flex: 0 0 auto; margin: 0 .2em 0 8px; padding: 0 .7em;
   font-weight: 600; font-size: .92em; line-height: 1.5;
@@ -585,12 +412,8 @@ html, body {
 }
 #st-badge.visual { background: var(--mark); }
 #st-badge.filter { background: var(--k-exec, #3a7a4a); color: var(--on-accent); }
-/* The chips, left to right from the badge — the terminal build's order.
-   They were pushed to the right end to get the overflow to clip on the left,
-   and the cost was that every chip *moved* on every keystroke: the name under
-   the cursor is one of them, so walking a listing slid the whole row about.
-   A thing that moves is a thing you cannot read. Dropping from the left is
-   done by the message being last and taking the space instead. */
+/* チップは端末版と同じく、バッジから左から右へ並べる。右端に寄せると、キーを押すたびにチップが動いて読めないためである。
+   幅が足りない場合は、最後に置いたメッセージが縮む。 */
 #st-chips {
   flex: 0 1 auto; display: flex; gap: .8em; overflow: hidden;
   justify-content: flex-start;
@@ -606,43 +429,23 @@ html, body {
 #st-chips .disk.crit { color: #d04a3a; font-weight: 600; }
 #st-chips .op { color: var(--accent); font-weight: 600; }
 #st-msg { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; font-style: italic; color: var(--text); }
-/* The name under the cursor changes on every j and k. Given a floor it stops
-   dragging everything to its right back and forth as the name gets shorter. */
+/* カーソル下の名前のチップに最小の幅を持たせる。j・k で名前の長さが変わっても、右のチップが動かないためである。 */
 #st-chips .cur { min-width: 12ch; }
 #st-msg.good { color: var(--msg-good); }
 #st-msg.warn { color: var(--msg-warn); }
 #st-msg.bad  { color: var(--msg-bad); font-style: normal; }
 #st-shell { flex: 0 0 auto; color: var(--dir); }
 
-/* The order these sit in.
-   Not one of them had a z-index, so they stacked in the order they happen to
-   appear in this file — and the editor, added last, covered the question it
-   raises. Closing a file with unsaved edits in it did nothing you could see:
-   the confirmation was open, behind the editor. Stated, so that adding a
-   fourth overlay is a decision rather than an accident.
-
-   **And it happened again**, in this very pair. `#view` and `#report` shared
-   a level, so they stacked by document order — and `#report` is written
-   first, which means the editor covered it. `?` inside the editor therefore
-   opened its key list *behind the file*: `report.on` was true, the title was
-   right, and nothing was on screen. I checked the state and called it
-   verified, which is how this class of bug survives.
-
-   A sheet raised over a surface is above that surface. There is no case where
-   the editor should hide a list opened from inside it. */
-#view   { z-index: 10; }   /* a surface: it replaces the listing */
-#report { z-index: 11; }   /* a sheet: it is raised over whatever is beneath */
-/* 設定は、開いたら**それだけを表示する**パネル。エディタの上に出る。エディタから
-   右クリックで開くことがあり、その回だけ裏に回るのではパネルが二つあるのと同じ。
-   `#ask`（30）より下なのは、設定画面が出す確認に答える必要があるから。 */
+/* 重なる画面の順を z-index で決める。決めないと文書順で重なり、エディタが確認やキー一覧を覆うためである。
+   エディタの中から開いたシートは、エディタより上に表示する。 */
+#view   { z-index: 10; }   /* 一覧の代わりに表示する画面である */
+#report { z-index: 11; }   /* 下の画面の上に出すシートである */
+/* 設定画面はエディタより上に表示する。エディタから右クリックで開く場合も、エディタの裏に隠れないためである。
+   `#ask`（30）より下に置き、設定画面が出す確認に答えられるようにする。 */
 #settings { z-index: 13; }
 
-/* 設定画面。**分類ごとに畳む。** 20 項目をフラットに並べない（crmaine は
-   45 項目でそれをやって、初めて使う人が上から順に読めなくなった）。 */
-/* **`min-height: 0` が要る。** 縦並びの flex では、子の最小の高さは中身の
-   大きさ（`auto`）なので、`overflow-y: auto` を付けても縮まない。本文が
-   枠からあふれ、見出しの**下に潜って**スクロールした（実写: 「設定」と
-   ファイルの説明が重なった）。`.vbody` の2行上に同じ註がある。 */
+/* 設定画面は分類ごとに畳み、項目を平らに並べない。`.sbody` に `min-height: 0` を付ける。
+   縦並びの flex では子が中身より縮まず、本文が見出しの下に潜ってスクロールするためである。 */
 #settings .sbody {
   flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 8px 14px 20px;
 }
@@ -652,8 +455,8 @@ html, body {
   user-select: none;
 }
 #settings .sgrp > summary .snum { color: var(--dim); font-weight: 400; margin-left: 8px; }
-/* 「何件書いてあるか」は**ファイルに実際に書いてある数**。読み込んだあとの
-   値で数えると、何も書いていないのに「1件設定済み」と出る。 */
+/* 「何件書いてあるか」は、ファイルに実際に書いてある数を表示する。
+   読み込んだ後の値で数えると、何も書いていないのに「1件設定済み」と表示されるためである。 */
 #settings .sgrp > summary .sset { color: var(--k-exec); font-weight: 400; margin-left: 8px; }
 #settings .srow { display: flex; gap: 10px; padding: 6px 2px 6px 14px; align-items: baseline; }
 #settings .srow.set { box-shadow: inset 2px 0 0 var(--accent); }
@@ -667,8 +470,7 @@ html, body {
   border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px;
 }
 #settings .shelp { color: var(--dim); font-size: 0.9em; margin: 0 0 4px 14px; }
-/* **全角空白で離さない。** `　` を挟んだら Nerd Font がそこに四角を描いた。
-   字間は字ではなく余白で作る。 */
+/* 既定値との間は全角空白ではなく余白で離す。全角空白を挟むと、Nerd Font が四角を描くためである。 */
 #settings .sdef { margin-left: 1.2em; opacity: 0.8; }
 /* 片方にしか適用されない設定の印。 */
 #settings .sonly {
@@ -682,7 +484,7 @@ html, body {
   border: 1px solid var(--line); border-radius: 4px; padding: 0 8px;
 }
 #settings .sdrop:hover { color: var(--k-warn); border-color: var(--k-warn); }
-/* ホスト1台につき1つの枠。**1行に1つで編集させない**（crmaine の8番目）。 */
+/* ホスト1台ごとに1つの枠で編集させる。1行に1台を書かせない（crmaine の8番目）。 */
 #settings .shost {
   border: 1px solid var(--line); border-radius: 6px;
   margin: 8px 0 8px 14px; padding: 4px 8px 8px;
@@ -692,7 +494,7 @@ html, body {
   padding: 4px 2px; font-weight: 600; color: var(--accent);
 }
 #settings .shost .srow { padding-left: 2px; }
-/* 消すと決めた枠。**まだ保存していない**ので、やめれば戻る。 */
+/* 削除を選んだ枠を薄く表示する。まだ保存していないため、取り消せば元に戻る。 */
 #settings .shost.gone { opacity: 0.45; }
 #settings .shost.gone .shhead { color: var(--k-warn); text-decoration: line-through; }
 #settings #se-addhost {
@@ -701,35 +503,32 @@ html, body {
   border: 1px solid var(--line); border-radius: 4px;
 }
 #settings .shelp code { color: var(--text); opacity: 0.8; }
-/* 押して決めるキーの欄。**入力欄ではなくボタン。** 打つのではなく押す。 */
+/* キーを決める欄は、入力欄ではなくボタンにし、押してキーを受け付ける。 */
 #settings .skey {
   width: 100%; font: inherit; text-align: left; cursor: pointer;
   background: var(--pane-off); color: var(--text);
   border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px;
 }
 #settings .skey:hover { border-color: var(--accent); }
-/* 複数行の欄。**等幅で。** シェルへ送る字なので、桁が見えるほうがいい。 */
+/* 複数行の欄は等幅で表示する。シェルへ送る文字のため、桁が見えるようにする。 */
 #settings .sin textarea {
   font-family: var(--mono, monospace); resize: vertical; line-height: 1.4;
 }
-/* 待っているあいだ。**押していい**と分かる形に。 */
+/* キーを待っている間は、押してよいと分かる形で表示する。 */
 #settings .skey.on {
   border-color: var(--accent); color: var(--accent); font-weight: 600;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 #settings .srow { padding: 4px 2px 2px 14px; }
-/* 読めないファイルは**赤くして、保存を止める**。塗り潰すのが、設定画面の
-   いちばん高い事故（crmaine で 5,399 バイトが 64 バイトになった）。 */
+/* 読めないファイルは赤く表示し、保存を止める。既定値で埋めて保存すると、書いてあった設定がすべて失われるためである。 */
 #settings .sbad {
   margin: 8px 0; padding: 8px 10px; border-radius: 4px;
   background: color-mix(in srgb, var(--k-warn) 18%, transparent);
   color: var(--text); white-space: pre-wrap;
 }
 #settings .sfoot { flex: 0 0 auto; }
-/* 保存が断られたときの一行。**色を持つ。** 同じ場所に出る「◯件の変更を
-   書きます」と見分けがつかないと、断られたことが伝わらない。 */
-/* `--mark` は cian が「これは注意して見るもの」に使っている色（マーク、
-   停滞した転送）。断られた保存も同じ種類の事実なので、色を増やさない。 */
+/* 保存が断られたときの行は `--mark`（注意して見るものの色）で表示する。
+   同じ場所に出る「◯件の変更を書きます」と見分けられないと、断られたことが伝わらないためである。 */
 #settings .sfoot #se-foot[data-bad="1"] { color: var(--mark); font-weight: 600; }
 #settings .sfoot button {
   font: inherit; padding: 2px 14px; margin-left: 8px; cursor: pointer;
@@ -739,19 +538,14 @@ html, body {
 #settings .sfoot button.go { background: var(--accent); color: var(--pane); font-weight: 600; }
 #settings .sfoot button[disabled] { opacity: 0.45; cursor: default; }
 
-/* The shell's sixteen. Named rather than fixed, so each look chooses them —
-   a shell frozen to one palette would ignore 白磁 and 陰翳 alike. These are
-   the defaults; the dark looks override them below. */
+/* シェルの16色を名前で定義し、配色ごとに選べるようにする。下の値は既定で、暗い配色は後の規則で上書きする。 */
 :root {
   --c0:#2b3333; --c1:#c0392b; --c2:#2f8f5b; --c3:#a9781a;
   --c4:#2b6cb0; --c5:#8e44ad; --c6:#17706a; --c7:#8b9493;
   --c8:#5c6664; --c9:#e05a4a; --c10:#43b57a; --c11:#d2a03a;
   --c12:#4a90d9; --c13:#b06bd0; --c14:#2aa198; --c15:#2b3333;
 }
-/* `data-dark` too, not only the two dark looks: the eighteen shared palettes
-   arrive from the engine and half of them are dark, but these sixteen were
-   keyed on `data-look` alone — so dracula and tokyo-night drew the shell in
-   the light defaults, near-invisible on their grounds. */
+/* 暗い配色（`data-dark`）でもシェルの16色を上書きする。エンジンから届く配色の半分は暗く、明るい既定の色では読めないためである。 */
 :root[data-look="inei"], :root[data-look="terminal"], :root[data-dark="1"] {
   --scrim: rgba(4, 6, 10, .62);
   --c0:#3b3b3b; --c1:#e06c75; --c2:#98c379; --c3:#e5c07b;
@@ -760,60 +554,35 @@ html, body {
   --c12:#82c8ff; --c13:#e0a0f0; --c14:#7fe0e8; --c15:#ffffff;
 }
 
-/* The third surface, not a panel laid over the other two.
-   cian-tui's normal layout is three: the file panes on top and the shell
-   below, always there. This was a fixed overlay that appeared on Shift+J,
-   which meant the shell was not part of the program until you asked for it —
-   and, worse, that scrolling a listing to its last row put that row
-   underneath the shell where it could not be seen or reached. */
+/* シェルを、2つのペインの下に常にある3つ目のパネルとして置く（端末版と同じ配置）。
+   上に重ねると、一覧の最後の行がシェルの下に隠れて選べないためである。 */
 #shell {
   flex: 0 0 calc(100% - var(--main-pct));
   display: flex; flex-direction: column; min-height: 0;
   background: var(--pane);
-  /* The seam with the listing above. Always neutral: *which* panel has the
-     keys is the frame's job, below, and one border cannot answer both
-     questions — which is what it was trying to do. */
+  /* 一覧との境目の線は常に中立の色にする。キーのあるパネルは、下の枠が示すためである。 */
   border-top: 2px solid var(--line);
   position: relative;   /* the frame below hangs off this */
 }
 #shell[hidden] { display: none; }
-/* Same signal as a file pane, and now the same *shape*.
-   It was one accented line along the top, while a file pane with the keys
-   gets a frame on all four sides — so the two surfaces answered the same
-   question in two different visual languages, and the shell's answer was in
-   a place the eye reads as "the edge between things" rather than as "this
-   one". Reported as the mark being in an odd place and the other three sides
-   missing, which was exactly right: they were never drawn.
-   A pseudo-element above the contents, as the file panes use, so the panel's
-   own scrollbars and grids cannot paint over it. */
-/* **3px。ファイル枠と同じ太さ。** ここだけ 2px で、実機で「シェルの枠が
-   若干細く見える」と指摘された（2026-09-14）。枠が「キーがどちらにあるか」
-   を言うツールである以上、パネルごとに太さが違うと、太い方が強く見える。
-   言っていることは同じなのに。上の `.pane.active::after` と同じ値にする。 */
+/* シェルにキーがある場合は、ファイルのペインと同じ 3px の枠を四辺に描く（`.pane.active::after` と同じ値）。
+   内容より上の疑似要素で描き、シェルのスクロールバーや升目に覆われないようにする。 */
 #work[data-focus="shell"] #shell::after {
   content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none;
   border: 3px solid var(--mode-accent);
 }
 
-/* F12 — the *focused* surface fills the window, which is what the terminal
-   build's `toggle_zoom` does. It only ever grew the shell here, whichever
-   pane you were standing in. The others are hidden rather than shrunk: a
-   zoom that leaves slivers of the others is a smaller zoom, not a zoom. */
+/* F12 は、端末版の `toggle_zoom` と同じく、フォーカスのあるパネルでウィンドウを埋める。他のパネルは縮めずに隠す。 */
 #work[data-zoom="files"] #shell { display: none; }
 #work[data-zoom="files"] .pane:not(.active) { display: none; }
 #work[data-zoom="files"] .pane.active { flex: 1 1 100%; }
 #work[data-zoom="shell"] #panes { display: none; }
 #work[data-zoom="shell"] #shell { flex: 1 1 auto; }
 
-/* Typing into four servers at once should not look like typing into one. */
+/* 複数のサーバーへ同時に入力している間は、1台への入力と見分けられるよう高さを変える。 */
 #shell.zoom { height: 88%; }
-/* The two surfaces stack; between them and the foot bars, the window is
-   accounted for exactly. */
-/* The overlays are its siblings, not its children. They were inside it, and
-   `#work` has no z-index of its own — so it trapped them in its stacking
-   level and the viewer (a sibling, z-index 10) painted over the menu that was
-   supposed to be about it. Bug shape ③, from the other direction: not a later
-   rule winning, but a parent nobody looked at. */
+/* 2つのパネルを縦に積み、下端のバーと合わせてウィンドウを過不足なく埋める。
+   重なる画面は `#work` の子ではなく兄弟に置く。子に置くと `#work` の重なりの順に閉じ込められ、ビューアに覆われるためである。 */
 #work {
   position: fixed; left: 0; right: 0; top: 0;
   bottom: calc(var(--status-h) + var(--hints-h));
@@ -822,48 +591,33 @@ html, body {
 /* 状態はキーの居場所と別。シンクロ入力とログはこの上辺で、フォーカスに関係なく
    いつでも見える。枠は「いまキーがここにある」だけを言う。 */
 #shell.sync { border-top-color: var(--mark); }
-/* Recording. The terminal build turns the frame carmine for the same
-   reason: a shell being written to a file must not look like one that
-   is not. */
+/* 記録中は、端末版と同じくシェルの枠をカーマインにする。ファイルに書いているシェルを、書いていないものと見分けるためである。 */
 #shell.logging { border-top-color: var(--msg-bad); }
 #shell.logging .vhead { color: var(--msg-bad); }
-/* The key hints — what the keys do *here*, right now. The terminal build
-   carries this bar and the window did not, which is most of why the two felt
-   like different programs: cian tells you what you can press, continuously,
-   and a window that stayed silent made you remember instead. Ordered by how
-   often each is reached for, so a narrow window drops from the end. */
+/* キーのヒント（いま押せるキー）を表示する。端末版と同じく、覚えなくても押せるキーが分かるようにする。
+   よく使う順に並べ、ウィンドウが狭い場合は末尾から隠す。 */
 #hints {
-  /* Fixed, like the status line it sits on — the panes fill the window and
-     would otherwise push this off the bottom edge, laid out and invisible. */
+  /* 状態行と同じく固定で置く。固定しないと、ペインに押されて下端の外に出るためである。 */
   position: fixed; left: 0; right: 0; bottom: var(--status-h);
   display: flex; gap: 1.4em; overflow: hidden; white-space: nowrap;
   padding: 4px 12px; font-size: .78em; color: var(--dim);
-  /* No border of its own: the status line below it already draws one, and
-     two hairlines four pixels apart is a seam, not a structure. */
+  /* 自分の境目の線は持たない。下の状態行が線を引いており、2本並ぶと継ぎ目に見えるためである。 */
   background: var(--pane);
 }
-/* The filter bar, one prompt row above the hints — where the terminal build
-   types it. The listing stays fully visible while it narrows. */
+/* フィルタの行は、端末版と同じくヒントの1行上に置く。絞り込む間も一覧はすべて見える。 */
 #fbar {
   position: fixed; left: 0; right: 0;
   bottom: calc(var(--status-h) + var(--hints-h));
   display: flex; align-items: center; gap: .5em;
   padding: 3px 10px; background: var(--pane);
-  /* The mode's own colour, cian-tui's: green while searching or narrowing,
-     purple on the command line. One glance says which of the two the keys
-     are going to, which matters because they take the same letters. */
+  /* モードの色を、端末版と同じく検索と絞り込みは緑、コマンド行は紫にする。2つは同じ文字を受け付けるため、色で見分ける。 */
   border-top: 2px solid var(--m-search);
   z-index: 22;   /* over the finder's list, which it is typing into */
 }
 #fbar[data-mode="cmd"] { border-top-color: var(--m-command); }
 #fbar b { color: var(--m-search); font-weight: 600; }
 #fbar[data-mode="cmd"] b { color: var(--m-command); }
-/* The `#fbar b { color: var(--accent) }` that used to sit below these two won
-   on source order and painted the `/` and the `:` the same colour — the very
-   thing the two rules above exist to tell apart. Bug shape ③, in the file
-   that names it. */
-/* `hidden` is the browser's own display:none, and the flex above beats it —
-   the bar showed at startup, empty, the day it was added. Bug shape ③. */
+/* `/` と `:` を同じ色で上書きする規則を、下に置かない。`#fbar[hidden]` を改めて書くのは、上の flex が `hidden` に勝つためである。 */
 #fbar[hidden] { display: none; }
 #fbar input {
   flex: 1 1 auto; border: 0; outline: 0; background: transparent;
@@ -872,14 +626,8 @@ html, body {
 #fbar #f-count { color: var(--dim); }
 #hints b { color: var(--accent); font-weight: 600; margin-right: .35em; }
 #hints span { flex: 0 0 auto; }
-/* The strip read as one more row of the listing above it — a line with
-   `Aserver  shell 2` in it and nothing saying what it belonged to. cian-tui
-   never had the problem because its tabs are drawn *on the panel's border*,
-   which attaches them to the box; a window has to say it another way.
-   Two things do it here: a prompt mark at the left, which is what a terminal
-   looks like anywhere, and tabs that sit on the seam with the active one
-   open at the bottom into the panel below — the shape every tab has had
-   since tabs existed. */
+/* シェルのタブの列が、上の一覧の続きに見えないようにする。左にプロンプトの印を置き、タブを境目に乗せる。
+   アクティブなタブは下を開け、下のパネルとつなげる。 */
 #shell .vhead::before {
   content: "❯"; flex: 0 0 auto; margin-right: .55em;
   color: var(--accent); font-weight: 700; opacity: .85;
@@ -890,61 +638,34 @@ html, body {
   border-radius: 4px 4px 0 0; max-width: 16ch;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   border: 1px solid transparent; border-bottom: 0;
-  /* Down onto the strip's own bottom rule, so the open tab breaks it. */
+  /* タブの下端を列の下の線に重ね、開いたタブが線を切るようにする。 */
   margin-bottom: -1px;
 }
-/* The current tab, and *whether the keys are in it* — two different things,
-   which one solid accent block could not say. Unfocused it is a quiet chip;
-   focused it takes the accent. It used to be a hard square of accent even
-   while you were typing in a file pane, which made the least important thing
-   on screen the most visible. */
+/* シェルの現在のタブは、キーが無い間は目立たないチップにし、キーがある間だけ色を付ける。 */
 .stabs span.on {
   background: var(--pane); color: var(--text); font-weight: 600;
   border-color: var(--line); border-bottom: 1px solid var(--pane);
 }
-/* The keys are in it: the open tab takes the accent along the edge where it
-   meets the panel, not its top.
-   On the top it was a second horizontal accent line four pixels under the
-   panel's own — 2px border, 3px of strip padding, 1px of tab border — and
-   two parallel lines that close together read as one botched edge rather
-   than as two things. ("上辺が2つ線が入ったように見える".) At the bottom it
-   is the shape a tab has always had, and it matches the editor's file tabs,
-   which are the same idea one panel over. */
-/* `--mode-accent`、枠と同じである。タブの印だけアクセント色のままだった時期が
-   あり、3倍で撮って初めて見えた類のずれだった。同じことを言っている二つは
-   同じ色で言う。 */
+/* キーのあるタブは、上辺ではなく下辺に `--mode-accent`（枠と同じ色）の線を引く。
+   上辺に引くと、パネルの線と近くに2本並び、1本の崩れた線に見えるためである。 */
 #shell.on .stabs span.on { color: var(--mode-accent); box-shadow: inset 0 -2px 0 var(--mode-accent); }
 .stabs span:hover:not(.on) { color: var(--text); background: var(--pane-off); }
 #s-title { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The strip was 39px for three short words. Its own line-height rather than
-   the listing's 26px row. */
+/* タブの列は、一覧の行の高さではなく自分の行の高さにする。 */
 #shell .vhead {
   padding: 3px 10px 0; line-height: 1.7; align-items: flex-end;
   background: var(--pane-off); border-bottom: 1px solid var(--line);
 }
 .sgrid { user-select: text; cursor: text; }
 #shell.sync .vhead { color: var(--mark); }
-/* The panes of a split, placed where the engine says. Absolute rather than
-   flex: the layout is a tree and the engine has already turned it into
-   rectangles, so re-deriving it here out of nested boxes would be a second
-   implementation of the same arithmetic. */
+/* 分割したシェルのペインを、エンジンが計算した位置に absolute で置く。画面で同じ計算をもう一度書かないためである。 */
 .spanes { flex: 1 1 auto; position: relative; overflow: hidden; }
-/* **シェルもキーが無ければ退く。** 一覧は前から退いていたのに、ここだけ
-   焦点のあるなしで色が変わらず、3つのパネルのうち一つだけ「いつも手前」に見えて
-   いた。どのパネルが生きているかを数秒考える羽目になる（本人、
-   2026-10-06）。退き方も一覧と同じ（同じ `--off-tone`、文字と中身だけ。
-   枠は `#work[data-focus]` が別に言う）。
-   **`.spreview` は退かせない。** カーソルを追って中身を表示しているパネルは、
-   キーが一覧にあるときにこそ読むものだ。退かせたら、表示のために作ったパネルが
-   いちばん読みにくくなる。 */
+/* キーの無いシェルも、一覧と同じ `--off-tone` で文字と中身を薄くする。枠は `#work[data-focus]` が示す。
+   カーソルを追う `.spreview` は、キーが一覧にある間に読むため薄くしない。 */
 #shell:not(.on) .vhead,
 #shell:not(.on) .spanes { opacity: var(--off-tone); }
-/* `:preview` — what the cursor is on, in the shell panel's area.
-   The window used to open the whole editor over the screen for this, which is
-   not a glance at a file, it is opening it. cian-tui borrows the shell
-   panel's pixels (preview.rs) and leaves the PTY running underneath; so does
-   this. Its own scroll, because a preview of a long file should not move the
-   listing you are walking. */
+/* `:preview` は、カーソル下のファイルをシェルのパネルの場所に表示する（端末版の preview.rs と同じ）。
+   PTY は下で動いたままにし、長いファイルのスクロールが一覧を動かさないよう、自分でスクロールする。 */
 .spreview {
   flex: 1 1 auto; min-height: 0; overflow: auto;
   padding: 6px 10px; font-family: var(--mono); font-size: var(--size);
@@ -952,8 +673,7 @@ html, body {
   color: var(--text); background: var(--pane);
 }
 .spreview[hidden] { display: none; }
-/* While the preview has the panel, the shell's own grid steps aside rather
-   than being torn down — it is still running. */
+/* プレビューを表示している間、シェルの升目は止めずに隠す。 */
 #shell.previewing .spanes { display: none; }
 .spreview .note { color: var(--dim); font-style: italic; white-space: pre-wrap; }
 .spreview img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; margin: auto; }
@@ -962,29 +682,15 @@ html, body {
 .sgrid {
   position: absolute; overflow: hidden; padding: 4px 8px;
   white-space: pre; line-height: 1.25;
-  /* Strictly the mono stack. This is a vt100 grid: one proportional glyph
-     and every column to its right is somewhere else. */
+  /* シェルは vt100 の升目のため、等幅の書体だけを使う。 */
   font-family: var(--mono);
   box-sizing: border-box;
 }
-/* Which pane the keys go to. A row of identical shells with no way to tell
-   which is listening is the failure mode of every split terminal. */
-/* Two pixels, matching the file panes: one was a hairline that disappeared
-   against half the palettes. */
-/* Which split pane is current, and — separately — whether the keys are in
-   the shell at all. Painted with the accent unconditionally, the panel went
-   on wearing the focus colour while you were typing in a file pane, so two
-   surfaces claimed the keyboard at once. Quiet when the keys are elsewhere. */
-/* …and only when there is more than one pane to tell apart. A single pane
-   filling the panel wore a frame whose top edge ran the full width a few
-   pixels below the panel's own top border — the third of the three parallel
-   lines that made the top of this panel look broken. */
+/* キーのある分割ペインに、ファイルのペインと同じ 2px の枠を描く。キーがシェルに無い間は目立たない色にする。
+   ペインが1つだけの場合は枠を描かない。パネルの上の線と並んで、線が重なって見えるためである。 */
 #shell.split .sgrid.on { box-shadow: inset 0 0 0 2px var(--line); }
 #shell.on.split .sgrid.on { box-shadow: inset 0 0 0 2px var(--accent); }
-/* The seam between split panes, drawn on each pane's own left/top edge —
-   the panes are absolutely placed from engine fractions, so an
-   adjacent-sibling border landed on whichever node happened to be second in
-   the DOM, nowhere near the seam. */
+/* 分割ペインの境目は、各ペインの左と上の辺に描く。ペインは absolute で置き、隣の要素の border は境目に来ない。 */
 .sgrid { box-shadow: inset 1px 0 0 var(--line), inset 0 1px 0 var(--line); }
 .sgrid .cur { background: var(--accent); color: var(--on-accent); }
 .sgrid .inv { filter: invert(1); }
@@ -992,8 +698,7 @@ html, body {
 #prog { z-index: 25; }   /* over the listing it is changing, under the asking */
 #ask  { z-index: 30; }   /* always the top: it is the thing being answered */
 
-/* The progress sheet. Same furniture as the confirm — one dialog to know
-   rather than two — with a bar and a line of numbers in the body. */
+/* 進捗のシートは、確認のシートと同じ形にし、本文に進捗バーと数字の行を置く。 */
 #prog {
   position: fixed; inset: 0; display: flex;
   align-items: center; justify-content: center;
@@ -1001,19 +706,9 @@ html, body {
 }
 #prog[hidden] { display: none; }
 #prog .sheet { min-width: 34rem; }
-/* Tighter than the listing behind it: this is four lines that belong
-   together, not rows to be scanned.
-
-   `white-space: normal` matters more than it looks. The shared `.body` keeps
-   whitespace, because the confirm sheet puts a list of filenames in it as one
-   `\n`-joined string — and that turned the newlines *between these elements
-   in the markup* into blank lines, spacing the bar out over 265px. Measured,
-   not guessed: nothing in the box model accounted for it. */
+/* 本文の行の間隔を一覧より詰める。`white-space: normal` にするのは、共有の `.body` が空白を保ち、要素の間の改行が空行になるためである。 */
 #prog .sheet .body { line-height: 1.6; white-space: normal; }
-/* Shortened in JS, in the middle — the terminal build's `truncate_middle`.
-   It was `direction: rtl` for a while, which clips the head in the right
-   place and then reorders the punctuation: a path came out starting with
-   `private/` and ending in a stray `/` that belonged at the front. */
+/* パスの中央を、端末版の `truncate_middle` と同じく JS で省略する。`direction: rtl` では記号の順が入れ替わるためである。 */
 #p-now { color: var(--dim); overflow: hidden; white-space: nowrap; }
 #prog .bar {
   height: 8px; margin: .7em 0 .4em; border-radius: 4px;
@@ -1034,33 +729,19 @@ html, body {
   border-radius: 6px; padding: 16px 18px;
   box-shadow: 0 18px 60px rgba(0, 0, 0, .5);
 }
-/* Wide enough for the answer. A path is the long thing anybody types here,
-   and at 380px you could see the last thirty characters of what you had
-   written — which is the width of a box for a filename, not for a path.
-   `min()` rather than a flat width so a narrow window still fits. */
-/* **`#ask`, not a bare `.sheet.wide`.** That class already existed — the
-   finder wears it — and its rule sits *later* in this file at the same
-   specificity, so a bare one here loses to it and the box stayed the
-   finder's width. Exactly the after-wins trap that is written up three
-   times in ROADMAP; I walked into it while fixing a width. */
+/* 入力欄の幅をパスが入る広さにし、`min()` で狭いウィンドウにも収める。
+   `.sheet.wide` だけでは後に書いた同じ重みの規則に負けるため、`#ask` を付けて書く。 */
 #ask .sheet.wide { min-width: min(60rem, 84vw); }
 
-/* The gutter marks: which lines differ from the file on disk.
-   A bar in the margin, not a wash behind the text — a colour under the words
-   reads as "look here", and an edited line is not more important than the
-   rest of the file, only newer. Three pixels, the width every editor uses for
-   this, and the two colours cian already has for added and changed. */
+/* ディスクのファイルと違う行に、行番号の横の 3px の線で印を付ける。文字の背景を塗ると、変えた行が重要に見えるためである。 */
 .gut-new, .gut-changed {
   width: 3px !important; margin-left: 3px;
 }
-/* `--mark` for a line that is wholly new and `--accent` for one that was
-   changed: the two the palette already spends on "this one" and "this is
-   cian speaking", so a theme that moves them moves these with it. */
+/* 新しい行は `--mark`、変えた行は `--accent` で描く。配色が `--mark` と `--accent` を変えると、印の色も変わる。 */
 .gut-new { background: var(--mark); }
 .gut-changed { background: var(--accent); }
 .sheet .head { color: var(--accent); margin-bottom: 10px; }
-/* The command's own name, under the field it fills in. Dim, because it is a
-   thing to learn rather than a thing to read every time. */
+/* 入力欄の下のコマンド名は、毎回は読まない補助の情報として薄く表示する。 */
 .sheet .note {
   margin-top: 8px; font-size: .85em; color: var(--dim);
   white-space: normal;
@@ -1068,8 +749,7 @@ html, body {
 .sheet .body {
   color: var(--text); margin-bottom: 16px;
   max-height: 40vh; overflow-y: auto;
-  /* The list of what is about to happen is the one thing here worth reading
-     twice, and sometimes worth copying into a message to somebody. */
+  /* これから行うことの一覧は、文字を選択してコピーできるようにする。 */
   user-select: text; cursor: text;
   white-space: pre-wrap; word-break: break-all;
 }
@@ -1086,21 +766,12 @@ html, body {
 }
 .sheet .field:focus { outline: none; border-color: var(--accent); }
 
-/* The chat. Above both — it can be opened from a report (the AI answers that
-   are lists) and the viewer (summarise this file), and the thing you opened
-   is the thing that should be in front.
-
-   **Its own z-index, not a shared one.** `#view` and `#report` were both 10
-   once, and which one you saw was decided by document order — the sheet
-   opened *behind* the editor and three rounds went into "it says it is open
-   and it is not there". Written as its own number so the question has an
-   answer. */
+/* AI の会話は、シート（`#report`）とビューアの両方から開くため、両方より上に表示する。
+   z-index を共有すると文書順で重なりが決まり、エディタの裏に開くため、専用の値にする。 */
 #chat { z-index: 12; }
 
 #view, #report, #chat, #settings {
-  /* They replace the listing, not the whole window: the hint and status bars
-     stay visible underneath — the terminal build never covers them, and every
-     say() from viewer code used to land on a bar nobody could see. */
+  /* 重なる画面は一覧だけを覆い、ヒントと状態行は覆わない。端末版と同じで、ビューアからの say() が見えるようにするためである。 */
   position: fixed; top: 0; left: 0; right: 0;
   bottom: calc(var(--status-h) + var(--hints-h));
   display: flex; flex-direction: column;
@@ -1108,20 +779,11 @@ html, body {
 }
 #view[hidden], #report[hidden], #chat[hidden], #settings[hidden] { display: none; }
 
-/* 嵌まったパネルは、独立した枠ではなく、ペインの中身になる。
-   **端末版はこれが正で**（`viewer_dock`、render.rs:542）、ファイルを Enter で
-   開いたら、その一覧のあった場所にパネルが嵌まる。左に一覧・右に本文・下に
-   一覧・本文・シェルの3つのパネルがそのまま残り、キーは行ったり来たりできる。ウィンドウ版はここだけ
-   ずっと違っていて、txt を開くとウィンドウ全部が本文になった。一覧もシェルも
-   覆われ、戻るには閉じるしかなかった（本人、2026-10-02）。
-   **最大化は F12 のほう。** こちらも端末版と同じ鍵で、`data-zoom` の既定の
-   規則がそのまま適用される（下の `:not(.active)` ひとつを足すだけ）。
-   `position: fixed` をやめて `#panes` の子になるので、幅も高さも区切りの
-   パーセントが決める。測って置くと、境界を掴んで動かしたときに付いて
-   こないパネルがひとつ出る。測らないのがいちばん確かだ。 */
+/* 嵌まったパネルは独立した枠ではなく、ペインの中身として置く（端末版の `viewer_dock`）。最大化は F12 で行う。
+   `#panes` の子にして、幅と高さを区切りの割合で決める。測って置くと、境界を動かしたときに追従しないためである。 */
 #work[data-dock="left"] #panes > #view,
 #work[data-dock="right"] #panes > #view {
-  /* `relative`：下の焦点枠（`::after`）がこれにぶら下がる。 */
+  /* `relative` にし、フォーカスの枠（`::after`）を `#view` に重ねる。 */
   position: relative; inset: auto;
   flex: 1 1 auto; min-width: 0; min-height: 0;
   /* 左（0）と右（2）のあいだ。嵌まる側がどちらでも、残った一覧との前後が合う
@@ -1130,60 +792,40 @@ html, body {
 }
 /* 左に嵌まったら、左ペインの幅を引き継ぐ（右ペインは `flex: 1 1 auto`）。 */
 #work[data-dock="left"] #panes > #view { flex: 0 0 var(--panes-pct); }
-/* 嵌まった側の一覧は退く。**`hidden` ではなく display で**、2つの id で
-   書く。`#panes.one .pane.active { display: flex }` と同じ重みだと、
-   先に書いたほうが負ける（型③）。 */
+/* 嵌まった側の一覧は `hidden` ではなく display で隠し、2つの id で書く。同じ重みでは先に書いた規則が負けるためである。 */
 #work[data-dock="left"]  #panes .pane[data-pane="left"],
 #work[data-dock="right"] #panes .pane[data-pane="right"] { display: none; }
-/* F12 で広げたとき、埋めるのはキーのあるパネルだけ。一覧に焦点があるまま広げたら
-   パネルは引っ込む。既定の `.pane:not(.active)` と同じことを、ペインでは
-   ないこのパネルにも言う。 */
+/* F12 で広げたとき、キーのないパネルは隠す。ペインの `.pane:not(.active)` と同じ規則を `#view` にも書く。 */
 #work[data-zoom="files"] #panes > #view:not(.active) { display: none; }
-/* そして、キーのあるパネルは**ウィンドウを埋める**。
-   `.pane.active` の `flex: 1 1 100%` と対になる1行で、これが無いと左に
-   嵌まったパネルは広げても `--panes-pct` の幅のままである。右半分が空のまま
-   「広げました」と言っていた（この行は `drive.js` の「パネルが埋める」が
-   見つけた。display だけ見ていた自分の目は通り抜けている）。 */
+/* F12 で広げたとき、キーのあるパネルはウィンドウを埋める。`.pane.active` の `flex: 1 1 100%` と対になる規則である。 */
 #work[data-zoom="files"] #panes > #view.active { flex: 1 1 100%; }
-/* 一画面表示（詳細一覧）には並べる相手がいない。嵌まったパネルがウィンドウを取る。
-   **左の幅を引き継ぐ行より重く書く**（`[data-dock="left"]` を添える）。同じ
-   `#view` に幅を言う規則が2つあり、軽いほうは一度も適用されない。書いた本人が
-   「適用されているつもり」になる形なので、ここは重みを数えて書く（型③）。 */
+/* 一画面表示（詳細一覧）では、嵌まったパネルがウィンドウを取る。
+   左の幅を引き継ぐ規則より重く書く（`[data-dock="left"]` を付ける）。同じ重みでは軽い方が適用されないためである。 */
 #work[data-dock="left"]  #panes.one > #view,
 #work[data-dock="right"] #panes.one > #view { flex: 1 1 100%; }
-/* キーがここにあることは、ペインとシェルとまったく同じ形で言う。3px の枠、
-   `::after`、`inset: 0`（上の `.pane.active::after` と `#shell::after` の値を
-   そのまま）。パネルごとに言い方が違うと、同じ問いに3つの答えが並ぶ。 */
+/* キーのある `#view` は、ペインとシェルと同じく `::after` で 3px の枠を描く。パネルごとに表し方を変えないためである。 */
 #work[data-focus="files"] #panes > #view.active::after {
   content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none;
   border: 3px solid var(--mode-accent);
 }
 
-/* The transcript scrolls; the turn being typed does not move. */
+/* 会話の履歴はスクロールし、入力中の行は動かさない。 */
 .cbody { flex: 1 1 auto; overflow-y: auto; padding: 10px 12px; }
 .cturn { margin: 0 0 12px; max-width: 78ch; }
 .cwho {
   font-weight: 700; letter-spacing: .02em;
   display: block; margin-bottom: 2px;
 }
-/* Who is speaking, in two colours that are actually two colours. The first
-   pair were the accent and --k-config, and on 白磁 those are both teal a
-   shade apart — the names were telling them apart in theory. The terminal
-   build separates the turns by *glyph* (▍ / ◆); a window has room to do it
-   by colour, which is read faster. */
+/* 話し手を、見分けられる2色で描く。白磁では accent と --k-config がどちらも青緑で、見分けられないためである。 */
 .cturn.you .cwho { color: var(--accent); }
 .cturn.ai  .cwho { color: var(--k-doc); }
-/* The words themselves. `pre-wrap` because an answer arrives with its own
-   line breaks and its own indentation, and a model asked for a command
-   replies with a command — reflowed, that is a command that does not run. */
+/* 答えの文は `pre-wrap` で表示する。答えのコマンドを折り返して組み直すと、実行できなくなるためである。 */
 .ctext { white-space: pre-wrap; word-break: break-word; }
 .cturn.you .ctext {
   border-left: 2px solid var(--accent);
   padding-left: 8px; color: var(--text);
 }
-/* Waiting. One line that says so, rather than an empty screen: an answer that
-   takes twenty seconds and says nothing reads as an answer that is not
-   coming. */
+/* 答えを待っている間は、待っていることを1行で表示する。何も表示しないと、答えが来ないように見えるためである。 */
 .cwait { color: var(--dim); font-style: italic; }
 
 .cfoot {
@@ -1198,8 +840,7 @@ html, body {
 }
 .chint { padding: 2px 10px 5px; color: var(--dim); font-size: .85em; }
 #report .hits { flex: 1 1 auto; max-height: none; margin: 0; border: 0; }
-/* The narrowing box. Accented like every other place cian is taking text —
-   the terminal build gives one look to "I am typing into something". */
+/* 絞り込みの欄を、cian が文字を受け付ける他の場所と同じ色の枠で描く。 */
 #r-q {
   flex: 0 0 auto; border: 0; outline: 0;
   border-bottom: 2px solid var(--accent);
@@ -1207,27 +848,20 @@ html, body {
   font: inherit; padding: 5px 10px;
 }
 #r-q[hidden] { display: none; }
-/* The finder types into the prompt row at the foot, like everything else, so
-   its own box is gone and the sheet holds only the hits. It sat behind a
-   scrim over the very listing it was searching. */
+/* 探す画面も下端のプロンプトで入力するため、自分の入力欄を隠し、シートには結果だけを表示する。 */
 #find-q { display: none; }
-/* A sheet raised by a search wears the search colour, the way the pane does
-   while the prompt is up — `Ctrl+F` and `Shift+F` end in a list, and the list
-   is where you are still searching. `#find` is the `//` picker, which types
-   into the same prompt. */
+/* 検索から開いたシートを、検索の色で描く。`Ctrl+F` と `Shift+F` の結果の一覧も、検索の続きのためである。 */
 #report[data-mode="search"], #find .sheet {
   box-shadow: inset 0 0 0 2px var(--m-search);
 }
 #report .hit { cursor: default; }
-/* The tick box on a review row. Its own hit area, because clicking the box
-   and clicking the row mean different things. */
+/* 確認の行のチェックボックスに、行とは別の押せる範囲を持たせる。チェックボックスと行を押した場合の意味が違うためである。 */
 #report .hit .box {
   flex: 0 0 2ch; text-align: center; cursor: pointer;
   color: var(--accent); font-weight: 600;
 }
 #report .hit.off .box { color: var(--dim); font-weight: 400; }
-/* An unticked row recedes — it is still readable, and it is not going to
-   happen. */
+/* チェックを外した行は、読めるまま薄く表示する。 */
 #report .hit.off { opacity: .55; }
 #report .hit.on .box { color: var(--on-accent); }
 #report .hit .n {
@@ -1243,9 +877,7 @@ html, body {
   white-space: nowrap; overflow: hidden;
 }
 .vhead { justify-content: space-between; }
-/* vim's command line starts at the left edge, the way it does in vim. The
-   footer was `space-between`, which pushed the `:` prompt to the far right of
-   a wide window — a command line in a place no vim has ever put one. */
+/* vim のコマンド行を、vim と同じく左端から始める。 */
 .vfoot { justify-content: flex-start; align-items: baseline; }
 .vfoot > * { flex: 0 0 auto; }
 /* 並べた画面の vim の状態行は左右に1つずつ。左が original、右が modified で、
@@ -1253,14 +885,10 @@ html, body {
 .vfoot > .pair-vim + .pair-vim { margin-left: 3em; }
 .vhead { border-bottom: 1px solid var(--line); }
 .vfoot { border-top: 1px solid var(--line); }
-/* Monaco measures this box and lays itself out inside it, so it must have a
-   height of its own — a flex child with `min-height: 0` rather than one that
-   grows to fit content it is also being asked to scroll. */
+/* Monaco は `.vbody` の大きさを測って中に描くため、`min-height: 0` の flex の子にして自分の高さを持たせる。 */
 .vbody { flex: 1 1 auto; min-height: 0; }
 .vbody[hidden] { display: none; }
-/* A picture is shown whole, at its own size until that is bigger than the
-   window — a file manager's preview should answer "what is this" before it
-   answers "at what magnification". */
+/* 画像は全体を表示し、ウィンドウより大きい場合だけ縮める。 */
 .vpic {
   flex: 1 1 auto; min-height: 0; display: flex;
   align-items: center; justify-content: center; overflow: auto;
@@ -1269,22 +897,12 @@ html, body {
 .vpic[hidden] { display: none; }
 .vpic img, .vpic embed { max-width: 100%; max-height: 100%; object-fit: contain; }
 
-/* The Markdown preview
-   The one place this build can be better than the terminal rather than
-   merely equal to it. A terminal renders Markdown in one font at one size;
-   a window can set it, and a document that is set properly is read faster
-   than the same words in a grid.
-
-   The measure is capped at 34rem — around 70 characters, which is where
-   the eye stops having to hunt for the start of the next line. Everything
-   else here follows from that one decision. */
+/* Markdown のプレビューを、書体と大きさを変えて組む。行の長さは読みやすい 34rem（約70字）を上限にする。 */
 .vread {
   flex: 1 1 auto; min-height: 0; overflow: auto;
   padding: 3rem 2rem 6rem;
   color: var(--text);
-  /* Proportional for prose. The Nerd Font stays for code, where the
-     columns matter; body text in a monospace face is a terminal
-     pretending to be a page. */
+  /* 本文はプロポーショナル書体で組み、コードだけ等幅の Nerd Font にする。 */
   font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Noto Sans JP",
                -apple-system, "Segoe UI", system-ui, sans-serif;
   font-size: calc(var(--size) * 1.05);
@@ -1295,15 +913,12 @@ html, body {
 
 .vread h1, .vread h2, .vread h3, .vread h4, .vread h5, .vread h6 {
   line-height: 1.35; text-wrap: balance;
-  /* `auto` kept in the shorthand: a later `margin: 2.4em 0 …` silently
-     overrides the centring above, which is exactly what happened — the
-     headings sat flush left while the table floated in the middle. */
+  /* margin の一括指定に `auto` を残す。後の `margin: 2.4em 0 …` が中央寄せを上書きし、見出しが左に寄るためである。 */
   margin: 2.4em auto .8em; font-weight: 650;
 }
 .vread > :first-child { margin-top: 0; }
 .vread h1 { font-size: 1.9em; letter-spacing: -0.01em; }
-/* A rule under the top two, which is what a reader uses to find where a
-   section begins when skimming rather than reading. */
+/* h1 と h2 の下に線を引き、拾い読みで章の始まりを見つけやすくする。 */
 .vread h1, .vread h2 { padding-bottom: .3em; border-bottom: 1px solid var(--line); }
 .vread h2 { font-size: 1.45em; }
 .vread h3 { font-size: 1.18em; }
@@ -1315,18 +930,14 @@ html, body {
 .vread li > ul { margin: .3em 0 .3em; }
 .vread li.task { list-style: none; margin-left: -1.4em; }
 .vread li.task .box { display: inline-block; width: 1.4em; color: var(--accent); }
-/* A box you can press should say so before you press it — the cursor and a
-   little lift on hover. Without them it is a character that happens to be
-   clickable, which nobody finds. */
+/* 押せるチェックボックスには、カーソルの形とマウスが乗ったときの変化を付け、押せることを示す。 */
 .vread li.task .box.press { cursor: pointer; border-radius: 3px; }
 .vread li.task .box.press:hover { background: var(--sel-strong); }
 
 .vread a { color: var(--dir); text-underline-offset: .18em; }
 .vread a:hover { color: var(--accent); }
 
-/* Code keeps the monospace face — that is what it is for. The inline form
-   is tinted rather than boxed, because a box every few words turns a
-   paragraph into a fence. */
+/* コードは等幅で表示する。文中のコードは枠で囲まず色を敷き、段落が枠で途切れないようにする。 */
 .vread code {
   font-family: var(--mono, ui-monospace, monospace);
   font-size: .88em; background: var(--accent-dim);
@@ -1339,8 +950,7 @@ html, body {
 }
 .vread pre code { background: none; padding: 0; font-size: .9em; line-height: 1.6; }
 
-/* A quote is set in from the measure and marked, not boxed: it is still
-   the same document. */
+/* 引用は左を下げて印を付け、枠では囲まない。 */
 .vread blockquote {
   margin: 0 auto 1.2em; padding: .1em 0 .1em 1.1em;
   border-left: 3px solid var(--accent-dim); color: var(--dim);
@@ -1356,8 +966,7 @@ html, body {
 .vread tbody tr:hover { background: var(--pane-off); }
 
 .vread hr { border: 0; border-top: 1px solid var(--line); margin: 2.4em auto; }
-/* A diagram gets more width than prose — it is looked at, not read line by
-   line — and scrolls inside itself rather than widening the page. */
+/* 図は本文より広く取り、はみ出す場合は図の中でスクロールする。 */
 .vread .diagram { max-width: 48rem; margin: 0 auto 1.6em; overflow-x: auto; text-align: center; }
 .vread .diagram svg { max-width: 100%; height: auto; }
 .vread .diagram-error {
@@ -1365,24 +974,12 @@ html, body {
   color: var(--mark); background: var(--accent-dim); border-radius: 6px; font-size: .9em;
 }
 .vread del { color: var(--dim); }
-/* Which byte the next digit lands on. A hex editor with no cursor is a hex
-   editor you overwrite the wrong byte with. */
+/* 16進エディタで、次の数字が入るバイトをカーソルで示す。カーソルが無いと、違うバイトを上書きするためである。 */
 .hexcur { background: var(--accent); color: var(--on-accent) !important; }
-/* Dimmed, because it is context rather than content — the line is the thing
-   being read, and blame that competes with it is blame in the way. */
+/* blame は文脈の情報のため、本文より薄く表示する。 */
 .blame { color: var(--dim) !important; opacity: .8; margin-right: 1ch; }
-/* vim's mode line and its `:` prompt live in the footer, and monaco-vim puts
-   them there as plain text. */
-/* The `:` prompt takes the whole line while it is up.
-   monaco-vim leaves `--NORMAL--` sitting to its left, which vim does not: in
-   vim the last line *becomes* the command line. Leaving the mode there pushed
-   the colon a hundred pixels in from the edge — a command line in a place no
-   vim has ever put one. */
-/* While a command is being typed, the frame says so.
-   The terminal build gives a typed prompt one look wherever it is raised — a
-   bar, in a colour nothing else wears — precisely so that "this is taking
-   text" never has to be worked out. Here it is the editor's own frame, which
-   is what was asked for, and a tinted line to join it to the prompt. */
+/* vim のモードの行と `:` のプロンプトは、monaco-vim がフッターに文字として置く。`:` の入力中は行全体を使う。
+   コマンドの入力中は、エディタの枠を accent の色で描き、文字を受け付けていることを示す。 */
 #view:has(.vfoot input) { box-shadow: inset 0 0 0 2px var(--accent); }
 .vfoot:has(input) {
   background: var(--accent-dim);
@@ -1403,10 +1000,7 @@ html, body {
   align-items: flex-start; justify-content: center;
   padding-top: 10vh;
   background: var(--scrim);
-  /* Repeated from the stack order above, and it has to be: this block is
-     later in the file and at the same specificity, so the plain `#find {
-     z-index: 20 }` there was being overwritten by a rule that set no
-     z-index at all. The menu opened *behind* the file it was about. */
+  /* 上の重なりの順と同じ z-index を `#find` にも書く。後に書いた同じ重みの規則が上書きし、メニューがファイルの裏に開くためである。 */
   z-index: 20;
 }
 #find[hidden] { display: none; }
@@ -1420,19 +1014,13 @@ html, body {
   height: var(--cell-h); padding: 0 6px;
   white-space: nowrap; overflow: hidden;
 }
-/* Clipped at the head, because the tail of a path is the part that says
-   which file. `direction: rtl` is what puts the ellipsis on that side — and
-   on its own it also *reorders* the string, walking a trailing `)` or `/`
-   round to the front. `unicode-bidi: plaintext` keeps the run in its own
-   (left-to-right) order inside the right-to-left box. */
+/* パスは先頭を省略し、ファイル名のある末尾を残す。`unicode-bidi: plaintext` で、右から左の枠の中でも文字の順を保つ。 */
 .hit .p {
   flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis;
   direction: rtl; text-align: left; unicode-bidi: plaintext;
 }
 .hit span + span { flex: 0 0 auto; color: var(--dim); }
-/* A list that asked for its second column to line up. The widest name sets
-   `--name-w` in the renderer; every row's name column takes it, so the paths
-   beside them start at the same place and can be read down. */
+/* 2列目を揃える一覧では、最も長い名前の幅を画面が `--name-w` に入れ、パスの開始位置を揃える。 */
 #report[data-align] .hit .p {
   flex: 0 0 var(--name-w); direction: ltr; text-align: left;
 }
@@ -1451,18 +1039,12 @@ html, body {
   direction: ltr; white-space: normal; overflow: visible;
   text-overflow: clip; line-height: 1.5;
 }
-/* Help puts the keys in a fixed column so they line up down the page, and
-   lets the description take whatever is left. The keys are the thing being
-   looked up; a ragged left edge makes them hard to scan. */
+/* ヘルプはキーの列の幅を固定し、キーを縦に揃える。説明は残りの幅を使う。 */
 .hit .k { flex: 0 0 13rem; color: var(--accent); font-variant-numeric: tabular-nums; }
 .hit .w { flex: 1 1 auto; color: var(--text); white-space: normal; }
 .group { padding: 0.9rem 0.75rem 0.3rem; font-size: 0.78rem; letter-spacing: 0.08em; color: var(--dim); }
 .group:first-child { padding-top: 0.2rem; }
-/* The help rows are the one place a row may be taller than a cell. Every
-   other list here is one line per file and clips deliberately; help is prose,
-   and the fixed height with `overflow: hidden` is precisely what cut the
-   bottom off the old help screen. It scrolls, and it gets more of the window
-   than the finder does — nobody is reading help and a listing at once. */
+/* ヘルプの行だけは、1行より高くなってよい。ヘルプは文章で、行の高さを固定すると下が切れる。 */
 #find.help .hits { max-height: 74vh; }
 #find.help .hit { height: auto; min-height: var(--cell-h); padding: 4px 6px; white-space: normal; overflow: visible; align-items: baseline; }
 .hit.on span + span { color: var(--on-accent); }
@@ -1492,40 +1074,29 @@ html, body {
       <div class="rows"></div>
     </section>
   </div>
-  <!-- The shell. Docked under the panes rather than over them: it is a place
-       you look at while you work, not a thing you open instead of working. -->
+  <!-- シェルはペインの上に重ねず、下に置く。作業しながら見る場所のためである。 -->
   <div id="shell" hidden>
     <div class="vhead"><span id="s-tabs" class="stabs"></span><span id="s-title"></span><span id="s-about"></span></div>
     <div class="spanes" id="s-panes"></div>
-    <!-- The cursor-follow preview borrows this panel's pixels, exactly as the
-         terminal build's does: the shell keeps running underneath and comes
-         back the moment the keys go to it. -->
+    <!-- カーソル追従のプレビューは、端末版と同じくシェルのパネルの場所を使う。シェルは下で動き続け、キーが移ると戻る。 -->
     <div class="spreview" id="s-preview" hidden></div>
   </div>
-  <!-- The filter, typed in place. It used to raise the full-screen search
-       sheet — a dark scrim over the very listing being narrowed. The terminal
-       build types this on its prompt row, and this bar is that row. -->
-  <!-- The grips for the two dividers. Placed by measurement rather than by
-       flow, because the seam they straddle is a 1px gap between flex items. -->
+  <!-- フィルタはその場で入力する。端末版のプロンプトの行と同じ位置である。 -->
+  <!-- 2つの区切りをつかむ部分である。境目は flex の要素の間の 1px のため、位置は測って置く。 -->
   <div id="grip-panes"></div>
   <div id="grip-main"></div>
   <div id="fbar" hidden>
     <b id="f-sign">/</b><input id="f-input" autocomplete="off" spellcheck="false"><span id="f-count"></span>
   </div>
   <div id="hints"></div>
-  <!-- The status line, the terminal build's chip row: which pane and mode,
-       how many things, how many marked, the file under the cursor, the
-       filter, the disk — always there, with the transient message beside
-       them rather than instead of them. -->
+  <!-- 状態行は、端末版のチップの行と同じく、ペインとモード・件数・マーク数・カーソル下のファイル・フィルタ・ディスクを常に表示する。
+       一時的なメッセージは、チップの代わりではなく隣に表示する。 -->
   <div id="status">
     <span id="st-badge"></span><span id="st-chips"></span><span id="st-msg"></span><span id="st-shell"></span>
   </div>
   </div><!-- /#work -->
 
-  <!-- What a long operation is doing. The terminal build puts a bar on the
-       screen for exactly as long as the work takes, and `b` sets it going in
-       the background rather than cancelling it — the status chip carries on
-       from there. -->
+  <!-- 長い操作の進捗を表示する。`b` は操作を取り消さず裏に回し、状態行のチップが進捗の表示を引き継ぐ。 -->
   <div id="prog" hidden>
     <div class="sheet">
       <div class="head" id="p-head"></div>
@@ -1538,9 +1109,7 @@ html, body {
     </div>
   </div>
 
-  <!-- The confirm. cian's spine is that nothing is lost by a slip, so every
-       copy, move and delete goes through here — never a keystroke straight to
-       the disk. -->
+  <!-- 確認のダイアログである。コピー・移動・削除は、キー1つでディスクを変えず、すべてこの確認を通る。 -->
   <div id="ask" hidden>
     <div class="sheet">
       <div class="head"></div>
@@ -1551,8 +1120,7 @@ html, body {
       </div>
     </div>
   </div>
-  <!-- The finder. Opens on nothing and fills in while the tree is walked;
-       it never waits for the disk before showing itself. -->
+  <!-- 探す画面である。空で開き、ツリーをたどりながら結果を足すため、ディスクを待たずに表示する。 -->
   <div id="find" hidden>
     <div class="sheet wide">
       <input class="field" id="find-q" type="text" placeholder="/ で絞り込み">
@@ -1561,21 +1129,16 @@ html, body {
     </div>
   </div>
 
-  <!-- Anything that answers with a list: a search, disk usage, checksums, the
-       history. One screen rather than one per question — they differ in what
-       Enter does, not in how they look. -->
+  <!-- 一覧で答える画面（検索・ディスク使用量・チェックサム・履歴）を1つにまとめる。違うのは Enter の動作だけである。 -->
   <div id="report" hidden>
     <div class="vhead"><span id="r-name"></span><span id="r-about"></span></div>
-    <!-- Only for the lists that are long enough to need it — the palette, the
-         palettes, the jump list. A hundred and thirty rows walked with j and k
-         is not a palette, whatever the help calls it. -->
+    <!-- 絞り込みの欄は、パレット・配色・ジャンプの一覧のように長い一覧だけに表示する。 -->
     <input id="r-q" hidden autocomplete="off" spellcheck="false">
     <div class="hits" id="r-rows"></div>
     <div class="vfoot" id="r-foot"></div>
   </div>
 
-  <!-- 設定画面。右クリック / Shift+Enter のメニューから開く（2026-09-11 の依頼）。
-       **正は init.lua ひとつ。** ここで直すのは、その init.lua そのもの。 -->
+  <!-- 設定画面は、右クリックか Shift+Enter のメニューから開く。設定の正は init.lua で、設定画面は init.lua を直接直す。 -->
   <div id="settings" hidden>
     <div class="vhead"><span id="se-name"></span><span id="se-about"></span></div>
     <div class="sbody" id="se-body"></div>
@@ -1584,10 +1147,7 @@ html, body {
     </div>
   </div>
 
-  <!-- The viewer. `Enter` on a file, or F3. Draws a window of lines rather
-       than the whole file, the way the terminal build does: a listing of a
-       hundred thousand rows is a hundred thousand elements otherwise, and the
-       scroll goes to treacle on exactly the files worth opening this way. -->
+  <!-- ビューアは、ファイルで `Enter` か F3 を押すと開く。端末版と同じく、ファイル全体ではなく見える範囲の行だけを描く。 -->
   <div id="view" hidden>
     <div class="vhead"><span id="v-name"></span><span id="v-about"></span></div>
     <div class="vbody" id="v-body"></div>
@@ -1596,14 +1156,8 @@ html, body {
     <div class="vfoot" id="v-foot"></div>
   </div>
 
-  <!-- The AI chat. A surface, like the viewer: it replaces the listing rather
-       than floating over it, so the status and hint bars stay readable —
-       every say() from in here used to land on a bar that was covered.
-
-       Its own sheet rather than a bent `#report`, because the shapes differ
-       where it matters: a report's input is a *filter* at the top and this
-       one is a *turn* at the bottom. Sharing them would mean an `if` in every
-       key handler, which is how the two grew apart in the first place. -->
+  <!-- AI の会話は、ビューアと同じく一覧の代わりに表示し、状態行とヒントを覆わない。
+       入力が上のフィルタではなく下の発言のため、`#report` を流用せず専用の画面にする。 -->
   <div id="chat" hidden>
     <div class="vhead"><span id="c-name"></span><span id="c-about"></span></div>
     <div class="cbody" id="c-body"></div>

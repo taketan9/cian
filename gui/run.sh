@@ -1,8 +1,6 @@
 #!/bin/sh
-# cian (Electron) を起動する。run.bat の Mac / Linux 版。
-#
-# 探す順番は Windows 版と同じ: 環境変数、リポジトリの隣の配布版、npm で
-# 入れたもの。見つからなければ、どこを探したかを言って終わる。
+# cian（Electron 版）を起動する。run.bat と同じ順に、環境変数・リポジトリの隣の配布版・npm で入れたものを探す。
+# 見つからない場合は、探した場所を表示して終わる。
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -14,7 +12,7 @@ fi
 
 if [ -z "$found" ]; then
     for d in "$here"/../../electron-v*; do
-        # macOS は .app の中、Linux は直下。
+        # 配布版の Electron は、.app の中か展開したフォルダの直下に実行ファイルを置く。
         for candidate in \
             "$d/Electron.app/Contents/MacOS/Electron" \
             "$d/electron"
@@ -41,7 +39,7 @@ if [ -z "$found" ]; then
     exit 1
 fi
 
-# エンジンが無ければ、空の窓を見せるより先に言う。
+# エンジンが無い場合、空のウィンドウを表示する前にエラーを表示する。
 if [ ! -x "$here/cian-server" ] \
    && [ ! -x "$here/../target/release/cian-server" ] \
    && [ ! -x "$here/../target/debug/cian-server" ]; then
@@ -49,7 +47,7 @@ if [ ! -x "$here/cian-server" ] \
     exit 1
 fi
 
-# エディタの資材が無ければ、開いた瞬間に困る前に言う。
+# エディタの資材が無い場合、エディタを開く前に警告を表示する。
 if [ ! -f "$here/vendor/monaco/vs/loader.js" ]; then
     echo "gui/vendor がありません（エディタは開けません）: node gui/vendor.js" >&2
 fi

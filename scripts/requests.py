@@ -1,33 +1,6 @@
 #!/usr/bin/env python3
-"""Is every promise in gui/REQUESTS.ja.md still kept?
-
-The failure this exists for: a thing Taketan asked for was built, and then
-removed by a later design pass — mine — with a comment arguing against them.
-Nothing in the code said where that line had come from, so on the second look
-it was indistinguishable from a line I had chosen myself.
-
-This does not check that the code is good. It checks that a request Taketan
-made is still satisfied, and names the request when it is not. A failure here
-is not "fix the regex"; it is "you removed something that was asked for — go
-and ask before you do".
-
-    python3 scripts/requests.py          # pass/fail
-    python3 scripts/requests.py --list   # what each row looks for
-
-Each row's check column is `path ~ regex` (must match) or `path !~ regex`
-(must not appear anywhere in the file).
-
-path にはフォルダも書ける（中のファイルをつなげて調べる）。`a+b` と書くと、a と b を
-つなげて1つとして調べる。画面のソースが gui/renderer.js と gui/renderer/ に分かれており、
-画面のどこにも出てはいけない語を、両方を合わせて調べる必要があるためである。
-
-The negative form is a separate operator on purpose. It was first written as
-a negative lookahead — `^(?!.*やめる).*$` — which passes on any file with one
-line that does not contain the word, i.e. always. Three rows were asserting
-nothing and saying they were fine, which is the failure mode this whole file
-exists to make impossible. Mutation-test every check: break it, watch it
-complain, put it back.
-"""
+"""gui/REQUESTS.ja.md の依頼が今も満たされているかを調べる。使い方は `python3 scripts/requests.py [--list]` である。
+依頼された物を後の作り直しで消すと、どこから来た行かがコードから分からなくなるためである。"""
 
 from __future__ import annotations
 
@@ -40,24 +13,18 @@ TABLE = ROOT / "gui" / "REQUESTS.ja.md"
 
 
 def rows() -> list[dict]:
-    """Every data row of the one table in the register."""
+    """記録ファイルの表から、データの行をすべて返す。"""
     out: list[dict] = []
     for line in TABLE.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line.startswith("|"):
             continue
         cells = [c.strip() for c in line.strip("|").split("|")]
-        # A row whose first cell is a number is a data row. Anything else is
-        # the header or the separator, and those are walked past.
+        # 最初のセルが数の行をデータの行とし、見出しと区切りの行は飛ばす。
         if not cells or not cells[0].isdigit():
             continue
-        # **A data row with the wrong number of cells is broken, not absent.**
-        # Row 22 was written with `\|\|` in its check — a perfectly good
-        # regex, and two more pipes than a markdown table has room for. It
-        # split into seven cells, fell through the `continue` below, and the
-        # register said "24 件、すべて守られています" while holding 25 rows.
-        # A checker that answers a question it did not read is worse than one
-        # that refuses.
+        # セルの数が5でない行は、飛ばさずに壊れた行として報告する。
+        # 検査に `|` を書くと表が割れ、飛ばすと読んでいない行まで「守られています」と数えるためである。
         if len(cells) != 5:
             out.append({
                 "n": cells[0],
@@ -77,13 +44,8 @@ def rows() -> list[dict]:
     return out
 
 
-# `(?s)(?=.*A)(?=.*B)…`：この記録ファイルでいちばん多い書き方である。「A も B も、どこかに
-# 有ること」を1つの正規表現で言うためのものだが、**外れたときに壊滅的に遅い**:
-# 600KB の画面のソース（`gui/renderer.js` と `gui/renderer/`）に対して、`.*` の伸縮を先読みの数だけ掛け合わせる。
-#
-# 実際に固まった。**守られていない依頼が、赤ではなく無反応として
-# 出る。** この記録ファイルがいちばんしてはいけないことだ。意味は「それぞれがどこかに
-# 有ること」でしかないので、先読みを切り離して1つずつ探す。線形で、同じ答えが出る。
+# `(?s)(?=.*A)(?=.*B)…` の形は、先読みを切り離して1つずつ探す。大きな画面のソースに丸ごと当てると、
+# 外れたときに `.*` の伸縮が掛け合わさって固まり、守られていない依頼が失敗として出ないためである。
 LOOKAHEADS = re.compile(r"^\(\?s\)((?:\(\?=\.\*.*?\))+)$", re.DOTALL)
 
 
@@ -91,11 +53,8 @@ def matches(pattern: str, text: str) -> int | None:
     """`pattern` が当たった位置。当たらなければ `None`。"""
     m = LOOKAHEADS.match(pattern)
     if m:
-        # `(?=.*X)` を1つずつに割る。入れ子の括弧があるので、深さで数える。
-        # **`\(` を括弧として数えてはいけない。** 逃がした括弧を深さに数えると
-        # 先読みの切れ目がずれ、**別の正規表現を当てたまま緑になる。** 記録ファイルに
-        # 14 行あった形で、「検査が何も報告しない」そのものだった。文字クラスの中の
-        # 括弧も同じなので、`[...]` の内側は数えない。
+        # `(?=.*X)` を括弧の深さで1つずつに割る。`\(` と `[...]` の内側の括弧は深さに数えない。
+        # 数えると先読みの切れ目がずれ、別の正規表現を当てたまま合格になるためである。
         parts, depth, start = [], 0, None
         body = m.group(1)
         esc = in_class = False

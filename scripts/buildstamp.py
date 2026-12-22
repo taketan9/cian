@@ -1,49 +1,6 @@
 #!/usr/bin/env python3
-"""資材は、自分がどのビルドかを正しく名乗るか。
-
-    python3 scripts/buildstamp.py target/release/cian-tui
-    python3 scripts/buildstamp.py cian-tui-win-x64.exe cian-server-win-x64.exe
-
-渡した実行ファイルの中から `cian <版> (<SHA>)` を**バイト列として**拾い
-（走らせられるものには `--version` も訊いて）、それが
-
-  * `Cargo.toml` の `[workspace.package]` の版と一致するか
-  * いまの `git rev-parse --short HEAD` と一致するか
-  * **`-dirty` でも `unknown` でもないか**
-
-を確かめる。CI の、資材を staging した直後に置く検査である。
-
-## なぜ要るか
-
-**`-dirty` と名乗る資材が出る。** 原因は Windows ジョブが `cargo build` の前に
-書く `font.zip` と `font/`
-で、`.gitignore` に無いので `crates/cian-tui/build.rs` の
-`git status --porcelain` が空でなくなる。ビルド自体はタグの commit そのもの
-なのに、資材は「手元で編集が乗っている」と言い続けていた。
-
-`-dirty` は**彼が「直っていない」と言ったときに最初に訊くもの**で、
-「それは編集中のビルドです」と「それは配った資材です」を分ける唯一の印。
-公式の資材が常に `-dirty` を出していると、その問いが答えにならない。
-
-**8分かけて作った資材が、自分の名前を間違えていた。** 気づいたのは
-Mac から `grep -a` で exe の中の文字列を読んだからで、Windows が無くても
-できる検査だった。だから機械にした。**Windows の exe を Mac から見られる**
-のがこの形の値段で、CI の中だけでなく、公開された資材を落としてそのまま
-当てられる:
-
-    gh release download v3.4.16 -D /tmp/r -p "cian-tui-win-x64.exe.zip"
-    unzip -j /tmp/r/cian-tui-win-x64.exe.zip -d /tmp/r
-    python3 scripts/buildstamp.py /tmp/r/cian-tui-win-x64.exe
-
-`cian-server` は `--version` を持たない（版は JSON の `version` で答える）ので、
-そちらはバイト列だけで見る。
-
-## 手元で走らせると落ちることがある（それが正しい）
-
-編集中の作業ツリーで建てたバイナリは `-dirty` と名乗り、この検査は落ちる。
-**それは誤検出ではない。** これは「配るもの」に当てる測定方法で、
-手元で試すなら commit 済みの状態で建ててから。
-"""
+"""資材の `cian <版> (<SHA>)` が Cargo.toml と HEAD に一致し、`-dirty` も `unknown` も無いかを調べる。
+使い方は `python3 scripts/buildstamp.py <実行ファイル>...` で、CI が資材を staging した直後に実行する。"""
 
 from __future__ import annotations
 
@@ -52,10 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-# **Windows の runner の標準出力は cp1252。** 日本語を1行出した瞬間に
-# `UnicodeEncodeError` で落ち、検査が「資材が悪い」のではなく「検査が壊れた」で
-# ジョブを赤くする（実際にそうなった）。環境変数で直すと、次に
-# 誰かが別のジョブから呼んだときに再発するので、ここで直す。
+# 標準出力をスクリプトの中で UTF-8 にし、どのジョブから呼んでも同じにする。
+# Windows の runner は cp1252 で、日本語を出すと検査自身が失敗するためである。
 for stream in (sys.stdout, sys.stderr):
     try:
         stream.reconfigure(encoding="utf-8", errors="replace")
@@ -92,11 +47,8 @@ BAKED = re.compile(rb"cian \d+\.\d+\.\d+ \([0-9a-f]{7,}(?:-dirty)?\)")
 
 
 def baked(path: str) -> list[str]:
-    """実行ファイルの中に焼かれている `cian <版> (<SHA>)` を、重複なく。
-
-    **走らせずに読む。** Windows の exe でも、他の機械で作った資材でも同じ
-    ように当たるのがこの検査の値打ちで、実際にこの形でしか見つからなかった。
-    """
+    """実行ファイルの中に焼かれている `cian <版> (<SHA>)` を、走らせずに読んで重複なく返す。
+    走らせずに読むため、Windows の exe も Mac から調べられる。"""
     blob = Path(path).read_bytes()
     out: list[str] = []
     for m in BAKED.finditer(blob):
@@ -107,15 +59,10 @@ def baked(path: str) -> list[str]:
 
 
 def said(exe: str) -> str | None:
-    """`--version` の1行目。持っていなければ None（`cian-server` がそれ）。"""
-    # **止まることがある。** `--version` は端末を要らないはずだが、runner の上で
-    # 何かを待ったら検査が8分のジョブを道連れにする。待たない。中の文字列は
-    # どちらにしても読めるので、ここで読めないことは落ちる理由にはしない。
-    # **裸のファイル名を渡すと PATH を探しにいく。** CI は `cian-tui-macos.bin`
-    # のように cwd のものを渡すので、絶対パスにしないと `--version` の側は
-    # 一度も走らないまま「中の文字列」だけで通る（それで通ってしまっていた）。
+    """`--version` の1行目を返し、持たない場合と読めない場合は None を返す。
+    読めなくても失敗にしない。中の文字列は `baked()` が別に読むためである。"""
     try:
-        at = str(Path(exe).resolve())
+        at = str(Path(exe).resolve())  # 裸の名前は PATH から探されるため、絶対パスにする
         out = subprocess.run([at, "--version"], capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None

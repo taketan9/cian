@@ -1,28 +1,5 @@
-//! Script macros — the AFXW-style half of the macro feature.
-//!
-//! A layout macro (see [`crate::macros`]) builds shell panes. A **script macro**
-//! instead automates *file operations*: it is a macro whose `run` is a Lua
-//! function that receives a `cx` handle and drives copies, moves, renames,
-//! zipping, shelling out, and so on — with Lua's own `for` / `if` for control.
-//!
-//! ```lua
-//! return {
-//!   name = "Archive *.log then bin them",
-//!   run = function(cx)
-//!     local logs = cx.glob("*.log")
-//!     if #logs == 0 then cx.message("no logs here") return end
-//!     cx.zip(logs, "logs.zip")
-//!     cx.delete(logs)
-//!     cx.message("archived " .. #logs .. " logs")
-//!   end,
-//! }
-//! ```
-//!
-//! Everything runs **synchronously** on the calling thread, so the operations
-//! happen in the order written and the macro can branch on their results. It is
-//! deliberately self-contained (filesystem + subprocess via `cian_core` and
-//! `std`), so it never needs to reach back into the TUI while running; the caller
-//! just applies the [`Outcome`] (reload the panes, show the messages) afterward.
+//! スクリプトマクロを実行する。マクロの `run` 関数が `cx` を受け取り、コピー・移動・圧縮・シェルの実行などを順に行う。
+//! 操作は呼び出したスレッドで同期して実行し、終わった後に呼び出し側が [`Outcome`] をペインに反映する。
 
 use crate::{glob_match, home_dir};
 use std::cell::RefCell;
@@ -31,27 +8,27 @@ use std::rc::Rc;
 
 use mlua::{Lua, Table, Value};
 
-/// A snapshot of the file panes, handed to a script macro when it runs.
+/// スクリプトマクロを実行するときに渡す、ファイルのペインの状態である。
 pub struct Ctx {
-    /// The active pane's directory — the macro's working directory.
+    /// アクティブなペインのディレクトリである。マクロの作業ディレクトリになる。
     pub dir: PathBuf,
-    /// The opposite pane's directory (a natural copy/move destination).
+    /// 反対側のペインのディレクトリである（コピーや移動の行き先に使う）。
     pub other: PathBuf,
-    /// The marked entries, or the entry under the cursor when nothing is marked.
+    /// マークした項目である。マークが無ければカーソルの項目になる。
     pub marked: Vec<PathBuf>,
-    /// The entry under the cursor, if any.
+    /// カーソルの項目である。項目が無ければ `None` になる。
     pub cursor: Option<PathBuf>,
 }
 
-/// What running a script macro produced, for the caller to apply.
+/// スクリプトマクロを実行した結果である。呼び出し側がペインとステータスに反映する。
 #[derive(Default)]
 pub struct Outcome {
-    /// `cx.message(...)` lines, shown after the macro finishes.
+    /// `cx.message(...)` の文である。マクロが終わった後に表示する。
     pub messages: Vec<String>,
-    /// A Lua error (syntax or runtime), if the macro blew up. What it managed to
-    /// do before the error still stands — file operations are not transactional.
+    /// マクロが失敗した場合の Lua のエラー（構文か実行時）である。
+    /// ファイルの操作は取り消せないため、エラーの前に行った操作はそのまま残る。
     pub error: Option<String>,
-    /// True if any operation changed the filesystem, so the panes want a reload.
+    /// ファイルを変えた操作があれば true になり、呼び出し側がペインを読み直す。
     pub touched: bool,
 }
 
@@ -61,8 +38,7 @@ struct Shared {
     touched: bool,
 }
 
-/// Run script macro `macro_name`, defined in `source` (the whole macro file), on
-/// the panes described by `ctx`.
+/// マクロのファイル `source` から `macro_name` のスクリプトマクロを探し、`ctx` のペインに対して実行する。
 pub fn run(source: &str, macro_name: &str, ctx: Ctx) -> Outcome {
     let lua = Lua::new();
     let shared = Rc::new(RefCell::new(Shared { ctx, messages: Vec::new(), touched: false }));
@@ -87,13 +63,13 @@ pub fn run(source: &str, macro_name: &str, ctx: Ctx) -> Outcome {
     out
 }
 
-/// Evaluate the macro file and pull out the `run` function of the named macro.
+/// マクロのファイルを評価し、名前の合うマクロの `run` 関数を取り出す。
 fn find_run(lua: &Lua, source: &str, name: &str) -> Result<mlua::Function, String> {
     let val: Value = lua.load(source).set_name("macro").eval().map_err(|e| e.to_string())?;
     let Value::Table(t) = val else {
         return Err("macro file did not return a table".into());
     };
-    // A file may hold one macro ({name=,run=}) or a list of them.
+    // 1つのファイルには、マクロ1つ（{name=,run=}）か、マクロの一覧を書ける。
     let singles: Vec<Table> = if t.contains_key("name").unwrap_or(false) {
         vec![t]
     } else {
@@ -109,7 +85,7 @@ fn find_run(lua: &Lua, source: &str, name: &str) -> Result<mlua::Function, Strin
     Err(format!("macro {:?} not found in the file", name))
 }
 
-// the `cx` API
+// マクロに渡す `cx` の関数
 
 fn to_lua_err(e: impl std::fmt::Display) -> mlua::Error {
     mlua::Error::runtime(e.to_string())
@@ -119,7 +95,7 @@ fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
-/// Resolve a user path: `~` → home, relative → under `base`, absolute as-is.
+/// 利用者が書いたパスを解決する。`~` はホーム、相対パスは `base` の下、絶対パスはそのままにする。
 fn resolve(base: &Path, raw: &str) -> PathBuf {
     if let Some(rest) = raw.strip_prefix("~/").or_else(|| (raw == "~").then_some("")) {
         if let Some(home) = home_dir() {
@@ -154,7 +130,7 @@ fn transfer_into<E: std::fmt::Display>(
     Ok(n)
 }
 
-/// Read a path argument as one or many paths (a string, or an array of strings).
+/// パスの引数を読む。文字列なら1つ、文字列の配列なら複数のパスとして扱う。
 fn paths_arg(base: &Path, v: &Value) -> mlua::Result<Vec<PathBuf>> {
     match v {
         Value::String(str_) => Ok(vec![resolve(base, &str_.to_string_lossy())]),
@@ -188,7 +164,7 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
 
 /// マクロの `cx` に、場所と選択を尋ねる関数（dir・other・marked・cursor・list・glob）を入れる。
 fn cx_query(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> mlua::Result<()> {
-    // query
+    // 場所と選択を尋ねる関数
     {
         let sh = Rc::clone(shared);
         cx.set("dir", lua.create_function(move |_, ()| Ok(s(&sh.borrow().ctx.dir)))?)?;
@@ -213,7 +189,7 @@ fn cx_query(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> 
             lua.create_function(move |_, ()| Ok(sh.borrow().ctx.cursor.as_deref().map(s)))?,
         )?;
     }
-    // list(dir?) — entries in a directory (default: the working dir), as paths.
+    // list(dir?) はディレクトリの項目をパスで返す。dir を省くと作業ディレクトリを読む。
     {
         let base = dir.to_path_buf();
         cx.set(
@@ -231,7 +207,7 @@ fn cx_query(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> 
             })?,
         )?;
     }
-    // glob(pattern) — names in the working dir matching a `*`/`?` pattern.
+    // glob(pattern) は作業ディレクトリのうち、`*` と `?` のパターンに合う名前を返す。
     {
         let base = dir.to_path_buf();
         cx.set(
@@ -256,8 +232,8 @@ fn cx_query(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> 
 
 /// マクロの `cx` に、ファイルを操作する関数（copy・move・delete・rename・mkdir・zip）を入れる。どれもペインに読み直しを求める。
 fn cx_operations(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> mlua::Result<()> {
-    // operations (each marks the panes dirty)
-    // copy(paths, dest_dir)
+    // ファイルを操作する関数は、どれもペインに読み直しを求める。
+    // copy(paths, dest_dir) は paths を dest_dir へコピーする。
     {
         let base = dir.to_path_buf();
         let sh = Rc::clone(shared);
@@ -270,7 +246,7 @@ fn cx_operations(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>
             })?,
         )?;
     }
-    // move(paths, dest_dir)
+    // move(paths, dest_dir) は paths を dest_dir へ移動する。
     {
         let base = dir.to_path_buf();
         let sh = Rc::clone(shared);
@@ -283,7 +259,7 @@ fn cx_operations(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>
             })?,
         )?;
     }
-    // delete(paths) — to the trash, like `d`.
+    // delete(paths) は `d` と同じく、ゴミ箱へ移す。
     {
         let base = dir.to_path_buf();
         let sh = Rc::clone(shared);
@@ -297,7 +273,7 @@ fn cx_operations(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>
             })?,
         )?;
     }
-    // rename(path, new_name) — within the same directory.
+    // rename(path, new_name) は同じディレクトリの中で名前を変える。
     {
         let base = dir.to_path_buf();
         let sh = Rc::clone(shared);
@@ -313,7 +289,7 @@ fn cx_operations(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>
             })?,
         )?;
     }
-    // mkdir(name) — create a directory (and parents) under the working dir.
+    // mkdir(name) は作業ディレクトリの下に、親ディレクトリを含めて作る。
     {
         let base = dir.to_path_buf();
         let sh = Rc::clone(shared);
@@ -327,7 +303,7 @@ fn cx_operations(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>
             })?,
         )?;
     }
-    // zip(paths, out) — bundle paths into a .zip.
+    // zip(paths, out) は paths を1つの .zip にまとめる。
     {
         let base = dir.to_path_buf();
         let sh = Rc::clone(shared);
@@ -353,7 +329,7 @@ fn cx_operations(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>
 
 /// マクロの `cx` に、ファイルを読み書きする関数（read・write）を入れる。
 fn cx_files(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> mlua::Result<()> {
-    // read(path) / write(path, text)
+    // read(path) と write(path, text) はファイルを文字列で読み書きする。
     {
         let base = dir.to_path_buf();
         cx.set(
@@ -384,8 +360,7 @@ fn cx_files(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> 
 
 /// マクロの `cx` に、シェルのコマンドを実行する関数（sh）と、利用者に伝える関数を入れる。
 fn cx_process(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> mlua::Result<()> {
-    // subprocess
-    // sh(cmd) — run a shell command in the working dir; returns {code,out,err}.
+    // sh(cmd) は作業ディレクトリでシェルのコマンドを実行し、{code,out,err} を返す。
     {
         let base = dir.to_path_buf();
         let sh = Rc::clone(shared);
@@ -400,14 +375,14 @@ fn cx_process(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -
                 t.set("code", out.status.code().unwrap_or(-1))?;
                 t.set("out", String::from_utf8_lossy(&out.stdout).into_owned())?;
                 t.set("err", String::from_utf8_lossy(&out.stderr).into_owned())?;
-                // A shelled command may well have changed files.
+                // シェルのコマンドはファイルを変えることがあるため、ペインに読み直しを求める。
                 sh.borrow_mut().touched = true;
                 Ok(t)
             })?,
         )?;
     }
 
-    // feedback
+    // 利用者に伝える関数
     {
         let sh = Rc::clone(shared);
         cx.set(
@@ -423,7 +398,7 @@ fn cx_process(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -
 
 /// マクロの `cx` に、パスを扱う関数（名前・拡張子・結合・在るか・大きさ）を入れる。
 fn cx_paths(lua: &Lua, cx: &Table, dir: &Path) -> mlua::Result<()> {
-    // path helpers (pure)
+    // パスを扱う関数（ファイルには触れない）
     cx.set(
         "basename",
         lua.create_function(|_, p: String| {
@@ -469,7 +444,7 @@ fn cx_paths(lua: &Lua, cx: &Table, dir: &Path) -> mlua::Result<()> {
             lua.create_function(move |_, p: String| Ok(resolve(&base, &p).is_dir()))?,
         )?;
     }
-    // size(path) — file size in bytes (0 if it cannot be read / is a directory).
+    // size(path) はファイルの大きさをバイトで返す。読めない場合とディレクトリは 0 を返す。
     {
         let base = dir.to_path_buf();
         cx.set(
@@ -569,12 +544,12 @@ mod tests {
             return;
         }
         let src = std::fs::read_to_string(&path).unwrap();
-        // They must all parse as script macros (a `run` function, no panes).
+        // 見本はどれも、`run` 関数を持ちペインを持たないスクリプトマクロとして読める。
         let macros = crate::macros::parse(&src).expect("Escript.lua parses");
         assert!(macros.len() >= 8, "a good handful of samples");
         assert!(macros.iter().all(|m| m.is_script()), "every sample is a script macro");
 
-        // And the "sort by extension" one actually sorts a temp dir.
+        // 「拡張子ごとに仕分け」の見本を、一時ディレクトリで実際に動かす。
         let d = tempfile::tempdir().unwrap();
         for n in ["one.txt", "pic.png"] {
             std::fs::write(d.path().join(n), b"x").unwrap();

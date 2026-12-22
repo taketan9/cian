@@ -1,36 +1,10 @@
-//! 設定画面からキー割当を直す。
-//!
-//! 求められているのは、`keymap.lua` を設定画面から変更できることである。
-//! よくあるアプリケーションのように、アプリの中でキーマップの設定を
-//! 見直しできるよね？」
-//!
-//! そのとおりで、前の日に僕が書いた免除（「押して決めるものなので、欄に綴りを
-//! 打たせる形が合わない」）は**逃げ**だった。綴りを打たせるのが合わないなら、
-//! **押して決めさせればいい**。ウィンドウ版は物理キーを読めるので（`e.code`）、
-//! 欄に焦点があるあいだの打鍵を、そのまま割当にする。
-//!
-//! ## 足すのであって、置き換えるのではない
-//!
-//! `keys.rs` は**人が明示的に縛ったキーだけ**を先に見て、そこに無ければ既定の
-//! 手当てに落ちる。だから割当は「既定を消す」ものではなく「そのキーを先に
-//! 取る」ものである。画面もそう言う。既定のキー一覧は `?` にある。
-//!
-//! ## どのファイルに書くか
-//!
-//! `ssh.lua` と同じ三つの規則である。`keymap.lua` は `SPLIT_CONFIG_FILES` の一員で、
-//! cian が init.lua の直後に同じ設定として読む。
-//!
-//! 1. `keymap.lua` に `cian.set_keymap(…)` があれば、そこ
-//! 2. `init.lua` にあれば、そこ（**手で書いた人の場所を、勝手に移さない**）
-//! 3. どちらにも無ければ **`keymap.lua`** へ書く（無ければ作る）
+//! 設定画面から `cian.set_keymap` のキー割当を追加・変更・削除する。割当は既定のキーより先に参照される。
+//! 書き込む先は割当が既にあるファイル（`keymap.lua` か `init.lua`）で、どちらにも無ければ `keymap.lua` である。
 
 use std::path::PathBuf;
 
-/// 縛れる動作ひとつ。
-///
-/// **既定のキーは持たない。** 持つと、`keys.rs` の巨大な match と二つ目の
-/// 真実ができて、必ずずれる。画面が出すのは「あなたが縛ったキー」で、
-/// 既定は `?` のキー一覧が答える。
+/// キーを割り当てられる動作の1つを表す。既定のキーは持たず、既定のキー一覧は `?` が表示する。
+/// 既定のキーを `Bind` にも持つと `keys.rs` の match と二重になり、片方だけ変えるとずれるためである。
 #[derive(Debug, Clone, Copy)]
 pub struct Bind {
     /// `cian.set_keymap("j", …)` の第二引数である。
@@ -117,18 +91,14 @@ pub fn keymap_head() -> String {
     )
 }
 
-/// 書いてある `cian.set_keymap("k", "action")` を、書いてある順に。
-///
-/// コメントアウトされた行は数えない。同梱の見本は 40 行ぜんぶ
-/// コメントアウトされていて、それを「割り当て済み」と読むと画面が誤った表示になる。
+/// 書いてある `cian.set_keymap("k", "action")` を、書いてある順に返す。
+/// コメントアウトされた行は数えない。同梱の見本の行を割当済みと表示しないためである。
 pub fn keymaps_in(text: &str) -> Vec<(String, String)> {
     text.lines().filter_map(binding_on).collect()
 }
 
-/// その行が有効な `cian.set_keymap("k", "action")` なら、キーと動作の組を返す。
-///
-/// **行末の注を値に混ぜない。** 最初 `split(',')` で切って
-/// `"enter")   -- 入る` を動作の名前として読んだ。引用符の中だけを見る。
+/// 1行が有効な `cian.set_keymap("k", "action")` なら、キーと動作の組を返す。
+/// 引用符の中だけを読む。行末の注（`-- 入る`）を動作の名前に含めないためである。
 fn binding_on(line: &str) -> Option<(String, String)> {
     let t = line.trim_start();
     if t.starts_with("--") {
@@ -153,7 +123,7 @@ fn binding_on(line: &str) -> Option<(String, String)> {
                 }
                 lits.push(s);
             }
-            // 閉じ括弧より先には行かない。その先は注。
+            // 閉じ括弧より後ろは注のため、読まない。
             ')' => break,
             _ => {}
         }
@@ -165,10 +135,8 @@ fn binding_on(line: &str) -> Option<(String, String)> {
     }
 }
 
-/// その動作の割当を、足す・差し替える・消す。
-///
-/// `key` が `None` なら、その動作に付いている**有効な行をコメントに戻す**
-/// （行は消さない。1行の設定と同じで、そこに説明が付いていることがある）。
+/// `action` の割当を追加・変更・削除する。`key` が `None` なら、有効な行をコメントに戻す。
+/// 行を消さないのは、行末に利用者の説明が付いていることがあるためである。
 pub fn set_keymap_in(text: &str, action: &str, key: Option<&str>) -> String {
     let (nl, mut lines) = crate::settings_edit::split_lines(text);
     let trailing = lines.last().map(|l| l.is_empty()).unwrap_or(false);
@@ -183,7 +151,7 @@ pub fn set_keymap_in(text: &str, action: &str, key: Option<&str>) -> String {
         Some(k) => {
             let line = format!("cian.set_keymap({:?}, {:?})", k, action);
             match found.last() {
-                // **最後の有効な行が勝つ**ので、そこを書き換える。
+                // Lua は最後の有効な行を使うため、最後の有効な行を書き換える。
                 Some(&at) => {
                     let indent =
                         lines[at][..lines[at].len() - lines[at].trim_start().len()].to_string();
@@ -265,7 +233,7 @@ cian.set_keymap(\"l\", \"enter\")   -- 入る
         assert_eq!(keymaps_in(&out), vec![("Ctrl+m".to_string(), "enter".to_string())]);
     }
 
-    /// **消すのは、コメントに戻すこと。** 行末の説明が消えない。
+    /// 割当の削除は行をコメントに戻すだけで、行末の説明は残る。
     #[test]
     fn unbinding_comments_the_line_out() {
         let out = set_keymap_in(KM, "enter", None);
@@ -287,7 +255,7 @@ cian.set_keymap(\"l\", \"enter\")   -- 入る
         assert!(got.iter().any(|(k, a)| k == "alt+g" && a == "jump_path"), "{got:?}");
     }
 
-    /// **どのファイルに書くか。** `ssh.lua` と同じ三つの規則である。
+    /// 書き込む先のファイルを、`ssh.lua` と同じ3つの規則で選ぶ。
     #[test]
     fn new_bindings_go_to_the_file_that_is_for_them() {
         assert_eq!(pick_target(false, false), "keymap.lua");
@@ -299,7 +267,7 @@ cian.set_keymap(\"l\", \"enter\")   -- 入る
     fn a_fresh_keymap_lua_explains_itself() {
         let head = keymap_head();
         assert!(head.contains("keymap.lua"), "{head}");
-        // **既定を消すのではなく、先に取る**と書いてある。
+        // 新しい keymap.lua の見出しは、書かなかったキーが既定のまま動くことを説明する。
         assert!(head.contains("既定のまま"), "{head}");
         assert!(head.contains(crate::settings_edit::ADDED_HEAD), "{head}");
         let out = set_keymap_in(&head, "cursor_down", Some("j"));

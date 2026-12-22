@@ -1,30 +1,25 @@
-//! Disk-space for the filesystem a path lives on.
-//!
-//! A file manager that browses huge trees and multi-gigabyte DB dumps wants the
-//! free space of the current mount in view at all times — so a copy or an
-//! extract is a glance away from "will this even fit". We ask the OS directly
-//! (via `fs4`, which wraps `statvfs` on Unix and `GetDiskFreeSpaceExW` on
-//! Windows); a path that cannot be queried simply yields `None`.
+//! パスが置かれたファイルシステムの空き容量を、OS に問い合わせる（`fs4` を使う）。
+//! 利用者がコピーや展開の前に、入りきるかを一目で判断できるよう、現在のマウントの空きを常に表示するためである。
 
 use std::path::Path;
 
-/// Free and total bytes of the filesystem containing `path`.
+/// `path` を含むファイルシステムの空きと全体の大きさ（バイト）を持つ。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Usage {
-    /// Bytes available to the current user (already accounts for root-reserve).
+    /// 現在の利用者が使えるバイト数である。root 用の予約分は OS が差し引いてある。
     pub free: u64,
-    /// Total size of the filesystem.
+    /// ファイルシステム全体の大きさ（バイト）である。
     pub total: u64,
 }
 
 impl Usage {
-    /// Bytes in use — total minus free, saturating (some filesystems report a
-    /// free count larger than total for unprivileged users).
+    /// 使用中のバイト数（全体から空きを引いた数）を返す。0 未満にはしない。
+    /// 一般の利用者には、空きを全体より大きく報告するファイルシステムがあるためである。
     pub fn used(&self) -> u64 {
         self.total.saturating_sub(self.free)
     }
 
-    /// Fraction used in `0.0..=1.0` (0 when the total is unknown/zero).
+    /// 使用率を `0.0..=1.0` で返す。全体の大きさが不明か 0 の場合は 0 を返す。
     pub fn used_fraction(&self) -> f64 {
         if self.total == 0 {
             0.0
@@ -34,16 +29,16 @@ impl Usage {
     }
 }
 
-/// Query the filesystem `path` sits on. `None` if the OS call fails (a path that
-/// does not exist, a permission error, or an unsupported target).
+/// `path` が置かれたファイルシステムを問い合わせる。OS の呼び出しが失敗した場合は `None` を返す。
+/// 失敗するのは、パスが無い場合・権限が無い場合・対象が問い合わせに応じない場合である。
 pub fn usage(path: &Path) -> Option<Usage> {
     let free = fs4::available_space(path).ok()?;
     let total = fs4::total_space(path).ok()?;
     Some(Usage { free, total })
 }
 
-/// A compact human-readable byte size: `12.3G`, `948M`, `4.0K`, `512B`. Binary
-/// units (1024), one decimal from kilobytes up, trimmed of a trailing `.0`.
+/// バイト数を短い表記（`12.3G`・`948M`・`4.0K`・`512B`）に変える。単位は 1024 倍ごとに上がる。
+/// キロバイト以上は小数1桁で表示し、末尾の `.0` は削る。
 pub fn human_size(bytes: u64) -> String {
     const UNITS: [&str; 6] = ["B", "K", "M", "G", "T", "P"];
     let mut v = bytes as f64;
@@ -77,7 +72,7 @@ mod tests {
 
     #[test]
     fn usage_of_the_current_dir_is_sane() {
-        // The filesystem the tests run on always answers, and free ≤ total.
+        // 試験を実行するファイルシステムは空き容量の問い合わせに応答し、空きは全体以下である。
         let u = usage(Path::new(".")).expect("current dir is queryable");
         assert!(u.total > 0);
         assert!(u.free <= u.total);

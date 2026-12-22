@@ -1,34 +1,6 @@
 #!/usr/bin/env python3
-"""動作検証を、1つのコマンドで走らせる。
-
-**このツールは新しい検査ではない。** 既にある検査とツールを、順番と準備つきで
-まとめて走らせ、**走らせられなかったものを最後に名前で出す**。
-
-    python3 scripts/verify.py              準備してから全部
-    python3 scripts/verify.py --list       何を走らせるかだけ出す（走らせない）
-    python3 scripts/verify.py --prepare    準備だけ
-    python3 scripts/verify.py kotoba ウィンドウ版  名前の一部を指定して
-    python3 scripts/verify.py --self-test  わざと失敗する段を混ぜ、赤を赤と報告するか
-
-## 分類していない検査があると、このツールは失敗する
-
-`scripts/*.py` を全部拾い、**どの段階で走らせるか分類済みかを確かめる**。
-分類していないものが1つでもあると、走る前に失敗する。足した検査が
-一覧から落ちて「所見なし」になるのを防ぐためである（実際に `settingscover.py` が
-片方の一覧から落ちていた）。
-
-**勝手に拾って走らせることはしない。** `scripts/` には資材を公開するツールも
-あり（`release-asset.py`）、「見つけたから走らせる」は危険である。
-
-## 終了コードをパイプ越しに読まない
-
-各段の出力はファイルに落とし、**終了コードは別に受け取る**。
-`cargo test | tail` の 0 を cargo の 0 と読み、2件落ちていたのに「全部緑」と
-報告することがあるためである。
-
-## 記録の置き場は `~/.cache/cian-verify`
-
-`/tmp` は macOS の掃除で消える。
+"""既にある検査とツールを、準備つきで順に実行し、実行できなかった検査を最後に名前で出す。
+使い方は verify.py [--list|--prepare|--self-test|名前の一部] である。段階に分類していない検査があると失敗する。
 """
 
 from __future__ import annotations
@@ -95,10 +67,8 @@ HARNESS = {
     "remote.py": "自分専用の sshd を立て、本物の SFTP で通します",
 }
 
-# ここから届かないもの（毎回最後に出す）
-# 3つに減った。仮想環境の Windows（`~/workspace/edge-vm`）と、
-# 手元で本物の答えを返す AI（Claude CLI・Ollama）が入ったためである。
-# **ここが正本である。** 説明は `docs/verify-plan.ja.md` にある。
+# 手元の検証が届かないものの一覧で、verify.py が毎回最後に出す。
+# 一覧の正本は UNREACHED であり、説明は `docs/verify-plan.ja.md` にある。
 UNREACHED = [
     ("会社の環境そのもの", "社内の経路・共有フォルダ・権限。仮想環境は素の Windows です"),
     ("配る資材の版名乗り", "`scripts/buildstamp.py <資材>`。CI の成果物に当てます"),
@@ -107,11 +77,7 @@ UNREACHED = [
 
 
 def w(s: str) -> int:
-    """その文字列が端末で占める桁数。
-
-    **字数で測ると日本語でずれる。** cian 自身で6回出たバグと同じ形なので、
-    このツールの出力も桁で揃える（`scripts/widths.py` が見ているのと同じ話である）。
-    """
+    """文字列 s が端末で占める桁数を返す。字数で測ると日本語の行で列がずれるためである。"""
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
 
 
@@ -124,9 +90,8 @@ class Step:
     def __init__(self, name, what, cmd, timeout=600, env=None, note="", when=None):
         self.name, self.what, self.cmd = name, what, cmd
         self.timeout, self.env, self.note = timeout, env or {}, note
-        # `when` は「走らせられるか」を返す関数である。走らせられない理由を文字列で
-        # 返すと、その段は**理由つきで飛ばす。** 報告せずに抜けると、
-        # 走ったのか走らなかったのか後から分からない。
+        # `when` は実行できない理由を文字列で返す関数である。理由が返った段は、
+        # 実行したかどうかを後から読めるよう、理由つきで飛ばしたと表示する。
         self.when = when
         self.rc = None
         self.took = 0.0
@@ -140,7 +105,7 @@ def unclassified() -> list[str]:
 
 
 def run(step: Step) -> bool:
-    """1段を走らせます。出力はファイル、**終了コードは別に受け取ります**。"""
+    """1段を実行する。出力はファイルに書き、終了コードは出力と別に受け取る。"""
     LOGS.mkdir(parents=True, exist_ok=True)
     step.log = LOGS / (step.name.replace("/", "_").replace(" ", "_") + ".log")
     env = dict(os.environ)
@@ -160,12 +125,8 @@ def run(step: Step) -> bool:
 
 
 def sweep_leftovers() -> None:
-    """時間切れのあとに残った子を落とす。**この作業ツリーのものだけ**である。
-
-    直接の子は `subprocess` が落とすが、ウィンドウ版の Electron と注入で立てた
-    エンジンは孫なので残る。実際に `/dev/zero` を読み続けるエンジンが
-    1つ残り、メモリを使い続ける。
-    """
+    """時間切れのあとに残った、ROOT の作業ツリーの Electron とエンジンを終了させる。
+    Electron と注入で立てたエンジンは孫プロセスであり、`subprocess` は終了させない。"""
     for one in (f"{ROOT}/gui/node_modules/[e]lectron",
                 f"{ROOT}/target/debug/[c]ian-server",
                 f"{ROOT}/target/debug/[c]ian-tui"):
@@ -201,14 +162,8 @@ def git_head() -> str:
 
 
 def stale_stamps() -> list[str]:
-    """検証に使う実行ファイルが、いまの HEAD のものかを見る。
-
-    **これが無いと、古い実行ファイルを測ったまま全部が緑になる。**
-    実際に端末版が3つ前のコミットのままであった。`-dirty` は許す。作業中は
-    作業ツリーが汚れているのが普通で、ここで見たいのは**どのコミットか**だけである。
-    版そのものの名乗り（`-dirty` を許さない測定方法）は `scripts/buildstamp.py`
-    が配る資材に当てる。
-    """
+    """検証に使う実行ファイルが、いまの HEAD から建てたものかを調べる。`-dirty` は許す。
+    古い実行ファイルを測ると、全部の段が緑のまま変更を検証しないためである。"""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("buildstamp", ROOT / "scripts" / "buildstamp.py")
@@ -271,13 +226,8 @@ def prepare(quiet=False) -> list[str]:
         '}\n', encoding="utf-8")
     say(True, "AI の mock 設定", str(MOCK / "init.lua"))
 
-    # ④ エンジンと端末版：ウィンドウ版・注入・リモートはビルド済みの実体を使う
-    #
-    # **`-p cian-tui` では端末版の実行ファイルは建たない。** `cian-tui` という
-    # 名前の実行ファイルは `cian-bin`（パッケージ名は `cian`）が作り、
-    # `cian-tui` はそれが使うライブラリである。取り違えると、検査は**古い実行
-    # ファイル**を相手にしたまま緑になる。実際にこのツールの最初の版が、
-    # 3つ前のコミットの端末版を測っていた。
+    # ④ エンジンと端末版をビルドする。端末版の実行ファイルはパッケージ `cian` が作るため、
+    # `-p cian-tui`（ライブラリ）を指定すると古い実行ファイルを測ることになる。
     at = time.time()
     rc = subprocess.call(["cargo", "build", "-q", "-p", "cian-server"], cwd=ROOT)
     rc += subprocess.call(["cargo", "build", "-q", "-p", "cian", "--bin", "cian-tui"], cwd=ROOT)
@@ -291,8 +241,8 @@ def prepare(quiet=False) -> list[str]:
     if stale:
         missing.append("古い実行ファイルを測っています（" + "；".join(stale) + "）")
 
-    # ⑥ ウィンドウ版の Electron が残っていると互いを殺す。**この作業ツリーのものだけ**
-    #    を落とす（前に取り違えて、別のアプリのウィンドウを落とした）。
+    # ⑥ 残った Electron は次の実行の Electron を終了させるため、ROOT の作業ツリーの
+    #    Electron だけを終了させる。ほかのアプリの Electron は終了させない。
     subprocess.call(f'pkill -f "{ROOT}/gui/node_modules/[e]lectron"', shell=True)
     say(True, "居残りの Electron を落とす", "この作業ツリーのものだけ")
     return missing
@@ -338,8 +288,7 @@ def plan() -> list[tuple[str, list[Step]]]:
         Step("ウィンドウ版 AI", "説明からコマンド生成を、答えが返る側まで",
              ["node", "gui/drive.js", "--ai"], timeout=900, env=mock,
              note="mock の設定で走ります（本物の接続先ではありません）"),
-        # **本物のモデルに訊く2つ。** mock は質問をそのまま返すので、経路は
-        # 測れても答えは測れない。どちらも鍵も社内の経路も要らない。
+        # 次の2段は本物のモデルに質問する。mock は質問をそのまま返すため、答えを測れない。
         Step("ウィンドウ版 AI（CLI）", "本物の答えが返り、プロンプトに載るまで",
              ["node", "gui/drive.js", "--ai-real"], timeout=900,
              env={"CIAN_CONFIG_DIR": str(Path.home() / ".cache" / "cian-cli")},
@@ -376,7 +325,7 @@ def main() -> int:
 
     groups = plan()
     if a.self_test:
-        # **赤を赤と報告するか。** 検査を足したら、わざと壊して失敗することを確かめる。
+        # わざと失敗する段を足し、verify.py が失敗を失敗と報告するかを確かめる。
         groups.append(("わざと落とす（自己検査）", [
             Step("わざと失敗", "この段は必ず失敗します", [sys.executable, "-c", "raise SystemExit(3)"]),
             Step("わざと時間切れ", "この段は必ず時間切れです",
@@ -407,8 +356,7 @@ def main() -> int:
         for s in shown:
             why = s.when() if s.when else None
             if why:
-                # 飛ばしたことを**必ず出す。** 走らなかった段が通知なしに
-                # 消えると、全部緑に見える。
+                # 飛ばした段も表示する。実行しなかった段が一覧から消えると、全部緑に見えるためである。
                 print(f"  {pad('飛ばす', 8)} {pad(s.name, 20)} {'':>6}   "
                       f"{pad(s.what[:34], 36)} {why}")
                 skipped.append(f"{s.name}: {why}")

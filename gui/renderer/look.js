@@ -1,35 +1,19 @@
 'use strict';
 // 配色・表示の切り替え・アイコン・下端のキーの案内を持つ。
 
-/// The looks, in the order `T` walks them.
-///
-/// 白磁 leads because it is the default, and the default is chosen for the
-/// person opening this for the first time rather than for the person who
-/// built it — the same reasoning that made notepad the default grammar.
-/// Taketan's own is solarized-light, one press away.
-/// The window's own three, hand-made for this window: 白磁 is the default,
-/// 陰翳 its dark counterpart, 端末譲り the one that looks like the terminal
-/// build. The eighteen named palettes cian-tui ships arrive beside them at
-/// startup, from cian-core's table — one list, one key, and a theme chosen
-/// here is the theme the terminal opens with.
+/// ウィンドウ版の3つの見た目（白磁・陰翳・端末譲り）を、`T` で巡る順に並べる。初期値は白磁である。
+/// 端末版の名前つきの配色は起動時に cian-core の表から加わり、選んだ配色は端末版も起動時に使う。
 const LOOKS = [
     ['', '白磁'],
     ['inei', '陰翳'],
     ['terminal', '端末譲り'],
 ];
 
-/// The palettes from cian-core, once they have arrived.
+/// cian-core から届いた配色を、名前で引けるように持つ。
 const palettes = new Map();
 
-/// A spec becomes CSS custom properties.
-///
-/// The eleven the window uses are derived from the seventeen a palette
-/// publishes — and the arithmetic that had to match the terminal build's
-/// (which ink reads on the accent, how far to pull a colour toward the page)
-/// is done in the engine, so there is one answer rather than two.
-/// `a` blended toward `b` by `t` (0 = all `a`, 1 = all `b`). The window's own
-/// small piece of colour arithmetic — everything else comes from the engine,
-/// which is where cian-tui's `toward` lives.
+/// 色 `a` を、色 `b` へ `t` の割合（0 は `a`、1 は `b`）だけ混ぜる。
+/// ほかの色の計算はエンジン（端末版の `toward`）が行い、ウィンドウ版は `mix` だけを持つ。
 function mix(a, b, t) {
     const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
     const [ar, ag, ab] = rgb(a);
@@ -38,7 +22,7 @@ function mix(a, b, t) {
     return `#${one(ar, br)}${one(ag, bg)}${one(ab, bb)}`;
 }
 
-/// A palette spec becomes the window's custom properties.
+/// 配色の定義を、ウィンドウ版の CSS の変数にする。
 function paletteVars(t) {
     return {
         '--bg': t.bg,
@@ -52,11 +36,8 @@ function paletteVars(t) {
         '--accent-dim': t.accent_dim,
         '--on-accent': t.on_accent,
         '--mark': t.mark,
-        // The file-kind colours, mapped as the terminal build maps its
-        // FilePalette from the same Spec (theme.rs from_spec): code=yellow,
-        // config=cyan, document=doc, image=magenta, media=cyan, archive=red,
-        // executable=green. Without these the 白磁 quiet tones stayed put
-        // under every one of the eighteen palettes.
+        // ファイルの種類の色を、端末版の `from_spec`（theme.rs）と同じ対応で配色から取る。
+        // 対応を書かないと、どの配色でも種類の色が白磁のまま残るためである。
         '--k-code': t.yellow,
         '--k-config': t.cyan,
         '--k-doc': t.doc,
@@ -64,9 +45,7 @@ function paletteVars(t) {
         '--k-media': t.cyan,
         '--k-archive': t.red,
         '--k-exec': t.green,
-        // Derived rather than sent: `sel` is the terminal build's selection
-        // colour and these are two steps of it toward the page, which is the
-        // same arithmetic `accent_dim` gets on the engine side.
+        // 選択の色（`sel`）を背景の色へ2段階混ぜて作る。エンジンの `accent_dim` と同じ計算である。
         '--sel-strong': mix(t.sel, t.bg, 0.35),
         '--row-hover': mix(t.fg, t.bg, 0.94),
     };
@@ -78,35 +57,25 @@ function paintPalette(t) {
     document.documentElement.dataset.dark = t.light ? '' : '1';
 }
 
-/// The variables a palette sets. One list, used to paint the whole window, to
-/// paint a single pane, and to wipe either — three copies of it would drift
-/// the first time a colour was added.
+/// 配色が設定する CSS の変数の一覧である。ウィンドウ全体・1つのペイン・消去の3つの処理が同じ一覧を使う。
 const PALETTE_VARS = ['--bg', '--pane', '--pane-off', '--line', '--text', '--dim',
     '--dir', '--accent', '--accent-dim', '--on-accent', '--mark',
     '--k-code', '--k-config', '--k-doc', '--k-image', '--k-media',
     '--k-archive', '--k-exec', '--sel-strong', '--row-hover'];
 
-/// What one pane is wearing, over whatever the window is wearing.
-///
-/// cian-tui has both of these and keeps both for the session only
-/// (`App.pane_bg`, `App.pane_theme`): a ground you give the left listing is
-/// for the work in front of you, not a preference to be remembered. The point
-/// is telling two panes apart when both are showing a directory called `src`.
+/// ペインごとの背景と配色を持つ（端末版の `App.pane_bg`・`App.pane_theme` と同じ）。起動中だけ有効で、保存しない。
+/// 同じ名前のフォルダを左右に開いたときに、ペインを見分けるために使う。
 const paneSkin = { left: { ground: null, theme: null }, right: { ground: null, theme: null } };
 
-/// The fourteen pane grounds, from the engine (cian-core's own table).
+/// エンジン（cian-core の表）から届いた、ペインの背景の候補を持つ。
 let grounds = [];
 
 function paneEl(which) {
     return el.panes.querySelector(`.pane[data-pane="${which}"]`);
 }
 
-/// Put a pane's own ground and palette on the pane element itself.
-///
-/// A custom property set on the element wins for that subtree, so this is the
-/// whole mechanism — no second stylesheet, and the rest of the window keeps
-/// the palette it had. `--panes-pct` and `--main-pct` live on `:root`, so
-/// clearing the element's inline properties cannot disturb the layout.
+/// ペインの背景と配色を、ペインの要素の CSS の変数として設定する。要素に設定した変数は、ペインの要素の中だけで `:root` より優先される。
+/// `--panes-pct` と `--main-pct` は `:root` にあるため、要素の変数を消しても配置は変わらない。
 function paintPane(which) {
     const node = paneEl(which);
     if (!node) return;
@@ -120,9 +89,7 @@ function paintPane(which) {
         }
     }
     if (skin.ground) {
-        // The active pane shows `--pane` and the other `--pane-off`; a chosen
-        // ground is the pane's ground either way, a shade quieter when the
-        // keys are elsewhere.
+        // フォーカスのあるペインは `--pane`、ほかは `--pane-off` を使う。背景を選んだペインは、フォーカスが無い間は少し暗くする。
         node.style.setProperty('--pane', skin.ground);
         node.style.setProperty('--pane-off', mix(skin.ground, '#000000', 0.3));
     }
@@ -134,24 +101,17 @@ function clearPalette() {
     delete document.documentElement.dataset.dark;
 }
 
-/// How the listing is laid out. **ウィンドウ版だけの話である。** 端末版は 
-/// `:view` の引数ごと落とした（フラグを立てるだけで誰も読まなかった）。
-/// アイコンモードは 入口を閉じ、描く側も 消した。
-// モードの順番はここ一つ。`モード ▸` も T トグルの巡回も `表示 ▸` も
-// この順に従う（クラシック → 詳細一覧）。**amber モードは 
-// 出た。** ノートのアプリは `~/workspace/amber` で、cian は2画面ファイラである。
+/// 一覧の配置の種類を、`モード ▸`・`T` の巡回・`表示 ▸` が使う順に並べる（クラシック → 詳細一覧）。
+/// 配置の種類はウィンドウ版だけが持つ。
 const VIEWS = ['classic', 'details'];
 function viewName(mode) {
-    // 「モード」と呼ぶと決めたので、名前にも付ける。メニューが
-    // 「モード ▸ クラシック」なら、それは「クラシックモード」のこと。
+    // メニューの「モード ▸ クラシック」と揃えるため、名前に「モード」を付ける。
     return {
         classic: tr("classic mode", 'クラシックモード'),
         details: tr("details mode", '詳細一覧モード'),
     }[mode];
 }
-/// The one that takes the whole window: the Explorer arrangement, where the
-/// listing is the thing you are looking at. Classic keeps the two panes,
-/// which is what cian is for.
+/// ウィンドウ全体を1つの一覧で使う配置である。クラシックは2画面のまま表示する。
 const ONE_PANE = ['details'];
 let viewMode = 'classic';
 
@@ -163,22 +123,13 @@ function setView(mode, remember = true) {
     }
     viewMode = mode;
     el.panes.classList.toggle('one', ONE_PANE.includes(mode));
-    // `draw` already paints `active` on the focused pane, which is what
-    // decides who is at the front here — so the two views need no second
-    // notion of focus.
+    // `draw` がフォーカスのあるペインに `active` を付け、前に出すペインを決める。配置ごとにフォーカスを別に持たない。
     draw('left');
     draw('right');
     if (remember) ask('remember', { key: 'gui_view', value: mode });
 }
 
-/// 「そのパネルはいま無い」を言う3つ。同じ行を6回・4回・4回書いていた。
-///
-/// **括ったのは文言のためではなく、答えが1つであるため。** 同じ問いに同じ
-/// 言葉で答える場所が10か所あると、いつか1か所だけ別の言い方になる。
-/// `audit.py` の②が数え続けていたのはこの形である。
-///
-/// 呼び方は `if (!needViewer()) return;`。真偽を返すのは、`return null` の
-/// 側と `return` の側の両方があるから（中で return するとその違いが消える）。
+/// ビューアーが開いていない場合に、状態行で伝えて false を返す。呼び方は `if (!needViewer()) return;` である。
 function needViewer() {
     if (viewer.on && viewer.ed) return true;
     say(tr('open a file first', '先にファイルを開いてください'), true);
@@ -197,31 +148,18 @@ function needTargets(what) {
     return false;
 }
 
-/// いまどのシェルタブに居るか。タブを動かす4つが同じ行を書いていた。
-///
-/// **この関数自身が5つ目になっていた。** 括るときに同じ文字列を一括置換して、
-/// 中身まで `sayShellTab()` に置き換わり、呼ぶと自分を呼び続けた。
-/// `node --check` は通り、audit は「きれいです」になり、記録ファイルも通った。
-/// `node gui/drive.js` の例外欄だけが「Maximum call stack size exceeded」と
-/// 言った。**括ったあとは動かす。**
+/// 今どのシェルのタブにいるかを、状態行に表示する。
 function sayShellTab() {
     say(tr(`shell ${term.tab + 1} / ${term.tabs}`, `シェル ${term.tab + 1} / ${term.tabs}`));
 }
 
-/// The lower-cased extension, or ''. Four functions asked this question with
-/// the same regex on four lines — the audit's "same line four times" — and
-/// four copies of one rule is how one of them starts answering differently.
+/// 行の拡張子を小文字で返す。拡張子が無い場合は '' を返す。
 function extOf(row) {
     return (row.name.match(/\.([a-z0-9]+)$/i) || [, ''])[1].toLowerCase();
 }
 
-/// 中を開ける書庫の拡張子。**`cian-core` の `archive::ICON_EXTS` と同じ並びである。**
-///
-/// 開けない形式（7z・rar・bz2・xz・zst・単体の gz）を書庫の見た目にすると、
-/// 利用者には「書庫に見えるのに開かない」になる。`.tar.gz` は最後の拡張子が
-/// `gz` なので、`looksLikeArchive()` が名前で判定する。
-///
-/// ずれたら cian-core の `the_archive_look_matches_what_can_be_opened` が落ちる。
+/// 中を開ける書庫の拡張子である。cian-core の `archive::ICON_EXTS` と同じ並びにする（cian-core の試験が照合する）。
+/// 開けない形式を書庫の見た目にすると、利用者には書庫に見えるのに開かないためである。
 const ARCHIVE_EXTS = ['zip', 'jar', 'xpi', 'whl', 'epub', 'tar', 'tgz'];
 
 /// 中を開ける書庫か。名前で見るのは `.tar.gz` のためである。
@@ -231,9 +169,7 @@ function looksLikeArchive(name) {
     return ARCHIVE_EXTS.includes((low.match(/\.([a-z0-9]+)$/) || [, ''])[1]);
 }
 
-/// What kind of thing this is, said in a word. Explorer's "種類" column —
-/// which is more useful than the extension it is derived from, because the
-/// extension is already right there in the name.
+/// 行の種類を一語で返す（エクスプローラーの「種類」の列と同じ）。
 function kindOf(row) {
     if (row.parent) return '';
     if (row.is_dir) return tr('Folder', 'ディレクトリ');
@@ -256,9 +192,7 @@ function kindOf(row) {
     return known[ext] || tr(`${ext.toUpperCase()} file`, `${ext.toUpperCase()} ファイル`);
 }
 
-/// What kind of file this is, as a row class — the terminal build's
-/// `kind_for` (render.rs), extension for extension. The class picks the
-/// name's colour from the palette; a dotfile recedes to muted.
+/// 行のファイルの種類を、行の class として返す（端末版の `kind_for` と同じ対応）。class で名前の色を決め、ドットファイルは薄くする。
 function kindClassOf(row) {
     if (row.parent || row.is_dir) return '';
     if (row.name.startsWith('.')) return ' k-muted';
@@ -273,21 +207,8 @@ function kindClassOf(row) {
     return '';
 }
 
-/// The row's small leading icon — the terminal build's `icon_for`
-/// (render.rs), codepoint for codepoint, drawn from the bundled Nerd font.
-/// Written as escapes and copied from that table, not from memory: a glyph
-/// remembered wrong renders as some other picture, silently. The emoji set
-/// below stays for the icon tiles, where a big picture is the point.
-/// The one-character git state of a row, from the engine.
-///
-/// cian-tui draws this column in every listing inside a repository (`●` staged,
-/// `✚` changed, `?` untracked, `‼` conflict, `~` a directory with changes under
-/// it) and the window drew only the branch chip — so "which of these did I
-/// touch" meant running `git status` in the shell beside a file manager that
-/// already knew.
-///
-/// The `~` on a directory is the half that earns the column: it says where to
-/// go next without walking in.
+/// 行の git の状態を1字で返す（`●` ステージ済み・`✚` 変更・`?` 追跡外・`‼` 衝突・`~` 下に変更のあるフォルダ）。
+/// 端末版と同じ列で、利用者が `git status` を実行せずに変更したファイルを見分けるためである。
 function gitBadge(which, row) {
     const b = document.createElement('span');
     b.className = 'git';
@@ -303,6 +224,7 @@ function gitBadge(which, row) {
     return b;
 }
 
+/// 行の先頭の小さなアイコンを返す（端末版の `icon_for` と同じ符号点を、同梱の Nerd Font で描く）。
 function iconFor(row) {
     if (row.parent) return '\u{f062}';
     if (row.is_dir) {
@@ -354,9 +276,7 @@ function iconFor(row) {
     return map[ext] ?? '\u{f15c}';
 }
 
-/// What an icon tile shows for a file. Deliberately coarse: a dozen kinds a
-/// glance can tell apart, not a catalogue. Anything unknown is a plain page,
-/// which is honest — the name below it is the real information.
+/// アイコンの枠に出す絵を返す。種類は見分けられる十数種に絞り、分からないものは白紙の絵にする。
 function glyphFor(row) {
     if (row.parent) return '↩';
     if (row.is_dir) return '📁';
@@ -372,13 +292,7 @@ function glyphFor(row) {
     return '📄';
 }
 
-/// A modified time, the way a listing shows one.
-///
-/// This year gets `MM-DD HH:MM`; anything older gets the year instead of the
-/// clock — `ls -l` and Finder both do this, and for good reason. The year is
-/// the same four digits on almost every row, so printing it everywhere spends
-/// the width of the widest column saying the least. What the eye wants from
-/// this column is "recently, or long ago".
+/// 更新日時を一覧の形で返す。今年は `MM-DD HH:MM`、去年より前は時刻の代わりに年を出す（`ls -l` と同じ）。
 function when(row) {
     if (!row.modified) return '';
     const d = new Date(row.modified * 1000);
@@ -389,24 +303,10 @@ function when(row) {
         : `${d.getFullYear()}-${md}`;
 }
 
-/// Which look is showing, and it *is* written down now.
-///
-/// The question was open for months because the answer looked expensive:
-/// reading `init.lua` needs Lua, which needs a C compiler. It turned out the
-/// terminal build already carries one — mlua, vendored, built green on
-/// Windows every release — so the property being protected had been spent long
-/// ago. The engine reads and writes the terminal build's own state file, so a
-/// look chosen here is the look `cian` opens with, and the other way round.
+/// 表示中の見た目の番号を持つ。エンジンが端末版と同じ状態のファイルへ記録し、端末版と同じ見た目で起動する。
 let look = 0;
 
-/// Forget any ground or palette a single pane was wearing.
-///
-/// A pane's own skin is set as inline custom properties on the pane element,
-/// which beat `:root` for that subtree — that is the whole mechanism, and it
-/// is also why choosing a *window* theme afterwards appeared to do nothing to
-/// that pane. Both are "make this look like X"; the later one is the answer.
-/// (Reported after choosing a pane theme and then a whole-window one: the
-/// pane kept the first choice.)
+/// ペインごとの背景と配色を消す。ウィンドウの配色を選んだ後も、ペインの変数が `:root` より優先されて残るためである。
 function clearPaneSkins() {
     for (const which of ['left', 'right']) {
         paneSkin[which].ground = null;
@@ -415,39 +315,26 @@ function clearPaneSkins() {
     }
 }
 
-/// Tell the frame which way round we are.
-///
-/// **The title bar stayed light in every dark palette.** It is drawn by the
-/// OS, not by the page, so no amount of CSS reaches it — Windows reads what
-/// the *application* says its theme is. The window disagreed with itself
-/// along its own top edge.
-///
-/// Read from the ground that is actually painted rather than from the name of
-/// the look: there are eighteen palettes and `is_light` in cian-core judges
-/// them by luminance for the same reason — 宵闇 and 墨 are not dark because of
-/// how they are spelled. One door, called from both places that can change
-/// the ground.
+/// 背景が明るいかを OS に伝え、タイトルバーの色を合わせる。タイトルバーは OS が描き、CSS が届かないためである。
+/// 見た目の名前ではなく、描いた背景の輝度で判定する（cian-core の `is_light` と同じ）。
 function tellFrame() {
     if (!window.cian || !window.cian.frame) return;
     const raw = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
     const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(raw);
     if (!m) return;
     const [r, g, b] = [1, 2, 3].map((i) => parseInt(m[i], 16));
-    // Rec. 601, the same arithmetic `theme.rs` uses, so the two builds never
-    // disagree about which side of the line a palette is on.
+    // 輝度は Rec. 601 で求める（`theme.rs` と同じ計算）。両前端で明暗の判定を揃えるためである。
     return window.cian.frame((299 * r + 587 * g + 114 * b) / 1000 > 128);
 }
 
 function setLook(i, remember = true) {
     look = (i + LOOKS.length) % LOOKS.length;
-    // ウィンドウの見た目を選んだら、配色は選んでいないことになる。**変数もここで
-    // 落とす。** `:theme 陰翳` は `pickTheme` を通らないので、そちらだけで
-    // 落としていると `●` が配色の行に残ったままになる。
+    // ウィンドウの見た目を選んだら、配色の選択と変数を消す。
+    // `:theme 陰翳` は `pickTheme` を通らないため、`setLook` で消さないと配色の行に `●` が残る。
     palette = null;
     clearPaneSkins();
     const [value] = LOOKS[look];
-    // At the look's own base size, follow the new look's base — 端末譲り is
-    // 14px on purpose. An explicit Ctrl+= choice survives the switch.
+    // 文字の大きさが見た目の基準のままなら、新しい見た目の基準に合わせる（端末譲りは 14px）。Ctrl+= で変えた大きさは保つ。
     const wasBase = FONT.at === baseFont();
     clearPalette();
     if (value) document.documentElement.dataset.look = value;
@@ -457,20 +344,13 @@ function setLook(i, remember = true) {
     tellFrame();
     if (remember) {
         ask('remember', { key: 'gui_look', value: LOOKS[look][0] || 'hakuji' });
-        // **覚えていた配色を、ここで消す。**
-        //
-        // `setPalette` は逆向きに `gui_look` を白磁へ戻している。片側しか
-        // やっていなかったので、白磁を選んだ人の state.toml は
-        // `theme = "nord"` と `gui_look = "hakuji"` が同居し、**起動のたびに
-        // 残っていた配色が勝って**暗いまま開く**（これが
-        // 「theme を選んでも次の起動で永続しない」の正体がこれ）。
-        // 空で覚えさせる。`state_get` は空を「無い」と読む。
+        // 記録した配色を空にする。消さないと state.toml に配色と `gui_look` が両方残り、起動のたびに配色が優先されるためである。
+        // `state_get` は空の値を「無い」と読む。
         ask('remember', { key: 'theme', value: '' });
     }
 }
 
-/// One of the eighteen. Same key, same list, same file the terminal build
-/// reads its own choice out of.
+/// 名前つきの配色を設定する。端末版と同じキーで、同じ状態のファイルへ記録する。
 function setPalette(name, remember = true) {
     const t = palettes.get(name);
     if (!t) { say(tr(`${name}?. :theme lists them`, `${name}?. :theme で一覧`), true); return; }
@@ -482,58 +362,35 @@ function setPalette(name, remember = true) {
     tellFrame();
     if (remember) {
         ask('remember', { key: 'theme', value: name });
-        // Choosing a palette *is* choosing the window's ground. Left in
-        // place, a `gui_look` of 陰翳 from last month silently overrode this
-        // palette — and the terminal build's — on every startup after.
+        // 配色を選んだら、ウィンドウの見た目を白磁に戻して記録する。残すと、起動のたびに `gui_look` が配色より優先されるためである。
         look = 0;
         ask('remember', { key: 'gui_look', value: 'hakuji' });
     }
 }
 
-/// Which named palette is on, or null when one of the window's own looks is.
+/// 名前つきの配色の名前を持つ。ウィンドウ版の見た目を使っている間は null である。
 let palette = null;
 
-/// What the keys do here, right now.
-///
-/// **Taken from cian-tui's own hint table, translated key for key.** The
-/// terminal build carries this bar and the window did not, which is most of
-/// why the two felt like different programs: cian tells you what you can
-/// press, continuously, and a window that stayed silent made you remember
-/// instead. Ordered by how often each is reached for, so a narrow window
-/// drops from the end.
+/// 今使えるキーを、状態行の案内として返す（端末版のキーの案内の表と同じ）。使う頻度の順に並べ、狭いウィンドウでは末尾から省く。
 function hintsNow() {
-    // The chat is in front of the viewer when both are up, so it answers
-    // first. A bar naming the editor's keys over a conversation would be
-    // naming keys that do not fire.
+    // 会話とビューアーが両方開いている場合は、前にある会話のキーを先に返す。
     if (chat.on) {
         return [['Enter', tr('send', '送信')], ['Shift+Enter', tr('newline', '改行')],
                 ['Ctrl+V', tr('paste', '貼り付け')], ['Ctrl+R', tr('history', '履歴')],
                 ['Esc', chat.pending ? tr('stop', '中断') : tr('close', '閉じる')]];
     }
     if (viewerHasKeys()) {
-        // `STYLES[0]` is notepad and `STYLES[1]` is vim; this asked for 1 and
-        // returned the notepad row. It had never been on screen to disagree
-        // with — `drawHints()` was not called when a file opened — so an
-        // inverted test sat here saying Shift+←→ 選択 under a --NORMAL-- line.
+        // `style` が 0 ならメモ帳の操作、1 なら vim の操作の案内を返す。
         if (style === 0) {
-            // `メニュー。キー操作切替` as cian-tui names it here: from inside
-            // notepad style `T` is a character, so this menu is the only way
-            // back to the other grammar and the bar should say so.
+            // メモ帳の操作では `T` が文字のため、操作の切り替えはメニューからしかできない。案内に「メニュー。キー操作切替」と出す（端末版と同じ）。
             return [['Ctrl+S', tr('save', '保存')], ['Shift+←→', tr('select', '選択')], ['Ctrl+C / V', tr('copy / paste', 'コピー / 貼り付け')],
                 ['Ctrl+F', tr('search', '検索')], ['Esc ×3', tr('close', '閉じる')], ['Shift+Enter', tr('menu. editor keys', 'メニュー。キー操作切替')]];
         }
-        // `Shift+Enter` is on this row now. The menu is where the encoding,
-        // blame, the preview and the external editor live, and in vim style
-        // it was the one thing the bar never named — so "there is no way to
-        // change the encoding in the editor" was a fair reading of the
-        // screen, though `:enc` and the menu both had it all along.
+        // vim の操作の案内にも `Shift+Enter` のメニューを出す。文字コード・blame・プレビュー・外部エディタはメニューから選ぶためである。
         return [['Ctrl+S', tr('save', '保存')], ['Esc', tr('leave the editor', '編集終了')], ['/', tr('search', '検索')], ['i', tr('edit', '編集')],
             ['v', tr('select', '選択')], ['y', tr('copy', 'コピー')], ['d c y', tr('+ motion', '＋モーション')], [':q', tr('close', '閉じる')],
-            // **ペインに嵌まっているときだけである。** ウィンドウを覆っているパネルから見ると
-            // 渡る先が無く、動かないキーを並べることになる。シェルの行が
-            // 「2つめのペインがあるときだけ」を見ているのと同じ作りである。
-            // 1つずつ挙げるのも同じ理由である（`keycover.py` は家族にまとめた行を
-            // 1件と数え、残り半分が押されていないことを隠す）。
+            // ペインに入れたビューアーの場合だけ、一覧へ移るキーを出す。ウィンドウを覆うパネルでは移る先が無いためである。
+            // キーを1つずつ挙げるのは、`keycover.py` が1行を1件と数えるためである。
             ...(viewerDock ? [
                 ['Shift+H', tr('left listing', '左の一覧へ')],
                 ['Shift+L', tr('right listing', '右の一覧へ')],
@@ -544,22 +401,16 @@ function hintsNow() {
             ['?', tr('keys', 'キー一覧')]];
     }
     if (term.on && term.focused) {
-        // Dynamic, as the terminal build's shell hints are: ^C only while a
-        // drag selection exists (otherwise it names the gesture that makes
-        // one), the pane keys only while there is a second pane to go to.
+        // シェルの案内は状況で変える（端末版と同じ）。^C は選択がある場合だけ、ペインのキーは2つ目のペインがある場合だけ出す。
         const sel = window.getSelection();
         const hasSel = sel && !sel.isCollapsed && el.sPanes.contains(sel.anchorNode);
         const split = el.sPanes.querySelectorAll('.sgrid').length > 1;
         return [['Esc', tr('files', 'ファイル')],
             hasSel ? ['Ctrl+C', tr('copy the selection', '選択をコピー')] : [tr('drag', 'ドラッグ選択'), tr('select = copy', '= コピー')],
-            // Named as two keys rather than one `Shift+←→` family, so
-            // `scripts/keycover.py` counts each and can say which of them has
-            // never been pressed — a family reads as one claim and hides half
-            // of itself.
+            // `Shift+←→` にまとめず2つに分けて書く。`scripts/keycover.py` が、押下していないキーを1つずつ数えるためである。
             ['Shift+←', tr('select left', '左へ選択')], ['Shift+→', tr('select right', '右へ選択')],
             ['Ctrl+V', tr('paste', '貼り付け')],
-            // **走っているものを止める手である。** `Ctrl+C` をコピーに割り当てると
-            // 中断がメニューの中にしか無くなるので、状態行にも表示する。
+            // 中断の `Ctrl+Q` も状態行に出す。`Ctrl+C` はコピーに割り当てており、出さないと中断がメニューの中にしか無い。
             ['Ctrl+Q', tr('interrupt', '中断')],
             ...(split ? [['Shift+F1/F2', tr('prev/next pane', '前/次のペイン')]] : []),
             ['F9', tr('new tab', '新規タブ')], ['F10', tr('close tab', 'タブを閉じる')], ['Shift+F8', tr('v-split', '左右分割')],
@@ -597,12 +448,7 @@ function hintsNow() {
 
 let hintsOn = true;
 
-/// Tell the layout how tall the two fixed foot bars actually are.
-///
-/// Measured, not declared: their text is set at a size the person changes
-/// with Ctrl+=, so a number in the stylesheet would be right until the first
-/// press. A listing whose last row sits under the status bar is a row you
-/// cannot see or reach.
+/// 下端の2つの行の高さを測り、配置に伝える。文字の大きさは Ctrl+= で変わり、最後の行が状態行に隠れるためである。
 function measureFoot() {
     const r = document.documentElement.style;
     r.setProperty('--status-h', `${el.status.offsetHeight}px`);
@@ -620,9 +466,7 @@ function drawHints() {
         s.append(b, document.createTextNode(what));
         return s;
     }));
-    // A narrow window gives up hints from just before the end, so the last
-    // one — `? ヘルプ`, the door to all the others — is never the one lost.
-    // It used to clip from the right, which dropped exactly that one first.
+    // ウィンドウが狭い場合は、末尾の1つ手前から案内を省く。最後の `? ヘルプ` は残す。
     while (el.hints.scrollWidth > el.hints.clientWidth && el.hints.children.length > 2) {
         el.hints.children[el.hints.children.length - 2].remove();
     }

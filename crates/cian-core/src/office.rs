@@ -1,46 +1,34 @@
-//! Fully self-contained text extraction for common document formats, so F3 can
-//! preview them without any external converter — the point of cian's offline,
-//! single-binary Windows story is that "double-click, F3, read it" works on a
-//! machine with nothing else installed.
-//!
-//! Modern Office files (`.docx` / `.xlsx` / `.pptx`) are ZIP containers of XML,
-//! parsed here directly. PDFs have their text pulled from the (usually
-//! Flate-compressed) content streams. The legacy binary formats (`.doc` /
-//! `.xls` / `.ppt`) fall back to a best-effort readable-text scan — honest
-//! about being approximate rather than pretending to render them.
-//!
-//! None of this reproduces layout. It answers "what does this say", which is
-//! what a file-manager preview is for; the viewer it feeds gives search,
-//! selection and copy on top for free.
+//! よく使う文書の形式から文字を取り出し、外部の変換ツールなしで F3 でプレビューする。何も入っていない Windows でも読めるためである。
+//! Office の XML 形式と PDF を読み、古いバイナリ形式は読める文字を探す。レイアウトは再現しない。
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-/// A document format cian can pull text out of.
+/// cian が文字を取り出せる文書の形式を表す。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Doc {
     Docx,
     Xlsx,
     Pptx,
     Pdf,
-    /// Pre-2007 Word (`.doc`): OLE binary, best-effort text scan.
+    /// 2007年より前の Word（`.doc`）である。OLE のバイナリで、読める文字を探すだけである。
     LegacyWord,
-    /// Pre-2007 Excel (`.xls`): OLE binary, best-effort text scan.
+    /// 2007年より前の Excel（`.xls`）である。OLE のバイナリで、読める文字を探すだけである。
     LegacyExcel,
-    /// Pre-2007 PowerPoint (`.ppt`): OLE binary, best-effort text scan.
+    /// 2007年より前の PowerPoint（`.ppt`）である。OLE のバイナリで、読める文字を探すだけである。
     LegacyPpt,
 }
 
 impl Doc {
-    /// True when extraction is a best-effort scan of a legacy binary format,
-    /// so the caller can say so rather than imply a faithful render.
+    /// 古いバイナリ形式から読める文字を探すだけの場合に true を返す。
+    /// 呼び出し側が、忠実な表示ではないことを利用者に伝えるためである。
     pub fn is_best_effort(self) -> bool {
         matches!(self, Doc::LegacyWord | Doc::LegacyExcel | Doc::LegacyPpt)
     }
 
-    /// A short human label for the preview header.
+    /// プレビューの見出しに表示する、短い名前を返す。
     pub fn label(self) -> &'static str {
         match self {
             Doc::Docx => "Word",
@@ -54,7 +42,7 @@ impl Doc {
     }
 }
 
-/// Classify `path` by extension, or `None` if it is not a previewable document.
+/// `path` を拡張子で分類する。プレビューできる文書でなければ `None` を返す。
 pub fn classify(path: &Path) -> Option<Doc> {
     let ext = path.extension()?.to_str()?.to_lowercase();
     Some(match ext.as_str() {
@@ -63,33 +51,26 @@ pub fn classify(path: &Path) -> Option<Doc> {
         "pptx" | "pptm" => Doc::Pptx,
         "pdf" => Doc::Pdf,
         "doc" => Doc::LegacyWord,
-        // `.xlm` is a typo people make for `.xls`; treat it the same.
+        // `.xlm` は `.xls` の打ち間違いとして多いため、`.xls` と同じに扱う。
         "xls" | "xlm" => Doc::LegacyExcel,
         "ppt" => Doc::LegacyPpt,
         _ => return None,
     })
 }
 
-/// One synced folder, and the address the same files have in the cloud.
-///
-/// The mapping cannot be discovered reliably — a synced library looks like an
-/// ordinary directory, and the registry key that records it exists only on
-/// Windows and only sometimes — so it is stated in `init.lua` instead of
-/// guessed at. Being told is better than being nearly right.
+/// 同期したフォルダと、同じファイルのクラウドのアドレスの組を表す。
+/// 同期したフォルダは普通のディレクトリと見分けられないため、推測せず `init.lua` に書いてもらう。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncMap {
-    /// The local folder the library syncs into.
+    /// ライブラリを同期する、手元のフォルダである。
     pub local: PathBuf,
-    /// Its address in SharePoint / OneDrive, without a trailing slash.
+    /// SharePoint か OneDrive のアドレスである。末尾の `/` は持たない。
     pub url: String,
 }
 
 impl SyncMap {
-    /// The maps a config declared, with `~` expanded.
-    ///
-    /// Here rather than in a front end because both of them read the same
-    /// `cian.sharepoint{…}` and would otherwise each decide separately what a
-    /// leading tilde means.
+    /// 設定に書いた組を、`~` を展開して返す。
+    /// 両方の前端が同じ `cian.sharepoint{…}` を読むため、先頭の `~` の扱いを1か所で決める。
     pub fn from_pairs(pairs: &[(String, String)]) -> Vec<SyncMap> {
         pairs
             .iter()
@@ -109,10 +90,8 @@ fn expand_home(path: &str) -> PathBuf {
     }
 }
 
-/// The cloud address of `path`, if it lives under one of the mapped folders.
-///
-/// The longest match wins, so a library synced inside another library resolves
-/// to the inner one — which is the one the file actually belongs to.
+/// `path` が組のフォルダの下にある場合に、クラウドのアドレスを返す。最も長く一致した組を使う。
+/// ライブラリの中に別のライブラリを同期した場合、ファイルが属するのは内側のライブラリのためである。
 pub fn cloud_url(path: &Path, maps: &[SyncMap]) -> Option<String> {
     let best = maps
         .iter()
@@ -127,9 +106,7 @@ pub fn cloud_url(path: &Path, maps: &[SyncMap]) -> Option<String> {
     Some(url)
 }
 
-/// Percent-encode one path segment. Deliberately small: the characters that
-/// actually turn up in a document name and would break a URL, and no attempt
-/// at a general encoder.
+/// パスの1区切りをパーセントの符号に変える。文書の名前に出てきて URL を壊す文字だけを変え、汎用の変換はしない。
 fn percent_encode(seg: &str) -> String {
     let mut out = String::with_capacity(seg.len());
     for b in seg.bytes() {
@@ -143,12 +120,8 @@ fn percent_encode(seg: &str) -> String {
     out
 }
 
-/// The URI that opens `url` in the desktop application for `doc`.
-///
-/// `ofe|u|` is Office's "open for edit" verb: it hands the *cloud* copy to the
-/// installed application, which is what makes co-authoring and check-out work.
-/// Opening the synced local file instead gets a copy that has to be
-/// reconciled later.
+/// `url` を `doc` のデスクトップのアプリで開く URI を返す。`ofe|u|` は Office の「編集用に開く」である。
+/// クラウドの文書をアプリに渡すと共同編集とチェックアウトが動き、同期した手元のファイルを開くと後で突き合わせが要るためである。
 pub fn app_uri(doc: Doc, url: &str) -> Option<String> {
     let scheme = match doc {
         Doc::Docx | Doc::LegacyWord => "ms-word",
@@ -159,22 +132,19 @@ pub fn app_uri(doc: Doc, url: &str) -> Option<String> {
     Some(format!("{scheme}:ofe|u|{url}"))
 }
 
-/// The contents of a Windows `.url` shortcut pointing at `url`.
-///
-/// Plain text by design: a `.url` file is an INI, it works on every Windows
-/// without anything installed, and it survives being mailed to someone.
+/// `url` を指す Windows の `.url` ショートカットの中身を返す。
+/// `.url` は INI の文書で、何も入れずにどの Windows でも動き、メールで送っても使える。
 pub fn url_shortcut(url: &str) -> String {
     format!("[InternetShortcut]\r\nURL={url}\r\n")
 }
 
-/// Cap on how much of a PDF we read (they can be enormous, and the preview only
-/// needs enough to be useful).
+/// PDF を読む大きさの上限である。PDF は非常に大きい場合があり、プレビューには一部で足りる。
 const PDF_READ_LIMIT: u64 = 48 * 1024 * 1024;
-/// Cap on extracted lines, so a giant spreadsheet cannot blow up the viewer.
+/// 取り出す行数の上限である。巨大な表でビューアが止まらないためである。
 const MAX_LINES: usize = 50_000;
 
-/// Extract `path`'s text as display lines. The `Doc` is returned too so the
-/// caller can label the preview and flag best-effort results.
+/// `path` の文字を表示用の行で返す。`Doc` も返す。
+/// 呼び出し側がプレビューに名前を付け、読める文字を探しただけの結果であることを示すためである。
 pub fn extract(path: &Path) -> Result<(Doc, Vec<String>)> {
     let doc = classify(path).context("not a previewable document")?;
     let mut lines = match doc {
@@ -209,7 +179,7 @@ fn open_zip(path: &Path) -> Result<Zip> {
     zip::ZipArchive::new(f).with_context(|| format!("{} is not a readable zip", path.display()))
 }
 
-/// Read a named entry as UTF-8 (OOXML parts are UTF-8), or `None` if absent.
+/// 名前の項目を UTF-8 で読む（OOXML の部品は UTF-8 である）。無ければ `None` を返す。
 fn entry(zip: &mut Zip, name: &str) -> Option<String> {
     let mut f = zip.by_name(name).ok()?;
     let mut buf = Vec::new();
@@ -268,13 +238,11 @@ fn xlsx(path: &Path) -> Result<Vec<String>> {
     Ok(out)
 }
 
-/// A tiny tag-walking extractor shared by Word and PowerPoint: collect the text
-/// inside `text_el`, insert a newline at each `para_end` close tag and each
-/// `br` tag, and a tab at each `tab` tag. Not a real XML parser — but OOXML text
-/// runs are regular enough that this reads them faithfully.
+/// Word と PowerPoint が共用する、タグを順に読む小さな取り出し処理である。`text_el` の中の文字を集め、段落の終わりと `br` で改行する。
+/// `tab` でタブを入れる。XML の完全な解析ではないが、OOXML の文字の並びは規則的なため、正しく読める。
 fn ooxml_text(xml: &str, text_el: &str, para_ends: &[&str], breaks: &[&str], tabs: &[&str]) -> String {
     let mut out = String::new();
-    let mut depth = 0u32; // nesting depth inside text_el
+    let mut depth = 0u32; // `text_el` の中の入れ子の深さである
     let b = xml.as_bytes();
     let mut i = 0;
     while i < b.len() {
@@ -308,8 +276,7 @@ fn ooxml_text(xml: &str, text_el: &str, para_ends: &[&str], breaks: &[&str], tab
     out
 }
 
-/// The element name from a tag's interior, stripped of a leading `/` and any
-/// attributes: `"w:t xml:space=…"` → `"w:t"`, `"/w:p"` → `"w:p"`.
+/// タグの中身から要素の名前を返す。先頭の `/` と属性を除く（`"w:t xml:space=…"` → `"w:t"`、`"/w:p"` → `"w:p"`）。
 fn tag_name(inner: &str) -> &str {
     let s = inner.strip_prefix('/').unwrap_or(inner);
     let end = s
@@ -318,7 +285,7 @@ fn tag_name(inner: &str) -> &str {
     &s[..end]
 }
 
-/// The trailing integer in a path like `slide12.xml` / `sheet3.xml`, for order.
+/// `slide12.xml` や `sheet3.xml` の末尾の数を返す。並べる順に使う。
 fn number_in(name: &str) -> u32 {
     let digits: String = name
         .rsplit(|c: char| !c.is_ascii_digit())
@@ -328,7 +295,7 @@ fn number_in(name: &str) -> u32 {
     digits.parse().unwrap_or(0)
 }
 
-/// Shared-string table: one string per `<si>`, concatenating its `<t>` runs.
+/// 共有の文字列の表を返す。`<si>` ごとに1つの文字列を作り、中の `<t>` をつなげる。
 fn shared_strings(xml: &str) -> Vec<String> {
     between_all(xml, "<si>", "</si>")
         .iter()
@@ -336,7 +303,7 @@ fn shared_strings(xml: &str) -> Vec<String> {
         .collect()
 }
 
-/// Sheet display names in workbook order, from `xl/workbook.xml`'s `<sheet>`s.
+/// `xl/workbook.xml` の `<sheet>` から、シートの表示名をブックの順で返す。
 fn workbook_sheet_names(xml: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut i = 0;
@@ -352,13 +319,13 @@ fn workbook_sheet_names(xml: &str) -> Vec<String> {
     out
 }
 
-/// A worksheet's rows as `│`-separated cell lines.
+/// ワークシートの行を、セルを `│` で区切った行で返す。
 fn sheet_lines(xml: &str, shared: &[String]) -> Vec<String> {
     let mut lines = Vec::new();
     for row in between_all(xml, "<row", "</row>") {
         let mut cells = row_cells(&row, shared);
         cells.sort_by_key(|(c, _)| *c);
-        // Drop trailing empties so a mostly-blank row isn't a wall of separators.
+        // 末尾の空のセルを削る。ほとんど空の行が区切りだけで埋まらないためである。
         while cells.last().map(|(_, v)| v.trim().is_empty()).unwrap_or(false) {
             cells.pop();
         }
@@ -367,7 +334,7 @@ fn sheet_lines(xml: &str, shared: &[String]) -> Vec<String> {
     lines
 }
 
-/// Parse a `<row>`'s cells into `(column-index, value)` pairs.
+/// `<row>` のセルを `(列の番号, 値)` の組に読む。
 fn row_cells(row: &str, shared: &[String]) -> Vec<(u32, String)> {
     let mut out = Vec::new();
     let mut i = 0;
@@ -385,7 +352,7 @@ fn row_cells(row: &str, shared: &[String]) -> Vec<(u32, String)> {
         let typ = attr(opentag, "t").unwrap_or_default();
         if opentag.ends_with("/>") {
             i = gt + 1;
-            continue; // empty self-closed cell
+            continue; // 中身の無い自己終了のセルである
         }
         let cend = row[gt..].find("</c>").map(|r| gt + r).unwrap_or(row.len());
         let body = &row[gt + 1..cend];
@@ -404,7 +371,7 @@ fn row_cells(row: &str, shared: &[String]) -> Vec<(u32, String)> {
     out
 }
 
-/// Column index from a cell ref: `"A1"` → 0, `"B7"` → 1, `"AA3"` → 26.
+/// セルの参照から列の番号を返す（`"A1"` → 0、`"B7"` → 1、`"AA3"` → 26）。
 fn col_index(cell_ref: &str) -> u32 {
     let mut n: u32 = 0;
     for c in cell_ref.chars() {
@@ -417,7 +384,7 @@ fn col_index(cell_ref: &str) -> u32 {
     n.saturating_sub(1)
 }
 
-/// The value of attribute `key` in an opening tag, e.g. `attr("<c r=\"A1\">", "r")`.
+/// 開始タグの属性 `key` の値を返す（例: `attr("<c r=\"A1\">", "r")`）。
 fn attr(tag: &str, key: &str) -> Option<String> {
     let pat = format!("{}=\"", key);
     let start = tag.find(&pat)? + pat.len();
@@ -425,8 +392,8 @@ fn attr(tag: &str, key: &str) -> Option<String> {
     Some(tag[start..end].to_string())
 }
 
-/// The text inside every `<name …>…</name>` element (self-closing tags yield
-/// nothing). Entity-decoded. Used for `<t>` and `<v>` in spreadsheet XML.
+/// すべての `<name …>…</name>` の中の文字を、実体参照を戻して返す。自己終了のタグは何も返さない。
+/// 表の XML の `<t>` と `<v>` に使う。
 fn tag_contents(xml: &str, name: &str) -> Vec<String> {
     let mut out = Vec::new();
     let open = format!("<{}", name);
@@ -436,7 +403,7 @@ fn tag_contents(xml: &str, name: &str) -> Vec<String> {
         let start = i + rel + open.len();
         let after = xml[start..].chars().next();
         if !matches!(after, Some('>') | Some(' ') | Some('/') | Some('\t') | Some('\n') | Some('\r')) {
-            i = start; // e.g. matched "<title" while looking for "<t"
+            i = start; // 例: `<t` を探して `<title` に一致した場合
             continue;
         }
         let Some(gt) = xml[start..].find('>') else { break };
@@ -452,7 +419,7 @@ fn tag_contents(xml: &str, name: &str) -> Vec<String> {
     out
 }
 
-/// Every substring bracketed by `open` … `close`, in order (non-nesting).
+/// `open` と `close` で囲まれた部分を、順にすべて返す。入れ子は扱わない。
 fn between_all(xml: &str, open: &str, close: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut i = 0;
@@ -465,7 +432,7 @@ fn between_all(xml: &str, open: &str, close: &str) -> Vec<String> {
     out
 }
 
-/// Decode the XML entities that appear in OOXML text.
+/// OOXML の文字に出てくる XML の実体参照を戻す。
 fn decode_entities(s: &str) -> String {
     if !s.contains('&') {
         return s.to_string();
@@ -509,14 +476,13 @@ fn decode_entities(s: &str) -> String {
     out
 }
 
-/// Collapse a raw extracted block into display lines: trim trailing spaces,
-/// expand nothing (the viewer expands tabs), and squeeze runs of blank lines.
+/// 取り出した文字を表示用の行にまとめる。末尾の空白を削り、続く空行を1つにする。タブはビューアが展開する。
 fn tidy_lines(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for line in text.split('\n') {
         let line = line.trim_end().to_string();
         if line.is_empty() && out.last().map(|l| l.is_empty()).unwrap_or(true) {
-            continue; // no leading blank, no doubled blanks
+            continue; // 先頭の空行と、2つ続く空行を出さない
         }
         out.push(line);
     }
@@ -537,10 +503,10 @@ fn pdf(path: &Path) -> Result<Vec<String>> {
     let mut i = 0;
     while let Some(rel) = find_sub(&data[i..], b"stream") {
         let kw = i + rel;
-        // The stream's dictionary is just before it; a Flate filter shows there.
+        // ストリームの辞書はストリームの直前にある。Flate のフィルターは辞書に書かれる。
         let dict = &data[kw.saturating_sub(500)..kw];
         let flate = window_contains(dict, b"FlateDecode");
-        // Data starts after "stream" and its EOL (CR?, LF).
+        // データは "stream" と、その後の改行（CR は無い場合がある、LF）の後から始まる。
         let mut ds = kw + 6;
         if data.get(ds) == Some(&b'\r') {
             ds += 1;
@@ -551,7 +517,7 @@ fn pdf(path: &Path) -> Result<Vec<String>> {
         let Some(erel) = find_sub(&data[ds..], b"endstream") else { break };
         let raw = &data[ds..ds + erel];
         let decoded = if flate { inflate(raw).unwrap_or_default() } else { raw.to_vec() };
-        // Only content streams carry showable text; skip fonts, images, etc.
+        // 表示する文字を持つのは内容のストリームだけである。フォントや画像などは飛ばす。
         if window_contains(&decoded, b"BT") || window_contains(&decoded, b"Tj") || window_contains(&decoded, b"TJ") {
             text.push_str(&pdf_content_text(&decoded));
             text.push('\n');
@@ -561,10 +527,8 @@ fn pdf(path: &Path) -> Result<Vec<String>> {
     Ok(tidy_lines(&text))
 }
 
-/// Text from one decoded PDF content stream: the `(…)` string literals, with a
-/// newline at the line-positioning operators (`Td`, `TD`, `T*`, `'`, `"`).
-/// CID/Type0 text (hex strings under custom CMaps) is out of scope — this is the
-/// pragmatic path that reads the many PDFs which use simple text showing.
+/// 復号した PDF の内容のストリームから、`(…)` の文字列を取り出す。行の位置を決める演算子（`Td`・`TD`・`T*`・`'`・`"`）で改行する。
+/// 独自の CMap を使う CID や Type0 の文字は扱わない。単純な文字表示を使う多くの PDF を読むためのものである。
 fn pdf_content_text(b: &[u8]) -> String {
     let mut out = String::new();
     let mut i = 0;
@@ -592,9 +556,8 @@ fn pdf_content_text(b: &[u8]) -> String {
     out
 }
 
-/// Read a PDF literal string starting just after `(`, honouring `\` escapes and
-/// balanced parentheses. Bytes are taken as Latin-1 (a good default for the
-/// WinAnsi/PdfDoc text most simple PDFs use).
+/// `(` の直後から PDF の文字列を読む。`\` のエスケープと、対になった括弧を扱う。
+/// バイトは Latin-1 として読む。単純な PDF の多くは WinAnsi か PdfDoc の文字を使うためである。
 fn read_pdf_string(b: &[u8], mut i: usize) -> (String, usize) {
     let mut bytes = Vec::new();
     let mut depth = 1;
@@ -657,7 +620,7 @@ fn read_pdf_string(b: &[u8], mut i: usize) -> (String, usize) {
     (bytes.iter().map(|&c| c as char).collect(), i)
 }
 
-/// zlib-inflate a Flate-compressed PDF stream (rust_backend miniz — no C).
+/// Flate で圧縮した PDF のストリームを zlib で展開する（miniz の Rust 版を使い、C は使わない）。
 fn inflate(raw: &[u8]) -> Option<Vec<u8>> {
     let mut d = flate2::read::ZlibDecoder::new(raw);
     let mut out = Vec::new();
@@ -667,9 +630,8 @@ fn inflate(raw: &[u8]) -> Option<Vec<u8>> {
 
 // legacy binary
 
-/// Best-effort text from a pre-2007 OLE binary (`.doc` / `.xls` / `.ppt`): the
-/// printable runs, tried both as UTF-16LE (Word stores text that way) and as
-/// Latin-1, keeping whichever yields more readable text.
+/// 2007年より前の OLE のバイナリ（`.doc`・`.xls`・`.ppt`）から、印字できる文字の並びを取り出す。
+/// UTF-16LE（Word の文字の持ち方）と Latin-1 の両方で試し、読める文字が多いほうを使う。
 fn legacy(path: &Path) -> Result<Vec<String>> {
     let data = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
     let utf16 = printable_runs_utf16le(&data);
@@ -684,7 +646,7 @@ fn legacy(path: &Path) -> Result<Vec<String>> {
     Ok(tidy_lines(&pick))
 }
 
-/// Runs of ≥4 printable UTF-16LE characters, each run on its own line.
+/// 印字できる UTF-16LE の文字が4つ以上続く並びを、1行に1つずつ返す。
 fn printable_runs_utf16le(data: &[u8]) -> String {
     let mut out = String::new();
     let mut run = String::new();
@@ -701,7 +663,7 @@ fn printable_runs_utf16le(data: &[u8]) -> String {
     out
 }
 
-/// Runs of ≥4 printable Latin-1 bytes, each run on its own line.
+/// 印字できる Latin-1 のバイトが4つ以上続く並びを、1行に1つずつ返す。
 fn printable_runs_latin1(data: &[u8]) -> String {
     let mut out = String::new();
     let mut run = String::new();
@@ -755,8 +717,7 @@ mod tests {
     fn a_synced_file_resolves_to_its_address_in_the_library() {
         let maps = vec![
             map("/Users/t/OneDrive - Corp", "https://corp.sharepoint.com/Shared%20Documents"),
-            // A library synced inside another one: the inner mapping is the
-            // one the file belongs to, so the longest match has to win.
+            // ライブラリの中に別のライブラリを同期した場合を試す。ファイルが属するのは内側の組のため、最も長い一致を使う。
             map("/Users/t/OneDrive - Corp/Team", "https://corp.sharepoint.com/sites/Team/Docs"),
         ];
         assert_eq!(
@@ -768,7 +729,7 @@ mod tests {
             Some("https://corp.sharepoint.com/sites/Team/Docs/q3%20report.xlsx"),
             "the inner library, and the space encoded",
         );
-        // Somewhere else entirely: no address to give.
+        // 組のフォルダの外のファイルには、アドレスを返さない。
         assert_eq!(cloud_url(&PathBuf::from("/tmp/plan.docx"), &maps), None);
     }
 
@@ -778,7 +739,7 @@ mod tests {
         assert_eq!(app_uri(Doc::Docx, u).as_deref(), Some("ms-word:ofe|u|https://corp.sharepoint.com/Shared%20Documents/plan.docx"));
         assert!(app_uri(Doc::Xlsx, u).unwrap().starts_with("ms-excel:ofe|u|"));
         assert!(app_uri(Doc::LegacyPpt, u).unwrap().starts_with("ms-powerpoint:ofe|u|"));
-        // A PDF has no Office application to hand it to.
+        // PDF を渡す Office のアプリは無い。
         assert_eq!(app_uri(Doc::Pdf, u), None);
     }
 
@@ -792,7 +753,7 @@ mod tests {
 
         use std::io::Write;
 
-    /// Write a minimal zip with the given (name, contents) members.
+    /// 指定した（名前、中身）の項目を持つ、最小の zip を書く。
     fn make_zip(path: &Path, members: &[(&str, &str)]) {
         let f = std::fs::File::create(path).unwrap();
         let mut zw = zip::ZipWriter::new(f);
@@ -851,7 +812,7 @@ mod tests {
         let p = d.path().join("a.pptx");
         let s1 = r#"<p:sld><p:txBody><a:p><a:r><a:t>First</a:t></a:r></a:p></p:txBody></p:sld>"#;
         let s2 = r#"<p:sld><p:txBody><a:p><a:r><a:t>Second</a:t></a:r></a:p></p:txBody></p:sld>"#;
-        // Deliberately add out of filename order to prove numeric sort.
+        // ファイル名の順と違う順に足し、数の順に並べることを確かめる。
         make_zip(&p, &[("ppt/slides/slide2.xml", s2), ("ppt/slides/slide1.xml", s1)]);
         let (_, lines) = extract(&p).unwrap();
         let joined = lines.join("\n");
@@ -863,7 +824,7 @@ mod tests {
 
     #[test]
     fn pdf_uncompressed_text() {
-        // A hand-built PDF with one uncompressed content stream showing text.
+        // 圧縮しない内容のストリームを1つ持ち、文字を表示する PDF を手で作る。
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("a.pdf");
         let body = b"%PDF-1.4\n4 0 obj\n<< /Length 44 >>\nstream\nBT /F1 12 Tf (Hello PDF) Tj T* (line two) Tj ET\nendstream\nendobj\n";

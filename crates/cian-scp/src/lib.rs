@@ -1,23 +1,5 @@
-//! Built-in remote file transfer over pure-Rust russh.
-//!
-//! cian's shell can already open an SSH session; this adds moving files across
-//! one without shelling out to `scp`. Two wire protocols are supported and
-//! chosen automatically over a single authenticated connection:
-//!
-//!   * **SFTP** — the modern subsystem (what today's `scp` uses under the hood).
-//!     Tried first.
-//!   * **SCP** — the classic `rcp`-style protocol, driven by exec'ing
-//!     `scp -t`/`scp -f` on the server. Used as a fallback when the SFTP
-//!     subsystem is disabled (some appliances and locked-down sshd configs),
-//!     which is the whole reason a file manager still needs it.
-//!
-//! Each transfer runs from cian's ordinary worker threads: it spins a tiny
-//! current-thread tokio runtime, reports progress through a callback and
-//! watches a cancel flag, exactly like the local file operations.
-//!
-//! Host-key verification is not done yet — the server's key is accepted
-//! unseen. That is a known gap (TeraTerm would prompt); it is called out at the
-//! call site so a future change can add a known-hosts check.
+//! russh で、SSH の接続越しにファイルを転送する。1つの認証済みの接続で SFTP を先に試し、使えなければ SCP を使う。
+//! サーバーのホスト鍵はまだ照合せずに受け入れる。照合は `BlindClient` に足す。
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,49 +9,29 @@ use russh::client::{self, AuthResult, Handler};
 use russh_sftp::client::SftpSession;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-/// Where to connect and who as. The password is resolved by the caller (from
-/// the configured value or `password_cmd`) before we get here.
-/// 通知なしに落としてよい大きさの上限である。
-///
-/// **比べるために落とすのは、頼まれていない転送だ。** サーバのファイルを
-/// 手元へ複製するので、回線が細ければ待たされる。どこから「待たされる」かの
-/// 線を1本引いて、それを超えたら先に訊く。
-///
-/// **8MB より下に置いてある。** 比べるために落としたものはエディタが読むが、
-/// そちらの上限が 8MB（grep と同じ線）なので、それより上で訊いても「落として
-/// から断る」になる。20MB では一度も適用されない。0〜4MB は通知なしに落とし、
-/// 4〜8MB は訊き、8MB を超えるものは落とさずに断る。
-///
-/// 設定にはしていない。増やしたくなったら設定に出す。先に設定を増やすと、
-/// 設定だけ増えて誰も触らない。
+/// 確認せずにダウンロードしてよい大きさの上限（4MB）である。上限を超える比較用のダウンロードは、先に利用者に確認する。
+/// エディタが読む上限は 8MB のため、4〜8MB は確認し、8MB を超えるものはダウンロードせずに断る。
 pub const ASK_ABOVE_BYTES: u64 = 4 * 1024 * 1024;
 
+/// 接続先とユーザーを表す。パスワードは、呼び出し側が設定の値か `password_cmd` から先に求めておく。
 #[derive(Clone)]
 pub struct Target {
     pub host: String,
     pub port: u16,
     pub user: String,
     pub password: String,
-    /// A private key file to offer, if there is one.
-    ///
-    /// **cian could only ever log in with a password**, which is not how most
-    /// people reach most servers — and on a host that takes keys only (a
-    /// bastion, an appliance, anything hardened) there was no way in at all.
-    /// `cian.ssh_hosts{ users = { { name = "…", key = "~/.ssh/id_ed25519" } } }`.
+    /// 使う秘密鍵のファイルである。無ければ `None` で、パスワードだけでログインする。
+    /// `cian.ssh_hosts{ users = { { name = "…", key = "~/.ssh/id_ed25519" } } }` で指定する。
     pub key: Option<std::path::PathBuf>,
-    /// The passphrase on that key, if it has one.
+    /// 秘密鍵のパスフレーズである。無ければ `None` である。
     pub key_pass: Option<String>,
 }
 
-/// The configured key was refused, and there was no password to fall through to.
-///
-/// A *type* rather than a sentence, because the only useful thing a UI can do
-/// with this one failure is ask for a password and try again — and it cannot
-/// tell "the key is not on this server" from "the host is down" by reading an
-/// error string. Everything else stays an ordinary `anyhow` error.
+/// 設定の鍵が断られ、代わりに使うパスワードも無かったことを表すエラーである。
+/// 型にするのは、前端が鍵の拒否だけを見分けて、パスワードを尋ねて再試行するためである。
 #[derive(Debug, Clone)]
 pub struct KeyRefused {
-    /// The key that was offered. Safe to show; the passphrase never is.
+    /// 使った鍵のパスである。表示してよい。パスフレーズは表示しない。
     pub key: std::path::PathBuf,
 }
 
@@ -81,35 +43,24 @@ impl std::fmt::Display for KeyRefused {
 
 impl std::error::Error for KeyRefused {}
 
-/// Was this failure [`KeyRefused`] — i.e. is asking for a password worth it?
-///
-/// Walks the chain, so a caller may add its own `.context()` on the way up
-/// without the answer changing.
+/// エラーが [`KeyRefused`] なら返す。前端はパスワードを尋ねるかを、戻り値で決める。
+/// 原因の連なりをたどるため、呼び出し側が `.context()` を足しても結果は変わらない。
 pub fn key_refused(err: &anyhow::Error) -> Option<&KeyRefused> {
     err.chain().find_map(|e| e.downcast_ref::<KeyRefused>())
 }
 
-/// Cancellation and progress, mirroring `cian_core::progress::Ctl`.
+/// 転送の取り消しと進捗を表す。`cian_core::progress::Ctl` と同じ形である。
 pub struct Ctl<'a> {
     pub cancel: &'a AtomicBool,
-    /// Called with `(bytes_done, bytes_total)` as the transfer advances.
+    /// 転送が進むたびに `(送ったバイト数, 全体のバイト数)` で呼ばれる。
     pub on_progress: &'a mut dyn FnMut(u64, u64),
-    /// Ceiling on the transfer rate, in bytes a second. `None` is as fast as
-    /// the link will go.
-    ///
-    /// A copy to a server is a copy over somebody else's network, and a file
-    /// manager that takes all of it is a file manager you cannot run during
-    /// the day. See [`Pacer`].
+    /// 転送の速さの上限（1秒あたりのバイト数）である。`None` なら回線の限りの速さで送る。
+    /// サーバーへのコピーは共用のネットワークを使うため、業務時間に帯域を使い切らないように制限できる。
     pub limit_bps: Option<u64>,
 }
 
-/// Holds a transfer to a rate by making it wait.
-///
-/// No token bucket and no averaging window: the honest question is "by now,
-/// how long *should* this many bytes have taken?", and the answer is the only
-/// thing to sleep for. Bursts are allowed to the size of one chunk, which is
-/// what makes the first write immediate and the rate exact over any longer
-/// stretch.
+/// 転送を待たせて、速さを上限に合わせる。送ったバイト数にかかるはずの時間と、実際の経過時間の差だけ待つ。
+/// 1回の読み書きの大きさまでは待たずに送るため、最初の書き込みはすぐに始まる。
 pub struct Pacer {
     limit: Option<u64>,
     started: std::time::Instant,
@@ -121,7 +72,7 @@ impl Pacer {
         Self { limit: limit_bps.filter(|b| *b > 0), started: std::time::Instant::now(), sent: 0 }
     }
 
-    /// How long to wait after sending `n` more bytes. `None` means carry on.
+    /// さらに `n` バイト送った後に待つ時間を返す。待たなくてよければ `None` を返す。
     pub fn wait_after(&mut self, n: u64) -> Option<std::time::Duration> {
         let limit = self.limit?;
         self.sent += n;
@@ -131,7 +82,7 @@ impl Pacer {
     }
 }
 
-/// Which wire protocol carried a transfer, so the UI can say so.
+/// 転送に使ったプロトコルを表す。前端が利用者に表示する。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Transport {
     Sftp,
@@ -147,11 +98,10 @@ impl Transport {
     }
 }
 
-/// How much to move per read/write; big enough to keep the link busy, small
-/// enough that progress and cancel stay responsive.
+/// 1回の読み書きで送る大きさである。回線を休ませない大きさで、進捗と取り消しが遅れない大きさにしてある。
 const CHUNK: usize = 64 * 1024;
 
-/// Accepts the server's key without checking it — see the module note.
+/// サーバーの鍵を照合せずに受け入れる。照合はまだ実装していない。
 struct BlindClient;
 
 impl Handler for BlindClient {
@@ -165,11 +115,8 @@ impl Handler for BlindClient {
     }
 }
 
-/// Upload a local file to `remote_path` on the server. Tries SFTP, then falls
-/// back to the classic SCP protocol if the SFTP subsystem is unavailable.
-/// Returns which transport actually carried it.
-/// Upload `local` to `remote_path`. `mode` (Unix permission bits, e.g. `0o777`)
-/// is applied to the uploaded file when given.
+/// 手元のファイル `local` をサーバーの `remote_path` へアップロードし、使ったプロトコルを返す。
+/// SFTP を先に試し、使えなければ SCP を使う。`mode`（`0o777` などの権限）があれば、ファイルに設定する。
 pub fn upload(
     target: &Target,
     local: &Path,
@@ -193,8 +140,7 @@ pub fn upload(
     })
 }
 
-/// Download `remote_path` from the server to a local file. Tries SFTP, then
-/// falls back to the classic SCP protocol. Returns which transport carried it.
+/// サーバーの `remote_path` を手元のファイルへダウンロードし、使ったプロトコルを返す。SFTP を先に試し、使えなければ SCP を使う。
 pub fn download(
     target: &Target,
     remote_path: &str,
@@ -216,13 +162,8 @@ pub fn download(
     })
 }
 
-/// Stream a remote file's bytes through `on_bytes`, so a caller can verify a
-/// transfer by re-reading the file and hashing it on its own side.
-///
-/// SFTP only: the classic SCP path is driven by exec'ing a one-shot command and
-/// is not a dependable second reader, so an [`Err`] here means "verification
-/// unavailable" (no SFTP subsystem, or the read failed) rather than "the file is
-/// bad". Honours the cancel flag between chunks.
+/// サーバーのファイルの中身を `on_bytes` へ流す。呼び出し側は読み直した中身のハッシュで転送を検証する。
+/// SFTP だけを使うため、[`Err`] は「ファイルが壊れている」ではなく「検証できない」を表す。
 pub fn remote_read(
     target: &Target,
     remote_path: &str,
@@ -254,29 +195,23 @@ pub fn remote_read(
     })
 }
 
-/// One entry in a remote directory listing (for the download browser).
+/// サーバーのディレクトリの一覧の1項目である（ダウンロードの画面で使う）。
 #[derive(Debug, Clone)]
 pub struct RemoteEntry {
     pub name: String,
     pub is_dir: bool,
     pub size: u64,
-    /// The name was a symlink, and `is_dir` describes what it points at.
-    ///
-    /// Kept so the listing can say so; navigation only cares about `is_dir`.
+    /// 名前がシンボリックリンクなら true である。`is_dir` はリンク先の種類を表す。
     pub link: bool,
 }
 
-/// Join a remote directory and a name, POSIX-style — the only separator SFTP
-/// knows, whatever the local platform uses.
-///
-/// Public because the GUI's engine builds its remote rows too, and a remote
-/// path assembled with a backslash on Windows names nothing on the server.
+/// サーバーのディレクトリと名前を `/` でつなぐ。SFTP は手元の OS に関わらず `/` だけを区切りに使うためである。
+/// ウィンドウ版のエンジンもサーバーのパスを作るため、公開している。
 pub fn remote_join(dir: &str, name: &str) -> String {
     join(dir, name)
 }
 
-/// One level up, POSIX-style. The root is its own parent, so climbing past it
-/// stays put rather than producing an empty path nothing will list.
+/// サーバーのパスの1つ上を返す。`/` の上は `/` のままにし、空のパスを返さない。
 pub fn remote_parent(path: &str) -> String {
     let trimmed = path.trim_end_matches('/');
     match trimmed.rsplit_once('/') {
@@ -293,32 +228,18 @@ fn join(dir: &str, name: &str) -> String {
     }
 }
 
-/// Everything a transfer will actually do, worked out before it starts.
-///
-/// **SFTP has no recursive put or get.** Every file is its own call and every
-/// directory has to be made first, so a folder is not one transfer — it is a
-/// plan. Both builds refused folders outright rather than half-sending one,
-/// which was the right refusal and the wrong feature.
-///
-/// Worked out up front for the same reason a local copy counts its files up
-/// front: a progress bar that learns its own total halfway is a bar that goes
-/// backwards.
+/// 転送を始める前に、作るディレクトリと送るファイルをすべて求めた計画である。
+/// SFTP には再帰の転送が無いためである。先に数えておくと、進捗バーの全体の量が途中で変わらない。
 #[derive(Debug, Default, Clone)]
 pub struct Plan {
-    /// Directories to create, shallowest first — a parent has to exist before
-    /// its child, and `mkdir -p` is not a thing SFTP offers either.
+    /// 作るディレクトリを浅い順に並べる。SFTP には `mkdir -p` が無く、親を先に作る必要があるためである。
     pub dirs: Vec<String>,
-    /// `(local, remote)` for an upload, in the order they should go.
+    /// アップロードでは `(手元, サーバー)` の組を、送る順に並べる。
     pub files: Vec<(std::path::PathBuf, String)>,
 }
 
-/// What uploading `src` into the remote directory `dest_dir` involves.
-///
-/// A file is one entry and no directories. A folder is every file beneath it,
-/// with the folder itself (and each sub-folder) listed to be made. Symlinks
-/// are skipped rather than followed: a link that resolves outside the tree
-/// would copy something the person did not name, and one that resolves inside
-/// it would copy the same bytes twice.
+/// 手元の `src` をサーバーの `dest_dir` へアップロードする計画を作る。フォルダなら、下のファイルとディレクトリをすべて含める。
+/// シンボリックリンクはたどらずに飛ばす。たどると、指定していないものや同じ中身を二重に送るためである。
 pub fn plan_upload(src: &Path, dest_dir: &str) -> Result<Plan> {
     let mut plan = Plan::default();
     let name = src
@@ -334,16 +255,14 @@ pub fn plan_upload(src: &Path, dest_dir: &str) -> Result<Plan> {
         plan.files.push((src.to_path_buf(), join(dest_dir, name)));
         return Ok(plan);
     }
-    // Breadth first, so `dirs` comes out with parents before children and the
-    // caller can create them in order without sorting.
+    // 幅優先でたどる。`dirs` が親から子の順に並び、呼び出し側が並べ替えずに作れるためである。
     let root = join(dest_dir, name);
     plan.dirs.push(root.clone());
     let mut queue = std::collections::VecDeque::from([(src.to_path_buf(), root)]);
     while let Some((here, there)) = queue.pop_front() {
         let Ok(rd) = std::fs::read_dir(&here) else { continue };
         let mut kids: Vec<_> = rd.flatten().collect();
-        // A stable order, because a plan that shuffles between runs cannot be
-        // compared with the last one when something goes wrong halfway.
+        // 並びを固定する。途中で失敗した場合に、前回の計画と比べられるようにするためである。
         kids.sort_by_key(|e| e.file_name());
         for e in kids {
             let Some(kid) = e.file_name().to_str().map(str::to_string) else { continue };
@@ -366,20 +285,15 @@ pub fn plan_upload(src: &Path, dest_dir: &str) -> Result<Plan> {
     Ok(plan)
 }
 
-/// The same for a download: what comes off the server, and which local
-/// directories have to exist first.
-///
-/// `dirs` here are local paths as strings, for symmetry with [`Plan`]; the
-/// caller turns them back into paths. One SFTP round trip per directory, which
-/// is why the plan is built once and kept.
+/// ダウンロードの計画を作る。サーバーから取るファイルと、先に作る手元のディレクトリを求める。
+/// `dirs` は [`Plan`] と同じ形にするため、手元のパスを文字列で持つ。
 pub fn plan_download(target: &Target, src: &str, dest_dir: &Path) -> Result<Plan> {
     let mut plan = Plan::default();
     let name = src.rsplit('/').next().unwrap_or(src).to_string();
     if name.is_empty() {
         return Err(anyhow!("{src} は名前に使えない字を含んでいます"));
     }
-    // Is it a directory at all? `list_dir` on a file fails, and that failure is
-    // the answer rather than an error to report.
+    // ディレクトリかどうかを、`list_dir` が成功するかで判定する。ファイルなら `list_dir` は失敗する。
     let Ok((_, entries)) = list_dir(target, src) else {
         plan.files.push((dest_dir.join(&name), src.to_string()));
         return Ok(plan);
@@ -407,21 +321,15 @@ pub fn plan_download(target: &Target, src: &str, dest_dir: &Path) -> Result<Plan
     Ok(plan)
 }
 
-/// List a remote directory over SFTP (browsing needs the SFTP subsystem; the
-/// classic SCP protocol cannot enumerate). Directories sort first, then by name.
-///
-/// Returns the *canonical absolute* path alongside the entries: the caller may
-/// pass a relative path like "." (the login home), and resolving it to e.g.
-/// `/home/userA` is what lets the browser climb up past the home directory all
-/// the way to `/`.
+/// SFTP でサーバーのディレクトリの一覧を返す。ディレクトリを先に、次に名前の順に並べる。
+/// 正規化した絶対パスも返す。`.` などの相対パスから、`/` まで上へたどれるようにするためである。
 pub fn list_dir(target: &Target, remote_path: &str) -> Result<(String, Vec<RemoteEntry>)> {
     on_runtime(|| async {
         let handle = connect(target).await?;
         let sftp = open_sftp(&handle)
             .await
             .context("this server has no SFTP subsystem, so remote browsing is unavailable")?;
-        // Resolve "." / relative paths to an absolute path so parent navigation
-        // has something to climb; fall back to the input if the server refuses.
+        // `.` などの相対パスを絶対パスにする。サーバーが断った場合は、渡されたパスを使う。
         let canon = sftp
             .canonicalize(remote_path)
             .await
@@ -436,12 +344,8 @@ pub fn list_dir(target: &Target, remote_path: &str) -> Result<(String, Vec<Remot
             let meta = entry.metadata();
             let mut is_dir = meta.is_dir();
             let mut size = meta.size.unwrap_or(0);
-            // READDIR reports what `lstat` would: a symlink is a symlink, even
-            // when it points at a directory. Left at that, `/var/www` and every
-            // other linked directory on a server listed as a file — the row
-            // could not be entered, and Enter on it did nothing at all. So each
-            // link is followed once, with `stat`, and described by what it
-            // actually is. A dangling one keeps the answer readdir gave.
+            // READDIR はシンボリックリンクをリンクとして返す。リンク先を `stat` で1回たどり、実際の種類で表す。
+            // たどらないと、`/var/www` のようなリンクのディレクトリがファイルとして表示され、開けないためである。
             let link = entry.file_type().is_symlink();
             if link {
                 if let Ok(target) = sftp.metadata(join(&canon, &name)).await {
@@ -451,15 +355,15 @@ pub fn list_dir(target: &Target, remote_path: &str) -> Result<(String, Vec<Remot
             }
             out.push(RemoteEntry { is_dir, size, name, link });
         }
-        // same order (directories first, then lowercased name, stable),
-        // one lowercase per entry instead of two per comparison.
+        // ディレクトリを先に、次に小文字にした名前の順に並べる。
+        // 小文字への変換は、比べるたびではなく項目ごとに1回だけ行う。
         out.sort_by_cached_key(|e| (!e.is_dir, e.name.to_lowercase()));
         let _ = sftp.close().await;
         Ok((canon, out))
     })
 }
 
-/// Create a directory on the server (single level; the parent must exist).
+/// サーバーにディレクトリを1階層だけ作る。親のディレクトリが必要である。
 pub fn make_dir(target: &Target, path: &str) -> Result<()> {
     on_runtime(|| async {
         let handle = connect(target).await?;
@@ -470,8 +374,7 @@ pub fn make_dir(target: &Target, path: &str) -> Result<()> {
     })
 }
 
-/// Create an empty file on the server (touch). Refuses to clobber an existing
-/// path.
+/// サーバーに空のファイルを作る。既にあるパスは上書きせずにエラーにする。
 pub fn make_file(target: &Target, path: &str) -> Result<()> {
     on_runtime(|| async {
         let handle = connect(target).await?;
@@ -489,12 +392,8 @@ pub fn make_file(target: &Target, path: &str) -> Result<()> {
     })
 }
 
-/// Rename / move a remote entry within the server.
-/// Set the mode of a remote file. The octal a person typed, as SFTP wants it.
-///
-/// Only the permission bits: SFTP's `set_metadata` takes a whole attribute
-/// block, and sending anything else in it would quietly change something the
-/// person did not ask about.
+/// サーバーのファイルの権限を、利用者が入力した8進数の値に設定する。
+/// SFTP の `set_metadata` には権限だけを渡す。ほかの属性を渡すと、利用者が指定していない属性も変わるためである。
 pub fn chmod(target: &Target, path: &str, mode: u32) -> Result<()> {
     on_runtime(|| async {
         let handle = connect(target).await?;
@@ -512,6 +411,7 @@ pub fn chmod(target: &Target, path: &str, mode: u32) -> Result<()> {
     })
 }
 
+/// サーバーの中で、項目の名前を変えるか移動する。
 pub fn rename(target: &Target, from: &str, to: &str) -> Result<()> {
     on_runtime(|| async {
         let handle = connect(target).await?;
@@ -522,9 +422,8 @@ pub fn rename(target: &Target, from: &str, to: &str) -> Result<()> {
     })
 }
 
-/// Remove a remote file, or a remote directory **and everything inside it**
-/// (recursively — SFTP `rmdir` only removes an empty directory, so the tree is
-/// walked and emptied first). All within one SFTP session.
+/// サーバーのファイルを削除する。ディレクトリなら中身ごと削除する。
+/// SFTP の `rmdir` は空のディレクトリしか消せないため、先に中身を消す。
 pub fn remove(target: &Target, path: &str, is_dir: bool) -> Result<()> {
     on_runtime(|| async {
         let handle = connect(target).await?;
@@ -539,12 +438,10 @@ pub fn remove(target: &Target, path: &str, is_dir: bool) -> Result<()> {
     })
 }
 
-/// Delete a remote directory tree: gather it depth-first, unlinking files as we
-/// go, then remove the now-empty directories deepest-first. Iterative (no async
-/// recursion), reusing the one session.
+/// サーバーのディレクトリを中身ごと削除する。ファイルを消しながら深さ優先でたどり、空になったディレクトリを深い順に消す。
 async fn remove_tree(sftp: &SftpSession, root: &str) -> Result<()> {
     let mut to_scan = vec![root.to_string()];
-    let mut dirs: Vec<String> = Vec::new(); // parents before children
+    let mut dirs: Vec<String> = Vec::new(); // 親を子より先に並べる
     while let Some(dir) = to_scan.pop() {
         let entries = sftp.read_dir(&dir).await.with_context(|| format!("read {dir}"))?;
         dirs.push(dir.clone());
@@ -561,15 +458,14 @@ async fn remove_tree(sftp: &SftpSession, root: &str) -> Result<()> {
             }
         }
     }
-    // Children appear after their parent, so removing in reverse empties the
-    // deepest directories first.
+    // 子は親より後に並ぶため、逆順に消すと深いディレクトリから空になる。
     for dir in dirs.iter().rev() {
         sftp.remove_dir(dir).await.with_context(|| format!("rmdir {dir}"))?;
     }
     Ok(())
 }
 
-// SFTP
+// SFTP の転送
 
 async fn sftp_upload(
     sftp: &SftpSession,
@@ -582,9 +478,8 @@ async fn sftp_upload(
     let mut src = tokio::fs::File::open(local)
         .await
         .with_context(|| format!("open {}", local.display()))?;
- // **Written beside the file, then renamed over it**. Creating
-    // the target directly truncated it first, so a cancelled or dropped upload
-    // left the server's copy at zero bytes.
+    // 隣の一時ファイルに書いてから、元のファイルの位置へ名前を変える。直接書くと、
+    // 取り消しや切断でサーバーのファイルが0バイトで残るためである。
     let part = format!("{remote_path}.cian-part");
     let mut dst = sftp
         .create(&part)
@@ -598,7 +493,7 @@ async fn sftp_upload(
     }
     dst.shutdown().await.context("finish remote file")?;
     drop(dst);
-    // SFTP's rename does not replace an existing file on most servers.
+    // 多くのサーバーで、SFTP の rename は既にあるファイルを置き換えない。
     if sftp.rename(&part, remote_path).await.is_err() {
         let _ = sftp.remove_file(remote_path).await;
         if let Err(e) = sftp.rename(&part, remote_path).await {
@@ -620,16 +515,13 @@ async fn sftp_send(
 }
 
 async fn sftp_finish(sftp: &SftpSession, local: &Path, remote_path: &str, mode: Option<u32>) {
-    // Apply the requested permission bits (e.g. 0o777), and carry the local
-    // file's date across — an upload is a copy, and a copy keeps its date (see
-    // `cian_core::ops::copy_times`). Both in one round trip; both best-effort,
-    // since a server may refuse either and the bytes are already there.
+    // 指定の権限と、手元のファイルの更新日時を1回の要求で設定する。
+    // サーバーが断っても中身は送り終えているため、失敗は無視する。
     let mtime = local_mtime_secs(local);
     if mode.is_some() || mtime.is_some() {
         let attrs = russh_sftp::protocol::FileAttributes {
             permissions: mode,
-            // SFTP sets the two together: sending only mtime would zero the
-            // access time on servers that read the pair.
+            // SFTP は2つの日時を一緒に設定する。更新日時だけを送ると、アクセス日時が 0 になるサーバーがあるためである。
             atime: mtime,
             mtime,
             ..Default::default()
@@ -639,14 +531,14 @@ async fn sftp_finish(sftp: &SftpSession, local: &Path, remote_path: &str, mode: 
     let _ = sftp.close().await;
 }
 
-/// A local file's mtime as SFTP wants it: seconds since the epoch.
+/// 手元のファイルの更新日時を、SFTP の形（エポックからの秒数）で返す。
 fn local_mtime_secs(path: &Path) -> Option<u32> {
     let t = std::fs::metadata(path).ok()?.modified().ok()?;
     let secs = t.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
     u32::try_from(secs).ok()
 }
 
-/// Give a downloaded file the date it has on the server.
+/// ダウンロードしたファイルに、サーバーの更新日時を設定する。
 fn set_local_mtime_secs(path: &Path, secs: u32) {
     let t = filetime::FileTime::from_unix_time(i64::from(secs), 0);
     let _ = filetime::set_file_mtime(path, t);
@@ -660,16 +552,14 @@ async fn sftp_download(
 ) -> Result<()> {
     let meta = sftp.metadata(remote_path).await.ok();
     let total = meta.as_ref().and_then(|m| m.size).unwrap_or(0);
-    // Read before the transfer: the same call already answers the size, and
-    // the date has to land on the file after it is written and flushed.
+    // 更新日時は転送の前に読む。大きさを読む要求で日時も得られ、日時は書き終えた後に設定するためである。
     let remote_mtime = meta.as_ref().and_then(|m| m.mtime);
     let mut src = sftp
         .open(remote_path)
         .await
         .with_context(|| format!("open remote {}", remote_path))?;
- // **Written beside the file, then renamed over it**. Creating
-    // the target directly emptied it first, and a cancel then removed it: a
-    // file that was already there before the download was gone.
+    // 隣の一時ファイルに書いてから、元のファイルの位置へ名前を変える。直接書くと、
+    // 取り消したときに、ダウンロードの前からあったファイルが消えるためである。
     let part = partial(local);
     let mut dst = tokio::fs::File::create(&part)
         .await
@@ -681,7 +571,7 @@ async fn sftp_download(
         return Err(e);
     }
     dst.flush().await.context("finish local file")?;
-    // After the handle is done with it, or the write would move the date back.
+    // ファイルを閉じてから日時を設定する。閉じる前だと、書き込みが日時を戻すためである。
     drop(dst);
     tokio::fs::rename(&part, local)
         .await
@@ -693,7 +583,7 @@ async fn sftp_download(
     Ok(())
 }
 
-/// Where a download is written until it is complete.
+/// ダウンロードが終わるまで書く一時ファイルのパスを返す。
 fn partial(local: &Path) -> std::path::PathBuf {
     let mut name = local.file_name().map(|n| n.to_os_string()).unwrap_or_default();
     name.push(".cian-part");
@@ -734,22 +624,17 @@ async fn pump(
         dst.write_all(&buf[..n]).await.context(writing)?;
         done += n as u64;
         (ctl.on_progress)(done, total);
-        // Held to the rate, if there is one — see [`Pacer`].
+        // 速さの上限があれば、上限に合わせて待つ（[`Pacer`]）。
         if let Some(wait) = pacer.wait_after(n as u64) {
             tokio::time::sleep(wait).await;
         }
     }
 }
 
-// classic SCP
-//
-// The protocol (see OpenSSH's scp.c): one side runs `scp -t DIR` (sink, accepts
-// what we push) or `scp -f FILE` (source, streams to us). Control messages and
-// file bytes share the channel; each step is acknowledged with a status byte
-// (0 = ok, 1 = warning, 2 = fatal), warnings/errors carrying a text line.
+// 従来の SCP の転送。一方が `scp -t DIR`（受け取る側）か `scp -f FILE`（送る側）を実行する。
+// 制御のメッセージと中身は同じチャネルを通り、各段階に状態のバイト（0 成功・1 警告・2 失敗）で応答する。
 
-/// Read one SCP acknowledgement byte, turning a non-zero status into an error
-/// that includes the server's message.
+/// SCP の応答の1バイトを読む。0 以外なら、サーバーのメッセージを含むエラーを返す。
 async fn read_ack<S: AsyncReadExt + Unpin>(stream: &mut S) -> Result<()> {
     let mut b = [0u8; 1];
     stream.read_exact(&mut b).await.context("read scp ack")?;
@@ -762,7 +647,7 @@ async fn read_ack<S: AsyncReadExt + Unpin>(stream: &mut S) -> Result<()> {
     }
 }
 
-/// Read bytes up to and including a `\n`, returning the line without it.
+/// `\n` まで読み、`\n` を除いた1行を返す。
 async fn read_line<S: AsyncReadExt + Unpin>(stream: &mut S) -> Result<String> {
     let mut out = Vec::new();
     let mut b = [0u8; 1];
@@ -776,8 +661,8 @@ async fn read_line<S: AsyncReadExt + Unpin>(stream: &mut S) -> Result<String> {
     Ok(String::from_utf8_lossy(&out).into_owned())
 }
 
-/// Single-quote a path for the remote shell, since `scp -t/-f`'s argument is
-/// expanded by it. Embedded single quotes are closed, escaped and reopened.
+/// パスをリモートのシェル用に単一引用符で囲む。`scp -t` と `scp -f` の引数はシェルが展開するためである。
+/// 中の単一引用符は、いったん閉じてエスケープし、開き直す。
 fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
@@ -790,8 +675,8 @@ async fn scp_upload(
     mode: Option<u32>,
     ctl: &mut Ctl<'_>,
 ) -> Result<()> {
-    // `remote_path` is the full destination file path; scp -t wants a target
-    // and the C-line carries the name, so split them.
+    // `remote_path` は保存先のファイルのパスである。scp -t はディレクトリを受け取り、
+    // 名前は C の行で送るため、2つに分ける。
     let (dir, name) = match remote_path.rsplit_once('/') {
         Some((d, n)) if !n.is_empty() => (if d.is_empty() { "/" } else { d }, n.to_string()),
         _ => (".", remote_path.to_string()),
@@ -809,9 +694,8 @@ async fn scp_upload(
     scp_send(&mut stream, &name, total, mode, &mut src, ctl).await
 }
 
-/// Drive the SCP "sink" protocol on an established stream: announce the file,
-/// stream `src`, and confirm. Generic over the transport so it can be tested
-/// against an in-memory pipe.
+/// 確立したストリームで SCP の受け取る側と通信し、ファイルの見出しを送ってから `src` を送り、保存を確かめる。
+/// メモリ上のパイプで試験できるように、転送の型を引数で受け取る。
 async fn scp_send<S, R>(
     stream: &mut S,
     name: &str,
@@ -824,17 +708,17 @@ where
     S: AsyncReadExt + AsyncWriteExt + Unpin,
     R: AsyncReadExt + Unpin,
 {
-    read_ack(stream).await?; // remote ready
-    // The C-line's mode governs the created file's permissions (default 0644).
+    read_ack(stream).await?; // リモートの準備ができた
+    // C の行の権限が、作るファイルの権限になる（既定は 0644）。
     let header = format!("C{:04o} {} {}\n", mode.unwrap_or(0o644) & 0o7777, total, name);
     stream.write_all(header.as_bytes()).await.context("send scp header")?;
     stream.flush().await.ok();
-    read_ack(stream).await?; // header accepted
+    read_ack(stream).await?; // 見出しが受け付けられた
 
     pump(src, stream, total, ctl, "read local", "send file bytes").await?;
-    stream.write_all(&[0u8]).await.context("finish file")?; // end-of-file ack
+    stream.write_all(&[0u8]).await.context("finish file")?; // ファイルの終わりを送る
     stream.flush().await.ok();
-    read_ack(stream).await?; // stored ok
+    read_ack(stream).await?; // 保存が済んだ
     stream.shutdown().await.ok();
     Ok(())
 }
@@ -852,8 +736,7 @@ async fn scp_download(
         .context("start remote scp -f")?;
     let mut stream = channel.into_stream();
 
-    // Beside the file first, as `sftp_download` does: a failed download must
-    // not cost the file that was already there.
+    // `sftp_download` と同じく、隣の一時ファイルに先に書く。失敗したときに、元からあったファイルを失わないためである。
     let part = partial(local);
     let mut dst = tokio::fs::File::create(&part)
         .await
@@ -874,34 +757,34 @@ async fn scp_download(
     }
 }
 
-/// Drive the SCP "source" protocol on an established stream: request the file,
-/// read its C-line and payload into `dst`. Generic for in-memory testing.
+/// 確立したストリームで SCP の送る側と通信し、ファイルを求めて C の行と中身を `dst` へ読む。
+/// メモリ上のパイプで試験できるように、転送の型を引数で受け取る。
 async fn scp_recv<S, W>(stream: &mut S, dst: &mut W, ctl: &mut Ctl<'_>) -> Result<()>
 where
     S: AsyncReadExt + AsyncWriteExt + Unpin,
     W: AsyncWriteExt + Unpin,
 {
-    stream.write_all(&[0u8]).await.context("scp start")?; // tell remote to proceed
+    stream.write_all(&[0u8]).await.context("scp start")?; // リモートに開始を伝える
     stream.flush().await.ok();
 
-    // Skip any leading directory/time messages until the file's C-line arrives.
+    // ファイルの C の行が届くまで、ディレクトリと時刻のメッセージを読み飛ばす。
     let line = loop {
         let l = read_line(stream).await?;
         match l.as_bytes().first() {
             Some(b'C') => break l,
             Some(b'T') => {
-                stream.write_all(&[0u8]).await.ok(); // ack mtime line, keep going
+                stream.write_all(&[0u8]).await.ok(); // 時刻の行に応答して続ける
                 stream.flush().await.ok();
             }
             Some(1) | Some(2) => return Err(anyhow!("向こうの scp がエラーを返しました: {}", l[1..].trim())),
             _ => return Err(anyhow!("scp の返事が読めません: {:?}", l)),
         }
     };
-    // C<mode> <size> <name>
+    // C<権限> <大きさ> <名前>
     let mut parts = line[1..].splitn(3, ' ');
     let _mode = parts.next().unwrap_or("");
     let total: u64 = parts.next().unwrap_or("0").trim().parse().unwrap_or(0);
-    stream.write_all(&[0u8]).await.context("ack C-line")?; // start sending
+    stream.write_all(&[0u8]).await.context("ack C-line")?; // 送信の開始を求める
     stream.flush().await.ok();
 
     let mut buf = vec![0u8; CHUNK];
@@ -920,23 +803,22 @@ where
         dst.write_all(&buf[..n]).await.context("write local")?;
         done += n as u64;
         (ctl.on_progress)(done, total);
-        // Held to the rate, if there is one — see [`Pacer`].
+        // 速さの上限があれば、上限に合わせて待つ（[`Pacer`]）。
         if let Some(wait) = pacer.wait_after(n as u64) {
             tokio::time::sleep(wait).await;
         }
     }
-    read_ack(stream).await?; // trailing status after the payload
-    stream.write_all(&[0u8]).await.ok(); // final ack
+    read_ack(stream).await?; // 中身の後の状態を読む
+    stream.write_all(&[0u8]).await.ok(); // 最後の応答
     stream.flush().await.ok();
     dst.flush().await.context("finish local file")?;
     stream.shutdown().await.ok();
     Ok(())
 }
 
-// connection
+// 接続
 
-/// Run a future to completion on a private current-thread runtime, so the async
-/// client can be driven from a plain (non-async) worker thread.
+/// 非同期の処理を、専用の単一スレッドのランタイムで最後まで実行する。普通の作業スレッドから呼ぶためである。
 fn on_runtime<F, Fut, T>(f: F) -> Result<T>
 where
     F: FnOnce() -> Fut,
@@ -949,22 +831,11 @@ where
     rt.block_on(f())
 }
 
-/// How long the connection and the login may take.
-///
-/// **Without a limit, a host that accepts the connection and then says nothing
-/// froze the whole window.** The engine handles one request at a time, so a
-/// `connect` that never returns is a window that never paints again; the
-/// injection harness (`scripts/inject.py`, finding S4) hit exactly that with a
-/// socket that accepts and never speaks SSH. A dead address is the same shape
-/// of fault — the TCP connect alone can sit for over a minute.
-///
-/// 20 seconds, so a slow corporate route still gets through: the handshake on
-/// a loaded jump host is seconds, not tens of seconds. It covers the whole
-/// sequence (name resolution, TCP, key exchange, authentication) because any
-/// of those can be the one that stalls.
+/// 接続とログインを待つ時間の上限（20秒）である。名前解決・TCP・鍵交換・認証のすべてを含む。
+/// 上限が無いと、接続だけ受けて応答しないホストでエンジンが止まり、ウィンドウが描き直されなくなるためである。
 const HANDSHAKE: std::time::Duration = std::time::Duration::from_secs(20);
 
-/// Connect and authenticate, giving up after [`HANDSHAKE`].
+/// 接続して認証する。[`HANDSHAKE`] を過ぎたら中止する。
 async fn connect(target: &Target) -> Result<client::Handle<BlindClient>> {
     match tokio::time::timeout(HANDSHAKE, connect_now(target)).await {
         Ok(r) => r,
@@ -977,26 +848,22 @@ async fn connect(target: &Target) -> Result<client::Handle<BlindClient>> {
     }
 }
 
-/// Connect and authenticate with a password. The returned handle owns the SSH
-/// connection every channel rides on, so it must outlive the transfer.
+/// 接続して認証する。返したハンドルが SSH の接続を持つため、転送が終わるまで破棄しない。
 async fn connect_now(target: &Target) -> Result<client::Handle<BlindClient>> {
     let config = std::sync::Arc::new(client::Config::default());
     let mut handle = client::connect(config, (target.host.as_str(), target.port), BlindClient)
         .await
         .with_context(|| format!("connect {}:{}", target.host, target.port))?;
 
-    // The key first when there is one, and the password after it — `ssh`'s own
-    // order, and the one that behaves: a key that is configured was configured
-    // on purpose. A key that is *refused* still falls through to the password
-    // rather than ending the attempt, because the commonest reason a key fails
-    // is that this particular server has never been given it.
+    // 鍵があれば鍵を先に、パスワードを後に試す（`ssh` と同じ順）。鍵が断られてもパスワードを試す。
+    // 鍵が断られる理由の多くは、接続先のサーバーに鍵を登録していないことであるためである。
     if let Some(path) = &target.key {
         let key = russh::keys::load_secret_key(path, target.key_pass.as_deref())
             .with_context(|| format!("read the key {}", path.display()))?;
         let with_alg = russh::keys::PrivateKeyWithHashAlg::new(
             std::sync::Arc::new(key),
-            // SHA-256 where the key is RSA (ignored for every other kind).
-            // russh's default is SHA-1, which a current sshd refuses outright.
+            // RSA の鍵では SHA-256 を使う（ほかの種類では使わない）。
+            // russh の既定の SHA-1 は、今の sshd が断るためである。
             Some(russh::keys::HashAlg::Sha256),
         );
         if let AuthResult::Success = handle
@@ -1023,8 +890,7 @@ async fn connect_now(target: &Target) -> Result<client::Handle<BlindClient>> {
     Ok(handle)
 }
 
-/// Open an SFTP session on an authenticated connection. Fails (so the caller can
-/// fall back to SCP) when the server has no SFTP subsystem.
+/// 認証済みの接続で SFTP のセッションを開く。サーバーに SFTP が無ければ失敗し、呼び出し側は SCP を使う。
 async fn open_sftp(handle: &client::Handle<BlindClient>) -> Result<SftpSession> {
     let channel = handle.channel_open_session().await.context("open channel")?;
     channel.request_subsystem(true, "sftp").await.context("request sftp subsystem")?;
@@ -1034,9 +900,8 @@ async fn open_sftp(handle: &client::Handle<BlindClient>) -> Result<SftpSession> 
 
 #[cfg(test)]
 mod tests {
-    //! The SCP wire protocol runs against a fake "remote" on the other end of an
-    //! in-memory duplex, so the framing (acks, C-line, payload) is exercised
-    //! without a real SSH server — which cian can't stand up in CI anyway.
+    //! SCP の通信を、メモリ上の双方向のパイプの先に置いた模擬のリモートと行う。
+    //! 応答・C の行・中身の形を、本物の SSH サーバー無しで確かめる。
     use super::*;
 
     fn no_cancel() -> AtomicBool {
@@ -1045,10 +910,8 @@ mod tests {
 
     #[test]
     fn a_refused_key_stays_recognisable_under_a_context_layer() {
-        // The window asks for a password only when it hears *this* failure, so
-        // it has to survive the `.context()` a caller adds on the way up. An
-        // ordinary failure must not look like it: asking for a password
-        // because a host is down would be its own kind of wrong.
+        // ウィンドウ版は鍵の拒否のときだけパスワードを尋ねるため、`.context()` を足しても見分けられる必要がある。
+        // ほかのエラーを鍵の拒否と見分けると、ホストが落ちているだけでパスワードを尋ねてしまう。
         let refused = anyhow::Error::new(KeyRefused { key: "/home/u/.ssh/id_ed25519".into() })
             .context("connect example.com:22");
         assert_eq!(
@@ -1073,19 +936,19 @@ mod tests {
             let payload = b"hello scp world".to_vec();
             let (mut ours, mut remote) = tokio::io::duplex(4096);
 
-            // The fake `scp -t` running on the "server".
+            // サーバーの側で動く模擬の `scp -t` である。
             let expect = payload.clone();
             let server = tokio::spawn(async move {
-                remote.write_all(&[0u8]).await.unwrap(); // ready
+                remote.write_all(&[0u8]).await.unwrap(); // 準備ができた
                 let header = read_line(&mut remote).await.unwrap();
-                remote.write_all(&[0u8]).await.unwrap(); // header ok
+                remote.write_all(&[0u8]).await.unwrap(); // 見出しを受け付けた
                 let size: usize = header[1..].split(' ').nth(1).unwrap().parse().unwrap();
                 let mut body = vec![0u8; size];
                 remote.read_exact(&mut body).await.unwrap();
                 let mut z = [0u8; 1];
-                remote.read_exact(&mut z).await.unwrap(); // end-of-file zero
+                remote.read_exact(&mut z).await.unwrap(); // ファイルの終わりの 0
                 assert_eq!(z[0], 0);
-                remote.write_all(&[0u8]).await.unwrap(); // stored ok
+                remote.write_all(&[0u8]).await.unwrap(); // 保存が済んだ
                 (header, body, expect)
             });
 
@@ -1110,20 +973,20 @@ mod tests {
             let payload = b"downloaded bytes!!".to_vec();
             let (mut ours, mut remote) = tokio::io::duplex(4096);
 
-            // The fake `scp -f` running on the "server".
+            // サーバーの側で動く模擬の `scp -f` である。
             let sent = payload.clone();
             let server = tokio::spawn(async move {
                 let mut z = [0u8; 1];
-                remote.read_exact(&mut z).await.unwrap(); // client says go
-                // A leading T (mtime) line must be tolerated and acked.
+                remote.read_exact(&mut z).await.unwrap(); // クライアントが開始を求めた
+                // 先頭の T（時刻）の行を受け付けて、応答させる。
                 remote.write_all(b"T1700000000 0 1700000000 0\n").await.unwrap();
-                remote.read_exact(&mut z).await.unwrap(); // ack of T
+                remote.read_exact(&mut z).await.unwrap(); // T の行への応答
                 let header = format!("C0644 {} dl.bin\n", sent.len());
                 remote.write_all(header.as_bytes()).await.unwrap();
-                remote.read_exact(&mut z).await.unwrap(); // ack of C
+                remote.read_exact(&mut z).await.unwrap(); // C の行への応答
                 remote.write_all(&sent).await.unwrap();
-                remote.write_all(&[0u8]).await.unwrap(); // trailing status
-                remote.read_exact(&mut z).await.unwrap(); // final ack
+                remote.write_all(&[0u8]).await.unwrap(); // 中身の後の状態
+                remote.read_exact(&mut z).await.unwrap(); // 最後の応答
             });
 
             let cancel = no_cancel();
@@ -1145,7 +1008,7 @@ mod tests {
             let server = tokio::spawn(async move {
                 let mut z = [0u8; 1];
                 remote.read_exact(&mut z).await.unwrap();
-                // status 1 + message line = warning/error the client must report.
+                // 状態 1 とメッセージの行は、クライアントが報告する警告かエラーである。
                 remote.write_all(&[1u8]).await.unwrap();
                 remote.write_all(b"scp: /nope: No such file\n").await.unwrap();
             });
@@ -1159,8 +1022,7 @@ mod tests {
         });
     }
 
-    /// A folder is a plan: every file under it, and every directory that has
-    /// to exist first, parents before children.
+    /// フォルダの計画は、下のすべてのファイルと、先に作るディレクトリを親から子の順に含む。
     #[test]
     fn an_upload_plan_covers_the_whole_tree() {
         let d = tempfile::tempdir().unwrap();
@@ -1188,9 +1050,7 @@ mod tests {
         );
     }
 
-    /// A plain file is one entry and makes no directories — the same call has
-    /// to serve both, because the caller does not know which it has until it
-    /// asks the disk.
+    /// ファイルの計画は1項目で、ディレクトリを作らない。呼び出し側は種類を知らずに同じ関数を呼ぶ。
     #[test]
     fn a_file_is_a_plan_of_one() {
         let d = tempfile::tempdir().unwrap();
@@ -1202,9 +1062,7 @@ mod tests {
         assert_eq!(plan.files[0].1, "/srv/note.txt");
     }
 
-    /// **Symlinks are skipped, not followed.** One pointing outside the tree
-    /// would send something nobody named; one pointing inside would send the
-    /// same bytes twice, and on a loop would not finish at all.
+    /// シンボリックリンクはたどらずに飛ばす。ループするリンクをたどると、計画が終わらないためである。
     #[test]
     fn a_link_is_left_alone() {
         let d = tempfile::tempdir().unwrap();

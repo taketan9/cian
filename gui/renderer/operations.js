@@ -92,9 +92,7 @@ async function startOperation(which, kind, verb, rows, dest, answer) {
     beginOp(started, kind, verb);
 }
 
-/// Copy, move or delete whatever is marked — or the row under the cursor when
-/// nothing is. The destination is the other pane, which is the whole idea of
-/// two panes side by side.
+/// マークした項目（無ければカーソルの行）を、コピー・移動・削除する。コピーと移動の先は、もう片方のペインである。
 async function operate(kind) {
     const which = state.focus;
     const pane = state[which];
@@ -139,22 +137,8 @@ async function operate(kind) {
     await startOperation(which, kind, verb, rows, dest, answer);
 }
 
-/// Offer to try a refused transfer again.
-///
-/// **One question, one Yes** — and it names the tool, because `robocopy` is a
-/// word anybody who has met this problem already knows, and a dialog that says
-/// which program it is about to run is one you can decide about.
-///
-/// The order is the point. `robocopy /B` first: it spends the administrator
-/// privileges cian already holds to read and write past the ACL, changing
-/// nothing, which is what a share whose ACL does not name you actually calls
-/// for. Elevation is offered only *after* that has been refused too — the one
-/// thing it fixes is cian not running as administrator at all, and robocopy
-/// will have just said so.
-///
-/// This used to offer both at once on two letters. The useful one was `b`,
-/// which is a key only somebody who already understood the problem would ever
-/// press — the opposite of what a dialog raised by a failure is for.
+/// 拒否された転送を、別の方法でやり直すかを利用者に訊く。確認では、実行するツールの名前（robocopy）を示す。
+/// 先に `robocopy /B` を勧め、拒否された場合だけ管理者での再実行を勧める。ACL に名前が無い共有は robocopy で通るためである。
 async function offerRetry(msg, verb) {
     const what = msg.elevate;
     const names = (what.paths || []).map((p) => p.split(/[\\/]/).pop());
@@ -162,7 +146,7 @@ async function offerRetry(msg, verb) {
         ? tr('Same names already there are overwritten.', '既にある同名は上書きします。')
         : tr('Same names already there are skipped.', '既にある同名はスキップします。');
 
-    // First offer: robocopy in backup mode.
+    // 1つ目の提案として、robocopy をバックアップモードで実行するかを訊く。
     const why = (msg.errors || []).join('  /  ');
     const ok = await confirm(
         tr(`${names.length} could not be ${verb}ed`, `${names.length} 件を${verb}できませんでした`),
@@ -185,8 +169,7 @@ async function offerRetry(msg, verb) {
         return;
     }
 
-    // Second offer, and only because the first was tried: a new elevated
-    // process. `ask` has already said why robocopy stopped.
+    // 2つ目の提案として、管理者の権限で新しいプロセスを起動するかを訊く。robocopy が止まった理由は `ask` が既に表示している。
     if (!await confirm(
         tr('robocopy could not either', 'robocopy でも通りませんでした'),
         tr('Retry through an elevated process? Windows will ask for permission.\nThis is the answer when cian is not running as administrator.',
@@ -203,9 +186,8 @@ async function offerRetry(msg, verb) {
     say(tr(`${verb} ${up.done} as administrator`, `管理者として ${up.done} 件を${verb}しました`));
 }
 
-/// Take up an operation the engine has just accepted — running now, or in
-/// line behind one that is. A queued job gets no bar: there is nothing to
-/// show yet, and the one on screen belongs to the job actually working.
+/// エンジンが受け付けた処理を、画面で追い始める。キューで待っている処理には進捗バーを出さない。
+/// 進捗バーは、今動いている処理のものだからである。
 function beginOp(started, kind, verb) {
     if (started.queued) {
         say(tr(`queued. ${started.queued} waiting (:queue lists them)`, `キューに追加。${started.queued} 件待ち（:queue で一覧）`));
@@ -221,9 +203,7 @@ function beginOp(started, kind, verb) {
     say(tr(`${verb}… 0 / ${started.count}`, `${verb}中… 0 / ${started.count}`));
 }
 
-/// Land the cursor on a row. Every jump goes through here so that a jump
-/// made mid-visual extends the selection — `G` in visual means "to the end",
-/// and a `G` that moved the cursor without re-painting silently didn't.
+/// カーソルを指定した行へ移す。ビジュアルの最中は範囲を広げるため、行の移動はすべてこの関数を通す。
 function jumpTo(at) {
     const pane = state[state.focus];
     if (!pane || !pane.entries.length) return;
@@ -263,27 +243,20 @@ async function enter() {
     if (!pane) return;
     const row = pane.entries[pane.cursor];
     if (!row) return;
-    // Over the network the rows' paths are the server's, not this disk's —
-    // opening one locally would look for a directory that is not here.
+    // リモートのペインの行は、サーバーのパスを持つ。手元のディレクトリとして開かないため、別の処理に回す。
     if (pane.remote) {
         if (row.parent) { await remoteStep({ up: true }); return; }
-        // A file opens — downloaded and read, Ctrl+S uploads it back. Enter
-        // means "read it" on a server the same as it does on this disk.
+        // リモートのファイルは、ダウンロードしてビューアーで開く。Ctrl+S で保存すると、サーバーへアップロードし直す。
         if (!row.is_dir) { await lookInside(); return; }
         await remoteStep({});
         return;
     }
-    // Inside an archive, Enter on a file reads it — the same thing Enter
-    // means on a file everywhere else. It used to fall through to the engine,
-    // which refused with "まだ開けません" long after F3 could open it: the
-    // message had outlived the limitation it described.
+    // 書庫の中のファイルで Enter を押下した場合は、ほかのファイルと同じくビューアーで開く。
     if (pane.archive && !row.is_dir && !row.parent) {
         await lookInside();
         return;
     }
-    // An archive is a directory you can walk into, which is what the terminal
-    // build does with Enter — reading a zip as a list of names is `:lsar`, and
-    // it is a different question.
+    // 書庫のファイルで Enter を押下した場合は、フォルダのように中へ入る（端末版と同じ）。名前の一覧を出すのは `:lsar` である。
     if (!row.is_dir && !row.parent && /\.(zip|tar|gz|tgz|7z|rar|jar)$/i.test(row.name)) {
         const r = await ask('enterarchive', { pane: which });
         if (!r) return;
@@ -292,8 +265,7 @@ async function enter() {
         say(tr(`inside ${r.archive.split(/[\\/]/).pop()}`, `${r.archive.split(/[\\/]/).pop()} の中`));
         return;
     }
-    // A file is read here rather than handed to the desktop — the same
-    // division the terminal build makes. Ctrl+Enter is the other one.
+    // ファイルで Enter を押下した場合は、デスクトップに渡さずビューアーで開く（端末版と同じ）。デスクトップに渡すのは Ctrl+Enter である。
     if (!row.is_dir && !row.parent) {
         await lookInside();
         return;
@@ -314,35 +286,23 @@ async function parent() {
     say(next.cwd);
 }
 
-/// Ask for a line of text. Resolves to null when the answer is no answer.
-///
-/// The same sheet as the confirm, with a field in it: one dialog to know
-/// rather than two, and the keys mean the same thing in both.
+/// 1行の文字を入力させる。利用者が取り消した場合は null を返す。確認のシートと同じシートに入力欄を足して使う。
 function askFor(head, initial = '', opts = {}) {
     const sheet = el.ask.querySelector('.sheet');
     el.ask.querySelector('.head').textContent = head;
-    // **Wide when the answer is long.** The sheet was 380px whatever it was
-    // asking for, and a path does not fit in 380px — you typed into a box that
-    // showed you the last thirty characters of what you had written. A new
-    // name fits either way, so the cost of the wider box is nothing.
+    // `opts.wide` を指定した場合は、シートを広げる。パスのように長い入力が、380px の欄に収まらないためである。
     sheet.classList.toggle('wide', !!opts.wide);
     const body = el.ask.querySelector('.body');
     body.textContent = '';
     const input = document.createElement('input');
-    // A password is never shown, and never pre-filled. cian has nowhere to
-    // keep one that would be better than not keeping one, so it is asked for
-    // each time and held only until the connection is made.
+    // パスワードは表示せず、初期値も入れない。cian はパスワードを保存せず、接続するまでの間だけ持つ。
     input.type = opts.secret ? 'password' : 'text';
     input.value = opts.secret ? '' : initial;
     input.className = 'field';
-    // A prompt inside the field, when the command it takes has one — `:` is
-    // information about what you type, not about what the box is.
+    // コマンドに入力の例がある場合は、入力欄の中に薄く表示する。
     if (opts.hint) input.placeholder = opts.hint;
     body.append(input);
-    // The command this came from, small and under the field. It used to *be*
-    // the title — a box headed `:grep` says which command you are in and not
-    // one word about what it will do. The sentence goes on top now and the
-    // name stays here, because the name is still worth learning.
+    // 入力欄の下に、元のコマンドの名前を小さく表示する。見出しには何が起きるかを書き、利用者がコマンドの名前を知るために名前も残す。
     if (opts.note) {
         const note = document.createElement('div');
         note.className = 'note';
@@ -351,8 +311,7 @@ function askFor(head, initial = '', opts = {}) {
     }
     el.ask.hidden = false;
     input.focus();
-    // The stem, not the suffix: renaming is nearly always about the name and
-    // almost never about the `.txt`.
+    // 名前の変更では、拡張子を除いた部分を選んだ状態にする。変更するのはほとんどが名前の部分のためである。
     const dot = opts.secret ? -1 : initial.lastIndexOf('.');
     if (dot > 0) input.setSelectionRange(0, dot);
     else input.select();
@@ -372,10 +331,7 @@ function askFor(head, initial = '', opts = {}) {
         const onKey = (e) => {
             if (e.key === 'Escape') { e.stopPropagation(); done(null); }
             else if (e.key === 'Enter') { e.stopPropagation(); done(input.value); }
-            // ↑↓ **without closing the box**, when the caller has somewhere to
-            // step. cian-tui's search popup does this (keys.rs:713): several
-            // files share a substring, and walking them should not mean
-            // closing the search and typing it again.
+            // 呼び出し側が `opts.onStep` を渡した場合は、入力欄を閉じずに ↑↓ で順に移る（端末版の検索と同じ）。
             else if (opts.onStep && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
                 e.stopPropagation();
                 e.preventDefault();
@@ -388,17 +344,11 @@ function askFor(head, initial = '', opts = {}) {
     });
 }
 
-/// Rename or delete one member of the open zip.
-///
-/// Rebuilt rather than patched, on the engine's side: a zip is a container
-/// with an index, and rewriting one entry in place is how archives get
-/// corrupted. Only zip — a tar would be rebuilt as a zip wearing a tar's
-/// name, which is worse than refusing.
+/// 開いている zip の中の1つのファイルの名前を変える、または削除する。エンジンは zip を作り直して書き換える。
+/// zip のみが対象である。tar を作り直すと、tar の名前の zip になるためである。
 async function archiveEdit(row, kind) {
     const which = state.focus;
-    // A row inside an archive carries `<archive>/<member>` as its path, so the
-    // member is what follows the archive itself — the name alone would be
-    // wrong for anything in a folder inside the zip.
+    // 書庫の中の行のパスは `<書庫>/<中のファイル>` のため、書庫の後ろの部分を中のファイルのパスとして取り出す。
     const pane = state[which];
     const member = row.path.startsWith(`${pane.archive}/`)
         ? row.path.slice(pane.archive.length + 1)
@@ -414,7 +364,7 @@ async function archiveEdit(row, kind) {
     if (kind === 'rename') {
         const next = await askFor(tr(`a new name for ${row.name}`, `${row.name} の新しい名前`), row.name);
         if (next === null || next === row.name) { say(tr('stopped', 'やめました')); return; }
-        // The member keeps the folder it is in; only the last part is asked for.
+        // 中のファイルのフォルダはそのまま残し、最後の名前だけを入力させる。
         const head = member.includes('/') ? member.slice(0, member.lastIndexOf('/') + 1) : '';
         to = head + next;
     }
@@ -428,14 +378,12 @@ async function archiveEdit(row, kind) {
         : tr(`renamed to ${to.split('/').pop()}`, `${to.split('/').pop()} に変えました`));
 }
 
-/// Rename what the cursor is on.
+/// カーソルの行の名前を変更する。
 async function rename() {
     const which = state.focus;
     const pane = state[which];
     const row = pane && pane.entries[pane.cursor];
-    // Inside an archive, `r` renames the *member* — cian-tui's own key there
-    // (arcview.rs). Browsing a zip should feel like browsing a folder, not
-    // like looking at one through glass.
+    // 書庫の中では、`r` で書庫の中のファイルの名前を変更する（端末版と同じ）。
     if (pane && pane.archive && row && !row.parent) { await archiveEdit(row, 'rename'); return; }
     if (!row || row.parent) {
         say(tr('nothing to work on', '対象がありません'));
@@ -453,7 +401,7 @@ async function rename() {
     say(`${row.name} → ${name}`);
 }
 
-/// A new file, or a new directory.
+/// 新しいファイル、またはフォルダを作成する。
 async function create(dir) {
     const which = state.focus;
     const name = await askFor(dir ? tr('name for the new folder', '新しいディレクトリの名前') : tr('name for the new file', '新しいファイルの名前'));
@@ -468,7 +416,7 @@ async function create(dir) {
     say(tr(`created ${name}`, `${name} を作りました`));
 }
 
-/// One step back, whatever it was.
+/// 直前の操作を1つ取り消す。
 async function undo() {
     const r = await ask('undo', {});
     if (!r) return;
@@ -478,7 +426,7 @@ async function undo() {
     say(r.said);
 }
 
-/// Show or hide the dotfiles.
+/// ドットで始まるファイルの表示と非表示を切り替える。
 async function toggleHidden() {
     const which = state.focus;
     const r = await ask('hidden', { pane: which });
@@ -489,23 +437,8 @@ async function toggleHidden() {
     say(r.showing ? tr('dotfiles shown', '隠しファイルを表示') : tr('dotfiles hidden', '隠しファイルを非表示'));
 }
 
-/// `,` shows the four keys and lets you choose — it does not walk them.
-///
-/// It had walked them, which is a different thing: the terminal build opens a
-/// picker on whichever key is in force, with n/s/d/e as direct picks, and
-/// choosing the key already in force flips the direction. Walking meant `,`
-/// took two presses to leave `name`, because the first one only reversed it.
-// The words are cian-tui's `sort_label()` — the same four the column headings
-// use, in both builds. This list said 日付 while the heading above it said 日時.
-/// The four sort keys, their names, and the letter each answers to.
-///
-/// **A function, not a constant.** `tr()` returns a string, so a `const`
-/// holding one holds whichever language was on when the file loaded — and
-/// nothing short of a reload ever changes it again. Switching to English left
-/// 名前 / サイズ / 日時 in the sort menu, notepad in the toggles and
-/// クラシック / アイコン in the view row: six frozen words in a window that
-/// was otherwise entirely translated. Everything made of words has to be
-/// *asked* for at the moment it is drawn.
+/// 並べ替えの4つのキー・名前・選ぶ文字を返す。名前は端末版の `sort_label()` と同じ語である。
+/// 定数にしないのは、`tr()` を描くたびに呼び、表示の言語の切り替えを反映するためである。
 function sorts() {
     return [['name', tr("Name", '名前'), 'n'], ['size', tr("Size", 'サイズ'), 's'],
             ['date', tr("Date", '日時'), 'd'], ['ext', tr('Extension', '拡張子'), 'e']];
@@ -516,26 +449,13 @@ async function applySort(key, reverse) {
     if (!r) return;
     state[which] = r.pane;
     draw(which);
-    // `r.by` is the engine's wire name (`date`), not a label: cian-tui says
-    // 並び: 日時 ▲ and so does this.
+    // `r.by` はエンジンの名前（`date`）のため、表示には並べ替えの名前を使う（端末版と同じ「並び: 日時 ▲」）。
     const word = (sorts().find(([k]) => k === key) || [, r.by])[1];
     say(tr(`sort: ${word} ${r.reverse ? '▼' : '▲'}`, `並び: ${word} ${r.reverse ? '▼' : '▲'}`));
 }
 
-/// `/` narrows what is here. A second `/`, with nothing typed yet, looks
-/// underneath instead — one slash for this listing, two for the tree. The
-/// terminal build settled on that and it reads itself.
-/// The prompt row at the foot, and which of the three things is typing into it.
-///
-/// `/` narrows the listing, `//` searches the tree below it, `:` takes a
-/// command — three different questions, one place to type them, which is
-/// where cian-tui puts all three (its prompt line, above the hints). The
-/// command line used to raise a modal sheet in the middle of the window and
-/// the finder a full-screen scrim over the very listing it was searching.
-///
-/// The colour says which: green for the two that search, purple for the one
-/// that runs — cian-tui's own, because they take the same letters and the
-/// only thing telling them apart is the frame.
+/// 下端の入力行の状態と、入力中のもの（`/` の絞り込み・`//` の探索・`:` のコマンド）を持つ。
+/// 入力行の色で区別する（探す2つは緑、実行する `:` は紫。端末版と同じ）。
 const filter = { on: false, mode: null, resolve: null };
 
 const PROMPT_SIGN = { filter: '/', find: '//', cmd: ':' };
@@ -550,9 +470,7 @@ function openPrompt(mode, seed = '', note = '') {
     el.fCount.textContent = note;
     el.fInput.focus();
     el.fInput.select();
-    // The badge and the frame both come from `drawStatus`, and neither was
-    // called when a prompt opened — so the mode's colour only arrived on the
-    // next thing that happened to `say()` something, and often never.
+    // 入力行を開いたら、モードの色を表示するために状態行とキーの案内を描き直す。
     drawStatus();
     drawHints();
 }
@@ -567,8 +485,7 @@ function closePrompt() {
 }
 
 function startFilter() {
-    // Seeded with what is already narrowing this pane, as the terminal build
-    // seeds its box — reopening the filter to adjust it should not clear it.
+    // 絞り込みの入力欄に、今のペインの絞り込みを初期値として入れる（端末版と同じ）。開き直したときに消えないためである。
     openPrompt('filter', state[state.focus]?.filter ?? '');
 }
 
@@ -588,11 +505,7 @@ async function applyFilter(text) {
     say(text ? tr(`narrowed: ${text}. ${n}`, `絞り込み: ${text}。${n} 件`) : tr(`${n} items`, `${n} 件`));
 }
 
-/// The file finder: `//` opens it, typing narrows it, Enter goes there.
-///
-/// Ranking is the engine's — one fuzzy matcher rather than two that would
-/// drift — and the round trip costs less than the ranking, because the engine
-/// is a pipe away and not a network away.
+/// ファイルの探索。`//` で開き、入力で絞り込み、Enter で移動する。順位付けはエンジンのあいまい検索が行う。
 const finder = { open: false, rows: [], at: 0, walking: false };
 
 async function openFinder() {
@@ -604,10 +517,9 @@ async function openFinder() {
     el.find.hidden = false;
     el.findFoot.textContent = tr('looking…', '探しています…');
     el.findHits.replaceChildren();
-    // Typed at the foot like everything else; the sheet above holds the hits.
+    // 入力は下端の入力行で受け、見つかったものは上のシートに表示する。
     openPrompt('find');
-    // Asked for before the walk has found anything, on purpose: the picker is
-    // usable from the first keystroke and the tree arrives underneath it.
+    // 探索が何も見つける前に `find` を送る。入力はすぐに受け付け、見つかったものは後から加わる。
     await ask('find', { pane: which });
     rankNow();
 }

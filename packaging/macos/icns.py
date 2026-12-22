@@ -1,14 +1,6 @@
 #!/usr/bin/env python3
-"""cian.icns を作る。Dock と Finder が読む形に、各サイズを描き直して1つにまとめる。
-
-`icon.py` を呼ぶだけで、絵は持たない。**アイコンは一枚を縮めたものではなく、
-同じ考えを各サイズで描き直したものの束**という向こうの判断が、ここでも当てはまる。
-16px は括弧だけ、という描き分けは `icon.py` が寸法を見て決めている。
-
-Dock の升目に合わせて 80% で描き、残りを透明の余白にする。.ico は角まで
-埋める（Windows はそれで正しい）が、Mac の Dock で他と並ぶと一回り大きい。
-
-    packaging/macos/icns.py <出力先.icns>
+"""`icns.py <出力先.icns>` は、icon.py が描いた各サイズの絵を升目の 80% に置いて cian.icns にまとめる。
+Mac の Dock は角まで埋めた絵を他より大きく表示するため、残りを透明の余白にする（Windows の .ico は角まで埋める）。
 """
 
 import subprocess

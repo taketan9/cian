@@ -1,24 +1,6 @@
 #!/usr/bin/env python3
-"""配る Windows の exe は、素の Windows で起動するか。
-
-    python3 scripts/winstart.py <exe> [<exe>...]
-    python3 scripts/winstart.py --list <exe>     読み取った取り込み先を全部出す
-
-**仮想環境の素の Windows 11 で `cian-tui-win-x64.exe` が起動しない
-であった。** 画面には何も出ず、終了コードだけが `-1073741515`（`0xC0000135` ＝
-DLL が見つからない）であった。原因は `VCRUNTIME140.dll` で、これは Visual C++ の
-再頒布可能パッケージに入っているものである。**Windows の素の状態にはない。**
-会社の PC では別のアプリが置いていったものが在るため、気づきなかった。
-
-この検査は exe を**走らせずに**読む。Windows でしか走らない物をこちらで
-確かめられる、数少ない方法である（`scripts/buildstamp.py` と同じ作法である）。
-
-## 合格の条件
-
-1. 取り込み先（import）の DLL を1つ以上読み取れることである。読み落として
-   「所見なし」と言わないためである
-2. 再頒布可能パッケージの DLL を取り込んでいないこと
-"""
+"""使い方は `python3 scripts/winstart.py [--list] <exe>...` で、exe を走らせずに取り込み先の DLL を読む。
+DLL を1つ以上読み取れて、素の Windows に無い再頒布可能パッケージ（VCRUNTIME140.dll など）を取り込んでいなければ合格である。"""
 
 from __future__ import annotations
 
@@ -26,12 +8,8 @@ import struct
 import sys
 from pathlib import Path
 
-# **Windows の runner の標準出力は cp1252。** 日本語を1行出した瞬間に
-# `UnicodeEncodeError` で落ち、「資材が悪い」ではなく「検査が壊れた」で
-# ジョブが赤くなる。`scripts/buildstamp.py` が 発生した同じ原因に、
-# **この検査を足した日にもう一度落ちた**：同じ直しを別の
-# ファイルに書き写す必要があることを、どの検査も監視していなかった。
-# いまは `scripts/claudemd.py` が監視する。
+# 標準出力をスクリプトの中で UTF-8 にする。Windows の runner は cp1252 で、日本語を出すと検査自身が失敗するためである。
+# Windows のジョブが呼ぶスクリプトに UTF-8 にする直しがあるかは、`scripts/claudemd.py` が監視する。
 for stream in (sys.stdout, sys.stderr):
     try:
         stream.reconfigure(encoding="utf-8", errors="replace")

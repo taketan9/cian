@@ -1,40 +1,15 @@
 'use strict';
 // 設定画面を持つ。
 
-/// The open conversation. `log` is `[{ user, text, sent? }]`, oldest first.
-///
-/// `text` is what is on screen and `sent` — when they differ — is what went to
-/// the model. They differ for the doors that open with something already
-/// asked: "summarise this file" reads better than the file, but a follow-up
-/// about line 30 needs the file. Showing the payload would make the transcript
-/// unreadable; sending the label would make the follow-up meaningless.
-/// 設定画面である。**正は `init.lua` ひとつ**。ここで
-/// 直すのは、その `init.lua` そのものだ。別の設定ファイルを増やせば「どちらが
-/// 勝つか」が生まれ、cian で最頻のバグ（設定を直したのに適用されない）に新しい
-/// 発生源を足すことになる。
-///
-/// 作りは crmaine の設定画面（`~/workspace/crmaine/gui/settings.js`）と同じにする。
-/// 守るのは次の8つである:
-///
-///   * 項目は**スキーマから生成**する（cian では `cian-lua` の `Options`。
-///     エンジンが `settings_read` で渡す）。手で並べると、設定を足した日に
-///     取り残される
-///   * **元のファイルに重ねる。丸ごと書き直さない。** 触った項目だけを
-///     エンジンへ送り、ほかの行は読みもしない
-///   * **読めなかったら保存させない**（5,399 バイトが 64 バイトになった日が
-///     ある）
-///   * **カテゴリごとに畳み、最初の1つだけ開く**
-///   * **「設定済み」はファイルに実際に書いてあるかで数える。** 読み込んだ
-///     あとの値には計算した既定が混じっていて、何も書いていないのに
-///     「1件設定済み」と出る
+/// 設定画面は `init.lua` を直接編集する。別の設定ファイルを増やすと、どちらの設定が適用されるかが分からなくなるためである。
+/// 項目はスキーマ（`cian-lua` の `Options`）から作り、編集した項目だけをエンジンへ送る。読めないファイルは保存させない。
 const settings = {
     on: false,
-    /// 保存が断られた理由である。**シートの中に残す。** 状態行は次のメッセージで流れ、
-    /// 設定の保存は「押したはずなのに適用されていない」がいちばん起きる場所だ。
+    /// 保存を断られた理由を、パネルの中に残す。状態行の理由は次のメッセージで消えるためである。
     failed: null,
     /// エンジンが渡した項目の表。
     fields: [],
-    /// AI のブロック。`endpoint` が空なら**未設定＝オフ**。
+    /// AI の設定の欄の値を持つ。`endpoint` が空の場合は、AI を未設定（オフ）として扱う。
     ai: {},
     /// 画面で触った項目だけである。`null` は「書いてあるのを消す」。
     touched: new Map(),
@@ -42,12 +17,10 @@ const settings = {
     /// Lua として読めなかった訳。あるあいだは保存させない。
     error: null,
     path: '',
-    /// **ここでは直せないものである。** 画面が触らない設定の置き場である。出さないと
-    /// 「設定画面に無い＝設定できない」と読まれる。
+    /// 設定画面で編集できない設定の一覧と、編集する場所を持つ。表示しないと、利用者が設定できないものと判断するためである。
     elsewhere: [],
-    /// SSH ホスト。**`init.lua` とは別のファイルかもしれない。** cian は
-    /// `ssh.lua` を init.lua の直後に同じ設定として読むので、書き先は
-    /// 「いま `cian.ssh{}` がある方」。どちらに書くかは画面に出す。
+    /// SSH ホストの設定を持つ。cian は `ssh.lua` を `init.lua` の直後に読むため、書き込み先は `cian.ssh{}` があるファイルにする。
+    /// 書き込み先のファイルの名前は画面に表示する。
     ssh: { path: '', writes: '', hosts: [], worldReadable: false, error: null },
     /// 触ったホスト。`名前 → 行 or null（消す）`。
     touchedHosts: new Map(),
@@ -129,8 +102,7 @@ async function openSettings() {
     drawSettings();
 }
 
-/// **一つの経路である。** 状態を持つ変数を二箇所から書くと、片方だけ直したときに
-/// 画面と状態がずれる（`setViewerOn` と同じ理由）。
+/// 設定画面の表示状態を切り替える唯一の関数である。2か所から変数を書くと、画面と状態がずれるためである（`setViewerOn` と同じ）。
 function setSettingsOn(on) {
     settings.on = on;
     el.settings.hidden = !on;
@@ -149,8 +121,7 @@ const seEsc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;'
 // AI の接続先の欄を並べた HTML を返す。
 function settingsAiHtml(wasOpen) {
     const esc = seEsc;
-    // AI は既定オフ。**endpoint が書いてあるかどうかが「オン」**で、
-    // 別のスイッチを足さない。状態を持つものが二つあると、必ず食い違う。
+    // AI は、`endpoint` を書いた場合にオンとして扱い、オンとオフの設定を別に置かない。状態を2か所に持つと、値が食い違うためである。
     const aiRow = (key, label, help) => {
         const v = settings.touchedAi.has(key)
             ? (settings.touchedAi.get(key) ?? '')
@@ -190,12 +161,8 @@ function settingsAiHtml(wasOpen) {
 // SSH のホストごとのフォームを並べた HTML を返す。
 function settingsSshHtml(wasOpen) {
     const esc = seEsc;
-    // SSH ホスト
-    //
-    // **1行に1つで編集させない。** object の配列を1行に1つで編集させると
-    // 保存で設定が壊れるため、ホスト1台に1つのフォームを
-    // 出す。`users`（鍵やパスワードが入る）は**読めるように出すだけ**で、
-    // 直すのは init.lua である。畳んで書き直すとその形が失われる。
+    // SSH ホストは、ホスト1台ごとに1つのフォームで編集させる。配列を1行で編集させると、保存で設定が壊れるためである。
+    // `users`（鍵やパスワードを含む）は表示だけにし、編集は init.lua で行う。
     const hostRow = (h, i) => {
         const t2 = settings.touchedHosts;
         const cur = t2.has(h.name) ? (t2.get(h.name) || {}) : h;
@@ -231,7 +198,7 @@ function settingsSshHtml(wasOpen) {
     const sshWhere = settings.ssh.writes
         ? `<div class="shelp">${esc(tr('written into ', '書き先: '))}<code>${esc(settings.ssh.writes)}</code></div>`
         : '';
-    // **平文のパスワードを置いた人が、置いた直後に知れる。**
+    // SSH の設定ファイルを誰でも読める場合は、警告を表示する。平文のパスワードを書いた利用者が、書いた直後に気付けるようにするためである。
     const sshWarn = settings.ssh.worldReadable
         ? `<div class="sbad">${esc(tr('this file is readable by anyone on this machine. chmod 600 it if it holds a password',
               'このファイルはこのパソコンの誰からでも読めます。パスワードを書くなら chmod 600 してください'))}</div>`
@@ -248,15 +215,8 @@ function settingsSshHtml(wasOpen) {
 // キー割当の欄を並べた HTML を返す。
 function settingsKeysHtml(L, wasOpen) {
     const esc = seEsc;
-    // キー割当
-    //
-    // **綴りを打たせない。押させる。** 利用者が求めているのは「よくあるアプリケーションのように、
-    // アプリの中でキーマップの設定を見直せること」である。できる。
-    // ウィンドウ版は物理キーを読めるので（`e.code` ではなく、ここは文字が要るので
-    // `e.key`）、欄を押したあとの打鍵をそのまま割当にする。
-    //
-    // **足すのであって、置き換えるのではない。** 縛らなかったキーは既定のまま
-    // 動く。それを一言目に書く。でないと「ここに無い＝使えない」と読まれる。
+    // キー割当は、欄を押下した後の打鍵をそのまま割当にする。文字が要るため、`e.code` ではなく `e.key` を読む。
+    // 割当は既定のキーへの追加であることを先頭に表示する。表示しないと、一覧に無いキーは使えないと判断されるためである。
     const keyRow = (b) => {
         const cur = settings.touchedKeys.has(b.action)
             ? settings.touchedKeys.get(b.action)
@@ -298,18 +258,13 @@ function settingsKeysHtml(L, wasOpen) {
 // スニペットの欄を並べた HTML を返す。
 function settingsSnipsHtml(wasOpen) {
     const esc = seEsc;
-    // スニペット
-    //
-    // シェルへ送る一行に名前を付けたものである。**同梱の見本に一行も無い**ので、
-    // 書き方を知る手段がここになる。だから欄の脇に例を置く。
+    // スニペットは、シェルへ送るコマンドに名前を付けたものである。同梱の見本に例が無いため、欄の横に例を表示する。
     const snipRow = (s, i) => {
         const t2 = settings.touchedSnips;
         const key = s.name || `__new${i}`;
         const cur = t2.has(key) ? (t2.get(key) || {}) : s;
         const gone = t2.has(key) && t2.get(key) === null;
-        // **コマンドは複数行である。** エンジンは受け取った字をそのままシェルへ
-        // 書くので、`cd` してから `tail` のような二行がそのまま動く。
-        // 一行の欄しか出していなかったので、書ける形になっていなかった。
+        // コマンドの欄は複数行で入力させる。エンジンが文字をそのままシェルへ送るため、`cd` と `tail` のような2行も動く。
         const f = (k, label, ph, many) => `<div class="srow"><div class="slabel">${esc(label)}</div>`
             + '<div class="sin">'
             + (many
@@ -362,11 +317,8 @@ function settingsSnipsHtml(wasOpen) {
 // 設定画面では直せない設定と、直す場所を並べた HTML を返す。
 function settingsElsewhereHtml(L, wasOpen) {
     const esc = seEsc;
-    // ここでは直せないもの
-    //
-    // **画面に出ないものは、無いことにされる。** cian が読む設定はこの画面の
-    // 20 個と AI と SSH だけではない。触らないものは、せめて**どこで直すか**を
-    // 言う。実装とずれないよう `scripts/settingscover.py` が数えている。
+    // 設定画面で編集できない設定も、編集する場所を表示する。表示しないと、設定が無いものと判断されるためである。
+    // `scripts/settingscover.py` が、表示する設定と実装の設定の数を照合する。
     const others = settings.elsewhere.map((e) => `<div class="srow">`
         + `<div class="slabel">${esc(e.what[L])}<span class="sname">${esc(e.file)}`
         + (e.exists ? '' : `<span class="sonly">${esc(tr('not there yet', 'まだありません'))}</span>`)
@@ -506,8 +458,7 @@ function settingsRowHtml(f, L) {
         if (f.kind === 'bool') {
             input = pick([['true', tr('on', '入')], ['false', tr('off', '切')]]);
         } else if (f.kind === 'choice') {
-            // `{ value, label }` のうち、シェルだけは二つが違う（書くのは
-            // `powershell.exe`、出すのは「Windows PowerShell」）。
+            // 選択肢は `{ value, label }` で持つ。シェルだけは2つが違う（値は `powershell.exe`、表示は「Windows PowerShell」）。
             input = pick(f.choices.map((c) => [c.value, c.label]));
         } else {
             input = `<input type="text" data-k="${esc(f.name)}" value="${esc(v)}" `
@@ -519,8 +470,7 @@ function settingsRowHtml(f, L) {
               + `title="${esc(tr('remove this line from init.lua', 'この行を init.lua から消します'))}">`
               + esc(tr('remove', '消す')) + '</button>'
             : '';
-        // 片方にしか適用されない設定は、そう言う。**適用されない設定を、適用されるふりで
-        // 並べない。** cian で最頻のバグは「設定を直したのに適用されない」。
+        // 片方の前端にしか適用されない設定は、適用される前端を表示する。適用されない設定を、適用されるように見せないためである。
         const only = f.applies === 'tui'
             ? `<span class="sonly">${esc(tr('terminal build only', '端末版だけ'))}</span>`
             : f.applies === 'gui'
@@ -582,16 +532,14 @@ function drawSettings() {
     drawSettingsFoot();
 }
 
-// パネルの下のボタン。**キーでも押せるものに、押せる形を添える。** 設定画面を
-// 必要とする人は、Esc も Ctrl+S も覚えていない。
+// パネルの下のボタンは、キーでも操作できる処理を押下でも行えるようにする。設定画面を使う利用者は、Esc や Ctrl+S を知らない場合があるためである。
 el.seSave.addEventListener('click', () => saveSettings());
 el.seCancel.addEventListener('click', () => closeSettings());
 
 function drawSettingsFoot() {
     const n = settings.touched.size + settings.touchedAi.size + settings.touchedHosts.size
         + settings.touchedKeys.size + settings.touchedSnips.size;
-    // **どのファイルに書くかを言う。** ホストは `ssh.lua` に行くことがあるので、
-    // 「init.lua に書きます」と言い切ると実態と合わない場合がある。
+    // 書き込むファイルの名前を表示する。ホストは `ssh.lua` に書く場合があり、「init.lua に書きます」と表示すると実態と合わないためである。
     const where = [];
     if (settings.touched.size || settings.touchedAi.size) { where.push('init.lua'); }
     for (const [n2, w] of [[settings.touchedHosts.size, settings.ssh.writes],
@@ -601,11 +549,8 @@ function drawSettingsFoot() {
         const f = (w || '').split(/[\\/]/).pop() || 'init.lua';
         if (!where.includes(f)) { where.push(f); }
     }
-    // **保存が断られたら、シートの中に残す。** 状態行は次のメッセージで流れるし、
-    // 設定の保存は「押したはずなのに適用されていない」がいちばん起きる場所である。
-    // 書けないディレクトリに保存したとき、画面の下は「書きます」と
- // 未来形のままだった。変更は消えずに残っているので、
-    // 直してもう一度押せば書ける。
+    // 保存を断られた場合は、理由をパネルの中に残す。状態行は次のメッセージで消えるためである。
+    // 変更は残っているため、原因を直してもう一度保存できる。
     el.seFoot.textContent = settings.failed
         ? tr(`could not save: ${settings.failed}`, `保存できませんでした: ${settings.failed}`)
         : settings.error
@@ -620,20 +565,8 @@ function drawSettingsFoot() {
     el.seSave.disabled = !!settings.error || n === 0;
 }
 
-/// 保存。**触った項目だけを送る。** 元のファイルに重ねるのはエンジンの仕事で、
-/// ここが知らない行は送りようがない。だから消えない。
-/// 打鍵を、`cian.set_keymap` が受け取る綴りにする。
-///
-/// **`e.key` を見る。** ふだんウィンドウ版が物理キーを `e.code` で当てているのは、
-/// IME が握っているあいだも `j` を `j` として読むためである。ここで欲しいのは
-/// 逆で、**その人が打った文字**そのものである（`-` も `"` も割り当てられる）。
-///
-/// Shift は綴りに入れない。`keys.rs` の引き方が「大文字がすでに Shift を
-/// 運んでいる」からで、`shift+s` と `S` を別のものとして持つと、端末が
-/// どちらを送るかで結果が変わる。
-///
-/// 1文字にならないキー（F5、矢印、Enter）は `cian.set_keymap` が受け取らない。
-/// **警告を出さずに無視せず、そう言う。** 押したのに何も起きない欄は、壊れて見える。
+/// 打鍵を `cian.set_keymap` が受け取る綴りにする。利用者が入力した文字（`-` や `"` も含む）が要るため、`e.code` ではなく `e.key` を読む。
+/// Shift は綴りに入れない（大文字が Shift を表す）。1文字にならないキー（F5・矢印・Enter）は受け付けず、理由を表示する。
 function captureKey(e) {
     e.preventDefault();
     e.stopPropagation();
@@ -645,7 +578,7 @@ function captureKey(e) {
     }
     // 修飾キーそのものは、押している途中。
     if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) { return; }
-    // IME が握っているあいだは、文字がこちらに来ない。
+    // IME が入力を処理している間は、文字がウィンドウ版に届かないため、IME をオフにするよう表示する。
     if (e.key === 'Process' || e.isComposing) {
         say(tr('the input method has this key. turn it off and press again',
                '入力方式（IME）がこのキーを使っています。オフにしてもう一度押してください'), true);
@@ -674,8 +607,7 @@ async function saveSettings() {
     const keys = [...settings.touchedKeys].map(([action, key]) => ({ action, key }));
     const snips = [...settings.touchedSnips].map(([name, row]) => ({ name, row }));
     if (!set.length && !ai.length && !hosts.length && !keys.length && !snips.length) { return; }
-    // `ask` は断られると null を返し、理由を状態行に出す。その理由をシートにも
-    // 残すため、直前のメッセージを拾う。
+    // `ask` は断られると null を返し、理由を状態行に表示する。理由をパネルにも残すため、直前のメッセージを取得する。
     const refused = () => {
         settings.failed = status.msg || tr('refused', '断られました');
         drawSettingsFoot();
@@ -689,8 +621,7 @@ async function saveSettings() {
         const k = await ask('settings_keys_write', { keys });
         if (!k) { refused(); return; }
     }
-    // **ホストは別の呼び出し。** 書く先が `init.lua` とは限らない
-    // （`ssh.lua` があればそちら）ので、どちらに何を書くかを混ぜない。
+    // ホストは別の要求で書き込む。書き込み先が `init.lua` ではなく `ssh.lua` の場合があるためである。
     if (hosts.length) {
         const h = await ask('settings_hosts_write', { hosts });
         if (!h) { refused(); return; }
@@ -700,8 +631,7 @@ async function saveSettings() {
         r = await ask('settings_write', { set, ai });
         if (!r) { refused(); return; }
     }
-    // **設定を直したら、読み直す。** cian で最頻のバグは「設定を直したのに
-    // 適用されない」で、書いたあと画面が古い値を出し続けるのもその一種である。
+    // 保存の後は設定を読み直す。読み直さないと、画面が保存前の値を表示し続けるためである。
     await openSettings();
     say(tr(`saved into ${r.path}. the previous file is ${r.backup}`,
            `${r.path} に保存しました。直前の中身は ${r.backup} にあります`));

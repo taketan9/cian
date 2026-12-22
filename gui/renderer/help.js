@@ -1,32 +1,12 @@
 'use strict';
 // ヘルプ画面を持つ。
 
-/// What `?` shows.
-///
-/// **Taken from cian's own key table, not written afresh.** Two keys in this
-/// front end had drifted — sorting had wandered off `,`, and the look cycle had
-/// taken `T`, which is the switches — and both were found by reading the
-/// terminal build's list rather than by anyone noticing while using it. A help
-/// screen written from memory would have recorded the drift as if it were the
-/// design.
-/// Built when `?` is pressed, not when the file loads.
-///
-/// `tr()` answers for the language that is on *now*, and a `const` array
-/// evaluated at startup would freeze whichever language the window opened in
-/// — the switch would work everywhere except the two screens made entirely of
-/// words.
-/// The editor's own keys, as a list you can read while the file waits behind
-/// it. cian-tui's `?` in the viewer, over the section the help already has —
-/// one list rather than two that would drift.
+/// `?` のヘルプは、押下時に端末版のキー表に合わせて作る。記憶で書くとキーがずれ、起動時に作ると `tr()` の言語が固定されるためである。
+/// viewerHelp() は、エディタのキーを既存の章から取り出す。同じ一覧を2つ持つと、片方が古くなるためである。
 function viewerHelp() {
     const want = tr("Reading and writing (F3 / Enter)", '読み書き（F3・Enter）');
     const section = helpRows().find(([name]) => name === want);
-    // **キーは `label`、説明は `sub`。**
-    //
-    // 前は逆で、キーを `n`（行番号のための右詰め 9ch の列）に入れ、説明を
-    // `label` に入れていた。だから短いキーは右に寄り、長いキーは列から
-    // はみ出し、`align` は説明のほうを揃えていた。届いた画像がそのまま
-    // 「ぐっちゃぐちゃ」で、そのとおりであった。
+    // キーは `label`、説明は `sub` に入れる。キーを `n`（右詰め 9ch の列）に入れると、長いキーが列からはみ出すためである。
     const rows = (section ? section[1] : []).map(([k, what]) => ({ label: keyLabel(k), sub: what }));
     show(tr('The editor', 'エディタ'),
         tr('the keys in here. Esc goes back to the file', 'この中のキーです。Esc でファイルに戻ります'),
@@ -193,8 +173,7 @@ function helpRowsReading() {
         [':lf :crlf', tr("change the line endings (written on save)", '改行コードを変える（保存時に反映）')],
         [tr(":%!cmd", ':%!コマンド'), tr("filter through a command. :.!cmd for this line, :'<,'>!cmd for the selection", "コマンドに通す。この行なら :.!cmd、選択範囲は :'<,'>!cmd")],
         [tr("  the bytes", '  渡すもの'), tr("the file's own encoding, both ways. a command that fails changes nothing", 'ファイルの文字コードのまま渡して読み戻します。失敗したときは何も変えません')],
-        // cian-tui's words for this pair, and its default: vim is what cian
-        // was built around, notepad is the one you hand to a colleague.
+        // 端末版と同じ語と既定値で、エディタのキー操作を説明する。既定は vim で、notepad は vim を使わない人向けである。
         [tr("Editor keys", 'エディタのキー操作'), tr("vim (the default) / notepad. back in the listing, inside T\u2019s menu (:editstyle vim / :notepad too)", 'notepad / vim（既定）。一覧に戻って T のメニューの中（:editstyle vim / :notepad でも）')],
         [tr("  in vim style", '  vim のとき'), tr("opens in normal mode. :w saves, :q closes, :wq both", 'ノーマルモードで開く。:w 保存 :q 閉じる :wq 両方')],
         ['  % ', tr("to the matching bracket (monaco-vim's)", '対応する括弧へ（monaco-vim のもの）')],
@@ -207,11 +186,8 @@ function helpRowsReading() {
         ['  :g/re/d  :v/re/d', tr("delete the matching lines / keep only them", '一致した行を削除 / 一致した行だけ残す')],
         ['  :combine [n][!]', tr("join the next line (! without a space)", '次の行を連結（! は空白なし）')],
         [tr("rectangle", '矩形'), tr("Alt+Shift+arrows selects; Alt+Shift+I/A/C/D for left edge / right edge / replace / delete", 'Alt+Shift+矢印 で選び、Alt+Shift+I/A/C/D で 左端/右端/置換/削除')],
-        // **vim の人は Ctrl+V を先に押す。** ここでは貼り付けなので何も起きず、
-        // 案内も出ないので止まる。
- // monaco-vim は vim と同じく <C-q> でも矩形に入るので、
-        // それを書く。Ctrl+C/X/V を貼り付けに回した結果、Ctrl+X の「引く」が
-        // 消えていることも併せて書く（註は `cxvCXV` にある）。
+        // vim の利用者向けに、矩形選択が Ctrl+Q であることを書く。cian では Ctrl+V が貼り付けのため、押下しても何も起きない。
+        // Ctrl+X は切り取りのため、数を引くキーが無いことも書く（詳細は `cxvCXV` のコメントにある）。
         ['  Ctrl+Q', tr("vim's block selection (Ctrl+V stays paste)", 'vim の矩形選択（Ctrl+V は貼り付けのまま）')],
         ['  Ctrl+A', tr("add 1 to the number under the cursor (Ctrl+X is cut, so there is no key to subtract)", 'カーソルの数に1を足す（Ctrl+X は切り取りなので、引くキーはありません）')],
         ['Ctrl+] / Ctrl+[', tr("move by heading (works in notepad style too)", '見出し移動（notepad のキー操作でも使えます）')],
@@ -240,13 +216,8 @@ function helpRowsMarksAndWindow() {
         ['p', tr("the path, as text, to the clipboard", 'パス文字列をクリップボードへ')],
         ['Shift+P', tr("the file itself to the clipboard (Finder and Explorer can paste it)", 'ファイルそのものをクリップボードへ（Finder/エクスプローラで貼れます）')],
         [tr("drag a row", '行をドラッグ'), tr("to the desktop or another application. the file itself (the terminal build cannot do this)", 'デスクトップや他のアプリへ、ファイルそのものを渡します（端末版にはできません）')],
-        // **Both halves were the wrong way round.** `o` brings the *other*
-        // pane's directory here and `O` sends this one across (keys.rs:2604,
-        // and cian-tui's own help says so in as many words) — the window's
-        // one-line version had it backwards, so pressing `o` expecting to
-        // push did the opposite and read as a key that was not implemented.
-        // Written out as two rows now, in the terminal build's own words,
-        // because the pair is exactly where a single line invites a mix-up.
+        // `o` は反対ペインの場所を現在のペインへ持ってくる操作で、`O` は逆向きの操作である（端末版の keys.rs と同じ）。
+        // 1行にまとめると向きを取り違えやすいため、2行に分けて端末版の語で書く。
         ['o', tr("this pane → the other pane’s directory", 'このペインを反対ペインと同じ場所に')],
         ['O', tr("the other pane → this pane’s directory", '反対ペインをこのペインと同じ場所に')],
         ['u / Ctrl+z', tr("undo the last operation", '直前の操作を取り消す')],
@@ -255,9 +226,7 @@ function helpRowsMarksAndWindow() {
         ['Esc', tr("clear marks and filter \u2192 then stop what is running", 'マーク・フィルタ解除 → 実行中の操作を中止')],
         [':queue', tr("what is running. x stops one of them", '実行中の操作を見る。x で1つだけ止める')],
     ]],
-    // The window and how it looks. It was absent at first, which is why the
-    // first person to run this asked whether themes could be chosen at all —
-    // twenty-one of them, and `?` did not say the word once.
+    // ウィンドウと見た目の章を作る。配色を選べることを `?` から読めるようにするためである。
     [tr("The window and how it looks", 'ウィンドウと見た目'), [
         [tr(":theme  /  \u201cTheme\u201d in T\u2019s menu", ':theme  /  T のメニューの「配色」'), tr("twenty-one palettes. \u2191\u2193 dresses the window as you pass", '配色は 21 種です。↑↓ で選ぶとその場で変わります')],
         [tr(":theme <name>", ':theme 名前'), tr("straight to one by name (dracula, nord, solarized-light \u2026)", '名前で直に（dracula, nord, solarized-light …）')],
@@ -311,8 +280,7 @@ function closeHelp() {
     el.find.hidden = true;
 }
 
-/// Help's keys. It scrolls, because the terminal build's help did not and
-/// the bottom of it could not be read.
+/// ヘルプを表示している間のキーを処理する。ヘルプは長いため、スクロールできるようにする。
 document.addEventListener('keydown', (e) => {
     if (!help.on) return;
     e.stopPropagation();

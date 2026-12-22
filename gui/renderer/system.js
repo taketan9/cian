@@ -1,41 +1,25 @@
 'use strict';
 // 通知などの切り替えと、IME の追従と、OS に任せる操作（Finder・関連付け・全画面）を持つ。
 
-/// The three switches cian-tui keeps in `T` and this build did not have at
-/// all. Runtime-only in both, because they answer about *this session*: a
-/// verify that had silently stayed on since last month would be a surprise
-/// on the first big upload.
-///
-/// Defaults are cian-tui's: notify on, verify off, cloud reads off.
+/// 端末版が `T` の中に持つ3つの切り替え（完了の通知・転送の検証・クラウドの読み込み）を持つ。
+/// 起動中だけ有効で、初期値は端末版と同じ（通知は有効、検証とクラウドは無効）である。
 const switches = { notify: true, verify: false, cloud: false };
 
-/// Say that a long job finished, when the person may have walked away.
-///
-/// cian-tui writes OSC 9 and lets the terminal decide; a window has the
-/// desktop's own notifications, which is the same idea with a better answer.
-/// Silent under `notify_min_secs`, because a notification for a job that took
-/// two seconds is a notification you turn off.
-/// `cian.set_option("notify_min_secs", n)` moves this; cian-tui's default is
-/// five seconds and so is this.
+/// 長い処理が終わったことを、デスクトップに通知する。`notify_min_secs`（初期値は5秒）より短い処理では通知しない。
+/// `cian.set_option("notify_min_secs", n)` で秒数を変更できる。
 let notifyAfterMs = 5000;
 
 function notifyDone(ms, summary) {
     if (!switches.notify || ms < notifyAfterMs) return;
     try {
-        // Control characters dropped, as the terminal build drops them — the
-        // text comes from paths and error messages.
+        // 通知の文から制御文字を除く（端末版と同じ）。文はパスとエラーメッセージから作るためである。
         const clean = String(summary).replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
         new Notification('cian', { body: clean, silent: false });
     } catch { /* a desktop with no notifications is not an error */ }
 }
 
-/// `:ime` — the input method, put where this moment wants it.
-///
-/// The one thing a keyboard program cannot survive is an IME that stays on
-/// where the keys are commands: `j` becomes か and nothing moves. When
-/// cian.ime{…} names a helper, cian switches to the no-IME source wherever it
-/// is being driven and puts back whatever was on wherever it is being typed
-/// into. `:ime` toggles the herding and says what is configured.
+/// `:ime` で、IME を状況に合わせて切り替える機能の有効と無効を切り替え、設定の内容を表示する。
+/// cian.ime{…} がツールを指定した場合、コマンドを受ける場面では IME を切り、入力の場面では元に戻す。
 const ime = { on: false, want: null, broken: false };
 
 async function cmdIme() {
@@ -50,25 +34,8 @@ async function cmdIme() {
     if (ime.on) syncIme();
 }
 
-/// A physical key, when the input method has swallowed the character.
-///
-/// **This is the one thing the window can do that the terminal genuinely
-/// cannot.** With a Japanese IME on, a terminal holds every letter in
-/// composition until it is committed, so `j` never reaches cian at all — the
-/// note in the terminal build says as much, and both builds answer it the
-/// same way: drive an external helper (`macism`, `im-select`, the bundled
-/// `cian-ime`) to switch the IME *off* whenever keys become commands.
-///
-/// A browser does not swallow the key. It reports the keydown with
-/// `isComposing` set and `key` as `Process`, and it still says **which
-/// physical key** was pressed. So the window can read the key and leave the
-/// person's input method exactly where they left it: no helper to install, no
-/// `im-select` on Windows, and nothing switching under them mid-sentence.
-///
-/// Letters and digits only. `code` is a *physical* position, so punctuation
-/// differs between a JIS and an ANSI keyboard and guessing it would put the
-/// wrong character under somebody's finger; cian's commands are letters and
-/// digits, and the rest keeps the old road.
+/// IME が文字を確定前に持っている場合、押下された物理キーから文字を求める。
+/// 英字と数字だけを対象にする。記号は JIS と ANSI の配列で位置が違い、別の文字になるためである。
 function keyFromCode(e) {
     const c = e.code || '';
     if (/^Key[A-Z]$/.test(c)) {
@@ -79,32 +46,14 @@ function keyFromCode(e) {
     return null;
 }
 
-/// Marks the keydown we made ourselves, so it is not re-read as a composing
-/// one and turned into another.
+/// cian が自分で送り直した keydown に付ける印である。IME の入力として再び読まないためである。
 const RESENT = Symbol('cian-resent');
 
 window.addEventListener('keydown', (e) => {
-    // Only while keys are commands. In a text field the composition is the
-    // point, and a listing key fired from under it would be a `d` that
-    // deletes a file while somebody types a filename.
-    //
-    // **And never in the editor.** This road works because the listing has no
-    // text field: `preventDefault` on the keydown is the whole of it. Monaco
-    // *does* have one, and a composition already under way does not go
-    // through keydown at all — it arrives as `compositionupdate` and `input`
-    // straight into the textarea. So in vim's normal mode with the IME on,
-    // this fired the physical letters as commands (`a`, `i` — both of which
-    // enter insert mode) **and the IME then committed the Japanese into the
-    // buffer it had just opened**. Reported as あいう appearing on the line
-    // and the line below it, which is exactly two of those letters landing.
-    //
-    // Without this, normal mode with the IME on does nothing at all, which is
-    // what vim in a terminal does. Getting the physical key *and* leaving the
-    // IME on is not something a page can do — it needs the input source
-    // switched off, which is `:ime` (see `syncIme`, and cian-ime.swift).
+    // キーがコマンドとして働く場面だけで扱う。入力欄とエディタでは扱わない。
+    // エディタで扱うと、vim のノーマルモードで `a`・`i` が挿入を始め、IME が挿入した位置へ日本語を確定するためである。
     if (e[RESENT] || wantsTextInput() || viewerHasKeys()) return;
-    // 229 is what a browser reports for "the IME has this one"; `isComposing`
-    // is the modern spelling and not every platform sets it on the first key.
+    // keyCode 229 は、IME が持っているキーをブラウザーが示す値である。`isComposing` は最初のキーで立たない環境がある。
     if (!e.isComposing && e.keyCode !== 229 && e.key !== 'Process') return;
     const key = keyFromCode(e);
     if (!key) return;
@@ -124,48 +73,31 @@ window.addEventListener('keydown', (e) => {
     document.dispatchEvent(out);
 }, true);
 
-/// Is cian taking text right now, rather than being driven by commands?
-///
-/// The terminal build's whole rule, in this window's terms (ime.rs
-/// `wants_text_input`): everything that reads a typed string says yes; the
-/// file panes and a viewer being *read* say no. It used to be wired to
-/// monaco-vim's mode changes alone, so the `:` line, the filter, every
-/// askFor prompt, the finder and the shell were never herded at all — and in
-/// notepad style, which is the default, nothing was.
+/// cian が今、コマンドではなく文字の入力を受けているかを返す（端末版の `wants_text_input` と同じ規則）。
+/// 文字を受ける欄はすべて true、ファイルの一覧と読んでいるビューアーは false を返す。
 function wantsTextInput() {
-    // The viewer first, because Monaco holds the focus in a hidden textarea
-    // whether or not it is taking text — the generic test below would say
-    // "typing" in vim's normal mode, which is precisely the case this exists
-    // to switch the IME *off* for.
+    // ビューアーを先に調べる。Monaco は文字を受けていないときも隠れた textarea にフォーカスを持ち、下の判定が誤るためである。
     if (viewerHasKeys() && viewer.ed) return STYLES[style][0] === 'vim' ? vimTyping() : true;
     if (term.on && term.focused) return true;
     const at = document.activeElement;
     return !!at && (at.tagName === 'INPUT' || at.tagName === 'TEXTAREA' || at.isContentEditable);
 }
 
-/// Put the input method where this moment wants it.
-///
-/// Cheap to call — it compares one boolean and does nothing until the answer
-/// changes — so it runs after every keystroke and every focus change rather
-/// than being remembered at each of the dozen places that open a prompt.
+/// IME を、`wantsTextInput()` の答えに合わせて切り替える。答えが変わったときだけ切り替えるため、打鍵ごとに呼べる。
 function syncIme() {
     if (!ime.on || ime.broken) return;
     const want = wantsTextInput();
     if (ime.want === want) return;
     ime.want = want;
     window.cian.call('ime', { do: want ? 'restore' : 'off' }).catch((e) => {
-        // Said once, and then left alone. A helper that is not there fails
-        // on every switch, and a message per keystroke would bury the one
-        // that matters.
+        // ツールが無い場合は、IME の切り替えを止めて一度だけ伝える。打鍵ごとにエラーを出すと、ほかのメッセージが埋もれるためである。
         ime.broken = true;
         say(tr(`input-method handling stopped. ${e.message}`, `IME 連携を止めました。${e.message}`), true);
     });
 }
 
-// Once per turn round the event loop, which is where the terminal build calls
-// it. A capture listener always fires (an overlay's stopPropagation cannot
-// reach it), and the microtask runs after the handlers have moved the state
-// the answer depends on.
+// keydown ごとに、イベントの処理を終えた後で `syncIme` を呼ぶ。
+// キャプチャで登録するため、ほかの処理の stopPropagation でも止まらない。
 document.addEventListener('keydown', () => queueMicrotask(syncIme), true);
 document.addEventListener('focusin', syncIme);
 document.addEventListener('focusout', () => queueMicrotask(syncIme));
@@ -180,19 +112,19 @@ async function cmdAiError() {
     answerIntoChat();
 }
 
-/// `:revealos` — hand the file to Finder, with it selected.
+/// `:revealos` で、ファイルを選んだ状態で OS のファイル管理（Finder・エクスプローラー）に表示する。
 async function cmdRevealOs() {
     const r = await ask('revealos', { pane: state.focus });
     if (r) say(tr(`showed ${r.revealed} in ${osCan.file_manager}`, `${r.revealed} を ${osCan.file_manager} で表示しました`));
 }
 
-/// The OS "Open with…" picker (Windows only — the engine says so).
+/// OS の「プログラムから開く」を表示する（Windows のみ。ほかの OS ではエンジンが断る）。
 async function cmdOpenWith() {
     const r = await ask('openwith', { pane: state.focus });
     if (r) say(tr(`handed ${r.opened} to “Open with”`, `${r.opened} を「プログラムから開く」に渡しました`));
 }
 
-/// The OS properties / Get-Info panel.
+/// OS のプロパティ（情報を見る）のパネルを表示する。
 async function cmdProperties() {
     const r = await ask('properties', { pane: state.focus });
     if (r) say(tr(`opened ${ON_MAC ? 'Get Info' : 'Properties'} for ${r.shown}`, `${r.shown} の${ON_MAC ? '情報' : 'プロパティ'}を開きました`));
@@ -204,22 +136,7 @@ async function cmdEditExternal() {
     say(tr(`opened ${r.name} in ${r.editor}`, `${r.name} を ${r.editor} で開きました`));
 }
 
-/// F12 — give the shell the window, or give it back.
-///
-/// Two thirds of the height is not enough to read a build's output and too
-/// much to keep a listing usable; the answer everywhere else is a key that
-/// swaps between them rather than a compromise that suits neither.
-/// F12 — the surface the keys are in fills the window.
-///
-/// The terminal build's `toggle_zoom` (keys.rs:363) zooms *the focused
-/// surface*: standing in a file pane, that pane; standing in the shell, the
-/// shell. This only ever grew the shell, whichever pane you were in — so F12
-/// from a listing made the thing you were not looking at bigger.
-/// `F11` — fill the screen, or stop.
-///
-/// The neighbour of F12 and a different question: F12 gives one *surface* the
-/// room inside the window, F11 gives the window the room on the screen. The
-/// terminal build has neither, having already been handed a whole terminal.
+/// `F11` で、ウィンドウを全画面にする、または戻す。
 async function cmdFullscreen() {
     try {
         const on = await window.cian.fullscreen();
@@ -228,16 +145,15 @@ async function cmdFullscreen() {
         say(tr(`cannot go full screen: ${e.message}`, `全画面にできません: ${e.message}`), true);
         return;
     }
-    // The window changed shape, so the shell's idea of its own size is stale —
-    // the same reason zoomFocused ends this way.
+    // ウィンドウの大きさが変わったため、シェルに新しい大きさを送り、下端の行を測り直す。
     if (term.on) ask('shellresize', shellSize());
     measureFoot();
 }
 
+/// F12 で、フォーカスのある画面（ファイルのペインかシェル）をウィンドウいっぱいに広げる、または戻す（端末版の `toggle_zoom` と同じ）。
 function zoomFocused() {
     zoomOn = !zoomOn;
-    // `markFocus` decides which surface that means, now and every time the
-    // focus moves afterwards.
+    // 広げる対象は `markFocus` が決める。フォーカスが移るたびに、広げる対象も移る。
     markFocus();
     if (!zoomOn) {
         say(tr('back', '戻しました'));
@@ -249,9 +165,7 @@ function zoomFocused() {
     afterZoom();
 }
 
-/// The shell's box just changed, so its idea of its own size is stale — and
-/// the foot bar has a different amount of room. Called by everything that can
-/// change which surface is filling the window, which is now the focus keys too.
+/// シェルの枠と下端の行の大きさが変わったため、シェルに新しい大きさを送り、下端の行を測り直す。
 function afterZoom() {
     if (term.on) ask('shellresize', shellSize());
     measureFoot();

@@ -1,9 +1,5 @@
-//! File attributes and checksums.
-//!
-//! Both are things you go to a file manager for and then leave it to run a
-//! command: "what are the permissions on this", "does this match the hash they
-//! sent me". Hashing streams and takes a cancel flag, because the files worth
-//! checksumming are usually the large ones.
+//! ファイルの属性とチェックサムを扱う。チェックサムは少しずつ読んで計算し、取り消しの値を受け取る。
+//! チェックサムを取りたいファイルは、たいてい大きいファイルのためである。
 
 use std::fs;
 use std::io::Read;
@@ -12,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
 
-/// Which digest to compute.
+/// 計算するダイジェストの種類を表す。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HashKind {
     Md5,
@@ -36,10 +32,8 @@ impl HashKind {
     }
 }
 
-/// An incremental digest: feed it bytes as they arrive, then `finish` for the
-/// hex string. Lets a hash be computed over a stream that never lands in one
-/// file — a remote file read back over SFTP to verify a transfer, say — so the
-/// hashing lives in one place instead of being reimplemented per source.
+/// バイトを届いた順に渡し、最後に `finish` で16進の文字列を得るダイジェストである。
+/// SFTP で読み戻したリモートのファイルのように、1つのファイルに無いデータでも、同じ計算を1か所で行うためである。
 pub struct Hasher {
     kind: HashKind,
     md5: md5::Md5,
@@ -62,8 +56,7 @@ impl Hasher {
 
     pub fn finish(self) -> String {
         use md5::Digest as _;
-        // Spelled out rather than `{:x}`: RustCrypto 0.11 stopped
-        // implementing `LowerHex` on the digest it hands back.
+        // `{:x}` を使わずに1バイトずつ書く。RustCrypto 0.11 のダイジェストは `LowerHex` を実装しないためである。
         let hex = |bytes: &[u8]| -> String {
             let mut out = String::with_capacity(bytes.len() * 2);
             for b in bytes {
@@ -79,34 +72,26 @@ impl Hasher {
     }
 }
 
-/// What a path is, when it is not something cian can read to the end.
-///
-/// **It is not "missing".** A named pipe and `/dev/zero` both exist; cian's
-/// own refusal said they did not, which sent the reader looking for a file
-/// that was right there (findings S5 and S6). The difference
-/// matters more than it looks: one of these is a typo, the others are a
-/// program that never returns.
+/// cian が最後まで読めないパスの種類を表す。名前付きパイプや `/dev/zero` を「ありません」と表示しないためである。
+/// 綴りの誤りと、読み始めたら返らないものとでは、利用者の取るべき対処が違う。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Special {
-    /// Nothing at this path.
+    /// パスに何も無い。
     Missing,
-    /// A directory. Real, but not a file to read.
+    /// ディレクトリである。存在するが、読むファイルではない。
     Directory,
-    /// A named pipe. Reading waits for a writer that may never come.
+    /// 名前付きパイプである。読むと、来ないかもしれない書き手を待つ。
     Fifo,
-    /// A device. `/dev/zero` answers for ever, and the read never ends.
+    /// デバイスである。`/dev/zero` は限りなく返し、読み終わらない。
     Device,
     /// A socket.
     Socket,
-    /// Something else that is not a regular file.
+    /// 普通のファイルではない、ほかの何かである。
     Other,
 }
 
-/// `None` when the path is an ordinary file that can be read to the end.
-///
-/// Symbolic links are followed: a link to `/dev/zero` is a device, and
-/// treating it as a file is how the harness managed to allocate memory
-/// without limit.
+/// パスが最後まで読める普通のファイルなら `None` を返す。シンボリックリンクは辿る。
+/// `/dev/zero` へのリンクを普通のファイルとして読むと、メモリを際限なく使うためである。
 pub fn special(path: &Path) -> Option<Special> {
     let md = match fs::metadata(path) {
         Ok(md) => md,
@@ -135,28 +120,14 @@ pub fn special(path: &Path) -> Option<Special> {
     Some(Special::Other)
 }
 
-/// Hash a file, reading it in chunks so a large one neither loads into memory
-/// nor delays a cancel until it finishes.
-///
-/// Returns `Ok(None)` if it was cancelled.
-///
-/// **Refuses anything that is not an ordinary file.** Reading a named pipe
-/// waits for a writer; reading `/dev/zero` never ends, and the request thread
-/// that called this is the one the whole window waits on. The callers say so
-/// in the reader's own language before getting here; this is the backstop, so
-/// no future caller can hang the program by forgetting.
+/// ファイルを塊ごとに読んでハッシュを計算する。取り消された場合は `Ok(None)` を返す。
+/// 普通のファイル以外は断る。名前付きパイプや `/dev/zero` を読むと、エンジンの要求の処理が止まり、ウィンドウ全体が待つためである。
 pub fn hash_file(path: &Path, kind: HashKind, cancel: &AtomicBool) -> Result<Option<String>> {
     hash_file_watching(path, kind, cancel, &mut |_, _| {})
 }
 
-/// The same, saying how far through the file it has got.
-///
-/// `watch` is handed (bytes read, bytes in the file) as the read goes on. A
-/// checksum of one two-gigabyte file is a single file as far as the counter
-/// behind a progress bar is concerned, so without this it reads "0 / 1" for
-/// as long as the disk takes and then jumps to the end — which is
-/// indistinguishable from a freeze, and freezing is the thing this was moved
-/// off the request thread to stop.
+/// [`hash_file`] と同じ計算をし、`watch` に（読んだバイト数、ファイルのバイト数）を渡して進み具合を伝える。
+/// 大きなファイル1つでは、件数の進捗バーが「0 / 1」のまま動かず、止まったように見えるためである。
 pub fn hash_file_watching(
     path: &Path,
     kind: HashKind,
@@ -167,10 +138,8 @@ pub fn hash_file_watching(
         anyhow::bail!("通常ファイルではありません（{what:?}）: {}", path.display());
     }
     let mut f = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
-    // What the file says it holds. Only ever used to draw a bar, so a file
-    // that grows while it is being read is not an error here — the count of
-    // bytes actually hashed is the one that is true, and it is the one
-    // reported as done.
+    // ファイルの大きさは進捗バーを描くためだけに使う。読む間にファイルが伸びても誤りにしない。
+    // 完了として報告するのは、実際にハッシュを計算したバイト数である。
     let total = f.metadata().map(|md| md.len()).unwrap_or(0);
     let mut buf = vec![0u8; 1024 * 1024];
     let mut hasher = Hasher::new(kind);
@@ -191,25 +160,23 @@ pub fn hash_file_watching(
     Ok(Some(hasher.finish()))
 }
 
-/// A file's permissions in the form the platform actually uses.
+/// ファイルの権限を、OS が使う形で持つ。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attrs {
-    /// Unix mode bits, if this is a Unix filesystem.
+    /// Unix のファイルシステムの場合の、モードのビットである。
     pub mode: Option<u32>,
-    /// Whether the file is read-only. Meaningful everywhere.
+    /// ファイルが読み取り専用かを持つ。どの OS でも意味がある。
     pub readonly: bool,
-    /// Owner, as a name where one can be resolved.
+    /// 所有者である。名前が分かる場合は名前を持つ。
     pub owner: Option<String>,
-    /// Size in bytes. `None` for directories, where a byte count is not what
-    /// anyone means by "size".
+    /// 大きさ（バイト）である。ディレクトリでは `None` である。ディレクトリのバイト数は、利用者の言う大きさではないためである。
     pub size: Option<u64>,
-    /// True for a directory, so callers can label it rather than show a size.
+    /// ディレクトリなら true である。呼び出し側は大きさの代わりにフォルダと表示する。
     pub is_dir: bool,
 }
 
 impl Attrs {
-    /// `rwxr-xr-x`-style rendering of the mode, or a plain read-only flag
-    /// where there are no mode bits to show.
+    /// モードを `rwxr-xr-x` の形で返す。モードのビットが無い場合は、読み取り専用かどうかを返す。
     pub fn describe(&self) -> String {
         match self.mode {
             Some(m) => {
@@ -237,8 +204,7 @@ pub fn read_attrs(path: &Path) -> Result<Attrs> {
     let meta = fs::metadata(path).with_context(|| format!("stat {}", path.display()))?;
     let readonly = meta.permissions().readonly();
     let is_dir = meta.is_dir();
-    // A directory's byte length is a filesystem detail, not the "size" a user
-    // means; leave it out and let the caller label it as a folder.
+    // ディレクトリのバイト数は省き、呼び出し側がフォルダと表示する。利用者の言う大きさではないためである。
     let size = if is_dir { None } else { Some(meta.len()) };
 
     #[cfg(unix)]
@@ -246,8 +212,7 @@ pub fn read_attrs(path: &Path) -> Result<Attrs> {
         use std::os::unix::fs::MetadataExt;
         use std::os::unix::fs::PermissionsExt;
         let mode = meta.permissions().mode();
-        // Resolving a uid to a name needs the passwd database; showing the
-        // number is better than pretending to know.
+        // uid を名前に変えるには passwd のデータベースが要る。名前を推測せず、番号を表示する。
         let owner = Some(meta.uid().to_string());
         Ok(Attrs { mode: Some(mode), readonly, owner, size, is_dir })
     }
@@ -257,9 +222,8 @@ pub fn read_attrs(path: &Path) -> Result<Attrs> {
     }
 }
 
-/// Apply a `chmod`-style mode. Octal only: symbolic forms like `u+x` are a
-/// small language of their own and guessing at them would be worse than
-/// refusing.
+/// `chmod` の形のモードを設定する。8進数だけを受け付ける。
+/// `u+x` のような記号の形を推測して解釈すると、利用者の意図と違う権限になる場合があるためである。
 pub fn set_mode(path: &Path, spec: &str) -> Result<()> {
     let spec = spec.trim();
     let mode = u32::from_str_radix(spec, 8)
@@ -276,15 +240,14 @@ pub fn set_mode(path: &Path, spec: &str) -> Result<()> {
     }
     #[cfg(not(unix))]
     {
-        // Windows has no mode bits; the closest thing is the read-only flag,
-        // and silently reinterpreting 644 as "read-only" would be a lie.
+        // Windows にはモードのビットが無く、近いのは読み取り専用の設定だけである。
+        // 644 を読み取り専用と読み替えると、指定と違う結果になるため、断る。
         let _ = (mode, path);
         anyhow::bail!("Windows にモードビットはありません。代わりに `:readonly on|off` を使ってください")
     }
 }
 
-/// Set or clear the read-only flag. The one attribute that means something on
-/// every platform cian runs on.
+/// 読み取り専用の設定を付けるか外す。cian が動くどの OS でも意味がある属性である。
 pub fn set_readonly(path: &Path, readonly: bool) -> Result<()> {
     let meta = fs::metadata(path).with_context(|| format!("stat {}", path.display()))?;
     let mut perms = meta.permissions();
@@ -317,16 +280,12 @@ mod tests {
 
     #[test]
     fn hashing_says_how_far_through_the_file_it_is() {
-        // The progress bar divides bytes done by bytes total, so a checksum
-        // that reported only files would leave it at 0% for the whole of a
-        // large file — which is what a freeze looks like, and the freeze is
-        // what moving this to a worker was for. Measured here as the counts
-        // themselves rather than through the bar: the same function the bar
-        // reads cannot check its own arithmetic.
+        // 進捗バーは読んだバイト数を全体のバイト数で割る。ファイル数だけを報告すると、大きなファイルの間は 0% のままになる。
+        // 進捗バーが読む関数で測ると、関数自身の計算の誤りを見つけられないため、数そのものを確かめる。
         let dir = std::env::temp_dir().join(format!("cian-watch-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let f = dir.join("big.bin");
-        // Three chunks and a bit, so there is more than one report.
+        // 3つの塊と少しの大きさにし、報告が2回以上あるようにする。
         let size = 1024 * 1024 * 3 + 7;
         fs::write(&f, vec![3u8; size]).unwrap();
         let cancel = AtomicBool::new(false);
@@ -352,9 +311,8 @@ mod tests {
     fn incremental_hasher_matches_hash_file_across_chunk_boundaries() {
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("data");
-        // Content longer than the streaming buffer, fed to the Hasher in awkward
-        // slices, must still equal the whole-file hash — this is exactly what
-        // transfer verification relies on when it hashes a remote read.
+        // 読み込みの塊より長い中身を、半端な長さに分けて Hasher に渡しても、ファイル全体のハッシュと同じになることを確かめる。
+        // 転送の検証が、リモートから読んだデータのハッシュを計算するときに使う。
         let bytes: Vec<u8> = (0..100_000u32).map(|i| (i % 251) as u8).collect();
         fs::write(&f, &bytes).unwrap();
         let cancel = AtomicBool::new(false);
@@ -369,8 +327,7 @@ mod tests {
         }
     }
 
-    /// Files worth checksumming are the big ones, so the read has to be
-    /// interruptible rather than run to the end regardless.
+    /// チェックサムを取るファイルは大きいため、最後まで読まずに取り消せることを確かめる。
     #[test]
     fn hashing_can_be_cancelled() {
         let d = tempfile::tempdir().unwrap();
@@ -380,10 +337,8 @@ mod tests {
         assert!(hash_file(&f, HashKind::Sha256, &cancel).unwrap().is_none());
     }
 
-    /// **「ありません」と言っていたものは、全部そこに在った。**
-    ///
-    /// 名前付きパイプと `/dev/zero` を「ありません」と断っていたので、読む人は
- /// 在るファイルを探しにいくことになる（所見 S5・S6）。
+    /// 名前付きパイプと `/dev/zero` を「ありません」と断らないことを確かめる。
+    /// 「ありません」と表示すると、利用者は存在するファイルを探しにいくことになる。
     #[test]
     fn what_is_not_an_ordinary_file_says_what_it_is() {
         let d = tempfile::tempdir().unwrap();
@@ -403,10 +358,8 @@ mod tests {
         }
     }
 
-    /// **読み始めたら返らないものは、読み始めない。**
-    ///
-    /// エンジンは要求を1本ずつ処理するので、ここで返らないことはウィンドウが二度と
-    /// 描かれないことと同じである。呼ぶ側も断るが、これは最後の砦。
+    /// 読み始めたら返らないものを、読み始めないことを確かめる。
+    /// エンジンは要求を1つずつ処理するため、返らない処理があるとウィンドウが描かれなくなる。
     #[cfg(unix)]
     #[test]
     fn hashing_refuses_what_never_ends() {
@@ -417,7 +370,7 @@ mod tests {
             return; // mkfifo が無い環境では測れない
         }
         let cancel = AtomicBool::new(false);
-        // 返ること自体が答えである。固まるなら、ここでテストが終わらない。
+        // `hash_file` が返ること自体を確かめる。処理が止まる場合は、試験が終わらない。
         assert!(hash_file(&fifo, HashKind::Sha256, &cancel).is_err());
         assert!(hash_file(Path::new("/dev/zero"), HashKind::Sha256, &cancel).is_err());
     }
@@ -428,7 +381,7 @@ mod tests {
         assert_eq!(HashKind::parse("MD-5"), Some(HashKind::Md5));
         assert_eq!(HashKind::parse("sha256"), Some(HashKind::Sha256));
         assert_eq!(HashKind::parse("SHA-256"), Some(HashKind::Sha256));
-        // Bare `:hash` means the sensible default.
+        // 名前の無い `:hash` は、既定の SHA-256 を使う。
         assert_eq!(HashKind::parse(""), Some(HashKind::Sha256));
         assert_eq!(HashKind::parse("crc32"), None);
     }
@@ -469,10 +422,10 @@ mod tests {
         assert_eq!(read_attrs(&f).unwrap().mode.unwrap() & 0o777, 0o600);
         assert_eq!(read_attrs(&f).unwrap().describe().split_whitespace().next().unwrap(), "rw-------");
 
-        // Symbolic forms are refused rather than guessed at.
+        // 記号の形は、推測せずに断る。
         assert!(set_mode(&f, "u+x").is_err());
         assert!(set_mode(&f, "999").is_err(), "9 is not an octal digit");
-        // Unchanged after the failures.
+        // 失敗の後も、モードは変わっていない。
         assert_eq!(read_attrs(&f).unwrap().mode.unwrap() & 0o777, 0o600);
     }
 }

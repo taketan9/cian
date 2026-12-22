@@ -1,12 +1,8 @@
 'use strict';
 // ペインとシェルの大きさの配分と、プレビューを持つ。
 
-/// The two dividers, moved by Ctrl+Shift+arrow.
-///
-/// `main` is the share given to the *files* and `panes` the share given to
-/// the left pane, which is how the terminal build holds them (`main_pct`,
-/// `panes_pct`). The help has listed this key since the beginning and the
-/// listing had no handler for it at all — only the shell's inner splits did.
+/// Ctrl+Shift+矢印で動かす2つの境界の位置を持つ。`main` はファイルの割合、`panes` は左ペインの割合である。
+/// 割合の持ち方は、端末版（`main_pct`・`panes_pct`）と同じにする。
 const layout = { main: 75, panes: 50 };
 const MIN_PCT = 15;
 const STEP_PCT = 4;
@@ -19,7 +15,7 @@ function applyLayout(remember = true) {
     r.setProperty('--main-pct', `${layout.main}%`);
     r.setProperty('--panes-pct', `${layout.panes}%`);
     if (term.on) ask('shellresize', shellSize());
-    // Measured after the boxes have moved, not from the percentages.
+    // 掴み手の位置は、割合からではなく、枠を動かした後の実際の位置から測る。
     requestAnimationFrame(placeGrips);
     if (remember) {
         ask('remember', { key: 'gui_main_pct', value: String(Math.round(layout.main)) });
@@ -27,12 +23,8 @@ function applyLayout(remember = true) {
     }
 }
 
-/// Put the two grips on the seams they move.
-///
-/// Measured from the real boxes rather than computed from the percentages:
-/// the seam between the panes is a 1px flex gap and the one above the shell
-/// is a border, and neither is at exactly the fraction — the borders, the
-/// gap and the foot bars all move it.
+/// 2つの掴み手を、掴み手が動かす境界の上に置く。
+/// 位置は割合から計算せず、実際の枠から測る。枠線・隙間・下端のバーで、境界は割合の位置からずれるためである。
 function placeGrips() {
     const panes = el.panes.getBoundingClientRect();
     // 左のペインを返す。パネルが左に嵌まっていればそれが左のペインである。隠れたペインを
@@ -41,12 +33,7 @@ function placeGrips() {
     el.gripPanes.style.top = `${panes.top}px`;
     el.gripPanes.style.height = `${panes.height}px`;
     el.gripPanes.style.left = `${left.right - 4}px`;
-    // **広げているあいだは、境界を掴めない。**
-    //
-    // F12 で1つのペインがウィンドウを埋めているとき、動かす境界はもう画面に無い。それでも
-    // 掴めたままで、シェルを広げると `#panes` は `display: none` なのに、その
- // 上を縦の掴み手が横切っていた。見えない境界を
-    // 動かすと、戻したときに知らない割り方になっている。
+    // F12 で1つのペインを広げている間は、境界の掴み手を隠す。見えない境界を動かすと、戻した時に割合が変わっているためである。
     const zoomed = !!el.work.dataset.zoom;
     el.gripPanes.hidden = zoomed || el.panes.classList.contains('one');
     const shellShown = term.on && !el.shell.hidden && !zoomed;
@@ -56,8 +43,7 @@ function placeGrips() {
     }
 }
 
-/// Drag a divider. The percentage follows the pointer directly — a divider
-/// that moves by a step per drag is a scrollbar, not a divider.
+/// 境界をドラッグで動かす。割合はポインタの位置にそのまま合わせる。
 function startGripDrag(which, e) {
     e.preventDefault();
     document.body.classList.add('dragging');
@@ -75,7 +61,7 @@ function startGripDrag(which, e) {
         document.removeEventListener('mousemove', move);
         document.removeEventListener('mouseup', done);
         document.body.classList.remove('dragging');
-        // Written down once, at the end — not on every pixel of the drag.
+        // 割合はドラッグの終わりに1回だけ保存し、動いた画素ごとには保存しない。
         applyLayout();
         saySplit();
     };
@@ -83,34 +69,21 @@ function startGripDrag(which, e) {
     document.addEventListener('mouseup', done);
 }
 
-/// Move a divider from the keyboard — **the one door**, wherever the keys are.
-///
-/// In the shell the arrow first tries the nearest inner split along that axis;
-/// only when there is none does it move the outer divider along the same axis.
-/// That is the terminal build's rule (`keys.rs resize_split`), and it is what
-/// makes the key mean "make the thing I am looking at bigger" in both places.
-///
-/// **Every arrow, not two.** With no inner split, Left/Right used to do
-/// nothing from the shell — reported as「シェルパネルで
-/// Meta+Shift+矢印でウィンドウのサイズ変更ができなかった。ファイラパネルではできる」。
-/// The panel's own capture handler was calling `shellresizepane` directly and
-/// stopping the event, so this function was never reached at all: a second
-/// copy of the rule that had only half of it.
+/// キーボードで境界を動かす唯一の入口である。シェルでは、同じ向きの内側の分割を先に動かし、無い場合は外側の境界を動かす。
+/// 規則は端末版（`keys.rs` の `resize_split`）と同じで、4つの矢印キーのどれでも動く。
 function resizeSplit(key) {
     if (term.on && term.focused) {
         const wider = key === 'ArrowRight' || key === 'ArrowDown';
         const down = key === 'ArrowUp' || key === 'ArrowDown';
         ask('shellresizepane', { wider, down }).then((r) => {
             if (r && r.moved) { takeShell(r); return; }
-            // No split that way: the outer divider along the same axis.
+            // 押下した向きに内側の分割が無い場合は、同じ向きの外側の境界を動かす。
             if (key === 'ArrowUp') layout.main -= STEP_PCT;
             else if (key === 'ArrowDown') layout.main += STEP_PCT;
             else if (key === 'ArrowRight') layout.panes += STEP_PCT;
             else if (key === 'ArrowLeft') layout.panes -= STEP_PCT;
             applyLayout();
-            // Said, as it is from the listing. From inside the shell the pane
-            // divider is off-screen above, so without a line the key looks
-            // like it did nothing at all — which is what it used to do.
+            // 一覧と同じく、境界の位置を状態行に表示する。シェルからはペインの境界が見えず、表示しないと何も起きないように見えるためである。
             saySplit();
             if (r) takeShell(r);
         });
@@ -118,7 +91,7 @@ function resizeSplit(key) {
     }
     if (key === 'ArrowRight') layout.panes += STEP_PCT;
     else if (key === 'ArrowLeft') layout.panes -= STEP_PCT;
-    // Down gives the files more room, which is to say the shell less.
+    // ↓ でファイルの割合を広げ、シェルの割合を狭める。
     else if (key === 'ArrowDown') layout.main += STEP_PCT;
     else if (key === 'ArrowUp') layout.main -= STEP_PCT;
     else return;
@@ -126,27 +99,20 @@ function resizeSplit(key) {
     saySplit();
 }
 
-/// Where the two dividers stand now. One sentence, so the shell and the
-/// listing report a move the same way.
+/// 2つの境界の位置を状態行に表示する。シェルと一覧で、同じ文で表示するためである。
 function saySplit() {
     say(tr(`files ${Math.round(layout.main)}%   left pane ${Math.round(layout.panes)}%`,
            `ファイル ${Math.round(layout.main)}%   左ペイン ${Math.round(layout.panes)}%`));
 }
 
-/// `:preview` — follow the cursor.
-///
-/// Off by default and deliberately: reading every file the cursor passes over
-/// is a lot of disk for a feature you want on the ten seconds you are looking
-/// for something. On, it is the fastest way to find "the one with the error
-/// in it".
+/// `:preview` で、カーソルの位置のファイルをプレビューする。初期設定ではオフである。
+/// オンにすると、カーソルが通過するファイルを全部読むため、ディスクの読み込みが増える。
 const preview = { on: false, at: null };
 
 function togglePreview() {
     preview.on = !preview.on;
     if (preview.on) {
-        // The panel is where it draws, so the panel has to be there. cian-tui
-        // always has one; here it is opened, and the shell inside it runs
-        // untouched underneath — Shift+J gives it the keys and the pixels back.
+        // プレビューはシェルのパネルに表示するため、パネルを開く。シェルは裏で動き続け、Shift+J でシェルに戻る。
         if (!term.on) openShell().then(() => { blurShell(); showPreview(); });
         else showPreview();
         say(tr('preview on. the shell panel follows the cursor (Shift+J for the shell)',
@@ -158,13 +124,8 @@ function togglePreview() {
     }
 }
 
-/// Show the preview, or hand the panel back to the shell.
-///
-/// **The whole panel, not the whole screen.** This used to call
-/// `lookInside()`, which opens the editor over everything — that is opening a
-/// file, not glancing at one, and it buried the listing you were walking. The
-/// terminal build borrows the shell panel's area (preview.rs) and leaves the
-/// PTY running behind it; so does this.
+/// プレビューをシェルのパネルに表示するか、パネルをシェルに戻す。端末版（preview.rs）と同じく、画面全体ではなくパネルだけを使う。
+/// エディタで画面全体を覆うと、移動中の一覧が隠れるためである。シェルの PTY は裏で動き続ける。
 function paintPreview(body) {
     const showing = preview.on && !!body && !(term.on && term.focused);
     el.shell.classList.toggle('previewing', showing);
@@ -184,8 +145,7 @@ function previewNote(text) {
 let previewSoon = null;
 function showPreview() {
     if (!preview.on) return;
-    // A beat behind the cursor. Held down, `j` would otherwise read every file
-    // it passes, and the one you stop on is the only one that matters.
+    // カーソルの移動から少し遅らせて読む。`j` を押し続けた場合に、通過したファイルを全部読まないためである。
     clearTimeout(previewSoon);
     previewSoon = setTimeout(async () => {
         if (!preview.on) return;
@@ -193,8 +153,7 @@ function showPreview() {
         const pane = state[which];
         const row = pane && pane.entries[pane.cursor];
         if (!row || row.parent) { paintPreview(null); return; }
-        // A server pane would download every file the cursor passed over,
-        // which is the terminal build's reason for declining it too.
+        // サーバーのペインはプレビューしない。カーソルが通過するたびにダウンロードするためである（端末版と同じ）。
         if (pane.remote) { paintPreview(previewNote(tr('a server pane. no preview (it would download every file)', 'サーバのペインです。プレビューしません（毎回ダウンロードになります）'))); return; }
         if (preview.at === row.path) return;
         preview.at = row.path;
@@ -205,8 +164,7 @@ function showPreview() {
             return;
         }
         if (/\.(png|jpe?g|gif|webp|bmp|svg|avif|ico)$/i.test(row.name)) {
-            // `bytes` reads the row under this pane's cursor, which is what a
-            // preview is about — no second way of naming the same file.
+            // `bytes` は、ペインのカーソルの位置のファイルを読む。同じファイルを別の方法で指定しないためである。
             const r = await ask('bytes', { pane: which }).catch(() => null);
             if (preview.at !== row.path) return;
             if (!r || !r.kind) { paintPreview(previewNote(row.name)); return; }
@@ -218,7 +176,7 @@ function showPreview() {
         const f = await ask('viewpath', { path: row.path }).catch(() => null);
         if (preview.at !== row.path) return;
         if (!f) { paintPreview(previewNote(row.name)); return; }
-        // A glance, not a browser: the head of the file is what a preview is.
+        // ファイルの先頭の部分だけを表示する。
         const head = f.lines.slice(0, 400).join('\n');
         const box = document.createElement('div');
         box.textContent = head || tr('(empty)', '（空です）');
@@ -226,8 +184,7 @@ function showPreview() {
     }, 250);
 }
 
-/// A directory, as rows. Capped for the same reason the terminal build caps
-/// it: a preview is a glance, and entering it is one keypress away.
+/// ディレクトリの中身を行として表示する。端末版と同じく件数に上限を置く。中に入るには、キーを1回押下すれば足りるためである。
 function dirPreview(r) {
     const box = document.createElement('div');
     for (const e of (r.entries || []).slice(0, 500)) {

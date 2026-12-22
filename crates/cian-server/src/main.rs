@@ -1,22 +1,5 @@
-//! The engine, spoken over a pipe.
-//!
-//! cian's file manager lives in [`cian_core`] and knows nothing about how it is
-//! drawn — the terminal front end proves that, and this is the second caller.
-//! One JSON object per line in, one per line out, over stdin and stdout.
-//!
-//! **A line each way, not a stream.** The protocol has to be readable in a log
-//! and typeable by hand when something is wrong at a customer's desk, and both
-//! of those rule out anything framed by byte counts.
-//!
-//! ```text
-//! → {"id":1,"method":"list","params":{"pane":"left","path":"/tmp"}}
-//! ← {"id":1,"ok":{"cwd":"/tmp","entries":[…]}}
-//! ← {"id":1,"error":"no such directory: /nope"}
-//! ```
-//!
-//! Every reply carries the `id` it answers, so the caller may have several in
-//! flight. A long operation also speaks unasked, on lines carrying `event`
-//! instead of `id` — see [`wire`].
+//! cian のエンジンで、`cian_core` をパイプ越しに使わせる。標準入力と標準出力で、1行に1つの JSON を受け取り、返す。
+//! 返事は答える `id` を持ち、長い処理は `id` の代わりに `event` を持つ行で通知する（`wire`）。記録で読め、手で打てる形にするためである。
 
 use std::io::BufRead;
 use std::path::PathBuf;
@@ -38,7 +21,7 @@ use jobs::{Jobs, Kind};
 use undo::{Stack, Undo};
 use wire::Out;
 
-/// One call from the front end.
+/// 前端からの1つの呼び出しである。
 #[derive(Deserialize)]
 struct Request {
     id: u64,
@@ -47,70 +30,46 @@ struct Request {
     params: serde_json::Value,
 }
 
-/// What a pane looks like to whoever is drawing it.
-///
-/// Deliberately not `cian_core::Pane` itself: that carries the undo stacks, the
-/// history and the marks as a set, and a front end needs none of it to paint a
-/// listing. Sending the whole thing would make every field of the engine part
-/// of the protocol.
+/// 描く側に渡すペインの形である。`cian_core::Pane` をそのまま送らない。エンジンの全項目が約束事の一部になるためである。
 #[derive(Serialize)]
 struct PaneView {
     cwd: String,
     entries: Vec<Row>,
     cursor: usize,
-    /// How many rows are marked. The front end could count them, but this is
-    /// the number it puts on the status line and counting is the engine's job.
+    /// マークした行の数である。状態行に出す数で、数えるのはエンジンの役割とする。
     marked: usize,
-    /// Whether dotfiles are showing. The switches menu puts the current value
-    /// beside the name, so it has to come from the engine rather than from
-    /// whatever the front end last remembered asking for.
+    /// ドットファイルを表示しているかである。切り替えのメニューが今の値を名前の横に出すため、エンジンの値を返す。
     hidden_shown: bool,
-    /// This side's tabs — one crumb each — and which is showing.
+    /// 片側のタブ（タブごとにパンくずを1つ）と、表示中のタブである。
     tabs: Vec<String>,
     tab: usize,
-    /// The filter narrowing this listing, when one is. Esc has to know
-    /// whether there is anything to clear, and guessing from the row count
-    /// cannot tell "filtered to 3" from "a folder with 3 things in it".
+    /// 一覧を絞る語である。Esc が消すものが有るかを知るために使う。行の数からは、絞った結果か元の件数かを区別できないためである。
     filter: String,
-    /// The standing mask, when one is set. Unlike `filter` it survives a
-    /// directory change, so the window has to draw it wherever you land —
-    /// a folder that looks empty three levels down, with nothing to say why,
-    /// is the failure this field exists to prevent.
+    /// 常設のマスクである。`filter` と違いディレクトリを移っても残る。ウィンドウ版が、空に見えるフォルダの理由を表示するために使う。
     mask: String,
-    /// The archive this pane is looking inside, if it is. The window needs it
-    /// for the same reason it needs `remote`: the rows name nothing on this
-    /// disk, so opening one has to go a different way.
+    /// ペインが中を表示している書庫である。行のパスはディスクに無く、開く方法が違うことを、ウィンドウ版が知るためである。
     archive: Option<String>,
-    /// `user@host` when this pane is showing a server. The window needs it to
-    /// know that Enter, `..` and `c` all mean something over the network.
+    /// ペインがサーバを表示している場合の `user@host` である。Enter・`..`・`c` がネットワーク越しの操作になることを、ウィンドウ版が知るためである。
     remote: Option<String>,
-    /// …and *where* on it. The window used to name `cwd` when it asked
-    /// "copy 3 → here?", which on a remote pane is the local directory it
-    /// walked in from — so the question described a copy that was not the one
-    /// about to happen.
+    /// 接続先の中の場所である。リモートのペインの `cwd` はローカルの元の場所を指す。確認のダイアログに実際のコピー先を表示するために使う。
     remote_path: Option<String>,
-    /// The label of the flat listing showing here, if one is — a branch view
-    /// or a panelized search. The window needs it to know that Esc means
-    /// "back to the directory" rather than "nothing to cancel".
+    /// ペインが表示するフラットな一覧（ブランチの表示やパネル化した検索）の名前である。Esc がディレクトリへ戻ることを、ウィンドウ版が知るためである。
     flat: Option<String>,
-    /// How this pane is ordered. Sorting is per pane in the core; a window
-    /// that remembers one global "current sort" describes the wrong pane the
-    /// moment the other one is sorted — its picker cursor and the ▲▼ in the
-    /// column header both lied after a Tab.
+    /// ペインの並び順である。並び順はペインごとに持つ。ウィンドウ版が全体で1つの並び順を持つと、Tab の後に違うペインの並び順を表示するためである。
     sort_key: &'static str,
     sort_reverse: bool,
 }
 
-/// One line of a listing.
+/// 一覧の1行である。
 #[derive(Serialize)]
 struct Row {
     name: String,
     path: String,
     is_dir: bool,
     len: u64,
-    /// Seconds since the epoch, or `null` where the filesystem has no opinion.
+    /// epoch からの秒で、ファイルシステムが値を持たない場合は `null` である。
     modified: Option<u64>,
-    /// Listed but not downloaded — reading it would pull it over the network.
+    /// 一覧には有るが、ダウンロードされていないファイルである。読むとネットワークから取得する。
     cloud: bool,
     /// The synthetic `..` row: navigable, never a target.
     parent: bool,
@@ -118,7 +77,7 @@ struct Row {
 }
 
 impl PaneView {
-    /// The active tab of a side, with the side's tab strip attached.
+    /// 片側の有効なタブを、片側のタブの列を付けて返す。
     fn of_side(side: &Side) -> PaneView {
         let mut v = PaneView::of(side.get());
         v.tabs = side
@@ -149,7 +108,7 @@ impl PaneView {
             sort_key: pane.sort.key.label(),
             sort_reverse: pane.sort.reverse,
             flat: pane.flat_label().map(str::to_string),
-            // Filled in by `of_side`; a bare pane does not know its siblings.
+            // `of_side` が埋める。ペイン単体は同じ側のタブを知らないためである。
             tabs: Vec::new(),
             tab: 0,
             remote: pane.remote_view().map(|(host, _)| host.to_string()),
@@ -177,42 +136,21 @@ impl PaneView {
     }
 }
 
-/// The two panes and whatever is running over them.
-/// One tab of the shell panel: its layout, and which pane has the keyboard.
+/// シェルのパネルの1つのタブで、配置とキーボードの入力先のペインを持つ。
 struct ShellTab {
     root: shell::Node,
     focus: u64,
-    /// Shift+F12 — this tab is showing only its focused pane, full size.
-    /// The others keep running; they are hidden, not paused.
+    /// Shift+F12 で、フォーカスのあるペインだけを全体の大きさで表示する。ほかのペインは隠れるだけで、動き続ける。
     zoom: bool,
-    /// Type into every pane of this tab at once.
-    ///
-    /// The reason splits exist for a lot of people: four servers side by side
-    /// and the same command on all four. Per tab rather than global, because
-    /// the tab you built for that is not the tab you keep a shell in.
+    /// タブの全ペインに同時に入力する。同じコマンドを複数のサーバで実行するためで、タブごとに持つ。
     sync: bool,
-    /// Which panes hear the synced input. Empty means "all of them", which is
-    /// what a fresh sync starts as — the subset is for the case where one of
-    /// the four is the box you must not type into. cian-tui's
-    /// `Shells::sync_members`, with the same rule: turning sync off clears it,
-    /// so the next sync starts as all again.
+    /// 同期の入力を受けるペインで、空の場合は全ペインが受ける。端末版の `Shells::sync_members` と同じく、同期を無効にすると空に戻す。
     sync_members: std::collections::BTreeSet<u64>,
-    /// What this tab is *for*, when it has been said. Empty means the tab
-    /// shows its number instead.
-    ///
-    /// Four tabs called `shell 1`..`shell 4` are four tabs you have to open
-    /// to tell apart, and the whole reason for a second one is that the first
-    /// is busy with something in particular. `Aserver` answers that at a
-    /// glance; `shell 2` never can.
+    /// タブの目的を表す名前で、空の場合は番号を表示する。名前があると、タブを開かずに区別できるためである。
     name: String,
 }
 
-/// One side of the window, and the tabs it holds.
-///
-/// The active tab *is* the pane as far as everything else is concerned —
-/// `pane_mut` hands back a `&mut Pane` exactly as it always did, so the forty
-/// call sites that operate on "this pane" did not have to learn what a tab is.
-/// Only the handful that switch or close one know there is a list.
+/// ウィンドウの片側と、片側が持つタブの一覧である。有効なタブがペインとして扱われ、`pane_mut` は今までどおり `&mut Pane` を返す。
 struct Side {
     tabs: Vec<Pane>,
     at: usize,
@@ -238,121 +176,58 @@ struct Session {
     right: Side,
     jobs: Jobs,
     out: Out,
-    /// A counter for transfer progress, kept apart from the job queue's.
-    /// SFTP does not go through that queue — see the note in `transfer`.
+    /// 転送の進捗の番号のカウンタで、ジョブの列のカウンタとは別に持つ。SFTP の転送はジョブの列を通らないためである。
     transfer_op: u64,
     undo: Stack,
     find: Find,
-    /// Held for a later paste. Independent of the system clipboard, and of
-    /// which pane is focused — that is the point of it.
+    /// 後の貼り付けのために預かった選択である。OS のクリップボードとも、フォーカスのあるペインとも関係しない。
     clip: Option<cian_core::clip::Clipboard>,
-    /// The input source the person was typing with before cian switched it
-    /// off for normal mode. Held so `restore` puts back *their* choice, not a
-    /// guess.
+    /// cian がノーマルモードのために切り替える前の入力ソースである。`restore` が利用者の選んでいた入力ソースに戻すために持つ。
     ime_saved: Option<String>,
-    /// Ceiling on transfer speed, bytes a second. A copy to a server is a
-    /// copy over somebody else's network, and a file manager that takes all
-    /// of it is one you cannot run during the day.
+    /// 転送の速さの上限（バイト毎秒）である。サーバへのコピーは他人のネットワークを使うため、昼間も使える速さに絞る。
     limit_bps: Option<u64>,
-    /// A file on the server, opened by downloading it: the connection, the
-    /// remote path, and where the copy is. Same shape and same reason as the
-    /// archive member below.
+    /// 取得して開いたサーバのファイルの、接続・リモートのパス・一時ファイルの場所である。保存の際に書き戻す先を知るために持つ。
     remote_member: Option<(cian_scp::Target, String, std::path::PathBuf)>,
-    /// 比べるために落とした複製を覚える。キーは `一時ファイル → (どのサーバ, 向こうのパス)`。
-    ///
-    /// 保存はここを見て上げ直し、閉じたときにここを見て消す。**表にしてあるのは
-    /// 左右の2つが同時に在りうるから**で、単体で開いたときの `remote_member` とは
-    /// 別に持つ（片方だけ閉じることがある）。
+    /// 比べるために取得した一時ファイルを、`一時ファイル → (サーバ, サーバのパス)` で記録する。保存は表を引いて送り直し、閉じる際に表を引いて消す。
+    /// 左右の2つが同時にある場合があるため表にし、単体で開いた `remote_member` とは別に持つ。
     fetched: std::collections::HashMap<std::path::PathBuf, (cian_scp::Target, String)>,
-    /// A member of an archive, opened by extracting it: which archive, which
-    /// member, and where the copy is. Kept so a save knows where to put it
-    /// back — a temporary file with no idea where it came from is a file that
-    /// can only be lost.
+    /// 展開して開いた書庫のメンバーの、書庫・メンバーの名前・一時ファイルの場所である。保存の際に書き戻す先を知るために持つ。
     member: Option<(std::path::PathBuf, String, std::path::PathBuf)>,
-    /// The right-hand file of a side-by-side comparison, when one is up.
-    /// `open` holds the left; both are kept so a save on either goes back
-    /// through the encoding that side arrived with.
-    /// 時間のかかった要求を、新しい順に。
-    ///
-    /// **ウィンドウが固まったという報告は、何が返らなかったのかが分からないまま届く。**
-    /// エンジンは要求を1本ずつ処理するので、固まっている間に走っている1件が
-    /// そのまま診断結果である。診断ログを事前に入れていなくても `:log` で読めるよう、
-    /// しきい値を超えたものだけをここに持つ。
+    /// 時間のかかった要求を、新しい順に持つ。エンジンは要求を1つずつ処理するため、固まった間の1件が診断の結果になる。
+    /// 診断のログを有効にしていなくても `:log` で読めるように、`SLOW_MS` を超えたものだけを持つ。
     slow: Vec<(String, u128)>,
     pair: Option<(std::path::PathBuf, cian_core::grepedit::TextFile)>,
-    /// The file open in the viewer, as `view_file` read it — kept whether it
-    /// is text or a binary, because re-decoding needs the raw bytes and a
-    /// second read would be a second answer to "what is in this file".
+    /// ビューアで開いたファイルを、`view_file` が読んだ形で持つ。文字コードの読み直しには元のバイト列が要るためである。
     shown: Option<(std::path::PathBuf, cian_core::viewer::View)>,
-    /// A binary open in the hex editor, as it was read plus whatever has been
-    /// overwritten. Separate from `open` because the two save differently:
-    /// text goes back through its encoding, bytes go back as bytes.
+    /// 16進のエディタで開いたバイナリと、上書きした内容である。文字列は文字コードを通し、バイト列はそのまま保存するため、`open` と分ける。
     hex: Option<(std::path::PathBuf, cian_core::viewer::View)>,
-    /// The file the viewer has open, as it was read.
-    ///
-    /// A save writes back through this rather than through anything the front
-    /// end says, so it cannot land on another path and cannot lose the
-    /// encoding, BOM or line ending the file arrived with. Getting those wrong
-    /// turns a one-line edit into a diff on every line — and on a Shift_JIS
-    /// log, into a file the tool that wrote it can no longer read.
-    /// …and what the file looked like when it was read, so a save can tell
-    /// whether it is still writing over the thing it opened. Kept in the same
-    /// place as the path and the text rather than beside them: three facts
-    /// about one file, and a stamp that can fall out of step with the path it
-    /// belongs to is worse than no stamp.
+    /// ビューアが開いたファイルのパス・内容・読んだ時の印を持つ。保存は前端の指定ではなく `open` を使って書き戻す。
+    /// 別のパスへ書かず、文字コード・BOM・改行を変えないためである。印は、開いたファイルの上に書くのかを確かめるために持つ。
     open: Option<(
         std::path::PathBuf,
         cian_core::grepedit::TextFile,
         Option<cian_core::stamp::Stamp>,
     )>,
-    /// `:mirror` — the other pane makes the same move this one makes.
+    /// `:mirror` が有効な場合は、反対側のペインも同じ移動をする。
     mirror: bool,
-    /// Re-read and checksum every file after an SFTP transfer.
-    ///
-    /// Off by default, as in cian-tui: it doubles the traffic, and the answer
-    /// it gives is only worth that on a link you do not trust.
+    /// SFTP の転送の後に、全ファイルを読み直してチェックサムを確かめる。初期設定では無効で、通信量が2倍になるためである。
     verify_transfers: bool,
-    /// What `u` has taken back, waiting for Ctrl+R.
-    ///
-    /// Cleared by anything else that pushes onto the undo stack: once you have
-    /// done something new, the branch you undid is gone. A redo stack that
-    /// survives that puts files back on top of work done since.
+    /// `u` で戻し、Ctrl+R を待つ手順である。戻すスタックに新しい手順が積まれた場合は空にする。
     redo: Stack,
-    /// The shell panel's tabs, and which one is showing.
-    ///
-    /// Started on demand rather than at launch: most sessions never open the
-    /// panel, and a shell process per window that nobody asked for is a
-    /// process nobody accounts for. More than one because a long build in tab
-    /// one is the reason you want tab two.
-    /// Every shell alive, whichever tab or split it belongs to.
+    /// すべてのシェルで、属するタブと分割を問わない。シェルは要求があった時に起動する。パネルを開かないセッションが多いためである。
     shells: Vec<shell::Shell>,
-    /// One tree per tab: how that tab's shells are arranged, and which of them
-    /// has the keyboard.
+    /// タブごとの階層で、シェルの配置と、キーボードの入力先のシェルを持つ。
     tabs: Vec<ShellTab>,
     shell_at: usize,
     shell_next: u64,
-    /// Where a remote pane is connected, and how.
-    ///
-    /// Held rather than asked for each time: SFTP wants a password, and a file
-    /// manager that asks again for every directory you walk into is one nobody
-    /// uses twice. Kept only in memory — never written anywhere.
+    /// リモートのペインの接続先と接続の方法である。ディレクトリごとにパスワードを訊かないために持ち、メモリの中だけに置く。
     remotes: std::collections::HashMap<String, cian_scp::Target>,
-    /// Connections a worker has finished making, waiting to be adopted by
-    /// `connectdone`.
-    ///
-    /// **A credential lives in here.** One the window never comes back for —
-    /// the person pressed Esc, or closed the pane — would otherwise sit in
-    /// memory until cian exits, so anything older than `KEEP_CONNECT` is
-    /// dropped whenever another one lands.
+    /// ワーカーが作り終え、`connectdone` を待つ接続である。中に資格情報を持つため、`KEEP_CONNECT` より古いものは次の接続が届いた際に消す。
     connects: Arc<Mutex<std::collections::HashMap<u64, Made>>>,
 }
 
 impl Session {
-    /// この時間を超えた要求だけを記録に残す。単位はミリ秒である。
-    ///
-    /// 5秒は待てる上限であり、検査が失敗と見なす値である。ここは
-    /// その手前に置く。5秒だけを記録すると、4秒の要求が毎回あっても
-    /// 記録に出ず、**遅くなっていく過程が見えない。**
+    /// 記録に残す要求の時間の下限（ミリ秒）である。検査が失敗と見なす5秒より手前に置き、遅くなっていく過程を記録に出す。
     const SLOW_MS: u128 = 1_000;
 
     /// 何件まで残すか。固まった直前の数件だけが読まれるためである。
@@ -370,8 +245,7 @@ impl Session {
 
     fn new(dir: std::path::PathBuf, out: Out) -> anyhow::Result<Self> {
         Ok(Session {
-            // A high start, so a transfer's op can never collide with a job
-            // queue id — the window keys its progress bar on the number.
+            // 転送の操作の番号は大きな値から始める。ウィンドウ版は番号で進捗バーを引くため、ジョブの列の番号と重ならないようにする。
             transfer_op: 1_000_000,
             left: Side::new(Pane::new(dir.clone())?),
             right: Side::new(Pane::new(dir)?),
@@ -391,18 +265,13 @@ impl Session {
             ime_saved: None,
             hex: None,
             redo: Stack::default(),
-            // init.lua has the say; the toggle moves it for this session.
-            // cian-tui reads the same two options (lib.rs:4971 for the cloud
-            // one, which is process-wide in cian-core).
+            // 初期値は init.lua が決め、切り替えはセッションの間だけ値を変える。端末版も同じ2つの設定を読む。
             verify_transfers: {
                 let cfg = cian_lua::load();
                 cian_core::cloud::set_include(cfg.options.read_cloud_files.unwrap_or(false));
                 cfg.options.verify_transfers.unwrap_or(false)
             },
-            // `cian.set_option("transfer_limit", "2M")`. cian-tui reads it at
-            // startup (lib.rs:3095) and the window ignored it entirely, so a
-            // config written to be kind to somebody's network was kind in
-            // only one of the two builds.
+            // `cian.set_option("transfer_limit", "2M")` を読む。端末版も起動時に読み、ウィンドウ版も同じ設定で転送を絞るためである。
             limit_bps: cian_lua::load().options.transfer_limit.as_deref()
                 .and_then(cian_core::parse_rate),
             shells: Vec::new(),
@@ -414,52 +283,21 @@ impl Session {
         })
     }
 
-    /// The paths an operation acts on: the marked rows, or the one under the
-    /// cursor when nothing is marked. Never the `..` row — it is navigable but
-    /// is not a thing to copy.
-    /// Where the front end says its cursor is.
-    ///
-    /// **The front end owns the cursor.** It moves on every `j` without asking,
-    /// because a round trip per keystroke to redraw one highlighted row would
-    /// be absurd — but that left the engine's own idea of it only being
-    /// updated by `enter` and `mark`. Three presses of `j` and then `r`
-    /// renamed whatever had been under the cursor three rows ago.
-    ///
-    /// So every request that names a pane states the cursor too, and it is
-    /// taken here, once, rather than in each of the handlers that consult it.
+    /// 前端が示すカーソルの位置を、エンジンのペインに取り込む。カーソルは前端が打鍵ごとに動かし、エンジンには送らないためである。
+    /// ペインを指定する要求は、どれもカーソルの位置を送る。各処理ではなく、`take_cursor` で1回だけ取り込む。
     fn take_cursor(&mut self, req: &Request) {
-        // Both panes, every time. `compare` needs the row under each cursor —
-        // `=` is one key and the answer is what the two of them are pointing
-        // at — and a request that could only state one of them made that
-        // impossible to ask for.
+        // 両方のペインのカーソルを毎回取り込む。`compare` は `=` の1回の押下で、両方のカーソルの行を必要とするためである。
         for which in ["left", "right"] {
             let Some(at) = req.params["cursors"][which].as_u64() else { continue };
             if let Ok(pane) = self.pane_mut(which) {
-                // Clamped rather than trusted: the listing can have changed
-                // under the front end between its last draw and this request.
+                // 前端の値を信用せず、一覧の範囲に収める。前端の最後の描画の後に、一覧が変わった場合があるためである。
                 pane.cursor = (at as usize).min(pane.entries.len().saturating_sub(1));
             }
         }
     }
 
-    /// The row under the cursor, which is never `..`.
-    ///
-    /// Four handlers had written this out, and the parent guard is the whole
-    /// point of it: without it `r` renames the directory you are standing in
-    /// and `view` tries to read it. One place, so the guard cannot be the one
-    /// thing a fifth handler forgets.
-    /// Both panes are on this machine — for the operations that read the two
-    /// files themselves.
-    ///
-    /// **比べる二つは、どちらも手元のものとして読んでいる。** サーバに繋いだ
-    /// ペインのパスはサーバの中のパスで、手元には無い。読もうとして
- /// `stat /opt/…` が赤く出るだけだった。
-    /// 落としてから比べる方法はまだ無いので、**何をすればいいかを言って断る**。
-    /// 比べる側のファイルを、手元のパスにして返す。
-    ///
-    /// サーバのペインなら**一時ファイルへ落として**そのパスを返し、どこから来たかを
-    /// `fetched` に覚える（保存は上げ直し、閉じたら消す）。`ok` が立っていない
-    /// うちは、大きいものを通知なしに落とさない。先に訊くために `needs_ok` を返す。
+    /// 比べる側のファイルを、ローカルのパスにして返す。サーバのペインは一時ファイルへ取得してパスを返し、取得元を `fetched` に記録する。
+    /// `ok` が無い間は大きいファイルを通知なしに取得せず、先に訊くために `needs_ok` を返す。
     fn here_or_fetched(&mut self, which: &str, ok: bool, ceiling: Option<u64>)
         -> anyhow::Result<Result<std::path::PathBuf, u64>> {
         let (path, name, is_dir) = self.selected(which)?;
@@ -473,9 +311,7 @@ impl Session {
             let pane = self.pane_mut(which)?;
             pane.entries.get(pane.cursor).map(|e| e.len).unwrap_or(0)
         };
-        // **開けない大きさなら、落とす前に断る。** 並べて直す画面は 8MB で
-        // 断る（grep と同じ上限にし、開けるものは直せるように揃えてある）ので、
-        // 落としてから断るのは待たせるだけだ。
+        // 開けない大きさの場合は、取得する前に断る。並べて直す画面は grep と同じ 8MB の上限で断り、取得した後に断ると待たせるだけになるためである。
         if let Some(c) = ceiling {
             if len > c {
                 anyhow::bail!("{}MB を超えるので並べられません", c / (1024 * 1024));
@@ -485,9 +321,7 @@ impl Session {
             return Ok(Err(len));
         }
         let remote_path = path.display().to_string();
-        // もう落としてあるなら、それを使う（`=` は compare の直後に twofiles を
-        // 呼ぶ。二度落とす理由が無い）。落とし直さないので、大きさの確認も
-        // もう一度は訊かない。
+        // 取得済みの場合は、取得済みのファイルを使う。`=` は compare の直後に twofiles を呼ぶため、二度取得せず、大きさも二度訊かない。
         if let Some(at) = self
             .fetched
             .iter()
@@ -511,15 +345,13 @@ impl Session {
         Ok(Ok(at))
     }
 
- /// 落とした複製を片付ける。**閉じたら消す**。保存せずに
-    /// 閉じたなら複製ごと捨てる。大きさに関係なく残さない。
+ /// 取得した一時ファイルを、閉じた際に削除する。保存せずに閉じた場合も、大きさに関係なく削除する。
     fn drop_fetched(&mut self) {
         for at in self.fetched.keys() {
             let _ = std::fs::remove_file(at);
         }
         self.fetched.clear();
-        // 空になった置き場も畳む。**残るのは中身ではなく空のディレクトリ**だが、サーバから
-        // 落としたものの入れ物が溜まり続けるのは気持ちのいい話ではない。
+        // 空になった置き場のディレクトリも削除する。サーバから取得したファイルの入れ物が溜まり続けないためである。
         let _ = std::fs::remove_dir(Self::fetch_dir());
     }
 
@@ -566,8 +398,7 @@ impl Session {
         Ok((e.path.clone(), e.name.clone(), e.is_dir))
     }
 
-    /// Climb one level inside an archive; past the root, leave it and land on
-    /// the archive file, which is where you were when you went in.
+    /// 書庫の中で1つ上へ移る。最上位より上では書庫を出て、書庫のファイルにカーソルを置く。
     fn archive_up(
         &mut self,
         which: &str,
@@ -597,7 +428,7 @@ impl Session {
         let rows = cian_core::archive::archive_rows(archive, &members, &parent);
         let pane = self.pane_mut(which)?;
         pane.enter_archive(archive.to_path_buf(), parent, rows);
-        // Land on the directory just left, as real navigation does.
+        // 通常の移動と同じく、出てきたディレクトリにカーソルを置く。
         if let Some(child) = child {
             if let Some(i) = pane.entries.iter().position(|e| e.name == child) {
                 pane.cursor = i;
@@ -606,8 +437,7 @@ impl Session {
         self.view(which)
     }
 
-    /// This pane's directory without borrowing the pane mutably — `list`
-    /// needs it while it is still deciding what to do.
+    /// ペインを可変で借用せずに、ペインのディレクトリを返す。`list` が処理を決める前に必要とするためである。
     fn pane_cwd(&self, which: &str) -> std::path::PathBuf {
         match which {
             "right" => self.right.get().cwd.clone(),
@@ -636,13 +466,8 @@ impl Session {
         }
     }
 
-    /// Where a transfer goes: the directory the other pane is showing. Two
-    /// panes side by side, and you copy between them — that is the whole idea,
-    /// and it is why the destination never has to be typed.
-    /// A new step onto the undo stack — and the redo stack emptied, because
-    /// once something new has happened the branch that was undone is gone.
-    /// Every "something happened" site goes through here; only the undo/redo
-    /// handler itself pushes raw, since its pushes are the walk, not a step.
+    /// 戻すスタックに手順を積み、やり直しのスタックを空にする。何かが起きた箇所は、すべて `did` を通す。
+    /// 戻すとやり直しの処理だけは、手順ではなく移動のため、直接積む。
     fn did(&self, step: Undo) {
         did_step(&self.undo, &self.redo, step);
     }
@@ -658,24 +483,13 @@ impl Session {
         Ok(self.side_mut(which)?.now())
     }
 
-    /// This side, as the window wants it: the active tab's listing *and* the
-    /// tab strip.
-    ///
-    /// Every reply that hands back a pane goes through here. Returning a bare
-    /// pane worked until there were tabs, and then every operation would have
-    /// quietly dropped the strip — a tab bar that vanishes when you rename a
-    /// file is worse than no tab bar.
+    /// ウィンドウ版が必要とする形で片側を返す。有効なタブの一覧とタブの列である。ペインを返す返事は、すべて `view` を通す。
     fn view(&mut self, which: &str) -> anyhow::Result<serde_json::Value> {
         Ok(serde_json::to_value(PaneView::of_side(self.side_mut(which)?))?)
     }
 
-    /// The pane with the keyboard, in the tab that is showing.
-    /// コマンドを**プロンプトを空にしてから**打ち込む。
-    ///
-    /// 書き込みはいまの行の後ろに足すので、打ちかけの字が残っていればその後ろに
-    /// 繋がる。`clear` と打ったまま「右クリック ▸ SSH接続」を選ぶと
-    /// `clearssh user@host` が走る。**コマンドを打ち込む経路は全部ここを通す。** 貼り付けと生の
-    /// バイト（`shellinput`）は通さない。あれは行を置き換える話ではない。
+    /// プロンプトを空にしてから、コマンドを打ち込む。書き込みは今の行の後ろに足し、打ちかけの字に続いてしまうためである。
+    /// コマンドを打ち込む経路はすべて `write_command` を通す。貼り付けと生のバイト（`shellinput`）は行を置き換えないため通さない。
     fn write_command(&mut self, line: &str) -> anyhow::Result<()> {
         let Some(sh) = self.shell_now() else {
             anyhow::bail!("シェルが開いていません");
@@ -697,20 +511,14 @@ impl Session {
         self.shells.iter_mut().find(|s| s.id == id).filter(|s| s.alive())
     }
 
-    /// The panel as the window needs it: every pane of the showing tab, where
-    /// it sits, and its screen.
-    ///
-    /// Places are worked out here because the tree is here. The window puts
-    /// boxes where it is told; it does not need to know what a split is.
+    /// ウィンドウ版に渡すパネルの形で、表示中のタブの全ペインの位置と画面である。位置は分割の階層を持つエンジンが計算する。
     fn shell_reply(&self) -> serde_json::Value {
         let Some(tab) = self.tabs.get(self.shell_at) else {
             return serde_json::json!({ "gone": true });
         };
         let mut places = Vec::new();
         if tab.zoom {
-            // Zoomed: the focused pane is the whole panel and the rest are
-            // off screen. Sizing follows automatically, because sizes come
-            // from these boxes.
+            // 拡大中はフォーカスのあるペインがパネル全体を占め、ほかは画面の外に置く。大きさは枠から決まるため、自動で合う。
             places.push((tab.focus, 0.0, 0.0, 1.0, 1.0));
         } else {
             tab.root.places(0.0, 0.0, 1.0, 1.0, &mut places);
@@ -727,9 +535,7 @@ impl Session {
                 }))
             })
             .collect();
-        // The dividers, so the window can put a handle on each one. Empty
-        // while a tab is zoomed: there is one pane on screen and nothing to
-        // divide.
+        // 仕切りの位置を返し、ウィンドウ版が仕切りごとにつまみを置く。拡大中は画面のペインが1つのため、仕切りを返さない。
         let mut cuts = Vec::new();
         if !tab.zoom {
             tab.root.dividers(0.0, 0.0, 1.0, 1.0, &mut cuts);
@@ -751,21 +557,18 @@ impl Session {
         })
     }
 
-    /// Start a shell and hand back its id.
+    /// シェルを起動し、番号を返す。
     fn new_shell(&mut self, cwd: &std::path::Path, rows: u16, cols: u16) -> anyhow::Result<u64> {
         let id = self.shell_next;
         self.shell_next += 1;
-        // `cian.set_option("shell", …)`, which the terminal build has honoured
-        // since it had a shell panel and this one never did. Read per panel
-        // rather than cached: `init.lua` is reloadable, and a shell opened
-        // after a reload should be the shell that was just asked for.
+        // `cian.set_option("shell", …)` を読む。パネルごとに読み直す。`init.lua` を読み直した後に開くシェルが、新しい指定に従うためである。
         let program = cian_lua::load().options.shell.unwrap_or_else(cian_pty::default_shell);
         let sh = shell::Shell::start(id, cwd, rows, cols, &program, self.out.clone())?;
         self.shells.push(sh);
         Ok(id)
     }
 
-    /// Forget every shell no tab still points at.
+    /// どのタブも指していないシェルを取り除く。
     fn prune_shells(&mut self) {
         let mut alive = Vec::new();
         for tab in &self.tabs {
@@ -782,18 +585,13 @@ impl Session {
         }
     }
 
-    /// Answer one call. The error is a string because it is going to a person,
-    /// through a dialog, not to code that will match on it.
+    /// 1つの呼び出しに答える。エラーはダイアログで人が読むため、照合するコードではなく文字列にする。
     fn handle(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
-        // `:mirror` — measured around every call rather than inside each of
-        // the ops that can move a pane (enter, up, goto, a bookmark, the
-        // history…). One door, the same reasoning as cian-tui's `handle_key`.
+        // `:mirror` は、ペインを動かす各操作の中ではなく、すべての呼び出しの前後で測る。端末版の `handle_key` と同じく、入口を1つにするためである。
         let was = self.mirror_anchor(req);
         let out = self.handle_inner(req);
         let moved = self.mirror_follow(was);
-        // The window drew one pane from this answer; when the other one moved
-        // too it has to hear about it in the same breath, or the mirror is
-        // invisible until something else happens to refresh.
+        // ウィンドウ版は返事で1つのペインを描く。反対側も動いた場合は同じ返事で伝える。伝えないと、次の更新まで追従が表示されないためである。
         match (out, moved) {
             (Ok(mut v), Some(other)) => {
                 if let Some(map) = v.as_object_mut() {
@@ -805,7 +603,7 @@ impl Session {
         }
     }
 
-    /// Where the pane this call names is standing, when the mirror is on.
+    /// `:mirror` が有効な場合に、呼び出しが指定するペインの今の場所を返す。
     fn mirror_anchor(&mut self, req: &Request) -> Option<(String, std::path::PathBuf)> {
         if !self.mirror {
             return None;
@@ -815,7 +613,7 @@ impl Session {
         (!pane.is_synthetic_view()).then(|| (which, pane.cwd.clone()))
     }
 
-    /// Make the other pane take the same step, and hand back its new view.
+    /// 反対側のペインに同じ移動をさせ、新しい表示を返す。
     fn mirror_follow(
         &mut self,
         was: Option<(String, std::path::PathBuf)>,
@@ -838,8 +636,7 @@ impl Session {
                 let side = if other == "left" { &self.left } else { &self.right };
                 serde_json::to_value(PaneView::of_side(side)).ok()
             }
-            // Said, not skipped: the window puts `mirror_said` on the status
-            // line. A mirror that quietly stops looks like one that broke.
+            // 鏡の追従を止めた場合は、`mirror_said` を返して状態行に表示させる。通知せずに止まると、壊れたように見えるためである。
             cian_core::ops::MirrorStep::Missing(target) => Some(serde_json::json!({
                 "said": format!("mirror: no {}", target.display()),
             })),
@@ -858,10 +655,8 @@ impl Session {
     }
 }
 
-/// 「大きいけれど落とすか」をウィンドウ版に訊かせる返事を組む。
-///
-/// エンジンは訊けない（画面を持たない）ので、**訊くべきだという事実**を返して
-/// ウィンドウ版に決めさせる。承知したら `ok: true` を付けて同じ操作を呼び直す。
+/// 大きいファイルを取得するかを、ウィンドウ版に訊かせる返事を作る。エンジンは画面を持たず、訊くべきだという事実を返す。
+/// 利用者が承知した場合は、ウィンドウ版が `ok: true` を付けて同じ操作を呼び直す。
 fn big(name: &str, len: u64) -> serde_json::Value {
     serde_json::json!({
         "needs_ok": true,
@@ -870,13 +665,8 @@ fn big(name: &str, len: u64) -> serde_json::Value {
     })
 }
 
-/// 落ちた回の置き土産を掃く。
-///
-/// **サーバから落とした複製は、一時領域に残ると中身の話になる。** ふつうは
-/// 閉じたときに消すが、エンジンが殺されたときは誰も消さない。置き場は
-/// エンジンごと（`cian-compare-<pid>`）なので、**自分のものでなく、1時間以上
-/// 触られていないもの**だけを畳む。動いている別のエンジンの作業を取り上げない
-/// ための2条件だ。
+/// 異常終了したエンジンが残した一時ファイルを削除する。置き場はエンジンごと（`cian-compare-<pid>`）である。
+/// 自分のものでなく、1時間以上触られていない置き場だけを削除する。動いている別のエンジンの作業を消さないためである。
 fn sweep_old_fetches() {
     let mine = format!("cian-compare-{}", std::process::id());
     let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else { return };
@@ -904,11 +694,8 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     sweep_old_fetches();
-    // 開く場所である。**引数が無いときは init.lua の `home`。** 端末版の
-    // `default_home` と同じ順で、書いてあるものが先。ウィンドウ版は場所を渡さずに
-    // 起こすことがあり（`main.js` がフォルダを与えられなかったとき）、
-    // そこで `home` が通知なしに落ちていた。無ければホーム、それも無ければ
-    // いま居るところである。
+    // 開く場所は、引数が無い場合は init.lua の `home` を使う。端末版の `default_home` と同じ順で、無ければホーム、ホームも無ければ今の場所である。
+    // `main.js` がフォルダを渡さずにエンジンを起動する場合があるためである。
     let start = match std::env::args().nth(1) {
         Some(p) => std::path::PathBuf::from(p),
         None => cian_lua::load()
@@ -930,13 +717,10 @@ fn main() -> anyhow::Result<()> {
         if line.trim().is_empty() {
             continue;
         }
-        // A line that is not a request at all still gets an answer, because a
-        // front end waiting on an id it will never be sent is the worst way
-        // for this to go wrong.
+        // 要求として読めない行にも答える。前端が来ない `id` を待ち続けないためである。
         match serde_json::from_str::<Request>(&line) {
             Ok(req) => {
-                // **固まりは、返らない1件として現れる。** 所要時間をここで
-                // 測るのは、要求を処理する経路がここ1本しかないためである。
+                // 固まりは返らない1件として現れるため、所要時間を `main` のループで測る。要求を処理する経路は、`main` のループ1本だけである。
                 let at = std::time::Instant::now();
                 let done = session.handle(&req);
                 session.note_slow(&req.method, at.elapsed().as_millis());
@@ -954,11 +738,7 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A path, safe to hand to a shell.
-///
-/// Single quotes with the single quote itself escaped the only way `sh`
-/// accepts — close, escape, reopen. A space in a path is the common case and
-/// an apostrophe in a filename is not rare enough to leave broken.
+/// パスをシェルに渡せる形にする。単一引用符で囲み、中の単一引用符は `sh` が受け付ける形（閉じ・エスケープ・開き）で書く。
 fn quote(s: &str) -> String {
     if cfg!(windows) {
         format!("\"{}\"", s.replace('"', "\\\""))
@@ -967,10 +747,7 @@ fn quote(s: &str) -> String {
     }
 }
 
-/// What a browser will call this.
-///
-/// Only the ones a window can actually draw. Anything else is not offered as
-/// an image at all, rather than handed over to be shown as a broken one.
+/// ブラウザが使う MIME の型を返す。ウィンドウが描ける画像だけを返し、ほかは画像として扱わない。
 fn mime_of(path: &std::path::Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     Some(match ext.as_str() {
@@ -987,10 +764,7 @@ fn mime_of(path: &std::path::Path) -> Option<&'static str> {
     })
 }
 
-/// Base64, written out rather than pulled in.
-///
-/// One dependency avoided is one fewer crate in the offline bundle, and this
-/// is a dozen lines that have not changed since 1987.
+/// Base64 を依存なしで書く。オフライン用のソース一式に crate を1つ増やさないためである。
 fn b64(bytes: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
@@ -1005,13 +779,7 @@ fn b64(bytes: &[u8]) -> String {
     out
 }
 
-/// Remote entries as pane rows.
-///
-/// The row's `path` holds the *remote* absolute path, which is what every
-/// remote operation needs and what nothing on this disk should ever be asked
-/// to open. The `..` row is synthetic; navigation intercepts it. As on a
-/// local pane, the root has no way up — `/` is its own parent, and a `..`
-/// there is a row that does nothing.
+/// リモートの項目をペインの行にする。行の `path` はリモートの絶対パスで、`..` の行は移動の処理が受け取る。最上位の `/` には `..` を付けない。
 fn remote_rows(dir: &str, entries: &[cian_scp::RemoteEntry]) -> Vec<cian_core::Entry> {
     let mut rows = Vec::with_capacity(entries.len() + 1);
     let parent = cian_scp::remote_parent(dir);
@@ -1030,10 +798,7 @@ fn remote_rows(dir: &str, entries: &[cian_scp::RemoteEntry]) -> Vec<cian_core::E
     rows
 }
 
-/// The last `cap` bytes of a file, decoded loosely.
-///
-/// A log's meaning is at its end: the head of a hundred-megabyte log is the
-/// day it was created, and the question is always about today.
+/// ファイルの末尾 `cap` バイトを、緩く解釈して返す。ログは末尾に意味があるためである。
 fn read_tail(path: &std::path::Path, cap: u64) -> String {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut f) = std::fs::File::open(path) else { return String::new() };
@@ -1046,22 +811,13 @@ fn read_tail(path: &std::path::Path, cap: u64) -> String {
     String::from_utf8_lossy(&buf).into_owned()
 }
 
-/// Set a file's modification time to now.
-///
-/// `:touch` on a file that already exists means "say this changed", which is
-/// what half the uses of touch are for — a build that keys off mtime, a script
-/// waiting on a marker.
+/// ファイルの更新時刻を今にする。既にあるファイルへの `:touch` は、変わったことを通知する用途で使うためである。
 fn filetime_now(path: &std::path::Path) -> std::io::Result<()> {
     let f = std::fs::OpenOptions::new().append(true).open(path)?;
     f.set_modified(std::time::SystemTime::now())
 }
 
-/// A shell-style glob as a regex, anchored.
-///
-/// `*.rs` is what a person types and `.*\.rs` is what they mean; treating the
-/// input as a regex would make `.` match anything and quietly mark the wrong
-/// files. Only `*` and `?` are special, which is the whole of what a filename
-/// pattern has ever meant.
+/// シェル風の glob を、両端を固定した正規表現にする。特別な文字は `*` と `?` だけで、`.` を任意の文字に一致させないためである。
 fn glob_to_regex(pattern: &str) -> anyhow::Result<regex::Regex> {
     let mut out = String::from("^");
     for c in pattern.to_lowercase().chars() {
@@ -1075,14 +831,10 @@ fn glob_to_regex(pattern: &str) -> anyhow::Result<regex::Regex> {
     Ok(regex::Regex::new(&out)?)
 }
 
-/// `~` at the start means home. Nothing else is expanded: a path typed into a
-/// file manager is a path, not a shell line.
+/// 先頭の `~` をホームに展開し、ほかは展開しない。ファイラーに入力したパスはパスであり、シェルの行ではないためである。
 fn shellexpand(path: &str) -> String {
-    // A SharePoint address is a path once Windows has been told how to read
-    // it — `\\host@SSL\DavWWWRoot\…`, over WebDAV. Converted here because
-    // this is the one door every typed path comes through, so `z`, the config
-    // and anything later that takes a folder all understand one without each
-    // having to learn how.
+    // SharePoint のアドレスを、WebDAV の `\\host@SSL\DavWWWRoot\…` のパスに変換する。
+    // 入力したパスはすべて `shellexpand` を通るため、`z` や設定も同じ変換を受ける。
     let path = &cian_core::sharepoint::to_unc(path);
     let Some(rest) = path.strip_prefix('~') else { return path.to_string() };
     match std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
@@ -1091,34 +843,19 @@ fn shellexpand(path: &str) -> String {
     }
 }
 
-/// The `lines` argument, when a request carries one.
-///
-/// Four handlers had written this out — the text operations, the two saves and
-/// the substitute — and all four mean the same thing: the window's current
-/// idea of the file's contents, which may be ahead of what the engine last
-/// read. Written four times it is four chances for one of them to start
-/// treating a missing `lines` differently from the rest.
+/// `lines` の引数が有る場合に返す。ウィンドウ版が持つファイルの今の内容で、エンジンが最後に読んだ内容より新しい場合がある。
 fn lines_of(req: &Request) -> Option<Vec<String>> {
     req.params["lines"]
         .as_array()
         .map(|a| a.iter().map(|v| v.as_str().unwrap_or("").to_string()).collect())
 }
 
-/// A trimmed string argument, or empty when it was not given.
-///
-/// The trim is the point: a name typed into a prompt picks up whatever the
-/// person's finger left on the end of it, and `"report.txt "` is a filename
-/// nobody meant and every filesystem accepts.
+/// 前後の空白を取り除いた文字列の引数を返し、無い場合は空を返す。入力の末尾に残った空白が、ファイル名に入らないためである。
 fn arg(req: &Request, key: &str) -> String {
     req.params[key].as_str().unwrap_or("").trim().to_string()
 }
 
-/// Run an archive operation with a progress handle that reports to nobody.
-///
-/// The four archive calls all want a `Ctl`, and none of them has anywhere to
-/// report: they answer in the time it takes to answer, so there is no bar to
-/// feed. Passed in rather than returned, because a `Ctl` borrows the flag and
-/// the closure it was built from and cannot outlive either.
+/// 進捗を誰にも報告しないハンドルで、書庫の操作を実行する。書庫の4つの呼び出しは `Ctl` を求めるが、進捗バーを持たないためである。
 fn quietly<T>(f: impl FnOnce(&mut cian_core::progress::Ctl) -> T) -> T {
     let stop = std::sync::atomic::AtomicBool::new(false);
     let mut noop = |_: &cian_core::progress::Progress| {};
@@ -1126,35 +863,15 @@ fn quietly<T>(f: impl FnOnce(&mut cian_core::progress::Ctl) -> T) -> T {
     f(&mut ctl)
 }
 
-/// Whether an edited member can go back into this archive.
-///
-/// `zip_modify` rebuilds zips; handed a tar it would write a zip under a
-/// tar's name. The terminal build draws the same line ("F3 inside a *zip* …
-/// it goes back into the zip"), so the answer is by container, up front.
-/// Can this archive be written back to at all?
-///
-/// Every readable kind, now that a tarball can be rewritten — the name stays
-/// `zip_writable` at the call sites' request rather than being renamed
-/// everywhere at once. What it excludes is what `cian_core::archive::kind`
-/// does not recognise.
-/// The ground the window should open on, and which way round it is.
-///
-/// **Two axes, and I conflated them.** `gui_look` is the window's own look —
-/// 白磁 / 陰翳 / 端末譲り, three of them — while `theme` is one of the
-/// eighteen palettes in `cian_core::theme`. `by_name("hakuji")` is `None`
-/// because hakuji is not a palette, and asking for it with `expect` **killed
-/// the engine on a `settings` call**: the window then never opened at all.
-/// A question about a colour must not be able to end the process.
-///
-/// The precedence is the renderer's own (`setPalette` resets `gui_look` to
-/// 白磁, so a surviving non-白磁 look is by definition the later choice).
+/// ウィンドウ版が開く背景と、明暗の向きを返す。`gui_look` はウィンドウ版の見た目（白磁・陰翳・端末譲り）で、`theme` はパレットである。
+/// `hakuji` はパレットではなく、`by_name` は `None` を返す。`expect` を使わず、色の問い合わせでエンジンを終了させない。
 fn ground_of() -> serde_json::Value {
     const HAKUJI: (u32, bool) = (0x00f7_f8f8, true);
     let look = cian_lua::state_get("gui_look");
     let (bg, light) = match look.as_deref() {
         Some("inei") => (0x0014_110f, false),
         Some("terminal") => (0x000c_0c0c, false),
-        // 白磁 — and then a palette, if one was chosen after it.
+        // 初期設定は白磁で、白磁の後にパレットを選んだ場合はパレットを使う。
         _ => cian_lua::state_get("theme")
             .as_deref()
             .and_then(cian_core::theme::by_name)
@@ -1168,12 +885,7 @@ fn zip_writable(archive: &std::path::Path) -> bool {
     cian_core::archive::is_archive(archive)
 }
 
-/// Change an archive, whichever kind it is.
-///
-/// **`tar` used to be the answer "no".** Every path into archive editing said
-/// 「書き換えられるのは zip だけです（tar はまだ）」, which is a refusal that
-/// gets written once and read for months. One function so the four call sites
-/// do not each have to learn the difference.
+/// 書庫を、種類を問わず変更する。4つの呼び出し側が、zip と tar の違いを知らずに済むように1つの関数にする。
 fn archive_modify(
     archive: &std::path::Path,
     drop_members: &[String],
@@ -1198,9 +910,7 @@ fn archive_modify(
     })
 }
 
-/// The `paths` argument. Four handlers take one — panelize, drop, the
-/// desktop-drop upload and its clipboard twin — and all four mean the same
-/// list of local files chosen in the window.
+/// `paths` の引数を返す。パネル化・ドロップ・デスクトップからの送信・クリップボードからの送信の4つが、ウィンドウ版で選んだローカルのファイルの一覧として使う。
 fn paths_of(req: &Request) -> Vec<std::path::PathBuf> {
     req.params["paths"]
         .as_array()
@@ -1212,15 +922,8 @@ fn paths_of(req: &Request) -> Vec<std::path::PathBuf> {
 
 
 
-/// Why this path is not going to be read, in the reader's own language.
-///
-/// **「ありません」は誤りであった。** 名前付きパイプも `/dev/zero` も実在する。
-/// 読むと返らないだけで、消えているわけではない（所見 S5・S6）。
-///
-/// One function because there are now four doors onto the same room — the
-/// viewer, the bytes a window draws with, the first lines of a file, and the
-/// checksums — and a sentence kept in four places is a sentence that will be
-/// right in three of them.
+/// パスを読まない理由を、利用者の言葉で返す。名前付きパイプや `/dev/zero` は実在し、読むと返らないだけで、「ありません」では誤りである。
+/// ビューア・バイト列・先頭の行・チェックサムの4か所が使うため、文を1つの関数に置く。
 fn special_refusal(path: &std::path::Path, what: cian_core::attrs::Special) -> anyhow::Error {
     use cian_core::attrs::Special;
     anyhow::anyhow!(
@@ -1237,25 +940,18 @@ fn special_refusal(path: &std::path::Path, what: cian_core::attrs::Special) -> a
     )
 }
 
-/// How long a finished-but-unadopted connection is kept.
-///
-/// Long enough for a window that is busy drawing, short enough that a
-/// password does not sit in memory for the afternoon.
+/// 作り終えて引き取られない接続を残す時間である。描画中のウィンドウ版を待てる長さにし、パスワードを長くメモリに置かない。
 const KEEP_CONNECT: std::time::Duration = std::time::Duration::from_secs(300);
 
-/// Where the password for a connection comes from.
-///
-/// Spelled out as a type because one of the two cases must not run on the
-/// thread that answers requests: `password_cmd` is someone else's program,
-/// and the engine has no idea what it does before it does it.
+/// 接続のパスワードの出どころである。`password_cmd` は他人のプログラムで、要求を処理するスレッドで実行してはならないため、型で分ける。
 enum Secret {
-    /// Already known — stored in `init.lua`, or typed into the window.
+    /// 既に分かっている値である（`init.lua` に書いたものか、ウィンドウ版で入力したもの）。
     Given(String),
-    /// To be asked for by running this, on a worker, with a deadline.
+    /// ワーカーで、時間の上限を付けてコマンドを実行して得る。
     FromCommand(String),
 }
 
-/// A connection a worker finished making, waiting for `connectdone`.
+/// ワーカーが作り終え、`connectdone` を待つ接続である。
 struct Made {
     target: cian_scp::Target,
     label: String,
@@ -1264,11 +960,7 @@ struct Made {
     at: std::time::Instant,
 }
 
-/// Make a connection off the request thread and say so when it is made.
-///
-/// The three ways it can end are the three the window already knows how to
-/// answer: it worked, the key was refused and a password would help, or it
-/// failed and here is why.
+/// 要求を処理するスレッドの外で接続し、終わったら通知する。結果は、成功・鍵が断られパスワードが要る・失敗と理由、の3つである。
 fn connect_in_background(
     op: u64,
     mut target: cian_scp::Target,
@@ -1280,10 +972,7 @@ fn connect_in_background(
 ) {
     std::thread::spawn(move || {
         let began = std::time::Instant::now();
-        // **誰に繋げなかったのかを言う。** 下から上がってくる理由は
-        // `connect 127.0.0.1:1: Connection refused` のような英語の一行で、
-        // それだけが状態行に出ても、何をしようとして駄目だったのかが
-        // 読めない。主語をこちらで付ける。
+        // どこへ接続できなかったかを書き添える。下から来る理由は `Connection refused` のような英語の1行で、何をしようとしたかが読めないためである。
         let fail = |what: String| {
             out.event(
                 "connected",
@@ -1296,13 +985,10 @@ fn connect_in_background(
         };
         target.password = match secret {
             Secret::Given(p) => p,
-            // Through `cian_lua`, which is where the deadline lives — the
-            // terminal build resolves the same secret by the same route, and
-            // a deadline in only one of them is a deadline in neither.
+            // `cian_lua` を通して実行する。時間の上限は `cian_lua` が持ち、端末版も同じ経路で同じパスワードを引くためである。
             Secret::FromCommand(cmd) => match cian_lua::run_password_cmd(&cmd) {
                 Ok(p) => p,
-                // Named, because the fix is in `init.lua` and the person has
-                // to know which line to look at.
+                // 失敗の理由に `password_cmd` の名前を付ける。直す場所は `init.lua` で、利用者がどの行を見るかを知るためである。
                 Err(why) => {
                     fail(format!("password_cmd が {why}"));
                     return;
@@ -1336,10 +1022,7 @@ fn connect_in_background(
                 );
             }
             Err(e) => {
-                // The one failure worth answering with a question instead of
-                // a message: the key is configured but this server has never
-                // been given it. Say so, name the key, and let the window
-                // come back with a password.
+                // 鍵は設定済みだが、サーバに鍵が登録されていない場合だけは、失敗ではなく質問で答える。鍵の名前を返し、ウィンドウ版がパスワードを訊き直す。
                 match cian_scp::key_refused(&e).map(|k| k.key.clone()) {
                     Some(key) => out.event(
                         "connected",
@@ -1357,12 +1040,8 @@ fn connect_in_background(
     });
 }
 
-/// One AI request, off the main loop, answered by an event.
-///
-/// Every AI command is this shape — chat on a worker, wrap the answer,
-/// emit "ai" — and it was written out six times before the audit counted
-/// them. `wrap` turns the raw answer into the event's payload and may
-/// refuse it.
+/// 1つの AI の要求を主ループの外で実行し、通知で答える。AI のコマンドはどれも、ワーカーで会話し、返事を包み、`ai` を通知する形である。
+/// `wrap` は返事を通知の中身にし、断る場合もある。
 fn ai_in_background(
     out: Out,
     cfg: cian_ai::AiConfig,
@@ -1373,11 +1052,8 @@ fn ai_in_background(
     ai_in_background_with(out, cfg, system, Vec::new(), user, Vec::new(), wrap)
 }
 
-/// The same, carrying the conversation so far.
-///
-/// Only a chat has one. The other four callers parse what comes back — a
-/// commit message, a rename plan — and an earlier turn in the request is an
-/// earlier turn's shape in the answer.
+/// `ai_in_background` と同じ処理を、前の会話を付けて行う。会話を持つのはチャットだけである。
+/// ほかの4つの呼び出し側は返事を解析する。前の会話を付けると、返事が前の会話の形になるためである。
 fn ai_in_background_with(
     out: Out,
     cfg: cian_ai::AiConfig,
@@ -1396,19 +1072,14 @@ fn ai_in_background_with(
     });
 }
 
-/// The AI config, or the one sentence that says how to get one.
+/// AI の設定を返す。無い場合は、設定の方法を1文で返す。
 fn ai_config() -> anyhow::Result<cian_ai::AiConfig> {
     cian_ai::AiConfig::from_lua(&cian_lua::load())
         .ok_or_else(|| anyhow::anyhow!("AI が設定されていません（init.lua の cian.ai{{…}}）"))
 }
 
-/// Read a transferred file back and compare it with what was sent.
-///
-/// cian-tui's own (`ssh.rs`), copied rather than re-invented: the local file
-/// is hashed here and the remote one is streamed through the same hasher, so
-/// nothing has to be downloaded twice to answer the question. An upload that
-/// arrived short is a success as far as SFTP is concerned, and this is the
-/// only thing that notices.
+/// 転送したファイルを読み直し、送った内容と比べる。ローカルのファイルとリモートのファイルを同じハッシュで計算し、二度取得しない。
+/// SFTP は短く届いた送信も成功と扱い、比べる処理だけが不一致を検知するためである。
 fn verify_transfer(
     target: &cian_scp::Target,
     remote_path: &str,
@@ -1435,37 +1106,27 @@ fn verify_transfer(
     }
 }
 
-/// The two stacks moved together. Free-standing so the worker in `jobs.rs`
-/// and the tests reach the same rule the session uses.
+/// 戻すとやり直しの2つのスタックを一緒に動かす。`jobs.rs` のワーカーと試験が、セッションと同じ規則を使えるように独立の関数にする。
 fn did_step(undo: &crate::undo::Stack, redo: &crate::undo::Stack, step: Undo) {
     undo.push(step);
     redo.clear();
 }
 
-/// Ctrl+A: everything marked, always, as the terminal build has it
-/// (actions.rs `mark_all`). It used to clear when anything was marked, so
-/// Ctrl+A on a partial selection *unselected* — the opposite of what was
-/// asked. Esc is the clearing gesture; `..` is skipped by `set_mark_at`.
+/// Ctrl+A は、端末版の `mark_all` と同じく常に全部をマークする。マークを外すのは Esc で、`..` は `set_mark_at` が飛ばす。
 fn mark_all(pane: &mut Pane) {
     for i in 0..pane.entries.len() {
         pane.set_mark_at(i);
     }
 }
 
-/// One `cian.ssh` login, as the window sees it.
-///
-/// `stored` is not "a password is stored" but **"there is something here to
-/// log in with"**, because that is the only question the window asks it: it
-/// decides whether to put a password box in front of you. A key counts — the
-/// engine offers the key first — and while it did not, a key-only login was
-/// asked for a password it then did not use.
+/// ウィンドウ版が見る `cian.ssh` の1つのログインである。`stored` は、パスワードの保存ではなく、ログインに使えるものが有るかを表す。
+/// ウィンドウ版はパスワードの欄を出すかを `stored` で決め、エンジンは鍵を先に試すため、鍵も数える。
 fn ssh_user_row(at: usize, u: &cian_lua::SshUser) -> serde_json::Value {
     serde_json::json!({
         "at": at,
         "name": u.name,
         "stored": u.has_secret(),
-        // Which credential it is. For the label only — the picker used to
-        // print 鍵あり ("has a key") for a stored *password*.
+        // 資格情報の種類を返す。表示の名前にだけ使い、パスワードを保存したホストに「鍵あり」と表示しないためである。
         "keyed": u.key_path().is_some(),
     })
 }
@@ -1490,7 +1151,7 @@ mod ssh_row_tests {
         let row = ssh_user_row(1, &u);
         assert_eq!(row["stored"], serde_json::json!(true));
         assert_eq!(row["keyed"], serde_json::json!(false), "the badge must not claim a key");
-        // And the secret itself never rides along.
+        // 秘密の値は行に含めない。
         assert_eq!(row.as_object().unwrap().len(), 4);
         assert!(!row.to_string().contains("s3cret"));
     }
@@ -1517,23 +1178,21 @@ mod markall_tests {
             std::fs::write(dir.join(n), "x").unwrap();
         }
         let mut pane = Pane::new(dir.clone()).unwrap();
-        // One thing marked by hand — the state the toggle used to punish.
+        // 手で1つだけマークした状態から始める。
         let at = pane.entries.iter().position(|e| !e.is_parent).unwrap();
         pane.set_mark_at(at);
         mark_all(&mut pane);
         assert_eq!(pane.mark_count(), 3, "all three, not zero");
-        // And `..` never rides along into an operation.
+        // `..` が操作の対象に入らないことを確かめる。
         assert!(pane.entries.iter().filter(|e| e.is_parent)
             .all(|e| !pane.marks.contains(&e.path)));
-        // A second press keeps them — clearing is Esc's job.
+        // 2回目の押下でもマークを残す。マークを外すのは Esc である。
         mark_all(&mut pane);
         assert_eq!(pane.mark_count(), 3);
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    /// The server's root has no way up. Everywhere else the `..` row is the
-    /// first thing in the listing — that is what a local pane does, and a
-    /// home full of dot-directories is where it went missing.
+    /// サーバの最上位には `..` の行を付けず、ほかの場所では一覧の先頭に `..` を置くことを確かめる。ローカルのペインと同じ動作である。
     #[test]
     fn remote_rows_carry_an_up_row_everywhere_but_the_root() {
         let entries = vec![cian_scp::RemoteEntry { name: ".cache".into(), is_dir: true, size: 0, link: false }];
@@ -1552,9 +1211,8 @@ mod undo_stack_tests {
 
     #[test]
     fn something_new_empties_the_redo_side() {
-        // The failure this pins: undo a move, then rename something, then
-        // Ctrl+R — the stale branch must be gone, not replayed on top of the
-        // rename. `Stack::push` does not clear it; `Session::did` must.
+        // 移動を戻し、名前を変え、Ctrl+R を押下した場合に、古いやり直しが消えていることを確かめる。
+        // 消すのは `Stack::push` ではなく `Session::did` である。
         let undo = crate::undo::Stack::default();
         let redo = crate::undo::Stack::default();
         redo.push(Undo::Rename { from: "/a".into(), to: "/b".into() });

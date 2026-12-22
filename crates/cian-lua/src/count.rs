@@ -1,32 +1,19 @@
-//! `count.lua` — configuration for the file/step counter (cian's kazoechao).
-//!
-//! Read-only, loaded like `init.lua`. It returns a table tuning what counts:
-//!
-//! ```lua
-//! return {
-//!   extensions      = { "rs", "lua", "py" },   -- omit for every text file
-//!   count_blank     = false,                    -- blank lines as steps?
-//!   count_comments  = false,                    -- comment lines as steps?
-//!   comment_prefixes = { "//", "#", "--" },     -- what starts a comment line
-//! }
-//! ```
-//!
-//! Any field may be omitted; the built-in defaults ([`cian_core::count::Options`])
-//! fill the rest.
+//! `count.lua` を読み、`:count` がファイルと行数を数えるときの設定にする。
+//! `count.lua` は表を返し、書かなかった項目は `cian_core::count::Options` の既定値のままである。
 
 use std::path::Path;
 
 use cian_core::count::Options;
 use mlua::{Lua, Value};
 
-/// Read and evaluate a `count.lua` file into counter options.
+/// `count.lua` のファイルを読み、数える設定に変換する。
 pub fn load(path: &Path) -> Result<Options, String> {
     let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     parse(&src)
 }
 
-/// Evaluate `src` (which must `return` a table, or nothing) into options,
-/// starting from the defaults and overriding whatever the table sets.
+/// `src` を Lua として評価し、返った表の項目で既定値を上書きする。
+/// `src` が何も返さない場合は既定値を返し、表以外を返した場合はエラーにする。
 pub fn parse(src: &str) -> Result<Options, String> {
     let lua = Lua::new();
     let val: Value = lua.load(src).set_name("count.lua").eval().map_err(|e| e.to_string())?;
@@ -77,9 +64,9 @@ mod tests {
             }"#,
         )
         .unwrap();
-        assert_eq!(o.extensions, vec!["rs", "lua"]); // dot stripped, lower-cased
+        assert_eq!(o.extensions, vec!["rs", "lua"]); // 先頭の点を外し、小文字にする
         assert!(o.count_blank);
-        assert!(!o.count_comments); // untouched → default
+        assert!(!o.count_comments); // 書かなかった項目は既定値のままである
         assert_eq!(o.comment_prefixes, vec!["//", "--"]);
     }
 

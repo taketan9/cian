@@ -1,31 +1,6 @@
 #!/usr/bin/env python3
-"""init.lua に書いた設定のうち、ウィンドウ版が実際に読んでいるのはどれか。
-
-**cian でいちばんよく出るバグに、測定方法だけが無かった。**
-
-「設定を直したのに適用されない」は cian の最頻のバグである。ウィンドウ版は、
-端末版が読む20個の設定のうち17個を、通知せずに読んでいなかった。
-17 個は直った。**そして 同じものが3つ残っていた**
-（`tab_width` `editor` `home`）。エンジンは送っていて、ウィンドウ版は一度も読んで
-いなかった。
-
-メッセージを出さずに失敗するので、動かして気づくことはない。`cargo test` も `drive.js` も
-`audit.py` も、**送られてきた値を誰も読まないこと**は見ていない。だから数える。
-
-    python3 scripts/configcover.py          # 被覆
-    python3 scripts/configcover.py --list   # 読まれていないものの一覧
-
-## 何と何を比べているか
-
-* **送る側である。** エンジンの `config_json`（`methods/settings.rs`）。ウィンドウ版が
-  設定について知れることの全部で、ここに無いものはウィンドウ版には届かない
-* **読む側である。** 画面のソース（`gui/renderer.js` と `gui/renderer/`）の中の `c.<名前>`（`const c = s.cfg` の
-  `c`）と、`cfg.<名前>`（menu の出し分けに使う保存先）
-
-**下限を書いてある。** 数える対象を取り落とすと、件数が減ったまま百分率を
-出し続ける。数を数える検査には下限が要る。
-1つも拾えなくなったら、それは「全部読まれている」ではなく「読めていない」。
-"""
+"""エンジンの `config_json` が送る設定のうち、ウィンドウ版が `c.<名前>`・`cfg.<名前>` で読むものを数える。
+使い方は `python3 scripts/configcover.py [--list]` で、送られた値を誰も読まない設定を探すためにある。"""
 
 from __future__ import annotations
 
@@ -46,12 +21,8 @@ def engine_text() -> str:
     paths = [ENGINE, *sorted(METHODS.glob("*.rs"))]
     return "\n".join(p.read_text(encoding="utf-8") for p in paths)
 
-# **ウィンドウ版が読まなくて正しいものである。**
-#
-# 免除は「ウィンドウ版が読み忘れている」ではなく「**エンジンが自分で使う**」という判断。
-# だから**裏を取る。** ここに名前を書くだけでは通らず、エンジンの中に
-# `options.<名前>` が実在しなければ検査が落ちる。免除の一覧が、直さない
-# ための置き場になるのを防ぐ唯一の方法。
+# エンジンが自分で使うため、ウィンドウ版が読まなくてよい設定である。
+# エンジンに `options.<名前>` が無い名前を書くと検査が失敗し、免除の一覧が直さない設定の置き場になるのを防ぐ。
 ENGINE_SIDE = {
     "shell": "どのシェルを起こすかはエンジンが決める",
     "transfer_limit": "SFTP の絞りはエンジンの中で掛かる。ウィンドウ版は速度を知らなくてよい",
@@ -100,11 +71,8 @@ def sends() -> list[str]:
 
 
 def engine_uses() -> set[str]:
-    """エンジンが自分で読んでいる設定の名前（`options.<名前>`）。
-
-    免除の裏を取るためだけにある。**書いたつもりで使っていない**免除は、
-    読み忘れと同じ静けさで通ってしまう。
-    """
+    """エンジンが自分で読んでいる設定の名前（`options.<名前>`）を返す。
+    ENGINE_SIDE の免除が、エンジンで本当に使われているかを確かめるために使う。"""
     src = engine_text()
     # `config_json` の中の名前は数えない。`config_json` はウィンドウ版へ値を渡すだけで、エンジンが使っている証拠にはならないためである。
     at, end = cfg_block()
@@ -115,12 +83,8 @@ def engine_uses() -> set[str]:
 
 
 def reads() -> set[str]:
-    """ウィンドウ版が実際に触っている名前。
-
-    `c.foo`（`const c = s.cfg` を受けた側）と `cfg.foo`（保存しておく側）の
-    両方。**綴りで拾う。** 使われ方まで見ようとすると、この検査そのものが
-    信用できない大きさになる。
-    """
+    """ウィンドウ版が読んでいる名前を、`c.foo`（`s.cfg` を受けた側）と `cfg.foo`（保存する側）の綴りから拾う。
+    使われ方までは見ない。見ようとすると検査が大きくなり、検査自身を信用できなくなるためである。"""
     src = guisrc.renderer_text()
     return set(re.findall(r"\bc\.([a-z_]+)\b", src)) | set(
         re.findall(r"\bcfg\.([a-z_]+)\b", src)
@@ -136,7 +100,7 @@ def main() -> int:
         return 1
     seen = reads()
 
-    # 免除の裏取り。ここが落ちたら、直すのは検査ではなく免除の一覧のほう。
+    # 免除の裏を取る。失敗した場合に直すのは、検査ではなく ENGINE_SIDE の一覧である。
     used = engine_uses()
     unbacked = [n for n in ENGINE_SIDE if n not in used]
     if unbacked:

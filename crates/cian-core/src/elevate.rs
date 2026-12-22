@@ -1,23 +1,12 @@
-//! Retrying a file copy with administrator rights on Windows.
-//!
-//! Writing into a protected directory (`C:\Program Files`, `C:\Windows`, …)
-//! fails for an ordinary process with "Access is denied". There is no way to
-//! push past the ACL without elevation, so — exactly like Explorer's "you'll
-//! need to provide administrator permission" dialog — cian offers to redo the
-//! copy through a UAC prompt.
-//!
-//! It works by writing a small PowerShell script describing the copies and
-//! launching it elevated with `Start-Process -Verb RunAs`. The elevated process
-//! (robocopy for trees, Copy-Item for single files) runs outside cian's own
-//! progress bar; cian just waits for it and reports whether it succeeded. On
-//! non-Windows platforms there is no equivalent, so the call reports that.
+//! Windows で、アクセスを拒否されたファイルのコピーを、管理者権限で UAC の確認を経てやり直す。
+//! cian はコピーを PowerShell のスクリプトに書いて `Start-Process -Verb RunAs` で起動し、終わるまで待つ。
 
 use std::path::PathBuf;
 
 use anyhow::{anyhow, Result};
 
-/// Does any link in this error chain report an OS "permission denied"? That is
-/// the cue, on Windows, that an administrator retry might get through.
+/// エラーの原因の連なりのどれかが、OS の「アクセス拒否」かを返す。
+/// Windows では、アクセス拒否は管理者権限でやり直せば通る場合があるためである。
 pub fn is_permission_denied(err: &anyhow::Error) -> bool {
     err.chain().any(|cause| {
         cause
@@ -27,26 +16,23 @@ pub fn is_permission_denied(err: &anyhow::Error) -> bool {
     })
 }
 
-/// One copy to perform: `src` (a file or a directory tree) into the directory
-/// `dest_dir`.
+/// 1つのコピーを表す。`src`（ファイルかディレクトリのツリー）を、ディレクトリ `dest_dir` にコピーする。
 #[derive(Debug, Clone)]
 pub struct CopyItem {
     pub src: PathBuf,
     pub dest_dir: PathBuf,
 }
 
-/// Escape a string for a PowerShell single-quoted literal: only `'` is special,
-/// and it is doubled.
+/// 文字列を PowerShell の単一引用符の文字列に変える。特別な文字は `'` だけで、`'` を2つ重ねて書く。
 fn ps_single_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
 }
 
-/// Build the PowerShell script that performs `items` (and deletes the sources
-/// afterwards when `move_after`). Kept separate from the launching so its
-/// quoting can be tested off-Windows.
+/// `items` をコピーする PowerShell のスクリプトを作る。`move_after` の場合は、コピーの後に元を削除する。
+/// 引用符の扱いを Windows 以外でも試験できるよう、起動の処理とは分けてある。
 fn build_ps_script(items: &[CopyItem], move_after: bool) -> String {
     let mut s = String::new();
-    // Fail on the first real error; robocopy is checked by its own exit code.
+    // 最初の誤りで止める。robocopy の結果は、robocopy の終了コードで判定する。
     s.push_str("$ErrorActionPreference = 'Stop'\n");
     s.push_str("try {\n");
     for it in items {
@@ -56,12 +42,12 @@ fn build_ps_script(items: &[CopyItem], move_after: bool) -> String {
         s.push_str(&format!(
             "    $target = Join-Path {dst} (Split-Path -Leaf {src})\n"
         ));
-        // robocopy handles large trees and long paths; /E copies subdirs
-        // including empty ones, /R:1 /W:1 keeps a bad file from hanging.
+        // ツリーは robocopy でコピーする。大きなツリーと長いパスを扱えるためである。
+        // /E は空のサブディレクトリもコピーし、/R:1 /W:1 は読めないファイルで止まらないようにする。
         s.push_str(&format!(
             "    robocopy {src} $target /E /COPY:DAT /R:1 /W:1 | Out-Null\n"
         ));
-        // robocopy uses exit codes 0-7 for success, 8+ for failure.
+        // robocopy の終了コードは、0〜7 が成功で、8 以上が失敗である。
         s.push_str("    if ($LASTEXITCODE -ge 8) { throw 'robocopy failed' }\n");
         s.push_str("  } else {\n");
         s.push_str(&format!(
@@ -79,8 +65,8 @@ fn build_ps_script(items: &[CopyItem], move_after: bool) -> String {
     s
 }
 
-/// Perform `items` with administrator rights, prompting once via UAC. Blocks
-/// until the elevated copy finishes (or the user declines the prompt).
+/// `items` を管理者権限で実行する。UAC の確認を1回だけ出す。
+/// 昇格したコピーが終わるか、利用者が確認を断るまで、呼び出し元を待たせる。
 pub fn elevated_copy(items: &[CopyItem], move_after: bool) -> Result<()> {
     if items.is_empty() {
         return Ok(());
@@ -94,9 +80,8 @@ fn run_elevated(script: &str) -> Result<()> {
     use std::io::Write;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    // A unique temp path; PowerShell 5.1 reads a .ps1 as ANSI unless it starts
-    // with a UTF-8 BOM, so prepend one to keep non-ASCII (e.g. Japanese) paths
-    // intact.
+    // 一時ファイルの名前は時刻で一意にする。PowerShell 5.1 は BOM の無い .ps1 を ANSI で読むため、UTF-8 の BOM を付ける。
+    // BOM を付けると、日本語を含むパスが崩れない。
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let path = std::env::temp_dir().join(format!("cian-elevate-{}-{}.ps1", std::process::id(), stamp));
     {
@@ -106,9 +91,8 @@ fn run_elevated(script: &str) -> Result<()> {
         f.write_all(script.as_bytes()).context("write elevation script")?;
     }
 
-    // Outer (non-elevated) PowerShell launches the elevated one and waits,
-    // propagating its exit code. A declined UAC prompt makes Start-Process
-    // throw, so the outer process exits non-zero and we report a failure.
+    // 昇格していない PowerShell が、昇格した PowerShell を起動して待ち、終了コードを引き継ぐ。
+    // 利用者が UAC の確認を断ると Start-Process が例外を出すため、外側は 0 以外で終わり、cian は失敗を伝える。
     let launcher = format!(
         "$p = Start-Process powershell -Verb RunAs -Wait -PassThru \
          -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','{}'; exit $p.ExitCode",
@@ -132,9 +116,8 @@ fn run_elevated(script: &str) -> Result<()> {
 
 #[cfg(not(windows))]
 fn run_elevated(_script: &str) -> Result<()> {
-    // Elevation here is a Windows/UAC concept. Elsewhere the answer is to run
-    // the copy from a shell with the right permissions (sudo, etc.), which cian
-    // deliberately does not do for the user.
+    // 昇格は Windows の UAC の仕組みである。ほかの OS では、利用者が権限のあるシェルでコピーを実行する。
+    // cian は sudo などを利用者の代わりに実行しない。
     Err(anyhow!("管理者権限での再実行は Windows だけで使えます"))
 }
 
@@ -161,7 +144,7 @@ mod tests {
             CopyItem { src: PathBuf::from(r"C:\tmp\a file.txt"), dest_dir: PathBuf::from(r"C:\Program Files\App") },
         ];
         let s = build_ps_script(&items, false);
-        // Single-quoted literals, with spaces preserved and no move step.
+        // 単一引用符の文字列で、空白をそのまま残し、移動の処理を含まないことを確かめる。
         assert!(s.contains("'C:\\tmp\\a file.txt'"), "{s}");
         assert!(s.contains("'C:\\Program Files\\App'"), "{s}");
         assert!(s.contains("Copy-Item"), "{s}");
@@ -177,7 +160,7 @@ mod tests {
         }];
         let s = build_ps_script(&items, true);
         assert!(s.contains("Remove-Item"), "move removes the source");
-        // The apostrophe is doubled inside the single-quoted literal.
+        // 単一引用符の文字列の中では、アポストロフィを2つ重ねる。
         assert!(s.contains("'C:\\it''s mine'"), "{s}");
     }
 }

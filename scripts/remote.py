@@ -1,34 +1,6 @@
 #!/usr/bin/env python3
-"""リモート（SFTP）を、**本物のサーバ相手に**通す。
-
-## なぜこれがあるか
-
-リモートペインは 2026-08 に入ったのに、**一度も動かして確かめて
-いなかった**。理由はずっと同じである。「手元に SFTP サーバが無い」。その間に入った
-コードは全部「書いたが通していない」で、ロードマップにもそう書いてあった。
-
-無かったのはサーバではなく、**立て方の発想**だった。macOS にも Linux にも
-`sshd` と `sftp-server` は最初から入っていて、**管理者権限なしで**自分専用の
-ものを高いポートに立てられる。ここでやっているのはそれだけ:
-
-  * 使い捨てのホスト鍵と client 鍵を作る
-  * `127.0.0.1:2222` だけを listen する `sshd_config` を書く
-  * `/usr/sbin/sshd` を自分の権限で起動する
-  * `cian-server` を繋いで、実際にファイルが動いたかを**サーバ側の実体で**見る
-
-これを立てた日に、**素通りしていた不具合が1つ出た。** ローカルペインから
-リモートペインへの `c` が、ローカルにコピーして「1件コピーしました」と言って
-いた。リモートペインの `cwd` は接続前のディレクトリのままなので、行き先が
-手元の適当な場所になっていた。画面には何も出ない。
-
-## 使い方
-
-    python3 scripts/remote.py           # 立てて、通して、片付ける
-    python3 scripts/remote.py --keep    # 終わってもサーバを残す（自分で叩く用）
-
-Windows では動かない（`sftp-server` が無い）。**CI の3-OS には入れていない**。
-Windows で必ず落ちる検査は、落ちても誰も見なくなる。
-"""
+"""手元に一時的な sshd を立て、リモートペイン（SFTP）を本物のサーバー相手に通す。`--keep` はサーバーを残す。
+Windows には `sftp-server` が無く常に失敗するため、CI には入れていない。"""
 import glob
 import json
 import os
@@ -43,14 +15,8 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def free_port():
-    """A port nobody is on.
-
-    **Fixed at 2222 first, and a leftover sshd from the previous run held it.**
-    The check saw the port answer, decided the server was up, and then failed
-    to authenticate — against *the old server*, with the new run's key. The
-    error said "the key was refused", which was true and pointed nowhere near
-    the cause.
-    """
+    """空いているポートを OS に選ばせて返す。
+    固定のポートでは、前回の残った sshd に新しい鍵で接続し、鍵の拒否という誤った原因を表示するためである。"""
     import socket
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -60,7 +26,7 @@ def free_port():
 
 
 PORT = free_port()
-SFTP_SERVER = "/usr/libexec/sftp-server"      # macOS
+SFTP_SERVER = "/usr/libexec/sftp-server"      # macOS の置き場所（Windows には無い）
 SFTP_SERVER_LINUX = "/usr/lib/openssh/sftp-server"
 
 
@@ -134,16 +100,8 @@ class socket_try:
 
 
 class Engine:
-    """`cian-server` を1本、stdin/stdout で叩く。
-
-    **読み取りは専用スレッドで、`select` は使わない。** select で待つと
-    いて、転送は成功しているのに `done` が来ない。と3回報告した。届いていた。
-    Python の `readline` はバッファで読むので、`call` が返事を読んだときに次の
-    行まで一緒に取り込んでいて、その行はもうカーネルには無い。`select` は
-    「読むものは無い」と答え、こちらは「エンジンが何も返さない」と読んだ。
-
-    **ツールの報告が観測を隠した。** エンジンを直しにいくところだった。
-    """
+    """`cian-server` を1つ起動し、stdin/stdout で要求を送る。読み取りは専用スレッドで行い、`select` は使わない。
+    `readline` が次の行までバッファに取り込むと、`select` は届いた通知を「読むものは無い」と答えるためである。"""
 
     def __init__(self, config_dir=None):
         import queue
@@ -221,13 +179,8 @@ class Engine:
         return None
 
     def connect(self, **params):
-        """接続は裏で進む（所見 S4）。通知を待ってから取り込む。
-
-        **エンジンは要求を1本ずつ処理する。** 握手を要求の処理の中でやると、
-        応答しない相手に当たったときウィンドウ全体が 20 秒止まる。要求は操作番号を
-        すぐ返し、繋がったら `connected` の通知が来て、`connectdone` が
-        ペインに入れる。ウィンドウ版も同じ順で呼ぶ。
-        """
+        """`connect` で操作番号を受け取り、`connected` の通知を待ってから `connectdone` でペインに取り込む。
+        エンジンは要求を1つずつ処理するため、接続を裏で進めないと応答しない相手でウィンドウが 20 秒止まる。"""
         pane = params.get("pane", "left")
         started = self.call("connect", **params)
         if not started.get("connecting"):
@@ -240,11 +193,8 @@ class Engine:
         return self.call("connectdone", pane=pane, op=started["op"])
 
     def wait_done(self, secs=15.0):
-        """転送は worker で走る。`done` が来るまで待つ。
-
-        先に貯まっている分を見てから待つ。速い転送は、次の要求の返事を待って
-        いる間に終わっていて、`call` がもう拾っている。
-        """
+        """worker で走る転送の `done` の通知を待つ。速い転送の `done` は `call` が先に受け取っている
+        ことがあるため、`self.events` に貯まった通知を先に見る。"""
         for d in self.events:
             if d.get("event") == "done":
                 self.events.remove(d)

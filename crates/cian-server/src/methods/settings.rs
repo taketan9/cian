@@ -26,13 +26,7 @@ pub(super) const METHODS: &[(&str, super::Handler)] = &[
 ];
 
 impl Session {
-    // ---- What is remembered between sessions ----
-    //
-    // The terminal build's own state file, not a second one. A look
-    // chosen in the window and not in the terminal would be two
-    // programs wearing one name. `init.lua` stays untouched: it is
-    // written by hand and read as code, and a program that rewrote it
-    // would be reformatting somebody's comments.
+    // セッションをまたいで記録する設定は、端末版と同じ状態のファイルに書く。`init.lua` は手で書くコードのため、プログラムは書き換えない。
     pub(super) fn on_settings(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         // `load()` はファイルを開いて解釈するため、1つの返事の中では1回だけ読む。
         let cfg = cian_lua::load();
@@ -78,9 +72,7 @@ impl Session {
     pub(super) fn on_remember(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let key = req.params["key"].as_str().unwrap_or("");
         let value = req.params["value"].as_str().unwrap_or("");
-        // `theme` is the terminal build's own key, deliberately: a
-        // palette chosen in the window is the palette the terminal
-        // opens with, because they are one program.
+        // `theme` は端末版と同じキーを使う。ウィンドウ版で選んだ配色で、端末版も開くためである。
         if !matches!(key,
             "gui_look" | "gui_editor" | "gui_font" | "gui_view" | "gui_hints"
             | "gui_main_pct" | "gui_panes_pct"
@@ -88,10 +80,8 @@ impl Session {
         {
             anyhow::bail!("覚えられない項目です: {key}");
         }
-        // **書けなかったら、そう言う。** 通知なしに捨てていたので、
-        // 「配色を選んでも次の起動で戻る」が起きたときに、
-        // 書けていないのか読めていないのかが分からない
-        // `ask()` は失敗をそのまま状態行に出す。
+        // 書けなかった場合は、失敗を返す。配色を選んでも次の起動で戻る場合に、書けないのか読めないのかを区別するためである。
+        // `ask()` は失敗を状態行にそのまま表示する。
         let where_ = cian_lua::state_set(key, value).map_err(anyhow::Error::msg)?;
         Ok(serde_json::json!({
             "key": key, "value": value, "wrote": where_.display().to_string(),
@@ -107,10 +97,7 @@ impl Session {
             .unwrap_or_default();
         fn flatten(nodes: &[cian_lua::shortcuts::Node], depth: usize, out: &mut Vec<serde_json::Value>) {
             for n in nodes {
-                // Its position in this very walk, so the window can
-                // name a row back to the engine. Depth-first, and the
-                // editing below walks it the same way — one order, so
-                // "the third row" cannot mean two different nodes.
+                // 深さ優先で辿った位置を記録する。ウィンドウ版が行の番号でノードを指定でき、編集も同じ順で辿るためである。
                 let at = out.len();
                 out.push(serde_json::json!({
                     "at": at,
@@ -132,9 +119,7 @@ impl Session {
         }))
     }
 
-    // Edit the bookmarks: rename one, retarget one, delete one, or
-    // add a folder. cian-tui does all of this from its shortcuts
-    // popup (`a A d r p`), and the window could only ever append.
+    // ブックマークを編集する（名前の変更・行き先の変更・削除・フォルダの追加）。端末版のショートカットのダイアログの `a A d r p` と同じ操作である。
     pub(super) fn on_shortcutedit(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let path = cian_lua::config_write_path("shortcuts.lua")
             .ok_or_else(|| anyhow::anyhow!("設定の保存場所が分かりません"))?;
@@ -145,8 +130,7 @@ impl Session {
         };
         let want = req.params["at"].as_u64().map(|v| v as usize);
         let value = arg(req, "value");
-        // The same depth-first walk the listing above hands out, so a
-        // row number means one node.
+        // 一覧と同じ深さ優先の順で辿る。行の番号が1つのノードを指すためである。
         fn at_mut<'a>(
             nodes: &'a mut [cian_lua::shortcuts::Node],
             want: usize,
@@ -237,9 +221,7 @@ impl Session {
 
     pub(super) fn on_bookmark(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
-        // A named place, or where the pane is standing. The history
-        // screen bookmarks the row you are looking at, which is where
-        // you notice that somewhere was worth keeping.
+        // 指定の場所か、ペインの今の場所をブックマークに足す。履歴の画面は、見ている行をブックマークに足す。
         let cwd = match req.params["path"].as_str() {
             Some(p) if !p.is_empty() => std::path::PathBuf::from(p),
             _ => self.pane_mut(&which)?.cwd.clone(),
@@ -270,24 +252,14 @@ impl Session {
         Ok(serde_json::json!({ "name": name, "target": target }))
     }
 
-    // ---- Macros ----
-    //
-    // A layout macro in the terminal build builds a *grid* of shell
-    // panes. There are no splits here yet, so each pane becomes a
-    // tab. That is a real reduction and it is said out loud rather
-    // than papered over: the shells, their commands and their scripted
-    // steps all run, and only the arrangement is lost.
+    // マクロの一覧を返す。端末版のレイアウトのマクロは、シェルのペインを格子に並べる。
     pub(super) fn on_macros(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
-        // `macro.lua` *and* `macro/*.lua`. This read only the first,
-        // so anybody who had split their macros one-per-file — which
-        // is what the shipped examples do — opened an empty launcher.
+        // `macro.lua` と `macro/*.lua` の両方を読む。同梱の見本は1ファイルに1つのマクロを置くためである。
         let (list, err) = cian_lua::macros::load_all();
         let path = cian_lua::config_read_path("macro.lua");
         Ok(serde_json::json!({
             "where": path.map(|p| p.display().to_string()),
-            // Said out loud: a file that would not parse is why the
-            // list is short, and a short list with no reason sends
-            // people looking in the wrong place.
+            // 読めなかったファイルを返す。一覧が短い理由を示さないと、利用者が違う場所を探すためである。
             "error": err,
             "macros": list.iter().map(|m| serde_json::json!({
                 "name": m.name,
@@ -310,22 +282,12 @@ impl Session {
             }
             anyhow::bail!("{want} というマクロはありません");
         };
-        // A script macro is Lua that moves files about, not a shell
-        // layout — so it runs here and answers with what it did,
-        // rather than opening panels.
-        //
-        // **The window used to refuse it.** `macro.lua` is one file
-        // holding both kinds, so half of somebody's macros worked and
-        // half said "not yet" with no way to tell which was which
-        // before pressing.
+        // スクリプトのマクロは、ファイルを動かす Lua で、シェルのレイアウトではない。エンジンで実行し、結果を返す。
         if mac.is_script() {
             return self.run_script_macro(&mac, &which);
         }
         let cwd = self.pane_mut(&which)?.cwd.clone();
-        // The layout the macro actually asked for. `from` names an
-        // earlier pane to split off (1-based), so a macro can build a
-        // grid rather than a row — which is the whole reason the field
-        // exists.
+        // マクロが指定したレイアウトで作る。`from` は分割の元にする前のペイン（1から数える）で、マクロが列ではなく格子を作れるようにする。
         let mut made: Vec<u64> = Vec::new();
         let mut root: Option<shell::Node> = None;
         let mut opened = 0usize;
@@ -344,9 +306,7 @@ impl Session {
             }
             made.push(id);
             let sh = self.shells.last().unwrap();
-            // The command and its scripted steps, on a worker: an
-            // `expect` waits for a prompt, and waiting here would hold
-            // the engine for as long as the login takes.
+            // コマンドとスクリプトの手順をワーカーで実行する。`expect` はプロンプトを待ち、エンジンで待つとログインの間エンジンが止まるためである。
             let cmd = step.cmd.clone();
             let steps = step.steps.clone();
             let handle = sh.handle();
@@ -357,8 +317,7 @@ impl Session {
             anyhow::bail!("{want} にはペインがありません");
         };
         let focus = made[0];
-        // A macro names its layout, and that name is exactly what the
-        // tab is for — so it wears it.
+        // マクロはレイアウトに名前を付ける。タブにはマクロの名前を付ける。
         self.tabs.push(ShellTab {
             root, focus, sync: mac.sync, zoom: mac.zoom, name: mac.name.clone(),
             sync_members: Default::default(),
@@ -396,24 +355,15 @@ impl Session {
         }))
     }
 
-    // ---- 設定画面 ----
-    //
-    // **正は `init.lua` ひとつ。** 画面はそれを読んで並べ、保存も
-    // そこへ書く。設定ファイルを増やせば
-    // 「どちらが勝つか」が生まれ、cian で最頻のバグ（設定を直したのに
-    // 適用されない）に新しい発生源を足すことになる。
-    //
-    // 項目の表は `cian_lua::settings_schema`：`Options` と1対1で
-    // あることを検査が見ているので、設定を足した日に取り残されない。
+    // 設定画面は `init.lua` だけを読み、保存も `init.lua` に書く。設定のファイルを増やすと、どちらが優先されるかの誤りが増えるためである。
+    // 項目の表は `cian_lua::settings_schema` で、`Options` と1対1であることを検査が確かめる。
     pub(super) fn on_settings_read(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         let (path, text, bad) = cian_lua::settings_edit::read_init();
         let rows: Vec<serde_json::Value> = cian_lua::settings_schema::fields()
             .iter()
             .map(|f| {
                 use cian_lua::settings_schema::Kind;
-// 選ぶ欄は `(init.lua に書く値, 画面に出す名前)`。**二つに分けて
-// あるのはシェルのため。** 画面は「Windows PowerShell」、書くのは
-// `powershell.exe`。
+                // 選ぶ欄は `(init.lua に書く値, 画面に出す名前)` の組である。シェルは「Windows PowerShell」と出し、`powershell.exe` と書く。
                 let (kind, choices) = match f.kind {
                     Kind::Text => ("text", vec![]),
                     Kind::Path => ("path", vec![]),
@@ -434,9 +384,7 @@ impl Session {
                     "name": f.name,
                     "kind": kind,
                     "choices": choices,
-                    // 既定が**一つの値に決まる**なら、その値を返す。決まる
-                    // ものに「（既定）」とは書かない。答えを持っているのに
-                    // 何も表示しないのと同じになるためである。
+                    // 既定が1つの値に決まる場合は、既定の値を返す。答えがあるのに「（既定）」とだけ表示しないためである。
                     "default_value": f.default_value,
                     "applies": match f.applies {
                         Applies::Both => "both",
@@ -447,16 +395,12 @@ impl Session {
                     "category": { "en": f.category_en, "ja": f.category_ja },
                     "label": { "en": f.label_en, "ja": f.label_ja },
                     "help": { "en": f.help_en, "ja": f.help_ja },
-                    // **ファイルに実際に書いてある字面を返す。** 読み込んだ
-                    // あとの値ではない。そこには計算で埋めた既定が
-                    // 混じっていて、何も書いていないのに「設定済み」
-                    // と数えてしまう。
+                    // ファイルに書いてある文字を返し、読み込んだ後の値は返さない。読み込んだ後の値は既定を含み、書いていない項目も設定済みと数えるためである。
                     "written": cian_lua::settings_edit::get_option_in(&text, f.name),
                 })
             })
             .collect();
-        // AI はブロックなので別に読む。**既定はオフ**で、endpoint が
-        // 書かれていなければ設定されていない。
+        // AI はブロックのため別に読む。初期設定では無効で、endpoint が書かれていない場合は未設定とする。
         let ai: serde_json::Map<String, serde_json::Value> =
             ["endpoint", "model", "auth_mode", "api_version", "api_key", "api_base_url", "python"]
                 .iter()
@@ -470,11 +414,8 @@ impl Session {
                     )
                 })
                 .collect();
-        // **画面に出ないものは、無いことにされる。** cian が読む設定は
-        // `Options` の 20 個だけではない。キー割当もブックマークも
-        // マクロもテーマもある。画面が一言も触れなければ「設定画面に
-        // 無い＝設定できない」と読まれるので、どこで直すかを出す。
-        // 実装とずれないよう `scripts/settingscover.py` が数える。
+        // 設定画面に無い設定（キー割当・ブックマーク・マクロ・テーマ）の直し方を返す。書かないと「画面に無い＝設定できない」と読まれるためである。
+        // 実装とのずれは `scripts/settingscover.py` が数える。
         let elsewhere: Vec<serde_json::Value> = cian_lua::settings_schema::elsewhere()
             .iter()
             .map(|e| {
@@ -494,9 +435,7 @@ impl Session {
             "portable": cian_lua::is_portable(),
             "elsewhere": elsewhere,
             "exists": path.as_ref().map(|p| p.exists()).unwrap_or(false),
-            // Lua として読めないなら、その理由を返す。**設定画面は、この
-            // ときに保存させない。** 壊れたファイルを既定値で塗り潰すのが、
-            // 設定画面でいちばん高くつく失敗である。
+            // Lua として読めない場合は理由を返し、設定画面は保存させない。壊れたファイルを既定値で埋めて保存すると、書いた設定が失われるためである。
             "error": bad,
             "text": text,
             "fields": rows,
@@ -504,13 +443,8 @@ impl Session {
         }))
     }
 
-    // ---- スニペット ----
-    //
-    // シェルへ送る一行に名前を付けたものである（`Ctrl+Shift+Enter` / `:snip`）。
-    // **同梱の見本に一行も無い。** マニュアルは名前を挙げているのに
-    // 書き方を知る手段が無かったので、この画面がその穴を埋める側になる。
-    //
-    // 分割ファイルは無いので、置き場は `init.lua` である。
+    // スニペット（`Ctrl+Shift+Enter`・`:snip` でシェルへ送る1行）を読む。同梱の見本に例が無いため、設定画面で書き方を示す。
+    // 分割したファイルは無いため、置き場は `init.lua` である。
     pub(super) fn on_settings_snips_read(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         let (path, write_to) = cian_lua::settings_snips::snip_files();
         let text = path
@@ -551,8 +485,7 @@ impl Session {
         if let Some(why) = cian_lua::settings_edit::syntax_error(&out) {
             anyhow::bail!("init.lua が Lua として読めません。直してから保存してください: {why}");
         }
-        // **書いてあったものは、既定と同じでも書き戻す。** いま
-        // ファイルにある姿を読んでから重ねる。
+        // 書いてあった項目は、既定と同じ値でも書き戻す。今のファイルの内容を読んでから重ねる。
         let before = cian_lua::settings_snips::snips_in(&out);
         for change in req.params["snips"].as_array().cloned().unwrap_or_default() {
             let Some(name) = change["name"].as_str() else { continue };
@@ -589,14 +522,8 @@ impl Session {
         }))
     }
 
-    // ---- キー割当 ----
-    //
-    // 求められているのは、よくあるアプリケーションのように、アプリの
-    // 中でキーマップの設定を見直せることである。できる。**押して決めさせる**ので、
-    // 欄に綴りを打たせるわけではない（ウィンドウ版は `e.code` で物理キーを読む）。
-    //
-    // **足すのであって、置き換えるのではない。** `keys.rs` は人が明示的に
-    // 縛ったキーだけを先に見て、無ければ既定に落ちる。画面もそう言う。
+    // キーの割り当てを、アプリの中で見直せるようにする。ウィンドウ版はキーを押下させて物理キーを `e.code` で読む。
+    // 割り当ては既定に足すもので、置き換えない。`keys.rs` は明示的に割り当てたキーを先に見て、無ければ既定を使う。
     pub(super) fn on_settings_keys_read(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         let (path, write_to) = cian_lua::settings_keymap::keymap_files();
         let text = path
@@ -614,10 +541,7 @@ impl Session {
                     serde_json::json!({
                         "action": b.action,
                         "label": { "en": b.label_en, "ja": b.label_ja },
-                        // **いま縛ってあるキー。** 既定のキーは出さない。
-                        // 出すには `keys.rs` の巨大な match を写すことに
-                        // なり、二つ目の真実ができて必ずずれる。既定は
-                        // `?` のキー一覧が答える。
+                        // 利用者が割り当てたキーだけを返し、既定のキーは返さない。`keys.rs` の match を複製すると、ずれるためである。既定は `?` の一覧が表示する。
                         "key": bound
                             .iter()
                             .rev()
@@ -651,9 +575,7 @@ impl Session {
                 anyhow::bail!("知らない動作です: {action}");
             }
             let key = change["key"].as_str().filter(|k| !k.trim().is_empty());
-            // `cian.set_keymap` が受け取るのは「1文字」か「修飾+1文字」である。
-            // 受け取らない綴りを書き込むと、起動時に苦情が出るだけで
-            // **適用されない設定**になる。ここで断る。
+            // `cian.set_keymap` が受け付けるのは「1文字」か「修飾+1文字」である。受け付けない綴りは、起動時に適用されないため保存の前に断る。
             if let Some(k) = key {
                 let last = k.rsplit('+').next().unwrap_or("");
                 if last.chars().count() != 1 || k.ends_with('+') {
@@ -675,12 +597,8 @@ impl Session {
         }))
     }
 
-    // ---- SSH ホスト ----
-    //
-    // `cian.ssh{…}` は `init.lua` にも `ssh.lua` にも書ける。cian は
-    // 後者を前者の直後に**同じ設定として**読む。だから設定画面が
-    // いつも `init.lua` へ書くと、`ssh.lua` を使っている人に**二つ目の
-    // 発生源**ができる。規則は「いま有効なブロックがある方に書く」。
+    // `cian.ssh{…}` は `init.lua` と `ssh.lua` に書け、cian は2つを同じ設定として続けて読む。
+    // 設定画面は、有効なブロックがある方のファイルに書く。常に `init.lua` に書くと、設定の発生源が2つになるためである。
     pub(super) fn on_settings_hosts_read(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         let (path, _, bad, rows) = cian_lua::settings_ssh::read_hosts();
         let write_to = cian_lua::settings_ssh::write_target();
@@ -688,9 +606,7 @@ impl Session {
             "path": path.as_ref().map(|p| p.display().to_string()),
             "writes": write_to.as_ref().map(|p| p.display().to_string()),
             "error": bad,
-            // **平文のパスワードを置いた人が、置いた直後に知れる。**
-            // cian は起動時にも言うが、書く場所を見ているこの画面で
-            // 言うほうが早い。Windows にはこの権限の考え方が無い。
+            // 平文のパスワードを書いたファイルが他人に読める場合に、書いた直後に警告する。Windows には他人の読み取りを表す権限が無い。
             "world_readable": write_to
                 .as_ref()
                 .map(|p| cian_lua::settings_ssh::world_readable(p))
@@ -703,9 +619,7 @@ impl Session {
                         "host": h.host,
                         "port": h.port,
                         "notes": h.notes,
-                        // 字面のままである。画面は読めるように出すだけで
-                        // 書き換えない。鍵やパスワードの形が
-                        // 畳まれて失われる。
+                        // 値は書いてある文字のまま返す。画面は表示するだけで書き換えない。鍵やパスワードの形が崩れて失われるためである。
                         "users": h.users,
                     })
                 })
@@ -722,9 +636,7 @@ impl Session {
         let Some(write_to) = cian_lua::settings_ssh::write_target() else {
             anyhow::bail!("書き込み先が分かりません");
         };
-        // まだどこにも `cian.ssh{}` が無いなら、書き先の中身から始める
-        // 行き先は `ssh.lua`（SSH ホストの置き場）で、まだ無ければ
-        // 何のファイルかを書いた見出しから作る。
+        // `cian.ssh{}` がどこにも無い場合は、書き先のファイルの中身から始める。書き先は `ssh.lua` で、無い場合は説明の見出しから作る。
         let fresh = path.is_none() && !write_to.exists();
         let mut out = match path {
             Some(_) => text,
@@ -752,31 +664,26 @@ impl Session {
             }
             out = cian_lua::settings_ssh::set_host_in(&out, name, row.as_ref());
         }
-        // **自分が壊した設定を置いていかない。**
+        // 保存の結果が Lua として読めない場合は、書かずに断る。
         if let Some(why) = cian_lua::settings_edit::syntax_error(&out) {
             anyhow::bail!("書こうとした中身が Lua として読めません。保存しませんでした: {why}");
         }
         cian_lua::settings_edit::write_init(&write_to, &out)
             .map_err(|e| anyhow::anyhow!("{}: {e}", write_to.display()))?;
-        // 作ったばかりなら、置ける権限で置く。**警告より先に、作る側が
-        // 正しく作る。**
+        // 新しく作った場合は、他人が読めない権限でファイルを作る。警告を出すより先に、作る側が正しい権限で作るためである。
         if fresh {
             cian_lua::settings_ssh::tighten(&write_to);
         }
         Ok(serde_json::json!({
             "path": write_to.display().to_string(),
-            // **無い控えの場所を言わない。** 新しく作った回は
-            // 控えるものが無いので、`.bak` は作られていない。
+            // 新しく作った場合は `.bak` を作らないため、控えの場所を返さない。
             "backup": (!fresh)
                 .then(|| write_to.with_extension("lua.bak").display().to_string()),
             "created": fresh,
         }))
     }
 
-    // 保存。**元のファイルに重ねる。丸ごと書き直さない。**
-    //
-    // 受け取るのは変えるものだけである。画面が知らない行、手で足した行、
-    // 説明、`if`、並び順は、触らないので残る。
+    // 変えた項目だけを、元のファイルに重ねて保存する。画面が知らない行・手で足した行・説明・`if`・並び順は残る。
     pub(super) fn on_settings_write(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let (path, text, bad) = cian_lua::settings_edit::read_init();
         if let Some(why) = bad {
@@ -786,8 +693,7 @@ impl Session {
             anyhow::bail!("init.lua の書き込み先が分かりません");
         };
         let mut out = text;
-        // `[{ "name": "tab_width", "value": "8" }]`：value が null
-        // なら、その行をコメントに戻す。
+        // `[{ "name": "tab_width", "value": "8" }]` の value が null の場合は、指定の行をコメントに戻す。
         for change in req.params["set"].as_array().cloned().unwrap_or_default() {
             let Some(name) = change["name"].as_str() else { continue };
             let Some(field) = cian_lua::settings_schema::fields()
@@ -801,8 +707,7 @@ impl Session {
                 .and_then(|v| cian_lua::settings_schema::to_lua(field.kind, v));
             out = cian_lua::settings_edit::set_option_in(&out, name, lua.as_deref());
         }
-        // AI のブロック。字面は画面が渡す型ではなく、ここで文字列と
-        // して包む。endpoint も鍵も、Lua から見れば文字列である。
+        // AI のブロックの値は、画面が渡す型ではなく、エンジンが文字列として包む。endpoint も鍵も、Lua では文字列だからである。
         for change in req.params["ai"].as_array().cloned().unwrap_or_default() {
             let Some(key) = change["key"].as_str() else { continue };
             let lua = change["value"].as_str().and_then(|v| {
@@ -813,8 +718,7 @@ impl Session {
             });
             out = cian_lua::settings_edit::set_field_in(&out, "ai", key, lua.as_deref());
         }
-        // 書く前にもう一度読めるか見る。**自分が壊した init.lua を
-        // 置いていかない。**
+        // 書く前に、Lua として読めるかを確かめる。壊れた init.lua を書き残さないためである。
         if let Some(why) = cian_lua::settings_edit::syntax_error(&out) {
             anyhow::bail!("書こうとした中身が Lua として読めません。保存しませんでした: {why}");
         }
@@ -827,9 +731,7 @@ impl Session {
         }))
     }
 
-    // Where cian reads and writes its settings — the question `:where`
-    // exists to answer, because a portable copy beside the executable
-    // wins and that is not where anybody looks first.
+    // cian が設定を読み書きする場所を返す（`:where`）。exe の隣のポータブルなコピーが優先され、利用者が最初に探す場所と違うためである。
     pub(super) fn on_where(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         Ok(serde_json::json!({
             "config": cian_lua::config_read_path("init.lua").map(|p| p.display().to_string()),
@@ -837,29 +739,15 @@ impl Session {
             "shortcuts": cian_lua::config_read_path("shortcuts.lua").map(|p| p.display().to_string()),
             "macros": cian_lua::config_read_path("macro.lua").map(|p| p.display().to_string()),
             "writes": cian_lua::config_write_path("init.lua").map(|p| p.display().to_string()),
-            // Which build this is. The version number cannot say — it
-            // moves once per release and builds happen all day — so
-            // `:version` had no way to tell today's engine from last
-            // week's, which is the first thing to establish when a fix
-            // looks unapplied.
+            // どのビルドかを返す。版番号は版の間で変わらないため、`:version` は commit と時刻でエンジンのビルドを見分ける。
             "version": env!("CARGO_PKG_VERSION"),
             "commit": env!("CIAN_COMMIT"),
             "built_at": env!("CIAN_BUILT_AT").parse::<i64>().unwrap_or(0),
         }))
     }
 
-    // What `:log` shows: "what is this build and where does it read
-    // from", and turning the diagnostic log on and off without a
-    // restart. The window used to need three commands to
-    // ask this, and none of them could start a log at all.
-    //
-    // **Named `diag`, not `log`** — the op called `log` above is the
-    // commit log, and the verb that opens that one is `:gitlog` now.
-    // Two different things called log, one in each layer, is exactly
-    // the confusion this change exists to end.
-    //
-    // The file list walks `cian_lua::CONFIG_FILES`, the same array the
-    // terminal build renders, so the two answers cannot drift.
+    // `:log` が表示する、ビルドと設定の読み先を返し、診断のログを再起動せずに有効・無効にする。`log` はコミットのログのため、名前は `diag` にする。
+    // 設定のファイルの一覧は、端末版と同じ `cian_lua::CONFIG_FILES` から作る。2つの前端の答えがずれないためである。
     pub(super) fn on_diag(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let action = req.params["action"].as_str().unwrap_or("").trim().to_string();
         let message = match action.as_str() {
@@ -887,10 +775,7 @@ impl Session {
                 })
             })
             .collect();
-        // **The copy to send.** The terminal build writes the same
-        // file under the same name, because the reason to open this
-        // screen is that somebody asked what build you are on, and a
-        // screenshot is a worse answer than a file.
+        // 送るためのコピーを作る。端末版も同じ名前で同じファイルを書く。どのビルドかを訊かれた際に、画面の写真よりファイルで答えるためである。
         let mut plain = vec![
             format!("cian {} ({})", env!("CARGO_PKG_VERSION"), env!("CIAN_COMMIT")),
             format!("portable: {}", cian_lua::is_portable()),
@@ -940,9 +825,7 @@ impl Session {
             "saved": saved,
             "slow": slow,
             "files": files,
-            // Where the lines are going — which is not always where
-            // they were asked for: an unwritable path falls back to
-            // the temp directory rather than to silence.
+            // ログの書き先を返す。書けないパスを指定した場合は一時ディレクトリに書くため、指定の場所と違うことがある。
             "log": cian_core::log::destination().map(|p| p.display().to_string()),
             "default_log": cian_core::log::default_path().display().to_string(),
             "exe_dir": cian_lua::exe_dir().map(|p| p.display().to_string()),
@@ -956,9 +839,7 @@ impl Session {
     pub(super) fn on_themes(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         Ok(serde_json::json!({
             "now": cian_lua::state_get("theme"),
-            // The fourteen pane grounds, from the same table cian-tui
-            // reads. `null` is "whatever the theme says", and is first —
-            // the way back is the same list as the way in.
+            // ペインの背景の候補を、端末版と同じ表から返す。先頭の `null` はテーマの色に従う指定で、元に戻す際も同じ一覧から選ぶ。
             "grounds": cian_core::theme::PANE_BG_PRESETS
                 .iter()
                 .map(|(name, rgb)| serde_json::json!({
@@ -988,9 +869,7 @@ impl Session {
                     "red": format!("#{:06x}", s.red),
                     "green": format!("#{:06x}", s.green),
                     "doc": format!("#{:06x}", s.doc),
-                    // Derived here, by the terminal build's own rules, so
-                    // the window is not left doing colour arithmetic that
-                    // has to agree with somebody else's.
+                    // アクセントの上の文字色を、端末版の規則でエンジンが計算する。ウィンドウ版に色の計算を重複させないためである。
                     "on_accent": format!("#{:06x}", cian_core::theme::readable_on(s.accent)),
                     "on_sel": format!("#{:06x}", cian_core::theme::readable_on(s.sel)),
                     "accent_dim": format!("#{:06x}", cian_core::theme::toward(s.accent, s.bg, 0.85)),
@@ -999,15 +878,8 @@ impl Session {
         }))
     }
 
-    // The input method, herded.
-    //
-    // The one thing a vim grammar cannot survive is an IME that stays
-    // on in normal mode: `j` becomes かな and nothing moves. The
-    // terminal build drives a helper (`macism`, `im-select`, cian-ime)
-    // named in `cian.ime{…}`; the same helper works from here, and
-    // the same three verbs cover it — off when keys become commands,
-    // restore when they become text again, and the answer to "is this
-    // even configured".
+    // IME を切り替える。ノーマルモードで IME が有効なままだと、`j` がかなになりカーソルが動かないためである。
+    // `cian.ime{…}` が指定する補助ツールを端末版と同じく使い、`off`・`restore`・設定の有無の3つを扱う。
     pub(super) fn on_ime(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let cfg = cian_lua::load();
         let Some(ime) = cfg.ime else {
@@ -1018,8 +890,7 @@ impl Session {
             Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
         };
         match req.params["do"].as_str().unwrap_or("") {
-            // Keys are about to be commands: remember what was on,
-            // switch to the no-IME source.
+            // キーがコマンドになる前に、有効だった入力ソースを記録し、IME の無い入力ソースへ切り替える。
             "off" => {
                 let Some(off) = ime.off.clone() else {
                     anyhow::bail!("off の入力ソースが設定されていません（cian.ime{{ off = … }}）");
@@ -1035,7 +906,7 @@ impl Session {
                 }
                 Ok(serde_json::json!({ "off": true }))
             }
-            // Keys are text again: put back whatever was on.
+            // キーが再び文字になる場合は、前に有効だった入力ソースに戻す。
             "restore" => {
                 if let Some(saved) = self.ime_saved.take() {
                     if let Some(cmd) = ime.set_cmd(&saved) {

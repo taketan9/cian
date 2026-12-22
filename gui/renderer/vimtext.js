@@ -1,51 +1,12 @@
 'use strict';
 // エディタの vim の取り消しとテキストオブジェクトと、行の変換のコマンドを持つ。
 
-/// A line operation on whatever the editor is holding.
-///
-/// The lines go down to cian-core and come back changed. `:han` and `:zen`
-/// alone are a table of Japanese width mappings, and nobody should own two
-/// copies of that.
-/// Hand the whole buffer to the engine and take back what it returns.
-///
-/// The line work — sort, uniq, the substitutions — belongs on the engine's
-/// side, where cian-core already holds it and the terminal build already
-/// calls it. What is left here is the same six lines every time, and putting
-/// the answer back **through the editor's own edit stack rather than
-/// setValue** is the part that matters: it has to be undoable with the key
-/// that undoes everything else in here.
-/// vim の取り消しの単位である。**挿入に入る打鍵から、抜ける Esc までが1手である。**
-///
-/// vim では `ciwfoo<Esc>` の後の `u` は1回で元の単語に戻る。`.` で繰り返せる
-/// 単位と同じで、「消す」と「打つ」は1つの変更だ。monaco-vim はここを2つに
-/// 割っていた（`cit` を直したときに一周で気づいた）。
-///
-/// **区切りを消すのではなく、取り消し方を合わせる。** 割れている理由は2つ
-/// あって、monaco-vim の adapter が `replaceRange` のたびに区切りを打つことと、
-/// **Monaco 自身が「ふつうの編集」の後に打鍵が来ると区切る**ことだ。前者を
-/// 外しても後者が残る。だから Monaco の手はそのままにして、挿入の前後の版
-/// （`getAlternativeVersionId`、取り消すと前の値に戻る番号）を履歴に記録し、
-/// その直後の `u` は前の版まで一度に戻す。`Ctrl+R` はその逆。
-///
-/// 履歴はモデルごと。**ふつうの編集が入ったら「やり直し」の側は捨てる**。
-/// Monaco の redo の山が消えるのと同じ規則で、捨てないと、戻った先で
-/// Ctrl+R が関係の無い手を何手も進める。
+/// `ci{` などの括弧の内側を monaco-vim へ割り当てたかを記録する。
+/// monaco-vim は割り当てを表の先頭に積むため、エディタを開き直すたびに足さない。
 let innerBlockMapped = false;
 
-/// vim のキーがいま向かっているエディタを返す。並べた画面では**焦点のある側**
-/// （無ければ右＝書き換える側）を返し、それ以外はふつうのエディタを返す。
-/// monaco-vim の「複数カーソルの編集は、カーソルの数だけ変更が届く」という
-/// 前提を外す。
-///
-/// **Monaco は6カーソルの挿入を1つの変更として届ける。** monaco-vim は最初の
-/// 1つを記録したら残りを読み飛ばす仕掛け（`ignoreCount`）を持っていて、届く数が
-/// 足りないので**引かれないまま残る**。残った数だけ、その後の打鍵が記録から
-/// 消える。矩形で6行に足した後にマクロを録ると、` // NOT NULL` が
-/// `OT NULL` になった。同じ挿入の中でも
-/// 起きて、矩形で `XY` と入れた後の `.` は `X` しか繰り返さなかった。
-///
-/// 前提が成り立たない以上、数える仕掛けごと止めるのが正しい。常に 0 を返し、
-/// 書き込みは捨てる。読み飛ばしはもともと Monaco では要らない（1つしか来ない）。
+/// monaco-vim の `ignoreCount` を常に 0 にし、書き込みを無視させる。Monaco は複数カーソルの挿入を1つの変更として届けるため、
+/// 数が引かれずに残り、マクロと `.` が後の打鍵を記録から失うためである。
 function neutraliseIgnoreCount() {
     // eslint-disable-next-line no-undef
     const gs = MonacoVim.VimMode.Vim.getVimGlobalState_();
@@ -55,6 +16,7 @@ function neutraliseIgnoreCount() {
     Object.defineProperty(log, 'ignoreCount', { get: () => 0, set: () => {}, configurable: true });
 }
 
+/// vim のキーが向かうエディタを返す。並べた画面ではフォーカスのある側（無ければ右）を返す。
 function vimEditor() {
     if (pair.on && pair.ed) {
         const l = pair.ed.getOriginalEditor(), r = pair.ed.getModifiedEditor();
@@ -63,7 +25,7 @@ function vimEditor() {
     return viewer.ed;
 }
 
-/// そのエディタに付いている vim。並べた画面は左右に1つずつ持つ。
+/// vim のキーが向かうエディタに付いている vim を返す。並べた画面は左右に1つずつ持つ。
 function activeVim() {
     const ed = vimEditor();
     if (!ed) return null;
@@ -74,6 +36,8 @@ function activeVim() {
     }
     return viewer.vim ? { ed, vim: viewer.vim } : null;
 }
+/// vim の取り消しの単位（挿入に入る打鍵から Esc まで）を、モデルごとに挿入の前後の版として記録する。
+/// Monaco は挿入を2つ以上の単位に区切るため、`u` は記録した前の版まで一度に戻す。
 const vimUndo = new WeakMap();
 let vimPre = null;       // 挿入に入る打鍵の直前の版
 let vimFrom = null;      // いま続いている挿入が始まった版
@@ -103,22 +67,14 @@ function noteVimMode(e, ed = viewer.ed) {
         if (now !== vimFrom) vimUndoBook(model).undo.set(now, vimFrom);
         vimFrom = null;
     }
-    // **挿入を抜けたら手を区切る。** vim ではそこで1つの変更が終わる。区切らない
-    // と、次の変更の「消す」がこの挿入の「打つ」と同じ手に混ざり、`u` を重ねても
-    // 「この挿入の後」の版を一度も通らない。止まる場所を見失って、仕込みより
- // 前まで戻った（一周の⑦）。
+    // 挿入を抜けたら Monaco の取り消しの単位を区切る。
+    // 区切らないと、次の変更が今の挿入と同じ単位に混ざり、`u` が挿入の後の版に止まらないためである。
     if (!inserting && vimInsert) ed.pushUndoStop();
     vimInsert = inserting;
 }
 
-/// 履歴に記録されている手なら、`to` の版になるまで Monaco の手を重ねて戻す／進める。
-/// 版が動かなくなったら止まる。山が尽きたのに回り続けないようにするためである。
-///
-/// **行き過ぎない。** 版の番号は新しい状態ほど大きく、取り消すと小さくなる。
-/// だから取り消しは「目標以下になったら止まる」で、下回っていたら1手だけ
-/// やり直す（やり直しはその逆）。手が混ざって目標ちょうどに止まれないとき、
-/// **戻り足りないほうが、戻りすぎるより安全だ。** 戻りすぎは人の書いたものを
-/// 通知なしに消す。
+/// `to` の版になるまで Monaco の取り消し（やり直し）を重ね、版が動かなくなったら止める。
+/// 目標を越えたら1手だけ戻す。戻りすぎると利用者の書いた文が通知なしに消えるためである。
 function vimStepTo(to, how, ed = viewer.ed) {
     const model = ed.getModel();
     const back = how === 'undo';
@@ -131,25 +87,8 @@ function vimStepTo(to, how, ed = viewer.ed) {
     if (back ? v() < to : v() > to) ed.trigger('vim', back ? 'redo' : 'undo', null);
 }
 
-/// `ci{` `di(`：行をまたぐ括弧の内側を、本物の vim と同じ形に切る。
-///
-/// **monaco-vim は括弧を1行につないでいた。** `joined() {` / `return …;` / `}`
-/// の中で `ci{` を打つと `joined() {X}` になる。本物の vim（9.1 で確かめた）は
-/// `{` と `}` を元の行に残し、間の1行に打つ。
-/// monaco-vim の内側は「開きの直後から閉じの手前まで」で、開きが行末にあると
-/// 行末の改行から始まる。それが括弧をつなげていた。
-///
-/// 手順は vim の `current_block`（textobject.c）そのまま:
-///
-///   1. 始まりは開きの直後。開きが行末なら**次の行の頭**
-///   2. 終わりは閉じから1字戻り、字下げの中にいる間は戻り続ける。閉じが行頭か、
-///      前が字下げだけなら「行頭の閉じ」（`sol`）で、終わりは次の字（＝行頭）
-///   3. `sol` のときは排他の規則（`:help exclusive`）。始まりが行の最初の
-///      非空白以前なら**行単位**、そうでなければ前の行の終わりまで
-///
-/// `{ a;` のように開きの後ろに字がある形、`b; }` のように閉じの前に字がある
-/// 形も、この手順で本物の vim の答えと一致する。括弧の種類は問わない（vim でも
-/// 同じ関数だ）。端末版は最初からこの答えを出している。
+/// `ci{` `di(` で、行をまたぐ括弧の内側を vim の `current_block`（textobject.c）と同じ範囲で切る。
+/// monaco-vim は開きが行末の場合に改行から切り始め、括弧を1行につなげるためである。
 function innerBlock(cm, head, motionArgs, vim) {
     const open = motionArgs.cianOpen, close = motionArgs.cianClose;
     const re = new RegExp('[\\' + open + '\\' + close + ']');
@@ -208,22 +147,8 @@ function innerBlock(cm, head, motionArgs, vim) {
     return [s, e];
 }
 
-/// `cit` / `dat` の「タグ」を見つける。monaco-vim の `t` の対象の中身。
-///
-/// **monaco-vim は `t` を持っているのに、動かなかった。** 探すのを CodeMirror の
-/// xml-fold（`findMatchingTag` / `findEnclosingTag`）に任せていて、Monaco の上
-/// にはそれが無い。無いと長さ0の範囲が返り、`cit` は「カーソルの位置で挿入に
-/// 入る」だけになる。**中身が消えず、打った字がそこに入る。**
-/// 動画を撮っていて見つかった。`ci{` や `ci"` は別の経路で
-/// 探しているので動いていて、仕組みが無いのではなく、ここだけ空だった。
-///
-/// 探し方は vim と同じである。**探すのはカーソルを含む、いちばん内側の要素である。** 開きタグの
-/// 上でも閉じタグの上でも、その要素になる。閉じない要素（`<br>` `<img>`）は、
-/// 閉じタグが来たときに対の開きまで降りて読み捨てる。`<br/>`・註・宣言は
-/// 中身を持たないので数えない。
-///
-/// 返すのは CodeMirror の位置（0 始まりの `{line, ch}`）。monaco-vim がそのまま
-/// 使う形である。`cm` は monaco-vim の adapter で、位置の換算はそちらに任せる。
+/// `cit` / `dat` で、カーソルを含む最も内側のタグの要素を探し、CodeMirror の `{line, ch}` で返す。
+/// monaco-vim は探索を CodeMirror の xml-fold に任せており、Monaco の上では長さ0の範囲を返すためである。
 function tagObject(cm, head) {
     const model = cm.editor.getModel();
     const text = model.getValue();
@@ -253,6 +178,8 @@ function tagObject(cm, head) {
     };
 }
 
+/// バッファ全体をエンジンへ渡し、返った行を Monaco の編集として置き換える（行の変換は cian-core が持つ）。
+/// setValue ではなく編集として置き換え、`u` で取り消せるようにする。
 async function rewriteBuffer(method, params, said) {
     if (!needViewer()) return null;
     const lines = viewer.ed.getValue().split(/\r?\n/);
@@ -268,20 +195,12 @@ async function rewriteBuffer(method, params, said) {
     return r;
 }
 
-/// `:%!cmd` — vi の filter。**エディタの中だけ**、シェルは下の段と同じものである。
-///
-/// 端末版（viewer.rs `filter_through_shell`）と同じ約束を守る:
-/// ファイルの文字コードのまま渡して同じもので読み戻す（UTF-16 だけ UTF-8）、
-/// **失敗したらバッファを変えない**、そして一手で取り消せる。
-///
-/// 範囲は3つである。`%` はファイル全体、`.` はカーソル行、`'<,'>` は選択範囲である。
-/// monaco-vim が範囲を解釈して `line1`/`line2` を渡してくるので、ここでは
-/// 「どこからどこまで」を数字で受け取る。
+/// `:%!cmd` で、指定した範囲の行をシェルのコマンドに通して置き換える（端末版の `filter_through_shell` と同じ）。
+/// ファイルの文字コードのまま渡して読み戻し、失敗した場合はバッファを変えず、成功した場合は一手で取り消せる。
 async function filterThroughShell(cmd, from, to) {
     if (!needViewer()) return;
     if (from === undefined) {
-        // 範囲の無い `:!cmd` は vi では「走らせて見せる」で、filter ではない。
-        // cian の一覧側の `:!` が既にその意味なので、ここでは断って綴りを言う。
+        // 範囲の無い `:!cmd` は、一覧の側の `:!` と意味が重なるため、エディタでは断って正しい書き方を示す。
         say(tr("give it a range: :%!cmd, :.!cmd, or :'<,'>!cmd",
                "範囲を付けてください: :%!cmd、:.!cmd、:'<,'>!cmd"), true);
         return;
@@ -290,10 +209,7 @@ async function filterThroughShell(cmd, from, to) {
     const last = model.getLineCount();
     const lo = Math.max(1, Math.min(from, last));
     let hi = Math.max(lo, Math.min(to ?? from, last));
-    // **ファイル末尾の改行は「行」ではない。** Monaco は "a\nb\n" を3行
-    // （a, b, ""）として持つので、`%` の範囲をそのまま送ると空行が1つ混ざり、
-    // `sort` がそれを先頭に持ってくる。vim が
-    // `%` を「3行」ではなく「2行」と読むのと同じ理由で、末尾の空行は外す。
+    // 範囲の末尾がファイル末尾の空行なら外す。Monaco は "a\nb\n" を3行として持ち、空行が `sort` の先頭に来るためである。
     if (hi === last && hi > lo && model.getLineContent(hi) === '') hi -= 1;
     const lines = [];
     for (let n = lo; n <= hi; n++) lines.push(model.getLineContent(n));
@@ -301,13 +217,8 @@ async function filterThroughShell(cmd, from, to) {
     const r = await ask('shellfilter', { cmd, lines });
     if (!r) return;
     if (!r.ok) {
-        // バッファはそのままである。理由はコマンド自身の言葉で。
-        //
-        // **頭にコマンドを足すのは、相手が名乗っていないときだけである。** シェルの
-        // `command not found: xyz` に `xyz:` を被せると、同じ名前が1行に二度
-        // 出る。逆に終了コードしか返さない相手（`grep` が1を返して何も報告しないなど）
-        // では、何が失敗したのかがこの行にしか無いので足す。端末版も同じ
-        // 決め方をしている（端末版は viewer.rs の `filter_failure`）。
+        // 失敗した場合はバッファを変えず、コマンドの出力を理由として出す。出力がコマンド名を含まない場合だけ、先頭にコマンド名を足す。
+        // 端末版の `filter_failure` と同じ決め方である。
         const why = r.err || `exit ${r.code}`;
         const prog = cmd.split(/\s+/)[0];
         const head = prog && why.includes(prog) ? '' : `${cmd}: `;
@@ -334,11 +245,8 @@ async function setEol(kind) {
 }
 
 async function cmdSvn(what) {
-    // **git の中では、無いのではなく入れていない。** エンジンは「svn の作業
-    // コピーではない」としか言えず、それだと忘れられているのか断られて
-    // いるのかが分からない。端末版はここで理由を言う（gitui.rs `svn_update`）
-    // ので、ウィンドウ版も同じことを言う。`:update` と `:resolve` は svn 専用だと
-    // 決めたのであって、作り忘れではない。
+    // git のリポジトリで `:update`・`:resolve` を実行した場合は、svn 専用であることを伝える。
+    // エンジンの返事は「svn の作業コピーではない」だけで、未実装なのか対象外なのかを利用者が区別できないためである。
     if ((what === 'update' || what === 'resolve')
         && repo[state.focus] && repo[state.focus].v && repo[state.focus].v.kind === 'git') {
         say(what === 'update'
@@ -350,8 +258,7 @@ async function cmdSvn(what) {
     }
     let message;
     if (what === 'commit') {
-        // 届く先を欄に書く。`:commit` は git と svn で同じ語になったので、
-        // 「これは手元では終わらない」と言えるのはここしかない。
+        // コミットメッセージの入力欄に、送信先がサーバーであることを書く。`:commit` は git と svn で同じ名前のため、入力欄でしか区別できない。
         message = await askFor(tr('Commit message. committing sends it to the server', 'コミットメッセージ。コミットするとサーバに届きます'), '');
         if (message === null || !message.trim()) return;
     }

@@ -1,22 +1,8 @@
-//! Whole-buffer text transforms — the "整形" half of an editor: sorting and
-//! de-duplicating lines, converting between full- and half-width forms,
-//! and normalising indentation.
-//!
-//! Every function here takes lines and returns lines, so the viewer can apply
-//! one to a visual selection or to the whole file with the same call, and so
-//! the rules are testable without a screen.
-//!
-//! The width conversions are the reason this module is not just a couple of
-//! `sort()` calls. Japanese documents arrive with ASCII written full-width
-//! (`ＡＢＣ１２３`) because some other tool did it, and with katakana written
-//! half-width (`ｱｲｳ`) because a mainframe did — and the two want converting in
-//! *opposite* directions. So "to half-width" means ASCII only and "to
-//! full-width" means kana only, which is what a person actually wants when
-//! they reach for either.
+//! バッファ全体の文字を整形する（行の並べ替え・重複の削除・全角と半角の変換・字下げの統一）。各関数は行を受け取り、行を返す。
+//! 半角にする変換は英数字だけ、全角にする変換はカナだけを対象にする。日本語の文書では、英数字とカナで直したい向きが逆のためである。
 
-/// Sort `lines`, optionally descending. Comparison is by the text as written:
-/// a "natural" order that understands embedded numbers is a different feature
-/// and a surprising default.
+/// `lines` を並べ替える。`descending` なら逆順にする。書かれた文字のまま比べる。
+/// 数を数として比べる自然順は別の機能で、既定にすると利用者の予想と違うためである。
 pub fn sort(lines: &[String], descending: bool) -> Vec<String> {
     let mut out = lines.to_vec();
     out.sort();
@@ -26,25 +12,22 @@ pub fn sort(lines: &[String], descending: bool) -> Vec<String> {
     out
 }
 
-/// Drop repeated lines, keeping the first of each. Unlike `uniq(1)` this does
-/// not require the input to be sorted — in a document the duplicates are
-/// scattered, and demanding a sort first would reorder something the user
-/// wanted left alone.
+/// 重複した行を削り、各行の最初の1つを残す。`uniq(1)` と違い、並べ替えた入力を求めない。
+/// 文書の重複は散らばっており、先に並べ替えると、利用者が変えたくない順を変えるためである。
 pub fn uniq(lines: &[String]) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     lines.iter().filter(|l| seen.insert((*l).clone())).cloned().collect()
 }
 
-/// Full-width ASCII → half-width, and the half-width katakana forms → their
-/// full-width equivalents. In other words: make the Latin text normal, and
-/// make the kana normal. Both are "the half-width one is wrong" in practice.
+/// 全角の英数字を半角にし、半角のカタカナを全角にする。
+/// 英数字とカナの両方を、実際によく使う形にそろえる。
 pub fn to_halfwidth(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let chars: Vec<char> = s.chars().collect();
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        // A half-width kana followed by a (semi-)voiced mark is one character.
+        // 半角のカナの後に濁点か半濁点が続く場合は、1文字にまとめる。
         if let Some(base) = halfwidth_kana_base(c) {
             let next = chars.get(i + 1).copied();
             if let Some(comb) = next.and_then(|n| combine_kana(base, n)) {
@@ -57,7 +40,7 @@ pub fn to_halfwidth(s: &str) -> String {
             continue;
         }
         out.push(match c {
-            // The full-width ASCII block sits exactly 0xFEE0 above ASCII.
+            // 全角の英数字の範囲は、ASCII のちょうど 0xFEE0 上にある。
             '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
             '\u{3000}' => ' ', // ideographic space
             other => other,
@@ -67,8 +50,8 @@ pub fn to_halfwidth(s: &str) -> String {
     out
 }
 
-/// Half-width ASCII → full-width. The mirror of [`to_halfwidth`]'s ASCII half,
-/// for the times a form or a fixed-width report wants full-width digits.
+/// 半角の英数字を全角にする。[`to_halfwidth`] の英数字の部分の逆である。
+/// 書式や固定幅の報告で、全角の数字が要る場合に使う。
 pub fn to_fullwidth(s: &str) -> String {
     s.chars()
         .map(|c| match c {
@@ -79,7 +62,7 @@ pub fn to_fullwidth(s: &str) -> String {
         .collect()
 }
 
-/// The full-width kana a half-width one maps to, ignoring voice marks.
+/// 半角のカナに当たる全角のカナを返す。濁点と半濁点は見ない。
 fn halfwidth_kana_base(c: char) -> Option<char> {
     const TABLE: &[(char, char)] = &[
         ('｡', '。'), ('｢', '「'), ('｣', '」'), ('､', '、'), ('･', '・'),
@@ -99,7 +82,7 @@ fn halfwidth_kana_base(c: char) -> Option<char> {
     TABLE.iter().find(|(h, _)| *h == c).map(|(_, f)| *f)
 }
 
-/// Fold a voiced (ﾞ) or semi-voiced (ﾟ) mark into the kana before it.
+/// 濁点（ﾞ）か半濁点（ﾟ）を、直前のカナにまとめる。
 fn combine_kana(base: char, mark: char) -> Option<char> {
     let voiced = "カキクケコサシスセソタチツテトハヒフヘホ";
     let semi = "ハヒフヘホ";
@@ -116,9 +99,8 @@ fn combine_kana(base: char, mark: char) -> Option<char> {
     }
 }
 
-/// Leading tabs → `width` spaces each. Only leading whitespace is touched: a
-/// tab inside a line is usually a column separator in data, and expanding it
-/// would silently change the file's meaning.
+/// 行頭のタブを、1つにつき `width` 個の空白にする。行頭の空白だけを変える。
+/// 行の中のタブはデータの列の区切りの場合が多く、展開するとファイルの意味が変わるためである。
 pub fn expand_tabs(lines: &[String], width: usize) -> Vec<String> {
     lines
         .iter()
@@ -134,13 +116,8 @@ pub fn expand_tabs(lines: &[String], width: usize) -> Vec<String> {
         .collect()
 }
 
-/// Every tab in the line, not only the leading ones, expanded to the next
-/// stop.
-///
-/// Kept apart from [`expand_tabs`] on purpose. In a tab-separated file the
-/// tabs in the middle of a line are the data — they are what separates the
-/// fields — so converting them silently as part of "fix the indentation"
-/// would quietly turn a table into prose. This one has to be asked for.
+/// 行頭だけでなく行の中のすべてのタブを、次のタブ位置まで展開する。[`expand_tabs`] とは分けて、利用者が指定した場合だけ使う。
+/// タブ区切りのファイルでは行の中のタブが列の区切りで、字下げの整形のついでに変えると表が崩れるためである。
 pub fn expand_all_tabs(lines: &[String], width: usize) -> Vec<String> {
     let width = width.max(1);
     lines
@@ -163,8 +140,7 @@ pub fn expand_all_tabs(lines: &[String], width: usize) -> Vec<String> {
         .collect()
 }
 
-/// Leading runs of `width` spaces → tabs. The inverse of [`expand_tabs`], with
-/// the same "leading only" rule and for the same reason.
+/// 行頭の `width` 個の空白の並びをタブにする。[`expand_tabs`] の逆で、同じ理由で行頭だけを変える。
 pub fn unexpand_tabs(lines: &[String], width: usize) -> Vec<String> {
     if width == 0 {
         return lines.to_vec();
@@ -179,15 +155,10 @@ pub fn unexpand_tabs(lines: &[String], width: usize) -> Vec<String> {
         .collect()
 }
 
-/// Re-indent to a consistent step — VS Code's "reformat the indentation"
-/// without knowing the language.
-///
-/// The nesting is read from the *existing* indentation: each distinct depth
-/// that appears becomes one level, and levels are re-emitted at `width`
-/// spaces each. That fixes a document indented 3-and-5 and 2 by different
-/// hands without needing to parse it, and leaves blank lines blank.
+/// 言語を知らずに、字下げを一定の幅にそろえる。今の字下げに出てくる深さを1段ずつに数え、各段を `width` 個の空白で書き直す。
+/// 3と5や2で字下げした文書も、解析せずに直せる。空行は空行のまま残す。
 pub fn reindent(lines: &[String], width: usize) -> Vec<String> {
-    // The ladder of indent widths actually used, smallest first.
+    // 実際に使われている字下げの幅を、小さい順に並べる。
     let mut steps: Vec<usize> = lines
         .iter()
         .filter(|l| !l.trim().is_empty())
@@ -207,9 +178,8 @@ pub fn reindent(lines: &[String], width: usize) -> Vec<String> {
         .collect()
 }
 
-/// The visual width of a line's leading whitespace, counting a tab as 8 —
-/// the width every terminal and printer has agreed on for long enough that
-/// mixed-indent files were laid out against it.
+/// 行頭の空白の表示上の幅を返す。タブは8桁として数える。
+/// 混ざった字下げのファイルは、端末やプリンタが長く使ってきた8桁で並べてあるためである。
 fn indent_width(line: &str) -> usize {
     let mut w = 0;
     for c in line.chars() {
@@ -226,31 +196,8 @@ fn indent_width(line: &str) -> usize {
 mod tests {
     use super::*;
 
-    /// ウィンドウ版の `cellWidth` が、エンジンと同じ桁を答えるか。
-    ///
-    /// **二つの前端が別々に幅を数えていた。** 端末版とエンジンは
-    /// `unicode-width` を引き、ウィンドウ版は `gui/renderer/themes.js` に East Asian Width の
- /// 主な範囲を手で並べていた。全符号点を突き合わせたら
-    /// **11350 個の符号点で食い違う。** 目に見えるのは2つで、どちらも
-    /// 「全角と半角が混ざるとおかしい」の正体だった:
-    ///
-    ///   * `ｶﾞｷﾞｸﾞ`：半角カナの濁点 `U+FF9E` をウィンドウ版が1桁と数えていた
-    ///     （エンジンは0桁）。シェルのカーソルが3字ぶん手前に落ちた
-    ///   * `✅`：`U+2705` をウィンドウ版が1桁と数えていた（エンジンは2桁）。
-    ///     カーソルが1桁右へ流れた
-    ///
-    /// `scripts/widths.py` は「**桁を測るツールを通しているか**」を見ていて、
-    /// そのツールが**同じ答えを返すか**は誰も見ていなかった。ここで見る。
-    ///
-    /// 直すのは表だけでいい。ウィンドウ版の `cellWidth` は、この表を引くほかに
-    /// 何も判断していない。
-    ///
-    /// 読むのは表そのものである。`gui/renderer/themes.js` の `W_ZERO` と `W_WIDE` は
-    /// `始まりの間隔.長さ` を16進で並べた文字列なので、JS を動かさなくても
-    /// 復号できる。表がずれたら、ここが落ちる。
-    ///
-    /// 直し方: `unicode-width` の版を上げたら、この表を作り直す。作り方は
-    /// `gui/renderer/themes.js` の `W_ZERO` の上に書いてある。
+    /// ウィンドウ版の `cellWidth` が、エンジン（`unicode-width`）と同じ桁を返すかを確かめる。
+    /// `gui/renderer/themes.js` の表を復号して比べる。`unicode-width` の版を上げたら、`W_ZERO` の上に書いた作り方で表を作り直す。
     #[test]
     fn cell_width_matches_unicode_width() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -293,9 +240,8 @@ mod tests {
 
         let zero = table(&src, "W_ZERO");
         let wide = table(&src, "W_WIDE");
-        // **表が急に縮んでいないか。** 数を数える検査には下限を書く。
-        // 覆いが減っても百分率は出せてしまう（`keycover.py` は 72 → 2 種に
-        // 減ったあとも、百分率だけは出し続けた）。
+        // 表が縮んでいないかを確かめる。数を数える検査には下限を書く。
+        // 下限が無いと、表の範囲が減っても検査が通ってしまうためである。
         assert!(zero.len() >= 390, "幅0の表が縮んでいる: {} 範囲", zero.len());
         assert!(wide.len() >= 120, "幅2の表が縮んでいる: {} 範囲", wide.len());
 
@@ -337,8 +283,7 @@ mod tests {
         Block { top, bottom, left, right }
     }
 
-    /// The rectangle comes out of every line it covers, and a line too short
-    /// to reach into it is left exactly as it was.
+    /// 矩形を、矩形にかかる各行から削ることを確かめる。矩形まで届かない短い行は変えない。
     #[test]
     fn block_delete_cuts_a_column_and_spares_short_lines() {
         let src = v(&["abcdef", "abcdef", "ab", "abcdef"]);
@@ -349,18 +294,16 @@ mod tests {
         assert_eq!(block_text(&src, blk(0, 2, 2, 4)), v(&["cd", "cd", ""]));
     }
 
-    /// Inserting down a column pads the short lines out, because the whole
-    /// point is that the column lines up afterwards.
+    /// 列への挿入で、短い行を空白で埋めることを確かめる。挿入した列を、後でそろえるためである。
     #[test]
     fn block_insert_pads_short_lines_so_the_column_aligns() {
         let src = v(&["abcdef", "ab", ""]);
         assert_eq!(block_insert(&src, blk(0, 2, 3, 4), "# "), v(&["abc# def", "ab # ", "   # "]));
-        // Appending works at the right edge, padding the same way.
+        // 右端への追加も、同じく空白で埋めて動く。
         assert_eq!(block_append(&v(&["ab", "abcd"]), blk(0, 1, 0, 3), "|"), v(&["ab |", "abc|d"]));
     }
 
-    /// Replace is a delete and an insert in one step — rewriting a column of
-    /// values without doing it twice.
+    /// 置換が、削除と挿入を1回で行うことを確かめる。列の値を、2回の操作なしで書き換えるためである。
     #[test]
     fn block_replace_swaps_the_rectangle() {
         let src = v(&["id=001 x", "id=002 y", "id=0"]);
@@ -370,8 +313,7 @@ mod tests {
         );
     }
 
-    /// The rectangle is built from two cursor positions in any order, and
-    /// includes the cell the anchor sits on.
+    /// 矩形を、2つのカーソル位置からどちらの順でも作れることと、起点の文字を含むことを確かめる。
     #[test]
     fn a_block_spans_both_cursors_inclusively() {
         let ascii = v(&["abcdefgh", "abcdefgh", "abcdefgh", "abcdefgh"]);
@@ -383,46 +325,40 @@ mod tests {
         );
     }
 
-    /// The point of counting columns: a rectangle drawn over mixed-width text
-    /// is a rectangle on screen, and every line loses the same columns.
-    /// The line-selection version: the left edge is column zero, and the
-    /// right edge is wherever each line already stops — no squaring off.
+    /// 行の選択では、左端は0桁で、右端は各行の終わりになることを確かめる。行の終わりをそろえない。
     #[test]
     fn a_line_selection_takes_text_at_either_end() {
         let src = v(&["one", "", "three", "four"]);
         assert_eq!(line_affix(&src, 0, 2, "# ", false), v(&["# one", "# ", "# three", "four"]));
         assert_eq!(line_affix(&src, 0, 2, ",", true), v(&["one,", ",", "three,", "four"]));
-        // Past the end is not a panic.
+        // 終わりを超えた行の範囲でも、パニックしない。
         assert_eq!(line_affix(&src, 2, 99, "x", true), v(&["one", "", "threex", "fourx"]));
     }
 
+    /// 矩形は画面上で矩形であり、幅の混ざった文字でも各行から同じ桁を取ることを確かめる。
     #[test]
     fn a_block_is_rectangular_on_screen_not_in_characters() {
         // "あい" is four columns wide; "abcd" is four columns of one each.
         let src = v(&["あいうえ", "abcdefgh", "あbcう"]);
-        // Columns 2..6 — the second full-width character, and the characters
-        // under it on the other lines.
+        // 2〜6桁は、1行目の2つ目の全角の文字と、他の行で同じ桁にある文字である。
         let b = Block { top: 0, bottom: 2, left: 2, right: 6 };
         assert_eq!(block_text(&src, b), v(&["いう", "cdef", "bcう"]));
         assert_eq!(block_delete(&src, b), v(&["あえ", "abgh", "あ"]));
 
-        // Dragged from a full-width character on one line to an ASCII one
-        // below, the block still covers whole columns.
+        // 全角の文字のある行から下の ASCII の行へドラッグしても、矩形は列の全体を覆う。
         let b2 = Block::between(&src, (0, 1), (1, 4));
         assert_eq!((b2.left, b2.right), (2, 5), "columns, not character indices");
 
-        // A character the edge cuts through is left out rather than taken
-        // whole: the block must never reach past the rectangle on screen.
+        // 端が切る文字は、全体を取らずに外す。矩形が、画面に描いた矩形より右に届かないためである。
         let heads = v(&["## 事前準備", "- ふたつめ"]);
         let four = Block { top: 0, bottom: 1, left: 0, right: 4 };
         assert_eq!(block_text(&heads, four), v(&["## ", "- ふ"]), "事 is only half inside");
-        // Both edges cutting a character leaves nothing on that line.
+        // 両方の端が1つの文字を切る場合は、切られた文字の行から何も取らない。
         let one = v(&["あい"]);
         let cut = Block { top: 0, bottom: 0, left: 1, right: 3 };
         assert_eq!(block_text(&one, cut), v(&[""]), "neither is wholly inside");
 
-        // Padding to a column pads in columns, so an inserted marker lines up
-        // under the same place on every line.
+        // 列まで埋める処理は桁で埋める。挿入した印が、各行で同じ位置の下にそろうためである。
         let ragged = v(&["あい", "ab", ""]);
         let at6 = Block { top: 0, bottom: 2, left: 6, right: 6 };
         assert_eq!(block_insert(&ragged, at6, "|"), v(&["あい  |", "ab    |", "      |"]));
@@ -436,30 +372,26 @@ mod tests {
     fn sort_and_uniq_do_the_obvious_thing() {
         assert_eq!(sort(&v(&["c", "a", "b"]), false), v(&["a", "b", "c"]));
         assert_eq!(sort(&v(&["c", "a", "b"]), true), v(&["c", "b", "a"]));
-        // Duplicates need not be adjacent, and the first of each survives in
-        // place — a document's repeats are scattered, and sorting first would
-        // reorder what the user wanted left alone.
+        // 重複は隣り合わなくてもよく、各行の最初の1つが元の位置に残る。
+        // 文書の重複は散らばっており、先に並べ替えると、利用者が変えたくない順を変えるためである。
         assert_eq!(uniq(&v(&["b", "a", "b", "c", "a"])), v(&["b", "a", "c"]));
     }
 
-    /// "To half-width" means the Latin text; "to full-width" means the kana.
-    /// Both directions are what someone means when they reach for either.
+    /// 「半角にする」は英数字を、「全角にする」はカナを対象にすることを確かめる。
     #[test]
     fn width_conversion_goes_the_way_people_mean() {
         assert_eq!(to_halfwidth("ＡＢＣ１２３（ｘ）"), "ABC123(x)");
         assert_eq!(to_halfwidth("全角\u{3000}空白"), "全角 空白");
         assert_eq!(to_fullwidth("ABC123"), "ＡＢＣ１２３");
-        // Kana: half-width in, full-width out — including the voice marks,
-        // which are separate characters half-width and joined full-width.
+        // カナは半角から全角にする。半角で別の文字の濁点と半濁点も、全角の1文字にまとめる。
         assert_eq!(to_halfwidth("ｱｲｳ"), "アイウ");
         assert_eq!(to_halfwidth("ｶﾞｷﾞﾊﾟﾋﾟ"), "ガギパピ");
         assert_eq!(to_halfwidth("ｳﾞ"), "ヴ");
-        // Text already in the right form is left exactly as it is.
+        // 既に正しい形の文字は変えない。
         assert_eq!(to_halfwidth("すでに正しい text"), "すでに正しい text");
     }
 
-    /// `expand all` reaches the separators an indent-only expand protects,
-    /// and lands each one on its stop rather than emitting a fixed run.
+    /// すべてのタブの展開は、行頭だけの展開が残す区切りのタブも展開し、各タブを決まった長さではなく次のタブ位置まで伸ばす。
     #[test]
     fn expand_all_converts_the_separators_too() {
         let src = v(&["col1\tcol2\tcol3", "あ\tい\tう"]);
@@ -468,22 +400,20 @@ mod tests {
             v(&["col1    col2    col3", "あ      い      う"]),
             "each field starts on a stop, whatever came before it",
         );
-        // The indent-only form leaves them alone, which is why both exist.
+        // 行頭だけの展開は、区切りのタブを変えない。2つの関数を分けて持つのは、区切りのタブを守るためである。
         assert_eq!(expand_tabs(&src, 8), src);
     }
 
     #[test]
     fn tab_conversion_touches_only_the_indent() {
-        // A tab inside the line is a column separator in data; expanding it
-        // would silently change what the file means.
+        // 行の中のタブはデータの列の区切りで、展開するとファイルの意味が変わる。
         assert_eq!(expand_tabs(&v(&["\ta\tb"]), 4), v(&["    a\tb"]));
         assert_eq!(unexpand_tabs(&v(&["    a b"]), 4), v(&["\ta b"]));
-        // A partial step keeps its leftover spaces rather than rounding.
+        // 1段に足りない空白は、丸めずに空白のまま残す。
         assert_eq!(unexpand_tabs(&v(&["      x"]), 4), v(&["\t  x"]));
     }
 
-    /// Re-indent reads the nesting from what is there, so a file indented by
-    /// three different hands comes out on one ladder.
+    /// 字下げの統一は今の字下げから深さを読むため、3人が別々に字下げしたファイルも1つの段の幅にそろうことを確かめる。
     #[test]
     fn reindent_rebuilds_a_consistent_ladder() {
         let src = v(&["top", "   three", "        eight", "   three again", "", "top again"]);
@@ -491,51 +421,25 @@ mod tests {
             reindent(&src, 2),
             v(&["top", "  three", "    eight", "  three again", "", "top again"]),
         );
-        // A tab counts as eight columns, which is the width the mixed file
-        // was laid out against in the first place.
+        // タブは8桁として数える。混ざった字下げのファイルは、8桁で並べてあるためである。
         assert_eq!(reindent(&v(&["a", "\tb"]), 4), v(&["a", "    b"]));
     }
 }
 
-/// A rectangle over the buffer: whole lines `top..=bottom`, columns
-/// `left..right` (end-exclusive) within each.
-///
-/// Lines shorter than `left` are the awkward case every block editor has to
-/// answer. cian's answer: a delete leaves them alone (there is nothing inside
-/// the rectangle to remove) and an insert pads them out with spaces to reach
-/// the column, because the point of inserting down a column is that the
-/// A rectangular selection, in **display columns** rather than characters.
-///
-/// This is the difference between a rectangle and a ragged edge. A full-width
-/// character takes two columns, so counting characters puts the right-hand
-/// edge somewhere different on every line that mixes kana with ASCII — which
-/// is most of the lines this exists for. Sakura Editor reckons in columns, and
-/// so does this.
-///
-/// The block covers exactly the characters that lie *wholly* inside it. A
-/// full-width character the edge cuts through is left out, so a four-column
-/// block over `## 事前準備` gives `## ` and not `## 事`: the selection never
-/// reaches further right than the rectangle drawn on screen. Half a character
-/// is not something a text file can hold, and taking the whole of one would
-/// mean editing a column the user did not select.
+/// 表示上の桁で数える矩形の選択である。行は `top..=bottom`、列は `left..right`（終わりを含まない）である。
+/// 全角の文字は2桁を使い、端が切る文字は含めない。矩形が、画面に描いた矩形より右に届かないためである。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Block {
     pub top: usize,
     pub bottom: usize,
-    /// First display column inside the block.
+    /// 矩形の中の最初の表示上の桁である。
     pub left: usize,
-    /// One past the last display column inside the block.
+    /// 矩形の中の最後の表示上の桁の、次の桁である。
     pub right: usize,
 }
 
-/// How wide a character is drawn, with a tab reaching the next stop from `at`.
-/// A zero-width mark counts as nothing, which keeps a combining accent
-/// attached to the character it belongs to.
-///
-/// Public because the renderer, the mouse and the block selection all have to
-/// agree; when the renderer had its own idea — every character one column —
-/// a tab after a full-width character landed on the wrong stop and a
-/// tab-separated file failed to line up however wide the stops were set.
+/// 文字を描く幅を返す。タブは `at` から次のタブ位置までの幅で、幅0の記号は0である。
+/// 描画・マウス・矩形の選択が同じ幅で数えるよう、公開する。数え方が違うと、全角の文字の後のタブの位置がずれるためである。
 pub fn char_cols(c: char, at: usize) -> usize {
     if c == '\t' {
         let w = crate::viewer::tab_width();
@@ -544,10 +448,8 @@ pub fn char_cols(c: char, at: usize) -> usize {
     unicode_width::UnicodeWidthChar::width(c).unwrap_or(0)
 }
 
-/// The screen column character `at` starts in, and the width of the whole
-/// line. Both in drawn columns, because that is what "how far right is the
-/// cursor" and "how wide is this file" are asking about — a tab is one
-/// character and up to eight columns, a Japanese character one and two.
+/// `at` 番目の文字が始まる画面の桁と、行全体の幅を返す。どちらも描いた桁で数える。
+/// タブは1文字で最大8桁、日本語は1文字で2桁のためである。
 pub fn col_span(line: &str, at: usize) -> (usize, usize) {
     let mut col = 0usize;
     let mut start = None;
@@ -560,9 +462,8 @@ pub fn col_span(line: &str, at: usize) -> (usize, usize) {
     (start.unwrap_or(col), col)
 }
 
-/// Where each character of `line` starts, and how wide it is, plus the width
-/// of the whole line. One left-to-right pass, because a tab's width depends on
-/// where it begins.
+/// `line` の各文字の始まりの桁と幅、そして行全体の幅を返す。
+/// タブの幅は始まりの位置で決まるため、左から1回で走査する。
 fn columns(line: &str) -> (Vec<(usize, usize)>, usize) {
     let mut out = Vec::new();
     let mut at = 0usize;
@@ -575,14 +476,10 @@ fn columns(line: &str) -> (Vec<(usize, usize)>, usize) {
 }
 
 impl Block {
-    /// The rectangle between two cursor positions, in any order.
-    ///
-    /// The positions arrive as `(line, character)` — where the cursor actually
-    /// is — and are converted to columns here, because only the text knows how
-    /// wide its own characters are.
+    /// 2つのカーソル位置の間の矩形を返す。位置は `(行, 文字)` で受け取り、桁に変える。
+    /// 文字の幅は文字列を見ないと分からないため、桁への変換は `between` で行う。
     pub fn between(lines: &[String], a: (usize, usize), b: (usize, usize)) -> Block {
-        // `past` asks for the column *after* the character, so the one the
-        // cursor sits on is inside the block rather than just outside it.
+        // `past` は文字の次の桁を求める。カーソルのある文字を、矩形の外ではなく中に含めるためである。
         let col_of = |(l, c): (usize, usize), past: bool| -> usize {
             let Some(text) = lines.get(l) else { return 0 };
             let (cols, total) = columns(text);
@@ -599,19 +496,17 @@ impl Block {
         }
     }
 
-    /// Where this block starts and ends in `line`, as character indices —
-    /// the characters lying wholly within its columns.
+    /// `line` の中で矩形が始まり終わる位置を、文字の位置で返す。矩形の列の中に全体が入る文字だけを含める。
     pub fn char_range(&self, line: &str) -> (usize, usize) {
         let (cols, _) = columns(line);
-        // The first character that starts at or after the left edge, and the
-        // first one that would run past the right edge.
+        // 左端以降で始まる最初の文字と、右端を超える最初の文字を探す。
         let from = cols.iter().position(|(s, _)| *s >= self.left).unwrap_or(cols.len());
         let to = cols.iter().position(|(s, w)| s + w > self.right).unwrap_or(cols.len());
         (from, to.max(from))
     }
 }
 
-/// Grow `chars` with spaces until it is `col` display columns wide.
+/// `chars` を、表示上の幅が `col` 桁になるまで空白で伸ばす。
 fn pad_to(chars: &mut Vec<char>, col: usize) {
     let mut at = chars.iter().fold(0usize, |a, c| a + char_cols(*c, a));
     while at < col {
@@ -620,18 +515,17 @@ fn pad_to(chars: &mut Vec<char>, col: usize) {
     }
 }
 
-/// Cut the rectangle out of each line. Short lines keep what they have.
+/// 各行から矩形を削る。短い行は今の文字を残す。
 pub fn block_delete(lines: &[String], b: Block) -> Vec<String> {
     edit_block(lines, b, |chars, from, to| {
         if from >= chars.len() {
-            return; // nothing of this line lies inside the rectangle
+            return; // 矩形の中に、行の文字が無い
         }
         chars.drain(from..to.min(chars.len()));
     })
 }
 
-/// Insert `text` at the rectangle's left edge on every line, padding short
-/// lines with spaces so the inserted column actually lines up.
+/// 各行の矩形の左端に `text` を挿入する。挿入した列がそろうよう、短い行は空白で埋める。
 pub fn block_insert(lines: &[String], b: Block, text: &str) -> Vec<String> {
     edit_block_at(lines, b, b.left, |chars, from, _| {
         for (i, c) in text.chars().enumerate() {
@@ -640,8 +534,7 @@ pub fn block_insert(lines: &[String], b: Block, text: &str) -> Vec<String> {
     })
 }
 
-/// Append `text` at the rectangle's right edge on every line, padding to reach
-/// it. The block equivalent of vim's `A`, for adding a trailing column.
+/// 各行の矩形の右端に `text` を追加する。届かない行は空白で埋める。末尾に列を足す、vim の `A` に当たる操作である。
 pub fn block_append(lines: &[String], b: Block, text: &str) -> Vec<String> {
     edit_block_at(lines, b, b.right, |chars, _, to| {
         for (i, c) in text.chars().enumerate() {
@@ -650,8 +543,7 @@ pub fn block_append(lines: &[String], b: Block, text: &str) -> Vec<String> {
     })
 }
 
-/// Replace the rectangle's contents with `text` on every line: a delete and an
-/// insert in one step, which is how a column of values gets rewritten.
+/// 各行の矩形の中身を `text` に置き換える。削除と挿入を1回で行い、列の値を書き換える。
 pub fn block_replace(lines: &[String], b: Block, text: &str) -> Vec<String> {
     edit_block_at(lines, b, b.left, |chars, from, to| {
         if from < chars.len() {
@@ -663,14 +555,8 @@ pub fn block_replace(lines: &[String], b: Block, text: &str) -> Vec<String> {
     })
 }
 
-/// Put `text` at the start of every line in `top..=bottom`, or at each line's
-/// own end.
-///
-/// The line-selection counterpart to [`block_insert`] and [`block_append`].
-/// The difference that matters is the right-hand one: a block appends at a
-/// *column*, padding short lines to reach it, while this appends at whatever
-/// each line's end happens to be. "Put a comma on the end of all of these" is
-/// the request, and it does not want the lines squared off first.
+/// `top..=bottom` の各行の先頭か、各行の終わりに `text` を置く。[`block_insert`] と [`block_append`] の、行の選択版である。
+/// 矩形と違い、行の終わりをそろえずに各行の終わりに足す。「各行の末尾にカンマを付ける」ための操作である。
 pub fn line_affix(lines: &[String], top: usize, bottom: usize, text: &str, at_end: bool) -> Vec<String> {
     let mut out = lines.to_vec();
     for i in top..=bottom.min(out.len().saturating_sub(1)) {
@@ -683,7 +569,7 @@ pub fn line_affix(lines: &[String], top: usize, bottom: usize, text: &str, at_en
     out
 }
 
-/// The rectangle's contents, one string per line, for the clipboard.
+/// 矩形の中身を、1行に1つの文字列でクリップボード用に返す。
 pub fn block_text(lines: &[String], b: Block) -> Vec<String> {
     (b.top..=b.bottom)
         .filter_map(|i| lines.get(i))
@@ -699,7 +585,7 @@ pub fn block_text(lines: &[String], b: Block) -> Vec<String> {
         .collect()
 }
 
-/// Run `f` over each line the block covers, as chars, and rebuild.
+/// 矩形がかかる各行に `f` を文字の並びとして適用し、行を作り直す。
 fn edit_block(lines: &[String], b: Block, f: impl Fn(&mut Vec<char>, usize, usize)) -> Vec<String> {
     let mut out = lines.to_vec();
     for i in b.top..=b.bottom.min(out.len().saturating_sub(1)) {
@@ -711,9 +597,8 @@ fn edit_block(lines: &[String], b: Block, f: impl Fn(&mut Vec<char>, usize, usiz
     out
 }
 
-/// The same, but padding each line out to `col` display columns first — for
-/// the edits that put text *at* a column, where a line too short to reach it
-/// has to be filled or the column will not line up.
+/// [`edit_block`] と同じ処理を、先に各行を `col` 桁まで空白で埋めてから行う。
+/// 列の位置に文字を置く編集では、短い行を埋めないと列がそろわないためである。
 fn edit_block_at(
     lines: &[String],
     b: Block,

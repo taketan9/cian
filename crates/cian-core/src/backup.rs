@@ -1,55 +1,5 @@
-//! Reading and writing past an ACL with the administrator's own privileges,
-//! **without changing anybody's permissions**.
-//!
-//! ## What this is for
-//!
-//! On a shared machine — an AVD session host with other people signed in, a
-//! file server reached over UNC — a directory's ACL routinely does not name
-//! you, and being in Administrators does not by itself get you in: membership
-//! is not access, the ACL is. What an administrator does hold is
-//! `SeBackupPrivilege` and `SeRestorePrivilege`, which are carried in the token
-//! **present but disabled** and, once enabled, let a handle be opened past the
-//! ACL entirely.
-//!
-//! This is what Explorer's "You'll need to provide administrator permission"
-//! dialog is really asking about, and there are two very different ways to
-//! answer it:
-//!
-//! - **backup/restore privileges** — read and write past the ACL, changing
-//!   nothing. Asked again next time, because nothing was left behind.
-//! - **editing the DACL / taking ownership** — grant Administrators an ACE and
-//!   proceed. Permanent, and on a machine other people are signed into it is a
-//!   change to *their* access, not only yours.
-//!
-//! **cian does the first.** Which one Explorer took can be read off its own
-//! behaviour: if it asks every time, and the folder's permissions are the same
-//! afterwards, nothing was written — that is the first. (Verified this way for
-//! the case this module was built for.)
-//!
-//! ## Why robocopy rather than `CreateFileW`
-//!
-//! `FILE_FLAG_BACKUP_SEMANTICS` on a handle is the in-process version of this,
-//! and it is a poor trade here. It needs `windows-sys` where cian has so far
-//! needed no Windows bindings at all; it cannot create a directory (the Win32
-//! `CreateDirectoryW` takes no backup flag, so a protected destination tree
-//! wants `NtCreateFile`); and none of it can be type-checked on the machine
-//! this is written on. `robocopy /B` is the documented, decades-old answer to
-//! exactly this question, ships in Windows, handles trees, long paths and UNC,
-//! and is already how cian performs its elevated retry.
-//!
-//! Arguments go through `Command` as an argv array rather than through a
-//! PowerShell script, so nothing here has to be quoted or escaped — see
-//! [`robocopy_args`] for the one exception that still bites.
-//!
-//! ## What it cannot do
-//!
-//! **A privilege is local to the machine that holds it.** Against
-//! `\\other-host\share`, the far end decides, from your identity there and its
-//! own ACL — so this helps across UNC only when you are an administrator on
-//! *that* machine too. The backup intent does travel over SMB (it is a create
-//! option, and the server evaluates its own token), which is why `robocopy /B`
-//! is the tool administrators reach for against a UNC path; but cian cannot
-//! promise the far end will honour it.
+//! 管理者のバックアップ特権で、ACL に拒まれるファイルを読み書きする。権限は一切変えない。
+//! 所有権の取得や ACL の編集は他の利用者の権限まで変えるため、cian は `robocopy /B` を使う。
 
 use std::path::{Path, PathBuf};
 
@@ -58,31 +8,23 @@ use anyhow::{anyhow, Result};
 use crate::elevate::CopyItem;
 use crate::ops::{Conflict, OpReport};
 
-/// robocopy's exit codes are a bitmask: 0–7 are degrees of success (files
-/// copied, extras found, mismatches), 8 and above are failures. Anything else
-/// would report a perfectly good copy as an error.
+/// robocopy の終了コードは 0〜7 が成功、8 以上が失敗を表す。
+/// 8 未満を失敗とみなすと、正しく終わったコピーを失敗と報告してしまう。
 #[cfg(windows)]
 const ROBOCOPY_FAILURE: i32 = 8;
 
-/// Is this the mode that could get past the wall?
+/// バックアップ特権で ACL を越えられる環境か（Windows か）を返す。
 pub fn is_available() -> bool {
     cfg!(windows)
 }
 
-/// Strip trailing separators from a path being handed to robocopy.
-///
-/// **The one escaping problem left.** Rust quotes an argument containing
-/// spaces, and a quoted argument ending in a backslash — `"C:\share\"` — has
-/// its closing quote escaped by it, so robocopy reads the rest of the command
-/// line as part of the path. A directory means the same thing without the
-/// trailing separator, so it comes off. A bare root (`C:\`, `\\host\share\`)
-/// keeps it, because there it is not a separator but part of the name.
+/// robocopy に渡すパスから末尾の区切り文字を取り除く。引用符の直前の `\` が閉じ引用符を
+/// 打ち消し、robocopy が残りの引数までパスと読むためである。`C:\` などの最上位は残す。
 fn trim_for_robocopy(p: &Path) -> String {
     let s = p.display().to_string();
     let trimmed = s.trim_end_matches(['\\', '/']);
-    // `C:` alone is not the root of C: — it is "the current directory on C:",
-    // which is a different place. A UNC share root has nothing under it to
-    // name either.
+    // `C:` だけでは C: の最上位ではなく「C: の現在のディレクトリ」を指すため、区切り文字を残す。
+    // UNC の共有の最上位（`\\host\share\`）も同じ理由で残す。
     let looks_like_a_root = trimmed.is_empty()
         || trimmed.ends_with(':')
         || trimmed.strip_prefix(r"\\").is_some_and(|rest| rest.matches('\\').count() < 2);
@@ -93,16 +35,8 @@ fn trim_for_robocopy(p: &Path) -> String {
     }
 }
 
-/// The robocopy command line for one item.
-///
-/// A pure function so the shape can be pinned from any machine — the thing it
-/// describes only runs on Windows, but getting the flags wrong is not a
-/// Windows-only mistake.
-///
-/// `/B` is the whole point: backup mode, which is the privileges being used.
-/// `/COPY:DAT` carries data, attributes and timestamps and **deliberately not
-/// `S` or `O`** — copying the source's ACL or owner onto the destination would
-/// be the permission change this module exists to avoid.
+/// 1件分の robocopy の引数を作る。`/B` でバックアップ特権を使い、`/COPY:DAT` で中身・属性・日時を写す。
+/// `S`（ACL）と `O`（所有者）を写すと宛先の権限が変わるため、`/COPY:` に含めない。
 pub fn robocopy_args(item: &CopyItem, moving: bool, on_conflict: Conflict) -> Result<Vec<String>> {
     let name = item
         .src
@@ -111,9 +45,7 @@ pub fn robocopy_args(item: &CopyItem, moving: bool, on_conflict: Conflict) -> Re
         .to_string_lossy()
         .into_owned();
 
-    // robocopy copies *directories*; a single file is named as the third
-    // argument, with its own folder as the source. That is the documented way
-    // to copy one file with it, and it is why this is not two tools.
+    // robocopy はディレクトリを単位にコピーする。1つのファイルは、親のフォルダを元にして3つ目の引数で名前を渡す。
     let is_dir = item.src.is_dir();
     let mut args: Vec<String> = if is_dir {
         vec![
@@ -133,47 +65,33 @@ pub fn robocopy_args(item: &CopyItem, moving: bool, on_conflict: Conflict) -> Re
     };
 
     if is_dir {
-        args.push("/E".into()); // subdirectories, including empty ones
+        args.push("/E".into()); // 空のものを含めてサブディレクトリもコピーする
     }
-    args.push("/B".into()); // backup mode — the privileges
+    args.push("/B".into()); // バックアップモードで、管理者の特権を使う
     args.push("/COPY:DAT".into());
-    // **The answer already given, kept.** The retry has to mean the same thing
-    // the refused copy meant: somebody chose "skip what is already there" at a
-    // confirmation that now says how many that is, and a retry that quietly
-    // overwrote them instead would be the one outcome the confirmation exists
-    // to prevent. robocopy's default is to copy anything that differs, so
-    // "skip" has to be spelled out — the three exclusions leave only the files
-    // with nothing at the destination to collide with.
+    // 確認で「既にあるものは飛ばす」を選んだ場合、再試行でも上書きしない。
+    // robocopy は初期設定で差のあるファイルを上書きするため、3つの除外を指定する。
     if on_conflict == Conflict::Skip {
         for flag in ["/XC", "/XN", "/XO"] {
             args.push(flag.into());
         }
     }
     if moving {
-        // `/MOVE` takes directories with it; `/MOV` is files only, which is
-        // what a single-file copy is.
+        // `/MOVE` はディレクトリごと移動し、`/MOV` はファイルだけを移動する。1ファイルのコピーは `/MOV` を使う。
         args.push(if is_dir { "/MOVE".into() } else { "/MOV".into() });
     }
-    // One retry, one second apart. The default is a million retries thirty
-    // seconds apart, which is not a copy any person is waiting for.
+    // 再試行を1回・間隔1秒にする。初期設定の100万回・30秒間隔では、利用者が待ち続けることになるためである。
     args.push("/R:1".into());
     args.push("/W:1".into());
-    // Quiet: no per-file list, no header, no summary, no progress percentages.
-    // cian reports the outcome itself, and robocopy's progress writes carriage
-    // returns that would arrive as junk.
+    // ファイルの一覧・見出し・集計・進捗率を出さない。結果は cian が報告し、進捗の復帰文字は表示を乱すためである。
     for flag in ["/NFL", "/NDL", "/NJH", "/NJS", "/NP"] {
         args.push(flag.into());
     }
     Ok(args)
 }
 
-/// Copy (or move) `items` using the administrator's backup/restore privileges.
-///
-/// Runs in **this** process — there is no prompt, because there is nothing to
-/// elevate to: the privileges are already in the token of a cian started as
-/// administrator, and robocopy enables them itself. A cian that is *not*
-/// running as administrator has no such privileges, and this reports that
-/// rather than appearing to work.
+/// 管理者のバックアップ特権で `items` をコピー（または移動）する。昇格の確認は出さない。
+/// 管理者として起動していない cian には特権が無いため、成功したように見せず失敗を報告する。
 pub fn backup_copy(items: &[CopyItem], move_after: bool, on_conflict: Conflict) -> OpReport {
     let mut report = OpReport::default();
     if items.is_empty() {
@@ -211,9 +129,8 @@ fn run_one(item: &CopyItem, moving: bool, on_conflict: Conflict) -> Result<()> {
     if code < ROBOCOPY_FAILURE {
         return Ok(());
     }
-    // robocopy says why on stdout, not stderr, and the last non-empty line is
-    // the one naming the file it stopped on. Reported verbatim: a translated
-    // guess about somebody else's ACL is worse than the machine's own words.
+    // robocopy は理由を標準出力に書き、最後の空でない行が止まったファイルを示す。
+    // 他人の ACL について推測した訳を付けず、robocopy の文のまま報告する。
     let said = String::from_utf8_lossy(&out.stdout);
     let last = said.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
     Err(anyhow!(
@@ -227,8 +144,7 @@ fn run_one(_item: &CopyItem, _moving: bool, _on_conflict: Conflict) -> Result<()
     Err(anyhow!("バックアップ特権は Windows だけの権限です"))
 }
 
-/// The items a failed transfer would retry, from the sources and destination
-/// the confirmation already holds.
+/// 失敗した転送を再試行する項目を、確認ダイアログが持つ元のパスと宛先から作る。
 pub fn items_for(targets: &[PathBuf], dest: &Path) -> Vec<CopyItem> {
     targets
         .iter()
@@ -244,28 +160,22 @@ mod tests {
         CopyItem { src: PathBuf::from(src), dest_dir: PathBuf::from(dest) }
     }
 
-    /// A trailing backslash on a quoted argument escapes the closing quote, and
-    /// robocopy then reads the rest of the line as part of the path. Every
-    /// destination cian hands over is a directory, so this is not a rare shape.
+    /// 引用符で囲んだ引数の末尾の `\` は閉じ引用符を打ち消す。cian が渡す宛先は常にディレクトリのため、末尾の区切り文字を外す。
     #[test]
     fn a_trailing_separator_comes_off() {
         assert_eq!(trim_for_robocopy(Path::new(r"C:\share\proj\")), r"C:\share\proj");
         assert_eq!(trim_for_robocopy(Path::new(r"C:\share\proj")), r"C:\share\proj");
     }
 
-    /// …but not from a root, where it is part of the name. `C:` on its own
-    /// means "wherever I am on C:", which is somewhere else entirely.
+    /// 最上位（`C:\`）では区切り文字を外さない。`C:` だけでは「C: の現在のディレクトリ」を指すためである。
     #[test]
     fn but_not_from_a_root() {
         assert_eq!(trim_for_robocopy(Path::new(r"C:\")), r"C:\");
         assert_eq!(trim_for_robocopy(Path::new(r"\\host\share\")), r"\\host\share\");
     }
 
-    /// **Real paths, not Windows-shaped strings.** `parent()` and `file_name()`
-    /// read `\` as a separator only on Windows, so `C:\a\f.txt` is one
-    /// nameless component on the machine this is written on and every
-    /// assertion about its folder passes or fails for the wrong reason. A temp
-    /// directory is the same shape on both.
+    /// Windows 風の文字列ではなく、一時ディレクトリの実在するパスを使う。
+    /// `\` を区切りと読むのは Windows だけのため、文字列では親のフォルダの判定が OS によって変わる。
     fn a_file() -> (tempfile::TempDir, CopyItem) {
         let d = tempfile::tempdir().unwrap();
         let src = d.path().join("report.xlsx");
@@ -274,8 +184,7 @@ mod tests {
         (d, item)
     }
 
-    /// A single file is named as robocopy's third argument, with its folder as
-    /// the source — the documented way to copy one file with a directory tool.
+    /// 1つのファイルは、親のフォルダを元にして、robocopy の3つ目の引数で名前を渡す。
     #[test]
     fn a_file_is_named_beside_its_folder() {
         let (d, it) = a_file();
@@ -286,17 +195,14 @@ mod tests {
         assert!(!args.contains(&"/E".to_string()), "a file has no subtree");
     }
 
-    /// Backup mode, and timestamps — the two promises this makes. And **not**
-    /// `S` or `O`: copying the source's ACL or owner onto the destination is
-    /// the permission change the whole module exists to avoid.
+    /// バックアップモードと日時を指定し、`S`（ACL）と `O`（所有者）は写さないことを確かめる。
+    /// ACL や所有者を写すと、宛先の権限が変わるためである。
     #[test]
     fn it_asks_for_backup_mode_and_carries_the_dates() {
         let (_d, it) = a_file();
         let args = robocopy_args(&it, false, Conflict::Overwrite).unwrap();
         assert!(args.contains(&"/B".to_string()), "backup mode is the point");
-        // Read the letters *after* the colon. Testing the whole flag catches
-        // the `O` in `/COPY:` itself, which is how the first version of this
-        // failed a copy spec that was already right.
+        // `/COPY:` の後ろの文字だけを調べる。引数全体を調べると、`/COPY:` 自身の `O` に一致してしまう。
         let what: Vec<&str> =
             args.iter().filter_map(|a| a.strip_prefix("/COPY:")).collect();
         assert_eq!(what, ["DAT"], "data, attributes, timestamps — and nothing else");
@@ -313,11 +219,8 @@ mod tests {
         assert!(args[1].ends_with("cian-core"), "the tree lands under its own name: {}", args[1]);
     }
 
-    /// **The retry means what the confirmation meant.** Somebody chose
-    /// "y — skip what is already there" at a dialog that now says how many
-    /// that is; robocopy's default is to copy anything that differs, so
-    /// without these three the retry would overwrite exactly the files the
-    /// answer said to leave alone.
+    /// 確認で「既にあるものは飛ばす」を選んだ場合、再試行の引数にも3つの除外が付くことを確かめる。
+    /// 除外が無いと、robocopy が残すはずのファイルを上書きするためである。
     #[test]
     fn skipping_is_carried_into_the_retry() {
         let (_d, it) = a_file();
@@ -332,8 +235,7 @@ mod tests {
         );
     }
 
-    /// A move is robocopy's own, so the source is not left behind for a
-    /// separate delete that might not have the privilege either.
+    /// 移動は robocopy 自身の `/MOV` で行う。特権の無い別の削除処理に元のファイルの削除を任せないためである。
     #[test]
     fn moving_says_so() {
         let (_d, it) = a_file();
@@ -343,7 +245,7 @@ mod tests {
         assert!(dir.contains(&"/MOVE".to_string()), "directories too: {dir:?}");
     }
 
-    /// Off Windows it says so rather than reporting a copy that never ran.
+    /// Windows 以外では、実行していないコピーを成功と報告せず、失敗を報告することを確かめる。
     #[test]
     #[cfg(not(windows))]
     fn elsewhere_it_refuses_rather_than_pretending() {

@@ -40,26 +40,16 @@ pub(super) const METHODS: &[(&str, super::Handler)] = &[
 ];
 
 impl Session {
-    // The operations. Each answers with the number it will report
-    // under, before it has touched anything.
+    // ファイルの操作を行う。どの操作も、何かに触れる前に報告に使う番号を返す。
     pub(super) fn on_copy(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
-        // Named paths where the caller has them, marks otherwise.
-        //
-        // A review screen has already decided which rows it means —
-        // the dupes it ticked are not the pane's marks and must not
-        // have to become them first. Marking them to delete them
-        // would leave the marks behind on whatever survived.
+        // 呼び出し側がパスを指定した場合はパスを、無い場合はマークを使う。重複の確認の画面が選んだ行を、ペインのマークにしないためである。
         let named = paths_of(req);
         let paths = if named.is_empty() { self.targets(&which)? } else { named };
         if paths.is_empty() {
             anyhow::bail!("対象がありません");
         }
-        // **Does this cross the local/remote boundary?** A remote
-        // pane's `cwd` still points at the directory it walked in
-        // from, so an ordinary copy went *there* and reported "1
-        // copied" while the server was never touched. Same shape as
-        // the zip below, and the same silence.
+        // ローカルとリモートをまたぐかを確かめる。リモートのペインの `cwd` はローカルの元の場所を指し、通常のコピーではサーバに届かないためである。
         if matches!(req.method.as_str(), "copy" | "move") {
             if let Some(reply) = self.copy_across_remote(&which, req.method == "move", &paths)? {
                 return Ok(reply);
@@ -73,10 +63,7 @@ impl Session {
             "move" => (Kind::Move, Some(self.other_cwd(&which))),
             _ => (Kind::Delete, None),
         };
-        // The window's answer to the confirmation, with the terminal
-        // build's defaults: an existing destination is skipped unless
-        // overwriting was asked for by name, and a delete goes to the
-        // trash unless "permanent" was.
+        // ウィンドウ版の確認の答えを読み、初期値は端末版と同じにする。既にある行き先は上書きの指定が無ければ飛ばし、削除はゴミ箱へ送る。
         let conflict = match req.params["conflict"].as_str() {
             Some("overwrite") => cian_core::ops::Conflict::Overwrite,
             _ => cian_core::ops::Conflict::Skip,
@@ -136,7 +123,7 @@ impl Session {
                         dest: there_local,
                     }
                 }
-                // Server → server, relayed through here.
+                // サーバからサーバへ、cian の動く機械を経由して送る。
                 (true, Some(dest)) => {
                     let (Some(src), Some(dst)) = (src_t, dst_t) else {
                         anyhow::bail!("どちらかのペインがサーバに繋がっていません")
@@ -206,9 +193,7 @@ impl Session {
         Ok(None)
     }
 
-    // Hold the selection for a later paste, and drop it somewhere
-    // else. `c`/`m` go straight to the other pane; this is the other
-    // half of the pair, for when the destination is not on screen yet.
+    // 選択を後の貼り付けのために預かり、別の場所に置く。`c`・`m` は反対側のペインへ直接送り、`clip` は行き先がまだ画面に無い場合に使う。
     pub(super) fn on_clip(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let op = match req.params["op"].as_str() {
@@ -230,10 +215,7 @@ impl Session {
     pub(super) fn on_paste(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let dest = self.pane_mut(&which)?.cwd.clone();
-        // The engine has no system clipboard of its own — the window
-        // is the only thing here that can see one, and it has not been
-        // asked for yet. `plan` takes the fallback as a closure for
-        // exactly this: the day it can, it is one argument.
+        // エンジンは OS のクリップボードを読めず、読めるのはウィンドウ版だけである。`plan` は代わりの手段をクロージャで受け取る。
         let (paths, op) =
             match cian_core::clip::plan(self.clip.as_ref(), Vec::new, &dest) {
                 cian_core::clip::Paste::Empty => {
@@ -249,14 +231,12 @@ impl Session {
             self.clip = None;
         }
         let count = paths.len();
-        // Skip, as the terminal build's paste does: what is already
-        // there survives, and pasting again is cheap.
+        // 端末版の貼り付けと同じく、既にあるものは飛ばす。既にあるものは残り、貼り付けをやり直す手間は小さいためである。
         let (job, queued) = self.jobs.start(
             jobs::Plan::of(kind), paths, Some(dest), self.out.clone(),
             self.undo.clone(), self.redo.clone(),
         );
-        // Which it is, said back: the key pressed was "paste" either
-        // way, and only the register knew whether that meant a copy.
+        // どちらの操作を行ったかを返す。押下したキーは「貼り付け」で、コピーか移動かはレジスタだけが持つためである。
         Ok(serde_json::json!({
             "op": job,
             "queued": queued,
@@ -265,11 +245,7 @@ impl Session {
         }))
     }
 
-    // ---- What is here, measured rather than felt ----
-    //
-    // Every one of these already exists in cian-core, written and
-    // tested for the terminal build. The engine's whole job is to let
-    // the window ask; none of the answering happens here.
+    // 今の場所のファイルを数え、測る。計算は端末版の試験済みの cian-core が行い、エンジンはウィンドウ版の要求を中継する。
     pub(super) fn on_count(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let paths = self.targets(&which)?;
@@ -311,10 +287,7 @@ impl Session {
         if spec.is_empty() {
             anyhow::bail!("モードを指定してください（例: 644）");
         }
-        // On a server it is the same intention and a different call.
-        // cian-tui's remote pane answers the local keys (A/a/r/d);
-        // `:chmod` is the one that stopped at the boundary, so a mode
-        // on a server meant leaving cian for a shell.
+        // サーバの上では同じ操作を別の呼び出しで行う。`:chmod` をサーバでも使えるようにし、シェルに移らずに済むためである。
         if let Some(target) = self.remotes.get(&which).cloned() {
             let mode = u32::from_str_radix(spec.trim_start_matches("0o"), 8)
                 .map_err(|_| anyhow::anyhow!("8進で書いてください（例: 644）"))?;
@@ -347,10 +320,7 @@ impl Session {
         Ok(serde_json::json!({ "changed": paths.len(), "on": on }))
     }
 
-    // `:touch` with no name: the clock on what is selected, moved to
-    // now. Making a file is the `create` op with
-    // `touch: true`, the other half of the same verb — which half you
-    // get depends on whether a name was typed, as in `touch(1)`.
+    // 名前の無い `:touch` で、選択したものの時刻を今に更新する。名前を付けた場合は `create` の `touch: true` がファイルを作る。
     pub(super) fn on_touchnow(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let paths = self.targets(&which)?;
@@ -362,21 +332,15 @@ impl Session {
         Ok(serde_json::json!({ "changed": paths.len() }))
     }
 
-    // Checksums, on a worker. **A checksum of something large is the
-    // one "quick look" in here that is not quick**, and the engine
-    // answers one request at a time — so computing it here held the
-    // whole window for as long as the disk took (所見 S3). The call
-    // hands back an operation number; `jobs::start_hash` reports
-    // progress against it and ends with a `hash` event.
+    // チェックサムをワーカーで計算する。エンジンは要求を1つずつ処理し、大きなファイルではウィンドウ全体が止まるためである。
+    // 呼び出しには操作の番号を返し、`jobs::start_hash` が番号を付けて進捗を通知し、最後に `hash` の通知を送る。
     pub(super) fn on_hash(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let kind = match req.params["kind"].as_str() {
             Some("md5") => cian_core::attrs::HashKind::Md5,
             _ => cian_core::attrs::HashKind::Sha256,
         };
-        // The cap is the same as before, and it is on the selection
-        // rather than on the time: two hundred checksums is a list
-        // nobody reads, and the rows all travel in one event.
+        // 件数の上限は選択に掛け、時間には掛けない。200件を超える一覧は読まれず、行はすべて1つの通知で送るためである。
         let paths: Vec<std::path::PathBuf> =
             self.targets(&which)?.into_iter().take(200).collect();
         if paths.is_empty() {
@@ -387,8 +351,7 @@ impl Session {
         Ok(serde_json::json!({ "op": op, "queued": queued, "count": count }))
     }
 
-    // What is biggest here. On a worker with a cancel flag, because
-    // pointed at a home directory it is minutes rather than seconds.
+    // ペインの下で大きいものを探す。ホームディレクトリでは数分かかるため、取り消しのフラグを持つワーカーで実行する。
     pub(super) fn on_du(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let dir = match req.params["path"].as_str() {
@@ -408,11 +371,7 @@ impl Session {
         }))
     }
 
-    // ---- Bulk rename ----
-    //
-    // The plan first, always. `:renamepattern` can rename a hundred
-    // files, and the one thing that makes that safe is seeing the
-    // hundred new names before any of them exists.
+    // 一括の名前の変更は、先に計画を返す。`:renamepattern` は多数のファイルの名前を変えるため、新しい名前を変える前に確認できるようにする。
     pub(super) fn on_renameplan(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let pattern = req.params["pattern"].as_str().unwrap_or("").to_string();
@@ -438,13 +397,8 @@ impl Session {
         let rows = req.params["rows"].as_array().cloned().unwrap_or_default();
         let mut done = 0usize;
         let mut errors: Vec<String> = Vec::new();
-        // **入れ替え（a↔b）を通すために、フォルダごとに二段で改名する。**
-        //
-        // ここは1件ずつ `rename_in_place` を呼んでいて、`a → b` の
-        // 時点で `b` がまだ在るので断られる。断らずに上書きすると
-        // `b` が消える。ただし一括では巡回を解く手順が
-        // 要る。端末版は前から二段でやっていて、ウィンドウ版だけ素朴な繰り返し
-        // だった。`ops::rename_batch` に出して両方から呼ぶ。
+        // フォルダごとに二段で名前を変え、名前の入れ替え（a↔b）を行えるようにする。処理は端末版と同じ `ops::rename_batch` が行う。
+        // 1件ずつ `rename_in_place` を呼ぶと、`a → b` の時点で `b` があるため断られ、上書きすると `b` が消えるためである。
         let mut by_dir: std::collections::BTreeMap<std::path::PathBuf, Vec<(String, String)>> =
             Default::default();
         for row in &rows {
@@ -490,9 +444,7 @@ impl Session {
         Ok(serde_json::json!({ "renamed": done, "errors": errors }))
     }
 
-    // Files with the same contents. Compared by content, not by name —
-    // which is the whole reason to ask, since two copies of a photo
-    // rarely share a name.
+    // 内容が同じファイルを探す。名前ではなく内容で比べる。同じ写真のコピーは、名前が違うことが多いためである。
     pub(super) fn on_dedup(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let paths = self.targets(&which)?;
@@ -505,8 +457,7 @@ impl Session {
         }))
     }
 
-    // Files dropped onto a pane from the desktop. A move, like a drag
-    // between two folders anywhere else.
+    // デスクトップからペインに落としたファイルを、移動する。ほかの場所でフォルダの間をドラッグした場合と同じ動作である。
     pub(super) fn on_drop(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let paths: Vec<std::path::PathBuf> = paths_of(req);
@@ -522,10 +473,7 @@ impl Session {
         Ok(serde_json::json!({ "op": op, "count": count, "queued": queued }))
     }
 
-    // The files themselves onto the OS clipboard, so Finder or
-    // Explorer pastes the files rather than their names. `p` puts the
-    // path text there; conflating the two is how you end up pasting a
-    // path into a folder.
+    // ファイル自体を OS のクリップボードに置き、Finder や Explorer でファイルとして貼り付けられるようにする。`p` はパスの文字列を置く。
     pub(super) fn on_clipfiles(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let paths = self.targets(&which)?;
@@ -536,7 +484,7 @@ impl Session {
         Ok(serde_json::json!({ "count": paths.len() }))
     }
 
-    // Free space on the disk this pane is on.
+    // ペインがあるディスクの空き容量を返す。
     pub(super) fn on_df(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let at = self.pane_mut(&which)?.cwd.clone();
@@ -549,7 +497,7 @@ impl Session {
         }))
     }
 
-    // Lines, words and bytes, for the selection.
+    // 選択したファイルの行数・単語数・バイト数を返す。
     pub(super) fn on_wc(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let paths = self.targets(&which)?;
@@ -568,7 +516,7 @@ impl Session {
         Ok(serde_json::json!({ "rows": rows }))
     }
 
-    // Copy or move to somewhere that is not the other pane.
+    // 反対側のペインではない場所へ、コピーか移動をする。
     pub(super) fn on_copyto(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let dest = req.params["dest"].as_str().unwrap_or("").trim().to_string();
@@ -596,20 +544,13 @@ impl Session {
         }))
     }
 
-    // One named file to one named directory. Used by the comparison
-    // screen's `>` and `<`, where the two sides are not the two panes.
-    // A single item copied or moved under a new name — the `r` answer
-    // on the transfer sheet. The terminal build's shape (actions.rs,
-    // TransferAs): a move is one rename; a copy lands under its own
-    // name first and is then renamed, so the copy machinery stays one.
+    // 1つの項目を新しい名前でコピーか移動する（転送のダイアログの `r`）。端末版と同じく、移動は名前の変更1回で行う。
+    // コピーは元の名前で置いてから名前を変える。コピーの処理を1つに保つためである。
     pub(super) fn on_transferas(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let src = std::path::PathBuf::from(req.params["src"].as_str().unwrap_or(""));
         let dest_dir = std::path::PathBuf::from(req.params["dest"].as_str().unwrap_or(""));
         let name = arg(req, "name");
-        // **断る理由を分けて言う。** 「正しくありません」は、空だった
-        // のか区切り文字が入っていたのかを言っていない。直すのに
-        // 要るのはそこ。どちらの言い方も、この前端に既にある
-        // （`名前を入れてください` / `名前に区切り文字は使えません`）。
+        // 断る理由を分けて表示する。「正しくありません」では、空なのか区切り文字が入っているのかが分からず、利用者が直せないためである。
         if name.is_empty() {
             anyhow::bail!("名前を入れてください");
         }
@@ -627,9 +568,7 @@ impl Session {
             std::fs::rename(&src, &target)?;
             self.did(Undo::Moved { pairs: vec![(target.clone(), src)] });
         } else if src.is_dir() {
-            // A directory has to land under its own name first. If
-            // that spot is taken, going through it would overwrite a
-            // bystander on the way — refusing is the only safe answer.
+            // ディレクトリは、いったん元の名前でコピー先に置く。元の名前の場所が使われている場合は、上書きせずに断る。
             let landed = dest_dir.join(src.file_name().unwrap_or_default());
             if landed != target && landed.exists() {
                 anyhow::bail!("{} が既にあり、経由できません", landed.display());
@@ -639,8 +578,7 @@ impl Session {
                 std::fs::rename(&landed, &target)?;
             }
         } else {
-            // A file goes straight to its new name — no stop at the
-            // old one, which may be occupied by something unrelated.
+            // ファイルは新しい名前へ直接コピーする。元の名前の場所に、無関係のファイルがある場合があるためである。
             std::fs::copy(&src, &target)?;
         }
         for which in ["left", "right"] {
@@ -663,14 +601,11 @@ impl Session {
         Ok(serde_json::json!({ "copied": src.display().to_string() }))
     }
 
-    // Write text the window composed — a comparison saved as a file.
+    // ウィンドウ版が作った文字列（比較の結果など）を、ファイルに書く。
     pub(super) fn on_writefile(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let name = arg(req, "name");
-        // **断る理由を分けて言う。** 「正しくありません」は、空だった
-        // のか区切り文字が入っていたのかを言っていない。直すのに
-        // 要るのはそこ。どちらの言い方も、この前端に既にある
-        // （`名前を入れてください` / `名前に区切り文字は使えません`）。
+        // 断る理由を分けて表示する。「正しくありません」では、空なのか区切り文字が入っているのかが分からず、利用者が直せないためである。
         if name.is_empty() {
             anyhow::bail!("名前を入れてください");
         }
@@ -688,11 +623,7 @@ impl Session {
         Ok(serde_json::json!({ "wrote": name }))
     }
 
-    // `:g/re/d` and `:v/re/d` — keep or drop every matching line.
-    //
-    // The one line operation that is a *filter* rather than a
-    // transform, and the one people reach for on a log: "everything
-    // except the heartbeats", in one command.
+    // `:g/re/d` と `:v/re/d` で、合う行を残すか、合う行を消す。ログから不要な行を1つのコマンドで除くために使う。
     pub(super) fn on_grepdel(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let lines: Vec<String> = lines_of(req).unwrap_or_default();
         let pattern = arg(req, "pattern");
@@ -710,7 +641,7 @@ impl Session {
         }))
     }
 
-    // `:combine` — join lines onto one, with a space or without.
+    // `:combine` で、行を1行に連結する。間に空白を入れるかどうかを選べる。
     pub(super) fn on_combine(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let lines: Vec<String> = lines_of(req).unwrap_or_default();
         let at = req.params["at"].as_u64().unwrap_or(0) as usize;
@@ -720,8 +651,7 @@ impl Session {
             anyhow::bail!("行がありません");
         }
         let end = (at + count).min(lines.len());
-        // Trimmed on the way in, because joining "foo   " to "  bar"
-        // with a space is three spaces nobody asked for.
+        // 連結する前に各行の前後の空白を取り除く。空白を残すと、利用者が求めていない空白が続くためである。
         let joined = lines[at..end]
             .iter()
             .map(|l| l.trim())
@@ -733,23 +663,8 @@ impl Session {
         Ok(serde_json::json!({ "lines": out, "joined": end - at }))
     }
 
-    // Rename or delete a member of the open zip.
-    //
-    // cian-tui's `r` and `d` while a listing is *inside* an archive
-    // (arcview.rs) — the half that makes browsing one feel like
-    // browsing a folder rather than looking at one through glass. Same
-    // `zip_modify`, same reason it rebuilds rather than patches.
-    // Add files to the zip the *other* pane is standing in. Split
-    // from `archiveedit` (which works on a member of the archive you
-    // are looking at) because the archive here is the destination,
-    // not the thing under the cursor.
-    // Redo a transfer that hit "permission denied" with administrator
-    // rights (Windows UAC). The elevated process does the work itself,
-    // so there is no progress to show — cian waits and reports.
-    //
-    // cian-tui has had this since the first Windows session; this
-    // build said "permission denied" and stopped, which on a managed
-    // machine is most of what a copy into Program Files ever says.
+    // 「アクセスが拒否された」転送を、管理者の権限で実行し直す（Windows の UAC）。昇格したプロセスが処理するため、進捗は表示しない。
+    // cian は終わるまで待ち、結果を報告する。
     pub(super) fn on_elevate(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let dest = std::path::PathBuf::from(arg(req, "dest"));
         let move_after = req.params["kind"].as_str() == Some("move");
@@ -765,18 +680,10 @@ impl Session {
             })
             .collect();
         let n = items.len();
-        // **Two answers, one method.** `mode: "backup"` spends the
-        // administrator privileges this process already holds to read
-        // and write past the ACL, changing nothing; anything else
-        // starts a new elevated process. Which is right depends on
-        // whether cian is already running as administrator, and only
-        // the person at the keyboard knows that — so the window asks
-        // and passes the answer through rather than guessing here.
+        // `mode: "backup"` は、プロセスが持つ管理者の権限で ACL を越えて読み書きし、ほかの値は昇格した新しいプロセスを起動する。
+        // どちらが正しいかは cian が管理者で動いているかで決まり、利用者しか知らないため、ウィンドウ版が訊いて答えを渡す。
         if req.params["mode"].as_str() == Some("backup") {
-            // The refused transfer's own answer, carried back in.
-            // Defaulting to Skip is the safe half of the guess: a
-            // retry that leaves an existing file alone can be run
-            // again, and one that overwrote it cannot be undone.
+            // 断られた転送の答えを引き継ぐ。初期値は飛ばすにする。既にあるファイルを残す再実行はやり直せるが、上書きは戻せないためである。
             let conflict = if req.params["conflict"].as_str() == Some("overwrite") {
                 cian_core::ops::Conflict::Overwrite
             } else {
@@ -808,18 +715,8 @@ impl Session {
         }))
     }
 
-    // What a transfer would actually move, before it is agreed to.
-    //
-    // **A folder confirmed as "1 件" is not a confirmation.** The sheet
-    // named the rows and the rows were `proj/` — one line standing for
-    // four thousand files and half a gigabyte over somebody else's
-    // network, and no way to tell from the question.
-    //
-    // Counted with `plan_upload`, the same planner the transfer runs
-    // on, so the sheet cannot promise a number the job then disagrees
-    // with. Local sources only: walking a remote tree to answer a
-    // dialog costs a round trip per directory, and the answer would
-    // arrive after the person had already decided.
+    // 転送を承認する前に、実際に動くファイルの数と大きさを返す。フォルダを「1 件」と確認しても、中身の量が分からないためである。
+    // 転送と同じ `plan_upload` で数える。リモートの階層は辿らない。ディレクトリごとに往復が要り、答えが判断に間に合わないためである。
     pub(super) fn on_transferplan(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let paths = paths_of(req);
         let mut files = 0usize;
@@ -845,10 +742,7 @@ impl Session {
         Ok(serde_json::json!({ "files": files, "bytes": bytes, "rows": rows }))
     }
 
-    // Rename in place. The name is a bare filename, never a path —
-    // moving something is what `move` is for, and a rename that could
-    // also move would make one confirm dialog have to explain two
-    // things.
+    // 名前をその場で変える。名前はファイル名だけで、パスは受け付けない。移動は `move` が行い、確認のダイアログに2つの意味を持たせないためである。
     pub(super) fn on_rename(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let to = req.params["name"].as_str().unwrap_or("").trim().to_string();
@@ -860,12 +754,8 @@ impl Session {
         }
         let (from, _, _) = self.selected(&which)?;
         let dest = from.with_file_name(&to);
-        // **断る理由は、起きたことに合わせる。** 既にある名前は
-        // `rename_in_place` が断るが、失敗の理由はそれだけではない。
-        // 書き込めないディレクトリでは権限で失敗し、その場合に
-        // 「すでにあります」と言うと、利用者は在りもしない同名の
-        // ファイルを探すことになる。会社の共有フォルダと ACL では
-        // こちらのほうが多い。
+        // 断る理由は、起きたことに合わせる。既にある名前は `rename_in_place` が断るが、書き込めないディレクトリでは権限で失敗する。
+        // 権限の失敗を「すでにあります」と表示すると、利用者は無い同名のファイルを探すためである。
         cian_core::ops::rename_in_place(&from, &to).map_err(|e| {
             if dest.symlink_metadata().is_ok() {
                 anyhow::anyhow!("{to} はすでにあります")
@@ -879,7 +769,7 @@ impl Session {
         self.view(&which)
     }
 
-    // A new file or a new directory, in the pane being looked at.
+    // 見ているペインに、新しいファイルかディレクトリを作る。
     pub(super) fn on_create(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let name = arg(req, "name");
@@ -890,9 +780,7 @@ impl Session {
         let pane = self.pane_mut(&which)?;
         let at = pane.cwd.clone();
         let made = if dir && req.params["deep"].as_bool().unwrap_or(false) {
-            // `:mkdir -p a/b/c`. The undo remembers the *outermost*
-            // one made, because removing that removes the chain — and
-            // remembering the innermost would leave the rest behind.
+            // `:mkdir -p a/b/c` の戻す手順には、作った一番外側のディレクトリを記録する。一番外側を消すと、中の階層も消えるためである。
             let full = at.join(&name);
             std::fs::create_dir_all(&full)?;
             let first = name.split(['/', '\\']).next().unwrap_or(&name);
@@ -900,8 +788,7 @@ impl Session {
         } else if dir {
             cian_core::ops::create_dir(&at, &name)?
         } else if req.params["touch"].as_bool().unwrap_or(false) && at.join(&name).exists() {
-            // `:touch` on something that is already there bumps its
-            // time rather than failing, which is what touch means.
+            // 既にあるものに `:touch` を実行した場合は、失敗にせず時刻を更新する。touch の本来の動作だからである。
             let full = at.join(&name);
             std::fs::OpenOptions::new().append(true).open(&full)?;
             filetime_now(&full)?;
@@ -915,7 +802,7 @@ impl Session {
         self.view(&which)
     }
 
-    // One step back, whatever it was.
+    // 直前の手順を、種類を問わず1つ戻す。
     pub(super) fn on_undo(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let taking = if req.method == "undo" { &self.undo } else { &self.redo };
         let Some(step) = taking.pop() else {
@@ -942,9 +829,7 @@ impl Session {
                 cian_core::ops::rename_in_place(to, &name)?;
             }
             Undo::Created { path } => {
-                // Straight off the disk rather than into the trash. It
-                // was made a moment ago and never had anything in it;
-                // putting it in the bin would leave litter to explain.
+                // 作ったばかりの空のものは、ゴミ箱を経ずに削除する。ゴミ箱へ送ると、説明の要る不要なものが残るためである。
                 if path.is_dir() {
                     std::fs::remove_dir(path)?;
                 } else {
@@ -962,10 +847,7 @@ impl Session {
                     }
                 }
             }
-            // The one step whose two directions are different work:
-            // undoing a copy deletes what it made, redoing it copies
-            // again. The others are their own inverse and do not care
-            // which stack they came off.
+            // `Copied` だけは戻すとやり直すで処理が違う。戻すと作ったファイルを削除し、やり直すともう一度コピーする。ほかの手順は向きを問わない。
             Undo::Copied { srcs, dest, .. } if !undoing => self.redo_copy(srcs, dest)?,
             Undo::Copied { srcs, dest, paths } => self.undo_copy(srcs, dest, paths)?,
         }

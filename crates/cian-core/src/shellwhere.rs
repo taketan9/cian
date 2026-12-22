@@ -1,26 +1,10 @@
-//! Where is that shell, actually?
-//!
-//! A shell panel starts as whatever cian launched, and then somebody runs
-//! `ssh`, or `su`, or `bash` inside PowerShell — and from that moment the
-//! panel is a different machine speaking a different language. Nothing tells
-//! cian this happened, and asking would mean typing a command into somebody
-//! else's prompt.
-//!
-//! So it reads the evidence that is already on the screen. Three signals, most
-//! reliable first: the terminal title (`taketan@web01: ~/proj`), an `ssh …`
-//! command still visible in the scrollback (AIX and ksh often never set a
-//! title), and the shape of the prompt itself. Any of them can be wrong; none
-//! of them costs anything.
-//!
-//! **This is the terminal build's, moved rather than rewritten.** It had all
-//! three and the window build had none, so `:aicmd` in the window wrote
-//! PowerShell for a Linux server it was logged into — and the answer is
-//! *placed at that prompt*, which is the one place it could not run.
+//! シェルのパネルがいまどのマシンのどのシェルにいるかを、画面に出ている端末のタイトル・`ssh` の行・プロンプトから推定する。
+//! パネルの中で `ssh` や `su` を実行しても cian には通知が来ず、他人のプロンプトにコマンドを打って訊くこともできないためである。
 
-/// The host from a `user@host` terminal title.
+/// `user@host` の形の端末のタイトルからホスト名を取り出す。
 pub fn host_from_title(title: &str) -> Option<String> {
     let after_at = title.split('@').nth(1)?;
-    // The host runs up to the first `:`, space, or slash.
+    // ホスト名は、最初の `:`・空白・`/` の手前までとする。
     let host: String = after_at
         .chars()
         .take_while(|c| !matches!(c, ':' | ' ' | '/' | '\t'))
@@ -34,8 +18,8 @@ pub fn host_from_title(title: &str) -> Option<String> {
 }
 
 pub fn ssh_host_from_screen(screen: &str) -> Option<String> {
-    // Short flags that consume the next token, so its argument isn't mistaken
-    // for the target host (`ssh -p 2222 aix1`).
+    // 次の語を引数に取る短いオプションの一覧である。
+    // `ssh -p 2222 aix1` の `2222` を接続先のホストと取り違えないために使う。
     const ARGFLAGS: &[&str] = &[
         "-p", "-i", "-l", "-o", "-F", "-J", "-b", "-c", "-D", "-e", "-L", "-R", "-W", "-w", "-m",
         "-O", "-Q", "-S",
@@ -51,8 +35,8 @@ pub fn ssh_host_from_screen(screen: &str) -> Option<String> {
                 continue; // part of a longer word, e.g. "passh "
             }
             let toks: Vec<&str> = line[start + 4..].split_whitespace().collect();
-            // A `user@host` token is unambiguous; otherwise the first non-flag,
-            // non-flag-argument token is the target.
+            // `user@host` の形の語があれば接続先とする。
+            // 無ければ、オプションでもオプションの引数でもない最初の語を接続先とする。
             let mut target = toks.iter().find(|t| t.contains('@') && !t.starts_with('-')).copied();
             if target.is_none() {
                 let mut skip = false;
@@ -93,7 +77,7 @@ pub fn shell_looks_unix(screen: &str) -> Option<bool> {
     for line in screen.lines() {
         let t = line.trim_end();
         if t.ends_with('$') || t.ends_with('#') {
-            return Some(true); // a typical Unix prompt line
+            return Some(true); // `$` か `#` で終わる行を、Unix のプロンプトとみなす
         }
     }
     if ["/usr/", "/home/", "/etc/", "/var/", "/opt/"].iter().any(|p| screen.contains(p)) {
@@ -103,27 +87,12 @@ pub fn shell_looks_unix(screen: &str) -> Option<bool> {
 }
 
 
-/// 打ち込んだコマンドを走らせる改行である。送る経路は全部これを使う。
-/// LF では PSReadLine が行を継ぎ足すものとして扱い、PowerShell が `>>` で待つためである。
+/// 打ち込んだコマンドを実行させる改行で、コマンドを送る経路はすべて `ENTER` を使う。
+/// LF では PSReadLine が行の継ぎ足しとして扱い、PowerShell が `>>` で待つためである。
 pub const ENTER: &[u8] = b"\r";
 
-/// 打ちかけの行を消すバイト列である。**コマンドを打ち込む前に送るものである。**
-///
-/// cian がシェルにコマンドを書くとき、プロンプトに**打ちかけの字が残っている**
-/// ことがある。書き込みはいまの行の後ろに足すので、`clear` と打って Enter を
-/// 押さないまま「右クリック ▸ SSH接続」を選ぶと、シェルは `clearssh user@host`
-/// を受け取って走らせる（本物の pty で再現した。`zsh: command not found:
-/// clearecho`）。**打ち込む側が、行を空にしてから書く。**
-///
-/// `Ctrl+E` と `Ctrl+U` で行が空になるのは readline と zle だけである。
-/// PSReadLine では割り当てが無く字として行に入るため、Windows のシェルには `Esc` を送る。
-///
-/// **`Ctrl+C` にしていない。** どのシェルでも行を捨てられるが、前面で何かが
-/// 走っていればそれを殺す。行を削るバイトなら、走っているプログラムの標準入力へ
-/// 流れても何も壊さない。判定を外したときの被害が軽いほうを選ぶ。
-///
-/// `screen` は pty の見えている中身。`ssh` した先が Unix なら、手元の `cmd.exe`
-/// ではなく**向こうの shell が相手**なので、画面の判定を先に使う。
+/// コマンドを打ち込む前に送り、プロンプトに残った打ちかけの字を消すバイト列を返す。
+/// 残った字と新しいコマンドがつながると別のコマンドとして実行され、`Ctrl+C` は前面のプログラムを止めるため使わない。
 pub fn line_clear(started: &str, screen: Option<&str>) -> &'static [u8] {
     const KILL: &[u8] = b"\x05\x15"; // Ctrl+E, Ctrl+U
     const ESC: &[u8] = b"\x1b";
@@ -142,11 +111,8 @@ pub fn line_clear(started: &str, screen: Option<&str>) -> &'static [u8] {
     }
 }
 
-/// What to tell a model about where its command will run.
-///
-/// `notes` is what `init.lua` records about a known host — "AIX 7.2, ksh, no
-/// GNU coreutils" — and it is the only place the *far* machine's OS can come
-/// from at all: SFTP does not report it and neither does a prompt.
+/// AI のモデルに、コマンドを実行する場所（ホスト・OS・シェル）を説明する文を返す。
+/// `notes` は `init.lua` が既知のホストに書いた説明で、接続先の OS を知る手段は `notes` だけである。
 pub fn describe(
     title: Option<&str>,
     screen: Option<&str>,
@@ -169,8 +135,8 @@ pub fn describe(
                  SSH). Use POSIX / Unix commands, not Windows ones."
             ),
         },
-        // No host name, but the shell clearly is not a Windows one — a
-        // Unix/POSIX session, very likely SSH'd into a server.
+        // ホスト名は分からないが、Windows ではないシェルに見える場合である。
+        // 多くはサーバーへ `ssh` で接続した Unix のシェルである。
         None if screen.and_then(shell_looks_unix) == Some(true) => {
             "a Unix / POSIX shell (it looks like a remote or Unix session). Use ls-style \
              POSIX commands, not Windows (`dir`/PowerShell) ones."
@@ -184,7 +150,7 @@ pub fn describe(
 mod tests {
     use super::*;
 
-    /// **打ちかけを消す鍵はシェルで違う。** 外すと、消えないか、別の字が入る。
+    /// 打ちかけの行を消すキーはシェルごとに違い、違うキーを送ると行が消えないか、別の字が入る。
     #[test]
     fn the_line_is_cleared_with_what_that_shell_understands() {
         let kill = b"\x05\x15".as_slice();
@@ -204,7 +170,7 @@ mod tests {
         // cmd.exe も Esc
         assert_eq!(line_clear("cmd.exe", None), esc);
         assert_eq!(line_clear("C:\\Windows\\System32\\cmd.exe", None), esc);
-        // **Ctrl+C は送らない。** 前面のプログラムを殺さないため
+        // Ctrl+C は前面のプログラムを止めるため、どのシェルにも送らない
         assert!(!line_clear("zsh", None).contains(&0x03));
         assert!(!line_clear("cmd.exe", None).contains(&0x03));
     }
@@ -270,8 +236,7 @@ mod tests {
         assert_eq!(host_from_title("just a title"), None);
     }
 
-    /// The prompt on an AIX box never sets a title, so the `ssh` line in the
-    /// scrollback is the only thing left to read.
+    /// AIX のプロンプトは端末のタイトルを設定しないため、画面に残った `ssh` の行からホスト名を取る。
     #[test]
     fn the_ssh_line_names_its_host() {
         assert_eq!(ssh_host_from_screen("$ ssh admin@aix1\n").as_deref(), Some("aix1"));
@@ -280,7 +245,7 @@ mod tests {
         assert_eq!(ssh_host_from_screen("$ ssh -p 2222 aix1\n"), Some("aix1".into()),
                    "the port's argument is not the host");
         assert_eq!(ssh_host_from_screen("$ passh me@x\n"), None, "not part of a longer word");
-        // The *most recent* one: a session that hopped twice is on the second.
+        // 最後の `ssh` の行を使う。2回つないだセッションは2つ目の接続先にいるためである。
         assert_eq!(ssh_host_from_screen("$ ssh one\n$ ssh two\n"), Some("two".into()));
     }
 
@@ -288,15 +253,14 @@ mod tests {
     fn windows_signals_win() {
         assert_eq!(shell_looks_unix("PS C:\\Users\\t> "), Some(false));
         assert_eq!(shell_looks_unix("taketan@web01:~$ "), Some(true));
-        // A Unix-looking `$` inside Windows output must not flip it.
+        // Windows の出力の中に `$` で終わる行があっても、Unix とは判定しない。
         assert_eq!(shell_looks_unix("Microsoft Windows [Version 10]\nx$"), Some(false));
         assert_eq!(shell_looks_unix("hello"), None);
         assert_eq!(shell_looks_unix("root@aix1:/home/app #"), Some(true));
         assert_eq!(shell_looks_unix("looking in /usr/local/bin"), Some(true), "a path is a signal too");
     }
 
-    /// The sentence itself: a known host contributes the far machine's OS,
-    /// which nothing else can supply.
+    /// 既知のホストの説明（`notes`）が、接続先の OS を説明の文に加えることを確かめる。
     #[test]
     fn a_known_host_brings_its_own_os() {
         let notes = |h: &str| (h == "aix1").then(|| "AIX 7.2, ksh".to_string());
@@ -311,10 +275,8 @@ mod tests {
         assert!(said.contains("POSIX"), "{said}");
     }
 
-    /// **No title, and the host is only in the scrollback.** This is the AIX
-    /// case the fallback exists for — ksh never sets a title — and it is the
-    /// one `describe` was not testing: removing the fallback left every test
-    /// passing.
+    /// タイトルが無く、ホスト名が画面に残った `ssh` の行にだけある場合も、`describe` が接続先を説明することを確かめる。
+    /// ksh はタイトルを設定しないため、AIX では `ssh` の行だけが接続先を知る手段である。
     #[test]
     fn the_scrollback_alone_is_enough() {
         let notes = |h: &str| (h == "aix1").then(|| "AIX 7.2, ksh".to_string());

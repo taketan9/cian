@@ -1,31 +1,12 @@
-//! Running another program without a window flashing up.
-//!
-//! On Windows every process belongs to a console or to none, and a process
-//! with none that starts a *console* program gets one made for it — a black
-//! window, on screen, in front of whatever the user was doing. A terminal
-//! build never sees this: it has a console already, and its children inherit
-//! it. A windowed build has none by design, so every `git status`, every
-//! availability probe, every `powershell` one-liner flashed a window of its
-//! own.
-//!
-//! That is what was reported as "two windows open at startup, one of them
-//! python.exe": the AI probe, running before the first frame.
-//!
-//! `CREATE_NO_WINDOW` says "run it, but do not make a console for it". It is
-//! the right answer for everything cian runs *for itself* — anything whose
-//! output cian reads rather than shows. It is the wrong answer for the one
-//! thing cian runs *for the user* on a terminal they are looking at: the
-//! external editor, which needs the console it was launched from. That one
-//! keeps using `Command::new` directly, and says so where it does.
-//!
-//! Everywhere but Windows this is exactly `Command::new`.
+//! ほかのプログラムを、コンソールのウィンドウを出さずに起動する。Windows ではコンソールの無いウィンドウ版が起動すると、黒いウィンドウが前に出るためである。
+//! cian が出力を読むために実行するものはすべて [`quiet`] を使い、利用者が見る外部エディタだけは `Command::new` を使う。
 
 use std::ffi::OsStr;
 use std::process::Command;
 
 use anyhow::{Context, Result};
 
-/// Start building a command that will not open a console window of its own.
+/// コンソールのウィンドウを出さないコマンドの組み立てを始める。Windows 以外では `Command::new` と同じである。
 pub fn quiet(program: impl AsRef<OsStr>) -> Command {
     let mut cmd = Command::new(program);
     hide(&mut cmd);
@@ -40,12 +21,12 @@ pub fn shell(cmd: &str) -> Command {
     c
 }
 
-/// Add the "no console, please" flag to a command built elsewhere.
+/// ほかで組み立てたコマンドに、コンソールを作らない設定を付ける。
 pub fn hide(cmd: &mut Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        /// `CREATE_NO_WINDOW`, from the Windows process-creation flags.
+        /// Windows のプロセス作成のフラグ `CREATE_NO_WINDOW` の値である。
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
@@ -55,15 +36,8 @@ pub fn hide(cmd: &mut Command) {
     }
 }
 
-/// Hand something to whatever the desktop opens it with.
-///
-/// A path and a URL were two functions, identical to the byte apart from the
-/// type of the one argument — and both `&Path` and `&str` are `AsRef<OsStr>`,
-/// which is all `Command::arg` ever wanted.
-///
-/// Down here rather than in a front end because there are two of them now, and
-/// the three-way `open` / `xdg-open` / `cmd /C start ""` split is the sort of
-/// thing that gets copied with one platform quietly missing.
+/// パスか URL を、デスクトップの既定のアプリで開く。`&Path` も `&str` も `AsRef<OsStr>` のため、1つの関数で両方を受ける。
+/// `open`・`xdg-open`・`cmd /C start ""` の分け方を前端ごとに書かないよう、cian-core に置く。
 pub fn open_with_desktop(target: impl AsRef<OsStr>) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
     let mut cmd = quiet("open");
@@ -71,8 +45,8 @@ pub fn open_with_desktop(target: impl AsRef<OsStr>) -> std::io::Result<()> {
     let mut cmd = quiet("xdg-open");
     #[cfg(target_os = "windows")]
     let mut cmd = {
-        // The empty argument is the window title `start` insists on, and
-        // without it a quoted path is taken as the title and nothing opens.
+        // 空の引数は、`start` が求めるウィンドウの題名である。
+        // 空の引数が無いと、引用符で囲んだパスが題名として読まれ、何も開かない。
         let mut c = quiet("cmd");
         c.arg("/C").arg("start").arg("");
         c
@@ -85,24 +59,18 @@ pub fn open_with_desktop(target: impl AsRef<OsStr>) -> std::io::Result<()> {
     Ok(())
 }
 
-/// What a filtered run came back with.
+/// 絞り込み（フィルター）の実行の結果を持つ。
 pub struct Filtered {
-    /// The shell's exit code, or -1 when it did not produce one (a signal).
+    /// シェルの終了コードである。終了コードが無い場合（シグナルで止まった場合）は -1 である。
     pub code: i32,
-    /// Standard output, in whatever bytes the command wrote. **Not decoded**:
-    /// the caller knows the encoding the text came from, and is the one that
-    /// has to put it back in the same one.
+    /// 標準出力を、コマンドが書いたバイトのまま持つ。文字コードを知っているのは呼び出し側のため、変換しない。
     pub out: Vec<u8>,
-    /// Standard error, lossily decoded, for putting on a status line.
+    /// 標準エラーを、読めない字を置き換えて文字列にしたものである。状態行に表示する。
     pub err: String,
 }
 
-/// Which flag hands one command line to this shell for a single run.
-///
-/// Looked up by the program's stem, so an absolute path works
-/// (`C:\…\WindowsPowerShell\v1.0\powershell.exe`) and so does a bare name.
-/// PowerShell also gets `-NoProfile`: a filter is a one-shot, and somebody's
-/// profile printing a banner would land that banner in the middle of the file.
+/// シェルに1行のコマンドを1回だけ実行させる引数を返す。プログラム名の拡張子を除いた部分で選ぶため、絶対パスでも名前だけでも動く。
+/// PowerShell には `-NoProfile` も付ける。プロファイルが出す文字が、ファイルの中に入るためである。
 fn one_shot_args(program: &str) -> &'static [&'static str] {
     let stem = std::path::Path::new(program)
         .file_stem()
@@ -115,20 +83,8 @@ fn one_shot_args(program: &str) -> &'static [&'static str] {
     }
 }
 
-/// Run `line` through `shell`, write `input` to it, and collect what it says.
-///
-/// This is the engine behind `:%!cmd` — vi's filter, where a stretch of the
-/// file is handed to a program and replaced by what comes back.
-///
-/// **The bytes are the caller's business.** A file read as Shift_JIS is fed
-/// to the command as Shift_JIS and its answer is decoded the same way, because
-/// the tools on a Windows machine (`sort`, `findstr`) expect the code page
-/// they were built for, and re-encoding on the way in would hand them mojibake
-/// to sort. So this moves bytes and nothing else.
-///
-/// `shell` is the program and any fixed arguments it was configured with
-/// (`cian_pty::split_command` produces exactly this), and the one-shot flag is
-/// added here.
+/// `line` を `shell` で実行し、`input` を渡して出力を集める。`:%!cmd`（vi のフィルター）の処理である。
+/// バイトは変換しない。Windows の `sort` や `findstr` は自分のコードページを前提とし、変換すると文字化けするためである。
 pub fn shell_filter(
     shell: &[String],
     line: &str,
@@ -150,14 +106,13 @@ pub fn shell_filter(
     let mut child = cmd
         .spawn()
         .with_context(|| format!("could not start {program}"))?;
-    // Written on a thread: a command that writes a lot before reading it all
-    // (`sort` does) fills the pipe and waits, while this side is waiting to
-    // finish writing — and neither moves again.
+    // 入力は別のスレッドで書く。`sort` のように全部を読む前に多く書くコマンドは、パイプが埋まって待つためである。
+    // 同じスレッドで書くと、cian とコマンドが互いを待って止まる。
     let mut stdin = child.stdin.take().expect("piped");
     let owned = input.to_vec();
     let writer = std::thread::spawn(move || {
         let _ = stdin.write_all(&owned);
-        // Dropped here, which is the EOF the command is waiting for.
+        // スレッドの終わりで `stdin` を閉じる。閉じると、コマンドが待っている入力の終わり（EOF）が届く。
     });
     let out = child.wait_with_output().context("running the filter")?;
     let _ = writer.join();
@@ -168,23 +123,8 @@ pub fn shell_filter(
     })
 }
 
-/// Run a command and give up on it after `secs`.
-///
-/// **A command cian runs for itself can wait for ever, and something is
-/// always waiting on it.** `password_cmd` is the one most likely to do it —
-/// a password manager putting up a prompt nobody answers, a `vault` waiting
-/// on a network that is not there — and the engine ran it while answering a
-/// request, which is the thread the whole window waits on (the
-/// sweep's first stage).
-///
-/// The child is killed when the time is up, and the message says how long it
-/// was given: "it failed" and "it was still going at 60 seconds" ask for
-/// different fixes.
-///
-/// Both pipes are drained on threads of their own. A command that writes more
-/// than a pipe holds and then waits for room would otherwise never exit, and
-/// a deadline that only ever fires because of our own reading would be a
-/// deadline measuring the wrong thing.
+/// コマンドを実行し、`secs` 秒を過ぎたら止めてエラーを返す。エラーの文に、待った秒数を書く。
+/// `password_cmd` が応答しないと、エンジンの要求の処理が止まり、ウィンドウ全体が待つためである。
 pub fn output_within(mut cmd: Command, secs: u64) -> Result<std::process::Output> {
     use std::io::Read;
 
@@ -229,8 +169,8 @@ mod tests {
 
     #[test]
     fn a_command_that_never_returns_is_killed_and_says_so() {
-        // The failure this pins: `password_cmd = "sleep 600"` held the engine
-        // for ten minutes, and the engine answers one request at a time.
+        // `password_cmd = "sleep 600"` のようなコマンドで、エンジンが止まらないことを確かめる。
+        // エンジンは要求を1つずつ処理するため、1つの要求が止まるとほかの要求も止まる。
         if cfg!(windows) {
             return;
         }
@@ -256,10 +196,8 @@ mod tests {
 
     #[test]
     fn a_command_that_writes_more_than_a_pipe_holds_still_finishes() {
-        // A pipe holds 64KB on Linux and 16KB on macOS. Waiting for the child
-        // without draining it is the classic way to hang on your own output,
-        // and the deadline would then be measuring this bug rather than the
-        // command.
+        // パイプが持てる量を超えて書くコマンドでも、終わることを確かめる。
+        // 出力を読まずに子を待つと止まり、時間の上限がコマンドではなく読み方の誤りを測ってしまうためである。
         if cfg!(windows) {
             return;
         }

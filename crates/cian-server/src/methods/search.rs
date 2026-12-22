@@ -11,10 +11,7 @@ pub(super) const METHODS: &[(&str, super::Handler)] = &[
 ];
 
 impl Session {
-    // Find by name, or grep inside files. One method: the two differ
-    // by a mode, and the pattern language — bare text is a literal,
-    // /re/ is a regex, /re/i ignores case — is the same for both, so
-    // splitting them would be two doors onto one room.
+    // 名前で探すか、ファイルの中を grep する。2つはモードだけが違い、パターンの書き方（`/re/` は正規表現）は共通のため、方法を1つにする。
     pub(super) fn on_search(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let needle = req.params["needle"].as_str().unwrap_or("").to_string();
@@ -52,11 +49,7 @@ impl Session {
         }))
     }
 
-    // Load a set of paths into a pane as if it were a listing.
-    //
-    // The terminal build calls it panelizing, and it is what makes a
-    // search result useful rather than merely informative: the matches
-    // become rows to mark and operate on with the keys already known.
+    // パスの一覧を、ファイルの一覧としてペインに読み込む（端末版のパネル化）。検索結果にマークを付けて操作できるようになる。
     pub(super) fn on_panelize(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let paths: Vec<std::path::PathBuf> = paths_of(req);
@@ -77,18 +70,10 @@ impl Session {
         self.view(&which)
     }
 
-    // ---- Left against right ----
-    //
-    // One method for both, because `=` is one key. What is under the
-    // two cursors decides: two files are compared line by line, two
-    // directories recursively. Asking the window to work out which
-    // would put the decision where the files are not.
+    // 左右を比べる。`=` は1つのキーなので、方法も1つにする。2つのファイルは行ごとに、2つのディレクトリは再帰で比べる。
     pub(super) fn on_compare(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
-        // **前の比較の複製は、次を始める前に捨てる。** ウィンドウが閉じ損ねても
-        // 溜まり続けないようにする。サーバから落としたものが一時領域に
-        // 残るのは、大きさの話ではなく中身の話だ。`=` はここから始まり、
-        // すぐ後ろの `twofiles` は**いま落としたものを使い回す**ので、
-        // 同じものを二度落とすことにはならない。
+        // 前の比較で取得した一時ファイルを、次の比較の前に削除する。ウィンドウが閉じ損ねた場合も、サーバの中身を残さないためである。
+        // 直後の `twofiles` は `=` が取得した一時ファイルを使い回すため、同じファイルを二度取得しない。
         self.drop_fetched();
         let ok = req.params["ok"].as_bool().unwrap_or(false);
         let (lp0, ln, ld) = self.selected("left")?;
@@ -96,10 +81,8 @@ impl Session {
         if ld != rd {
             anyhow::bail!("{ln} と {rn} は種類が違います");
         }
-        // ディレクトリ同士はそのまま（サーバのものは `here_or_fetched`
-        // が断る。階層を SFTP で辿るのは桁が違う）。**上限は両方に
-        // 掛ける。** `=` は差分を取った後で並べる画面へ進むので、
-        // 一覧のときだけ落とせても、そのあと必ず断られる。
+        // ディレクトリ同士はパスをそのまま使う（サーバのものは `here_or_fetched` が断る）。大きさの上限は両側に掛ける。
+        // `=` は差分を取った後に並べる画面へ進む。一覧の段階で上限を外しても、次の段階で断られるためである。
         let (lp, rp) = if ld {
             self.both_sides_are_here("比べられません")?;
             (lp0, rp0)
@@ -127,11 +110,8 @@ impl Session {
                 "rows": rows,
             }));
         }
-        // With an encoding named, both sides are decoded that way
-        // before being compared — cian-tui's `e` on this screen. Two
-        // Shift_JIS files read as UTF-8 differ on every line that
-        // holds a Japanese character, which is a comparison that says
-        // nothing about the files.
+        // 文字コードの指定がある場合は、両側を指定の文字コードで読んでから比べる（端末版の `e`）。
+        // Shift_JIS のファイルを UTF-8 で読むと、日本語を含む行がすべて違う行になるためである。
         use cian_core::viewer::TextEncoding as E;
         let enc = match req.params["enc"].as_str() {
             Some("utf8") => Some(E::Utf8),
@@ -144,14 +124,8 @@ impl Session {
             Some(enc) => cian_core::diff::diff_files_with_encoding(&lp, &rp, enc)?,
             None => cian_core::diff::diff_files(&lp, &rp)?,
         };
-        // Folded to three lines of context. The whole file is right
-        // for a file being read and wrong for a difference being
-        // looked at: the point is what changed, and pages of identical
-        // lines between two changes hide it.
-        // …but not always: cian-tui's `f` unfolds them, for the times
-        // the question is "what is around this change" rather than
-        // "what changed". The window could only ever see the folded
-        // view, so that key had nothing to toggle.
+        // 初期設定では前後3行を残して折りたたむ。変わった箇所を見る画面で、同じ行が続くと変更が埋もれるためである。
+        // 端末版の `f` と同じく、`folded` が false の場合は折りたたまずに返す。
         let folded = if req.params["folded"].as_bool().unwrap_or(true) {
             cian_core::diff::fold(&d.rows, 3)
         } else {
@@ -161,8 +135,7 @@ impl Session {
         Ok(serde_json::json!({
             "kind": "files",
             "left": ln, "right": rn,
-            // The paths as well as the names: `>` and `<` copy one
-            // side over the other and need somewhere to copy to.
+            // 名前に加えてパスも返す。`>` と `<` は片側を反対側へコピーするため、コピー先のパスが要る。
             "left_path": lp.display().to_string(),
             "right_path": rp.display().to_string(),
             "added": d.added, "removed": d.removed, "changed": d.changed,
@@ -172,23 +145,8 @@ impl Session {
         }))
     }
 
-    // Read a file by path rather than by cursor.
-    //
-    // For a member extracted from an archive: the listing is inside
-    // the archive, so the row's path names nothing on this disk and
-    // the ordinary read cannot find it.
-    // Which lines of what is on screen differ from what is on disk.
-    //
-    // **Neither build had this.** The editor knew it was dirty — one
-    // bit, for the whole file — and a person who has been typing for
-    // ten minutes wants to know *where*. Every other editor draws it
-    // in the gutter and it is the cheapest orientation there is.
-    //
-    // Asked of the engine rather than worked out in the window,
-    // because `cian_core::diff` is where lines are compared and a
-    // second comparison written in JavaScript would disagree with the
-    // first one eventually — the diff panel, the F7 hop and this would
-    // then be three opinions about the same two files.
+    // 画面の内容のうち、ディスクの内容と違う行を返す。編集した場所を行の横に表示するためである。
+    // 比較は `cian_core::diff` で行う。ウィンドウ版で別に比べると、差分のパネルや F7 の移動と結果が食い違うためである。
     pub(super) fn on_diskdiff(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let path = std::path::PathBuf::from(arg(req, "path"));
         let now: Vec<String> = req.params["lines"]
@@ -197,10 +155,7 @@ impl Session {
                 a.iter().map(|v| v.as_str().unwrap_or("").to_string()).collect()
             })
             .unwrap_or_default();
-        // A file that is not there yet — a new buffer, or one deleted
-        // under us — is every line new rather than an error. The
-        // gutter is orientation, and refusing to draw it is worse
-        // than drawing "all of this is unsaved".
+        // ファイルがまだ無い場合（新しいバッファや、編集中に削除されたファイル）は、全行を新しい行として返す。エラーにはしない。
         let disk = match cian_core::grepedit::read_text(&path) {
             Ok(text) => text.lines,
             Err(_) => Vec::new(),

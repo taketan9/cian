@@ -1,25 +1,14 @@
 'use strict';
-// The `cian-server` child, and the promise-per-call wrapper over its pipe.
-//
-// One JSON object per line each way. Replies carry the `id` of the call they
-// answer, so several may be in flight and the order they come back in does not
-// matter — which it will not, once a directory read is slower than a keypress.
+// 子プロセス `cian-server` を起動し、パイプ越しの呼び出しを1回ごとの Promise で包む。
+// 行ごとに JSON を1つ送受信し、返事は呼び出しの `id` で引き当てるため、返る順番が前後してもよい。
 
 const { spawn } = require('node:child_process');
 const readline = require('node:readline');
 const path = require('node:path');
 const fs = require('node:fs');
 
-/// Where the engine binary is, in each of the two ways this runs.
-///
-/// Packaged, it sits beside the app. From a checkout it is under `target/`,
-/// and there may be two — **the newer one wins, not the release one.**
-///
-/// Preferring release looked like the careful choice and was the opposite: a
-/// morning's release build sat there while an afternoon of `cargo build` went
-/// into debug, and the front end kept talking to the old engine. It answered
-/// "no such method" to something written an hour earlier, which is a confusing
-/// way to learn this.
+/// エンジンの実行ファイルのパスを返す。配布版ではアプリの隣、リポジトリでは `target/` の下を探す。
+/// `target/` に release と debug の両方がある場合は新しい方を使う。古いエンジンを使うと、足したメソッドが無いと返すためである。
 function enginePath() {
     const exe = process.platform === 'win32' ? 'cian-server.exe' : 'cian-server';
     const beside = path.join(__dirname, exe);
@@ -36,7 +25,7 @@ class Engine {
     constructor(cwd) {
         this.next = 1;
         this.pending = new Map();
-        /// Set by whoever wants the unasked lines.
+        /// エンジンが自分から送る通知を受け取る関数を、呼び出し側が設定する。
         this.onEvent = null;
         // `cwd` が null なら引数を渡さない。エンジンが init.lua の `home`
         // を見て決める。空文字を渡すと「空のパス」として扱われる。
@@ -49,13 +38,11 @@ class Engine {
             try {
                 msg = JSON.parse(line);
             } catch {
-                // Not our protocol. Anything the engine prints that is not a
-                // reply belongs in the log, not thrown away.
+                // JSON でない行はエンジンの返事ではない。エンジンが出した内容を失わないため、ログに出す。
                 console.error('engine said:', line);
                 return;
             }
-            // A line with no id is the engine speaking unasked — progress,
-            // or an operation finishing. It belongs to nobody's promise.
+            // `event` を持つ行は、エンジンが自分から送る通知（進捗・操作の完了）である。どの呼び出しの返事でもない。
             if (msg.event) {
                 if (this.onEvent) this.onEvent(msg);
                 return;
@@ -66,28 +53,17 @@ class Engine {
             if (msg.error) waiting.reject(new Error(msg.error));
             else waiting.resolve(msg.ok);
         });
-        // The engine's stderr is the engine's own trouble; keep it whole.
+        // エンジンの stderr は、行を切らずにそのままログに出す。
         this.child.stderr.on('data', (b) => console.error('engine:', String(b).trimEnd()));
-        // A dead engine must not leave callers waiting for ever.
+        // エンジンが終了した場合、待っている呼び出しをすべて reject する。呼び出し側が永久に待たないためである。
         this.child.on('exit', (code) => {
             this.gone = true;
             const dead = new Error(`the engine stopped (exit ${code})`);
             for (const { reject } of this.pending.values()) reject(dead);
             this.pending.clear();
         });
-        // **Closing the window used to end with a dialog.** The last thing a
-        // window does on its way out is remember things — the look, the font,
-        // the split — and each of those is a `call`. `stop()` has already
-        // killed the child by then, so the write lands on a pipe with nobody
-        // at the other end: `write EOF`, raised as an `error` event on a
-        // stream nobody was listening to, which Node turns into an uncaught
-        // exception and Electron into `Uncaught Exception: Error: write EOF`.
-        //
-        // Two halves, because either alone still leaves the other case: the
-        // handler here catches a pipe that dies mid-write, and `gone` below
-        // stops us starting a write we already know has nowhere to go. A
-        // shutting-down engine is not an error to show anybody — the answers
-        // were only ever going to be discarded.
+        // エンジンが終わった後の書き込みで、Electron が「write EOF」の例外ダイアログを出さないようにする。
+        // stdin の `error` は書き込み中に閉じたパイプを受け、`gone` は終わったと分かっているエンジンへの書き込みを止める。
         const quiet = () => { this.gone = true; };
         this.child.stdin.on('error', quiet);
         this.child.on('error', quiet);
@@ -102,8 +78,7 @@ class Engine {
                 return;
             }
             this.pending.set(id, { resolve, reject });
-            // The callback form, so a pipe that closes between the check above
-            // and the write itself is answered here rather than thrown.
+            // callback つきで書き込む。確認の後でパイプが閉じた場合も、例外ではなく reject で返すためである。
             this.child.stdin.write(line + '\n', (e) => {
                 if (!e) return;
                 this.pending.delete(id);

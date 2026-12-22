@@ -1,12 +1,8 @@
 'use strict';
 // テーマの選択と、文字の表示幅の表を持つ。
 
-/// `:theme` — pick a look by name, rather than cycling to it.
-///
-/// The switches menu walks them, which is right when there are four. Naming
-/// one is what you want when you know which.
-/// Every palette, the window's own three and cian-tui's eighteen, in one
-/// list — because from where a person stands there is one question here.
+/// `:theme` で、配色を名前で選ぶ。一覧には、ウィンドウ版の配色と端末版の配色をまとめて表示する。
+/// T のメニューは配色を順に切り替えるため、配色の名前が分かっている場合は `:theme` の方が速い。
 function themeRows() {
     const rows = LOOKS.map(([, label], i) => ({
         n: !palette && i === look ? '●' : '',
@@ -14,16 +10,13 @@ function themeRows() {
         look: i,
     }));
     for (const name of palettes.keys()) {
-        // No light/dark column: the gallery is live, so which way round a
-        // palette goes is on the screen behind the list. A word saying so
-        // would be describing what you can see.
+        // 明暗の列は置かない。一覧の裏の画面に配色をその場で反映し、明暗は画面で分かるためである。
         rows.push({ n: palette === name ? '●' : '', label: name, palette: name });
     }
     return rows;
 }
 
-/// Wear this one. `keep` is false while the cursor is only passing over it —
-/// trying on eighteen palettes should not write eighteen settings.
+/// 選択した配色を適用する。カーソルが通過しただけの間は `keep` を false にし、設定を書き込まない。
 function pickTheme(row, keep = true) {
     if (row.palette) {
         setPalette(row.palette, keep);
@@ -33,9 +26,7 @@ function pickTheme(row, keep = true) {
         setLook(row.look, keep);
         if (keep) say(tr(`theme: ${LOOKS[row.look][1]}`, `配色: ${LOOKS[row.look][1]}`));
     }
-    // Move the ● with the choice. It used to be drawn once, when the list
-    // opened, and then sat on whatever had been chosen before — pointing at
-    // the wrong row of a list whose whole point is which row is on.
+    // 選択に合わせて ● の位置を移す。一覧を開いた時点の位置のままだと、● が現在の配色と違う行を指すためである。
     if (report.on) {
         for (const r of report.rows) {
             r.n = (r.palette ? palette === r.palette : !palette && r.look === look) ? '●' : '';
@@ -51,15 +42,12 @@ async function cmdTheme(name) {
         const at = LOOKS.findIndex(([v, label]) =>
             v === name || label === name || (v || 'hakuji').startsWith(want));
         if (at >= 0) { setLook(at); say(tr(`theme: ${LOOKS[at][1]}`, `配色: ${LOOKS[at][1]}`)); return; }
-        // Named, not "no such theme": what was typed is the one thing the
-        // person knows about, so the near misses are worth more than the
-        // refusal.
+        // 該当しない名前は、入力した名前と近い候補を表示する。利用者が知っているのは入力した名前だけのためである。
         const near = [...palettes.keys()].filter((k) => k.includes(want)).slice(0, 4);
         say(near.length ? `${name}?. ${near.join('  ')}` : tr(`there is no theme called ${name}`, `${name} という配色はありません`), true);
         return;
     }
-    // What was on before the gallery opened, so Esc can put it back. The
-    // foot says "Esc 戻す" and a promise on the screen has to be kept.
+    // 一覧を開く前の配色を記録する。Esc で元の配色に戻すためである（一覧の下端に「Esc 戻す」と表示している）。
     const was = palette ? { palette } : { look };
     const rows = themeRows();
     show(tr('Themes', '配色'), tr(`${rows.length}. the top ${LOOKS.length} are this window's, the rest are cian-tui's`, `${rows.length} 種。上の ${LOOKS.length} つはウィンドウ版のもの、あとは cian-tui のもの`),
@@ -69,20 +57,15 @@ async function cmdTheme(name) {
             at: Math.max(0, rows.findIndex((r) => r.n === '●')),
             hint: tr('type to narrow (dracula, light, …)', 'フィルタ（dracula, light, …）'),
             foot: tr('type to narrow   ↑↓ dresses the window as you pass   Enter keep   Esc put it back', 'フィルタ   ↑↓ 選ぶとその場で変わります   Enter 決定   Esc 戻す'),
-            // Live, as the terminal build's gallery is: a palette is a thing
-            // you look at, and choosing one from a list of names without
-            // seeing it is choosing by memory.
+            // 端末版と同じく、カーソルの位置の配色をその場で適用する。配色を見ずに名前だけで選ばせないためである。
             move: (row) => pickTheme(row, false),
             pick: (row) => { closeReport(); pickTheme(row); },
             leave: () => pickTheme(was, false),
         });
 }
 
-/// `背景色` — one pane's ground, from the fourteen cian-core publishes.
-///
-/// A menu rather than the report, because the report is the whole window and a
-/// colour you cannot see while choosing it is a colour chosen by name. The
-/// sheet leaves the panes visible, so `↑↓` really does dress the pane.
+/// `背景色` で、現在のペインの背景色を cian-core の色から選ぶ。
+/// 画面全体を覆う一覧ではなくメニューで表示する。ペインが見えたまま、↑↓ で背景色を確かめられるようにするためである。
 function cmdPaneGround() {
     const which = state.focus;
     const was = paneSkin[which].ground;
@@ -103,14 +86,11 @@ function cmdPaneGround() {
         move: wear,
         leave: () => { paneSkin[which].ground = was; paintPane(which); },
     });
-    // The cursor starts on the current colour, so nothing changes until it moves.
+    // カーソルは現在の色の行から始める。カーソルを動かすまで、背景色は変わらない。
 }
 
-/// `テーマ（このペイン）` — a palette for one listing only.
-///
-/// cian-tui's `ThemePickPane`, including the way out: the first row clears the
-/// override rather than being another palette, so the way back is in the same
-/// list as the way in.
+/// メニューの「テーマ（このペイン）」で、現在のペインだけに配色を設定する（端末版の `ThemePickPane` と同じ）。
+/// 一覧の先頭の行はペインごとの設定を解除する。設定する手段と解除する手段を同じ一覧に置くためである。
 function cmdPaneTheme() {
     const which = state.focus;
     const was = paneSkin[which].theme;
@@ -141,37 +121,10 @@ function cmdPaneTheme() {
     });
 }
 
-/// `:blame` — who last changed each line, in the gutter.
-///
-/// In the gutter rather than as a list, because the question is always about a
-/// *particular* line: "when did this become like this". A separate window with
+/// `:blame` は、各行の最終変更者を行番号の欄に表示する。処理は editorcommands.js の cmdBlame にある。
 
-/// 表示の桁で切って詰める。**字数ではなく桁数である。**
-///
-/// `padEnd` は UTF-16 の単位で数えるので、全角の名前は詰まりが足りない。
-/// `:blame` の欄は1行ごとに幅が決まるので、日本語のコミッタ名の行だけ
-/// コードが右へずれて、欄がぎざぎざになる。
-///
-/// **表は手で書かない。** ここは長いこと East Asian Width の主な範囲を手で
-/// 並べていて、**端末版の `unicode-width` と 11350 個の符号点で食い違って
-/// いた**（全符号点を突き合わせて数えた）。目に見えたのは2つ:
-///
-///   ・`ｶﾞ`：半角カナの濁点 `U+FF9E` を1桁と数えていた。エンジンは0桁
-///     （前の字にくっつく印）なので、シェルのカーソルが**打った字の途中**
-///     に落ちた（`ｶﾞｷﾞｸﾞ` で3字ぶん手前）
-///   ・`✅`：`U+2705` を1桁と数えていた。エンジンは2桁なので、カーソルが
-///     1桁**右**へ流れた。絵文字の範囲は手書きの表が半分しか覆っていない
-///
-/// どちらも「全角と半角が混ざった行」でしか出ない。**桁の話は、桁のある
-/// 場所でしか出ない**（`scripts/widths.py` の見出しと同じ）。
-///
-/// so the table below is generated from the same crate the engine uses —
-/// `unicode-width` 0.2.2. `cell_width_matches_unicode_width`
-/// (`crates/cian-core/src/textops.rs`) reads this file back and compares every
-/// code point, so a table that drifts fails `cargo test`.
-///
-/// 詰め方は `始まりの間隔.長さ` を 16 進で並べたものである。前の範囲の終わりから
-/// 何個あけて始まるか、そこから何個続くか。521 個の範囲が 2.4KB で入る。
+/// 文字の表示の桁を引く表である。エンジンと同じ `unicode-width` から作り、`cell_width_matches_unicode_width` が全符号点を照合する。
+/// 表は `間隔.長さ` を 16 進で並べたもので、前の範囲の終わりから何個あけて始まり、何個続くかを表す。
 const W_ZERO = unpackWidths(
     '0.1f 5f.20 d.0 252.6f 113.6 107.2c 1.0 1.1 1.1 1.0 3d.0 a.a 1.0 2e.14 10.0 65.6 2.5 2.1 1.3 21.0 '
     + '1.0 1e.1a 5b.a 3a.8 9.0 18.3 1.8 1.2 1.4 2b.2 34.1 5.8 2a.38 37.0 1.0 4.7 4.0 3.6 a.1 1d.0 3a.0 '
@@ -216,7 +169,7 @@ function unpackWidths(s) {
     return Int32Array.from(out);
 }
 
-/// `c` がその表の範囲に入っているか。範囲は昇順なので二分で探す。
+/// 符号点 `c` が表 `t` の範囲に入っているかを返す。範囲は昇順のため、二分探索で探す。
 function inWidthTable(t, c) {
     let lo = 0;
     let hi = (t.length >> 1) - 1;
@@ -233,11 +186,9 @@ function cellWidth(s) {
     let n = 0;
     for (const ch of s) {
         const c = ch.codePointAt(0);
-        // 英数字が大半なので、表を引く前に通す。`0x20` より下は制御文字で、
-        // そこは表（幅0）に任せる。
+        // 英数字が大半のため、表を引く前に1桁として数える。`0x20` より下の制御文字は、表（幅0）で数える。
         if (c >= 0x20 && c < 0x7f) { n += 1; continue; }
-        // クメール語の `៘`。**3桁ある字はこれ1つだけ**で、表に入れると
-        // 範囲の形が崩れるので、ここに書く（`unicode-width` も特別扱い）。
+        // クメール語の `៘` は3桁ある唯一の字のため、表に入れずに個別に数える（`unicode-width` も個別に扱う）。
         if (c === 0x17d8) { n += 3; continue; }
         n += inWidthTable(W_ZERO, c) ? 0 : inWidthTable(W_WIDE, c) ? 2 : 1;
     }
@@ -245,10 +196,8 @@ function cellWidth(s) {
 }
 
 
-/// `cellWidth` で `cells` 桁ちょうどにする。
-///
-/// **切るのも桁で。** 全角の途中で切ると1桁足りない枠になるので、入らない
-/// ときは1桁ぶんの空白で埋めて幅を合わせる。
+/// 文字列 `s` を `cellWidth` で数え、`cells` 桁ちょうどにする。
+/// 全角の字が入らない場合は、1桁の空白で埋めて幅を合わせる。全角の途中で切ると、枠が1桁足りなくなるためである。
 function padCells(s, cells) {
     let out = '';
     let w = 0;

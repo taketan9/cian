@@ -1,38 +1,21 @@
 'use strict';
 // 画面全体の状態（state・el）と、言語・状態行・一覧の描画・エンジンへの問い合わせを持つ。
 
-/// Which language the interface speaks.
-///
-/// Japanese unless asked otherwise, which is the opposite way round from
-/// cian-tui — that build is written in English and translates *to* Japanese.
-/// The signature is deliberately the same, `tr(en, ja)`, so a line can be
-/// moved between the two builds without being turned inside out, and so the
-/// Japanese stays in the source where `scripts/parity.py` can see it.
-///
-/// From `cian.set_option("lang", "en")` in init.lua, and switchable at
-/// runtime from the menu and the switches — as it is there, and like there it
-/// is not remembered: the language belongs to init.lua, and a window that
-/// remembered a different one would quietly disagree with the terminal build
-/// on the same machine.
+/// 画面の言語を持つ。初期設定は日本語で、init.lua の `cian.set_option("lang", "en")` で英語にする。
+/// `tr(en, ja)` の形は端末版と同じにする。メニューで切り替えた言語は保存しない。言語は両前端が読む init.lua が決めるためである。
 let lang = 'ja';
 
 function tr(en, ja) {
     return lang === 'en' ? en : ja;
 }
 
-/// Switch, and repaint everything made of words.
-///
-/// Nothing is remembered. cian-tui's `ToggleId::Lang` is runtime-only too, and
-/// for a reason worth keeping: the language belongs to `init.lua`, which both
-/// builds read, and a window that quietly remembered a different one would
-/// disagree with the terminal build on the same machine.
+/// 言語を切り替え、文字を含む画面をすべて描き直す。切り替えた言語は保存しない（端末版の `ToggleId::Lang` と同じ）。
+/// 保存すると、同じ機械の端末版と言語が食い違うためである。
 function setLang(next) {
     if (next === lang) return;
     lang = next;
     paintMarkup();
-    // Everything a person is looking at right now. The listing carries the
-    // column headings, the status row carries the chips, the hint bar is
-    // nothing but words — and a menu that is open is redrawn where it stands.
+    // 表示中の画面をすべて描き直す。一覧の見出し・状態行・ヒントの行と、開いているメニューを描き直す。
     draw('left');
     draw('right');
     drawStatus();
@@ -41,12 +24,8 @@ function setLang(next) {
     say(tr('Language: English', '言語: 日本語'));
 }
 
-/// The handful of words written into index.html rather than drawn from here.
-///
-/// The markup keeps its Japanese — it is what `scripts/requests.py` checks for
-/// the confirmation buttons (Taketan asked for「キャンセル」by name), and it is
-/// what the window shows before this file has run. This puts them into
-/// whichever language is on, and is called again when it changes.
+/// index.html に直接書いた文言を、現在の言語にする。言語を切り替えた際も呼ぶ。
+/// index.html の文言は日本語のまま残す。`scripts/requests.py` が確認のボタンの「キャンセル」を照合し、起動直後にも表示するためである。
 function paintMarkup() {
     const set = (sel, en, ja) => {
         const n = document.querySelector(sel);
@@ -58,7 +37,7 @@ function paintMarkup() {
     if (q) q.placeholder = tr('/ to narrow', '/ で絞り込み');
 }
 
-/// The two panes as the engine last described them.
+/// 左右のペインの状態を、エンジンが最後に返した形で持つ。
 const state = { left: null, right: null, focus: 'left' };
 
 const el = {
@@ -121,23 +100,17 @@ const el = {
     vFoot: document.getElementById('v-foot'),
 };
 
-/// The operation currently running, if any, so its progress has somewhere to
-/// land and Esc has something to call off.
+/// 実行中の操作を持つ。進捗の表示先と、Esc で中断する対象にするためである。
 let running = null;
 
-/// Ask before doing. Resolves true only on a deliberate yes.
-///
-/// Nothing in cian reaches the disk without passing through here: the terminal
-/// build's whole promise is that a slip costs nothing, and a front end that
-/// quietly skipped the asking would not be the same program.
+/// 実行の前に確認する。利用者が明示的に実行を選んだ場合だけ true を返す。
+/// ディスクを変える操作は、すべてこの関数を通す。操作の誤りで何も失わないようにするためである。
 function confirm(head, body, choices = {}) {
     el.ask.querySelector('.head').textContent = head;
     el.ask.querySelector('.body').textContent = body;
     const yesBtn = el.ask.querySelector('[data-answer="yes"]');
-    // The plain answer can be renamed per question — a transfer's Enter means
-    // "skip what already exists", a delete's means "to the trash" — and the
-    // stronger variants ride on their own letter, as the terminal build has
-    // them: `a` is the "I really mean it" key, `r` renames on the way.
+    // 通常の答えの名前は質問ごとに変えられる（転送の Enter は「既存を飛ばす」、削除の Enter は「ゴミ箱へ」）。
+    // 強い答えは端末版と同じく別の文字に割り当てる（`a` は上書き、`r` は名前を変えて実行）。
     yesBtn.textContent = tr(`${choices.yes ?? 'Do it'}  (Enter)`, `${choices.yes ?? '実行'}  (Enter)`);
     const extras = choices.extras ?? [];
     for (const x of extras) {
@@ -147,13 +120,7 @@ function confirm(head, body, choices = {}) {
         yesBtn.before(b);
     }
     el.ask.hidden = false;
-    // The focus goes where Enter goes.
-    //
-    // It used to sit on the safe button, meaning to make leaning on the
-    // keyboard harmless — but Enter answers yes here whatever has the focus,
-    // so it was not protecting anything. All it did was put a ring around
-    // やめる while the key labelled (Enter) did 実行, which reads as the
-    // opposite of what happens. Being asked at all is the protection.
+    // 焦点を Enter と同じ「実行」のボタンに置く。Enter は焦点に関係なく実行を選ぶため、焦点を「やめる」に置くと表示と動作が食い違う。
     yesBtn.focus();
     return new Promise((resolve) => {
         const done = (answer) => {
@@ -179,16 +146,13 @@ function confirm(head, body, choices = {}) {
             else if (e.key !== 'Tab') { e.stopPropagation(); }
         };
         el.ask.addEventListener('click', onClick);
-        // Captured, so the listing's own keys never see these.
+        // capture で受け、一覧のキー処理に渡さない。
         document.addEventListener('keydown', onKey, true);
     });
 }
 
-/// What kind of news a message carries — cian-tui's `message_color`
-/// (render.rs:3223), classified from the text for the same reason: messages
-/// come from a hundred call sites, and most already begin with a glyph or
-/// contain an unambiguous word. The window had two states, "bad" and "not
-/// bad", so a cancellation and a completion looked alike.
+/// メッセージの種類を、文の中の記号と語から判定する（端末版の `message_color` と同じ）。
+/// 呼び出し側では種類を決めない。メッセージを出す箇所が多いためである。種類の判定で、中断と完了を別の色で表示する。
 function messageKind(msg, bad) {
     if (bad) return 'bad';
     if (!msg) return '';
@@ -198,27 +162,20 @@ function messageKind(msg, bad) {
     return '';
 }
 
-/// The transient half of the status line. The chips beside it are rebuilt by
-/// drawStatus(); this is the one thing that changes because something was
-/// *said* rather than because something *is*.
+/// 状態行のメッセージの部分を持つ。チップは drawStatus() が状態から描き直し、メッセージは処理が報告した文を表示する。
 const status = { msg: '', bad: false };
 
 function say(text, bad = false) {
     status.msg = text;
     status.bad = bad;
     drawStatus();
-    // Every state change in this program passes through here on its way to
-    // saying what happened, which makes it the one place the hint bar can be
-    // kept honest without threading a call through eighty functions.
+    // 状態の変化はすべて say() でメッセージを表示する。そのため、ヒントの行も say() で描き直す。
     drawHints();
 }
 
-/// Free space per pane, fetched when the pane lands somewhere new. Cached by
-/// path: the status line redraws on every keystroke and a statvfs per `j`
-/// would be a disk question asked two hundred times for one answer.
+/// ペインごとの空き容量を、パスごとに記録する。状態行は打鍵のたびに描き直し、`j` のたびに容量を問い合わせないためである。
 const disk = { left: { at: null, v: null }, right: { at: null, v: null } };
-/// And the branch bar, cached the same way: it costs a `git status`, which is
-/// a per-directory question and not a per-keystroke one.
+/// ブランチの状態も、同じくパスごとに記録する。`git status` を実行するため、打鍵のたびではなくディレクトリごとに問い合わせる。
 const repo = { left: { at: null, v: null, drawn: null }, right: { at: null, v: null, drawn: null } };
 
 async function freshenDisk(which) {
@@ -227,58 +184,38 @@ async function freshenDisk(which) {
     if (!pane || pane.remote || pane.cwd === d.at) return;
     d.at = pane.cwd;
     try {
-        // Straight through the bridge, not ask(): a pane that cannot answer
-        // (an archive, a listing mid-change) is a chip that stays blank, not
-        // a dialog.
+        // `ask()` を通さずに直接問い合わせる。答えられないペイン（書庫・切り替え中の一覧）でダイアログを出さず、チップを空にするためである。
         d.v = await window.cian.call('df', { pane: which });
     } catch { d.v = null; }
     try {
         const r = await window.cian.call('vcs', { pane: which });
-        // On `kind`, not on `branch`: only git reports a branch, so keying on
-        // it threw away every Subversion answer — and with it the menu's way
-        // of telling which of the two groups belongs here.
+        // `branch` ではなく `kind` で判定する。ブランチを返すのは git だけで、`branch` で判定すると svn の答えを使えないためである。
         repo[which].v = r && r.kind ? r : null;
     } catch { repo[which].v = null; }
     repo[which].at = pane.cwd;
     drawStatus();
-    // And the listing once, because the answer carries a badge per row now.
-    // The status chip was the only thing this fed, so the first version of
-    // the git column drew nothing: the marks arrive a moment after the rows
-    // they belong to, and nothing asked for the rows again.
-    //
-    // Once per directory, tracked separately from `at`. Calling `draw` from
-    // here re-enters this function, and the guard at the top is the *disk*
-    // cache's — in a directory where something else reassigns `state` between
-    // the two, that guard opens again and the pair spin. The window hung on
-    // the first repository it was pointed at.
+    // 一覧を1回だけ描き直す。答えに行ごとの印が含まれ、印は行より後に届くためである。
+    // 描き直しはディレクトリごとに1回にし、`at` とは別に記録する。`draw` が関数を再び呼び、無限に繰り返すのを防ぐためである。
     if (repo[which].v && repo[which].v.marks && repo[which].drawn !== pane.cwd) {
         repo[which].drawn = pane.cwd;
         draw(which);
     }
 }
 
-/// The terminal build's status row (render.rs draw_status), chip for chip:
-/// badge → counts → marks → the file under the cursor → the filter → the
-/// disk → the running operation → the message. The badge and the message are
-/// never dropped; the chips clip from the left (CSS does the dropping).
+/// 状態行を、端末版（render.rs の draw_status）と同じ順で描く。モード・件数・マーク・カーソルのファイル・絞り込み・空き容量・実行中の操作・メッセージの順である。
+/// モードとメッセージは常に表示し、ほかのチップは幅が足りない場合に左から CSS が省く。
 function drawStatus() {
     const which = state.focus;
     const pane = state[which];
-    // The badge: which surface has the keys, and in what mode.
+    // モードの表示は、キーがある画面と、画面のモードを表す。
     const mode = term.on && term.focused ? ['S', '']
         : visual.on ? [which === 'left' ? 'L' : 'R', ' VISUAL']
         : filter.on ? [which === 'left' ? 'L' : 'R', ' FILTER']
         : [which === 'left' ? 'L' : 'R', ''];
     el.stBadge.textContent = mode[0] + mode[1];
     el.stBadge.className = mode[1] === ' VISUAL' ? 'visual' : mode[1] === ' FILTER' ? 'filter' : '';
-    // …and the same colour on the frame of the surface that has the keys.
-    //
-    // cian-tui paints the *focused pane's border* with the mode's colour
-    // (`focus_badge_color`, render.rs:2134) — so `/` turns the pane you are
-    // narrowing green, and `:` turns it purple. The window painted only the
-    // prompt row at the bottom of the screen, which is the one place the eye
-    // is not: you look at the listing while you narrow it. Reported as the
-    // green being in the wrong place, and it was.
+    // キーがある画面の枠も、モードと同じ色にする（端末版の `focus_badge_color` と同じ）。
+    // `/` では絞り込んでいるペインの枠が緑に、`:` では紫になる。利用者は入力行ではなく一覧を見ているためである。
     el.work.dataset.mode = term.on && term.focused ? 'shell'
         : visual.on ? 'visual'
         : filter.on ? (filter.mode === 'cmd' ? 'cmd' : 'search')
@@ -295,16 +232,13 @@ function drawStatus() {
         if (pane.marked > 0) chip('mk', tr(`${pane.marked} marked`, `マーク ${pane.marked}`));
         const row = pane.entries[pane.cursor];
         if (row && !row.parent) chip('cur', row.name);
-        // ミラーは*反対の*ペインを動かすモードなので、こちらのバーに出す。
+        // ミラーは反対のペインを動かすモードのため、現在のペインの状態行に表示する。
         if (mirrorOn) chip('mir', tr('mirror', 'ミラー'));
-        // **マスクは付けたまま歩くので、いちばん忘れられる。** 3つ先の
-        // ディレクトリで空に見えて、理由が画面のどこにも無い、が防ぎたい形である。
+        // マスクを付けたまま移動すると、一覧が空に見える理由が画面に無くなるため、チップで表示する。
         if (pane.mask) chip('msk', tr(`mask ${pane.mask} (${pane.entries.length})`, `マスク ${pane.mask} (${pane.entries.length} 件)`));
         if (pane.filter) chip('flt', tr(`filter /${pane.filter} (${pane.entries.length})`, `フィルタ /${pane.filter} (${pane.entries.length} 件)`));
     }
-    // The branch, with ahead/behind and how many files are changed — green
-    // when the tree is clean, amber when it is not. cian-tui's own chip
-    // (render.rs), and the one line a developer glances at most.
+    // ブランチを、先行・遅れの件数と変更したファイルの数と一緒に表示する（端末版と同じ）。変更が無い場合は緑、ある場合は黄色にする。
     const g = repo[which]?.v;
     if (g && g.branch) {
         const bits = [`\u{e0a0} ${g.branch}`];
@@ -320,29 +254,23 @@ function drawStatus() {
             tr(`${human(d.available)} free / ${human(d.total)}`, `空き ${human(d.available)} / ${human(d.total)}`));
     }
     if (running) {
-        // Per cent where the bytes are known — the same number the bar shows,
-        // so the chip left behind by `b` is not a different measurement.
+        // バイト数が分かる場合は百分率で表示する。`b` で進捗バーを隠した後も、進捗バーと同じ数を表示するためである。
         const pct = running.bytesTotal > 0
             ? `${Math.round((running.bytes / running.bytesTotal) * 100)}%`
             : `${running.done ?? 0} / ${running.total}`;
         chip('op', `↻ ${running.verb} ${pct}`);
     }
-    // Something is being asked of the engine and is taking a moment. It has
-    // no percentage to report — `:du` cannot know how deep the tree is until
-    // it has walked it — so this says only that the key landed.
+    // エンジンへの要求に時間がかかっている間は「実行中」と表示する。`:du` などは割合を出せず、キーが届いたことだけを表示する。
     if (busy.n > 0) chip('op', tr('⋯ running', '⋯ 実行中'));
     el.stChips.replaceChildren(...chips);
     el.stMsg.textContent = status.msg ? `◂ ${status.msg}` : '';
     const kind = messageKind(status.msg, status.bad);
     el.stMsg.className = kind;
-    // The active shell's own title on the right, the terminal build's rule:
-    // suppressed while a message is showing — the message wins the space.
+    // 右端には実行中のシェルのタイトルを表示する。メッセージの表示中は、メッセージを優先する（端末版と同じ）。
     el.stShell.textContent = !status.msg && term.on ? el.sTitle.textContent : '';
 }
 
-/// Bytes, in the width a listing can spare. A directory shows `—` as the
-/// terminal build has it — a dash is "not a number here", where a blank reads
-/// as a cell that failed to load. `..` alone shows nothing.
+/// 一覧のサイズの欄の文字を返す。ディレクトリはダッシュの記号を表示する（端末版と同じ）。空欄だと読み込みの失敗に見えるためである。`..` は何も表示しない。
 function size(row) {
     if (row.parent) return '';
     if (row.is_dir) return '—';
@@ -352,60 +280,26 @@ function size(row) {
     return (i === 0 ? n : n.toFixed(n < 10 ? 1 : 0)) + u[i];
 }
 
-/// Which surface the keys are actually in, said on `#work` so the stylesheet
-/// can tell "this is the current pane" from "this is where you are typing".
-/// The file pane wore the accent frame while the shell had the keyboard.
-/// Whether one surface is filling the window (`F12`).
-///
-/// **A bool, not a name.** *Which* surface it is is not a second thing to
-/// remember — it is whichever has the keys, asked at the moment of painting.
-/// This used to store the answer instead (`'files'` / `'shell'`), decided when
-/// F12 was pressed and never revisited: zoom the listing, press `Shift+J`, and
-/// the keys went to the shell while the screen went on showing the listing.
-/// You were typing into a surface that was `display: none`.
+/// 1つの画面がウィンドウを埋めているか（`F12`）を持つ。どの画面かは記録せず、描く時点でキーがある画面を使う。
+/// 画面の名前を記録すると、F12 の後に Shift+J でキーを移した場合に、表示とキーがずれるためである。
 let zoomOn = false;
 
-/// どのペインに読むパネルが嵌まっているか（`'left'` / `'right'` / 嵌まって
-/// いなければ `null`）。
-///
-/// **端末版がこれで**（`viewer_dock`）、ファイルを開くと一覧のあった場所に
-/// パネルが嵌まる。左に一覧・右に本文・下に一覧・本文・シェルの3つのパネルが残り、キーは
-/// そのあいだを行ったり来たりできる。ウィンドウ版だけがウィンドウ全部を本文にしていて、
-/// 一覧にもシェルにも戻れなかった。
-///
-/// **`viewer` の中ではなくここ。** `markFocus()` は起動のいちばん早い段階から
-/// 呼ばれるのに、`const viewer` は 5000 行あとで、それまで触ると
-/// ReferenceError になる（`let` の死角）。パネルの寸法と焦点の話は `zoomOn` と
-/// 同じ段に置く。
+/// 読むためのパネルを並べたペインを持つ（端末版の `viewer_dock` と同じ）。値は `'left'`・`'right'`・`null` である。
+/// core.js に置く。起動直後に呼ぶ `markFocus()` が、後で定義する `viewer` を読むと ReferenceError になるためである。
 let viewerDock = null;
 
-/// Where the keys are, on the element the CSS reads.
-///
-/// The zoom target rides along because it is the same question: one surface
-/// fills the window, and it is the focused one. Written here so it cannot be
-/// set from somewhere that does not also know the focus has moved.
+/// キーがある画面を、CSS が読む要素に書く。F12 で広げる対象も同じ関数で決め、焦点の移動と別に設定されないようにする。
 function markFocus() {
     const where = term.on && term.focused ? 'shell' : 'files';
     el.work.dataset.focus = where;
     el.work.dataset.zoom = zoomOn ? where : '';
-    // 嵌まったパネルも表示領域の1つ。枠（3px）と、F12 で埋める側を、ペインと
-    // まったく同じ言葉（`.active`）で言う。別の言葉で言うと、同じ問いに
-    // 答える規則が2通りになる。
+    // 並べたパネルも、ペインと同じ `.active` で枠と F12 の対象を表す。別の名前を使うと、同じ判定の規則が2つになるためである。
     el.view.classList.toggle('active', !!viewerDock && where === 'files' && state.focus === viewerDock);
     syncDockFocus();
 }
 
-/// 嵌まったパネルと一覧のあいだで、**DOM の焦点**も渡す。
-///
-/// cian のなかの「どこにキーがあるか」は `state.focus` が答えるが、ブラウザは
-/// それを知らない。Monaco は自分の隠し textarea に焦点を握ったままで、
-/// 一覧に移ったあと、こちらが拾わなかった1文字（`;` や `u`）がそのまま
-/// ファイルに入る。渡すのではなく**手放させる**のが要点だ。
-///
-/// **変わった瞬間だけ動かす。** `draw()` は一覧を描き直すたびにここへ来るので、
-/// 毎回 `focus()` を呼ぶと、パネルの `:` 欄に打っている途中でエディタ本体に
-/// 焦点を奪われる。`stopPropagation` が同じ要素の先に登録されたハンドラを
-/// 止められないのと同じ形が、焦点でも起きる。
+/// 並べたパネルと一覧の間で、DOM の焦点も移す。Monaco が焦点を持ったままだと、一覧で処理しなかった文字がファイルに入るためである。
+/// 焦点は、キーの場所が変わった時だけ移す。`draw()` のたびに移すと、パネルの `:` 欄の入力中に焦点がエディタへ移るためである。
 let dockHadKeys = null;
 function syncDockFocus() {
     const has = !!viewerDock && viewerHasKeys();
@@ -416,14 +310,8 @@ function syncDockFocus() {
         const ed = pair.on ? pair.ed : viewer.ed;
         if (ed) ed.focus();
     } else {
-        // **挿入したまま出ていかせない。**
-        //
-        // 端末版にはこの状態が無い。パネルから出る鍵は編集中には開かない
-        // （`editing: false` を要求している）。ウィンドウ版はマウスがあるので、
-        // 挿入の途中で隣の一覧をクリックできてしまい、「パネルは挿入中、
-        // キーは一覧」という、どちらの前端の設計にも無い状態が作れた。
-        // 下の blur と二重の備えだ: 焦点が外れそこねても、受けるほうが
-        // 文字を待っていなければ本文は汚れない。
+        // 挿入モードのまま一覧へ移る場合は、挿入モードを抜ける。マウスで一覧を押下すると、挿入中のままキーが一覧に移るためである。
+        // 下の blur と合わせ、焦点が外れなかった場合も本文に文字が入らないようにする。
         leaveVimInsert();
         if (document.activeElement && el.view.contains(document.activeElement)) {
             document.activeElement.blur();
@@ -431,39 +319,28 @@ function syncDockFocus() {
     }
 }
 
-/// The one owner of "the keys are in the shell now".
-///
-/// Ten places set `term.focused` and nine of them also had to remember the
-/// class beside it — so the frame and the flag drifted apart, and the tenth
-/// site somebody adds next month would have drifted too. Same shape as the
-/// undo stacks: if two things must move together, one function moves them.
+/// シェルにキーを渡す唯一の入口である。`term.focused` と枠の class を同じ関数で切り替え、2つがずれないようにする。
 function setShellFocus(on) {
     term.focused = on;
     el.shell.classList.toggle('on', on);
-    // The preview borrows this panel's pixels; giving the shell the keys
-    // gives them straight back, and taking them away brings the preview
-    // again. cian-tui's bargain exactly (preview.rs): the PTY never stopped.
+    // プレビューはシェルのパネルを使うため、シェルにキーを渡すとプレビューを消し、キーを外すと再び表示する（端末版の preview.rs と同じ）。
     if (preview.on) {
         if (on) paintPreview(null);
         else { preview.at = null; showPreview(); }
     }
     markFocus();
-    // While zoomed, moving the keys moves which surface fills the window — so
-    // the one that just appeared has to be told how big it now is.
+    // 広げている間にキーを移すと、ウィンドウを埋める画面が変わるため、新しく表示した画面に大きさを伝える。
     if (zoomOn) afterZoom();
 }
 
-/// Above this many entries a listing draws only what is on screen. Below it,
-/// everything is built exactly as before — see the note in `draw`.
+/// 一覧の件数が VIRTUAL_FROM を超えると、画面に見える行だけを作る。下回る場合は全行を作る（`draw` のコメントを参照）。
 const VIRTUAL_FROM = 300;
-/// Rows built above and below the visible window, so a small scroll does not
-/// have to wait for a repaint to have something to show.
+/// 見える範囲の上下に余分に作る行の数である。少しのスクロールで、描き直しを待たずに行を表示するためである。
 const VIRTUAL_PAD = 12;
-/// One pending repaint per pane, cancelled by the next scroll event.
+/// ペインごとに、予約した描き直しを1つ持つ。次のスクロールで取り消す。
 const scrollSoon = { left: 0, right: 0 };
 
-/// A blank block standing in for rows that were not built. Keeps the
-/// scrollbar the length it would have been.
+/// 作らなかった行の代わりに置く空白の要素を作る。スクロールバーの長さを全行の長さに保つためである。
 function spacer(px) {
     const d = document.createElement('div');
     d.style.height = `${px}px`;
@@ -471,8 +348,7 @@ function spacer(px) {
     return d;
 }
 
-/// How tall one row is, measured rather than assumed: `--cell-h` follows the
-/// font size, which Ctrl+= changes.
+/// 1行の高さを、実際の行を測って返す。`--cell-h` は文字の大きさに従い、Ctrl+= で変わるためである。
 function rowHeight(rows) {
     const probe = rows.querySelector('.row');
     const h = probe ? probe.getBoundingClientRect().height : 0;
@@ -735,15 +611,10 @@ function draw(which) {
     placeGrips();
 }
 
-/// How many engine calls are outstanding and have been slow enough to be
-/// worth admitting to.
-///
-/// `:du` over a big tree takes seconds, and the window said nothing at all
-/// while it did — no way to tell "working" from "the key did not land".
-/// Anything under a quarter of a second stays silent, because a chip that
-/// flashes on every keystroke is worse than no chip.
+/// エンジンへの要求のうち、時間がかかっている件数を持つ。`:du` のような長い処理の間に、動いていることを表示するためである。
+/// 0.25 秒以内に終わる要求は数えない。打鍵のたびにチップが点滅するためである。
 const busy = { n: 0 };
-/// `:mirror` が入っているか。状態の正は engine で、これはチップを描くための複製。
+/// `:mirror` の状態を持つ。状態の正はエンジンにあり、ウィンドウ版の変数はチップを描くためのコピーである。
 let mirrorOn = false;
 const BUSY_AFTER_MS = 250;
 
@@ -756,12 +627,8 @@ async function ask(method, params) {
         drawStatus();
     }, BUSY_AFTER_MS);
     try {
-        // Every request states where both cursors are. The cursor moves here,
-        // on every `j`, without asking the engine — so the engine's own copy
-        // went stale, and `r` after three presses of `j` renamed a file three
-        // rows up. Both, not just the focused one, because `=` compares what
-        // the two of them are pointing at. Stated once, here, rather than
-        // remembered at each of the dozen call sites.
+        // すべての要求に、左右のカーソルの位置を添える。カーソルはエンジンに問い合わせずに動き、エンジンの位置が古くなるためである。
+        // `=` が左右のカーソルの行を比べるため、両方を送る。
         if (state.left && state.right) {
             params = {
                 cursors: { left: state.left.cursor, right: state.right.cursor },
@@ -769,10 +636,7 @@ async function ask(method, params) {
             };
         }
         const reply = await window.cian.call(method, params);
-        // **ミラーが動かしたもう片方は、同じ息で届く。** そうしないと、次に
-        // 何かが起きるまで反対のペインは古い場所を描いたままになる。engine が
-        // 両方のペインを持っているので、追随させるのもエンジンの仕事である
-        // （cian-server `mirror_follow`）。
+        // ミラーで動いた反対のペインも、同じ応答で描き直す。描き直さないと、反対のペインが古い場所を表示し続ける（エンジンの `mirror_follow`）。
         if (reply && reply.mirrored) {
             const m = reply.mirrored;
             if (m.said) say(m.said);
@@ -793,11 +657,8 @@ async function ask(method, params) {
     }
 }
 
-/// `Shift+P` — the files themselves, for Finder or Explorer to paste.
-///
-/// `p` puts the path text on the clipboard. These are two different things and
-/// the terminal build keeps them on two keys for a reason: pasting a path into
-/// a folder is not pasting a file into it.
+/// `Shift+P` で、ファイルそのものをクリップボードに送り、Finder やエクスプローラで貼り付けられるようにする。
+/// `p` はパスの文字を送る。フォルダにパスを貼り付けても、ファイルは貼り付けられないため、2つのキーに分ける（端末版と同じ）。
 async function clipFiles() {
     const r = await ask('clipfiles', { pane: state.focus });
     if (!r) return;
@@ -813,17 +674,13 @@ async function refresh() {
     say(tr(`${state.left.entries.length} / ${state.right.entries.length} items`, `${state.left.entries.length} 件 / ${state.right.entries.length} 件`));
 }
 
-/// Mark the row under the cursor, or every row.
-/// Mark, and step. `Space` steps down and `Shift+Space` up — the terminal
-/// build has both, because marking a run upwards is as common as downwards
-/// and doing it with Space and k is two hands' worth of keys.
+/// カーソルの行か全行をマークし、カーソルを移す。`Space` は下へ、`Shift+Space` は上へ移す（端末版と同じ）。
 async function mark(all, step = 1) {
     const which = state.focus;
     const next = await ask(all ? 'markall' : 'mark', { pane: which });
     if (!next) return;
     if (!all && step < 0) {
-        // The engine always steps down after marking; going up is two steps
-        // back from where it left the cursor.
+        // エンジンはマークの後に常に1行下へ移すため、上へ移す場合は2行戻す。
         next.cursor = Math.max(0, next.cursor - 2);
     }
     state[which] = next;
@@ -831,22 +688,11 @@ async function mark(all, step = 1) {
     say(next.marked ? tr(`${next.marked} marked`, `${next.marked} 件マーク`) : tr('nothing marked', 'マークなし'));
 }
 
-/// The bar, while an operation is running.
-///
-/// Shown for as long as the work takes, as the terminal build shows it, and
-/// dismissed with `b` *without cancelling* — the status chip carries the rest.
-/// `op_bar_hidden` there, `prog.hidden` here.
+/// 操作の実行中の進捗バーを持つ。`b` で中断せずに隠し、残りは状態行のチップで表示する（端末版の `op_bar_hidden` と同じ）。
 const prog = { hidden: false, stalledAt: 0 };
 
-/// A path shortened from the middle, keeping both ends — the terminal
-/// build's `truncate_middle`. Both ends carry: the head says which volume or
-/// project, the tail says which file. Cutting either off answers half the
-/// question the line exists to answer.
-///
-/// **桁で測る、UTF-16 の単位ではなく。** 端末版の `truncate_middle` は
-/// 「全角は2つぶん」で予算を切っていて、こちらは `text.length` で切っていた
-/// **同じパスを二つの前端が違う長さに詰めていた**（日本語のフォルダ名が
-/// あるとウィンドウ版は倍近く残し、枠からはみ出す）。`scripts/widths.py`。
+/// パスを、両端を残して中央を省く（端末版の `truncate_middle` と同じ）。先頭でボリュームを、末尾でファイルを読めるようにするためである。
+/// 長さは UTF-16 の単位ではなく表示の桁で測る。字数で測ると、日本語のパスが枠からはみ出すためである（`scripts/widths.py`）。
 function truncateMiddle(text, max = 68) {
     if (cellWidth(text) <= max) return text;
     const keep = max - 1;
@@ -868,21 +714,14 @@ function truncateMiddle(text, max = 68) {
     return `${head}…${[...tail].reverse().join('')}`;
 }
 
-/// 進捗の枠を畳む。**`prog` は状態、`el.prog` が枠**で、状態だけ畳んでも枠は
-/// 残る。転送の終わりがそれで、「100%」のまま画面に居座っていた。畳む手段を
-/// 1つにして、`drawProg()` の呼び忘れが起きないようにする。
+/// 進捗の枠を閉じる唯一の関数である。`prog` は状態、`el.prog` は枠で、状態だけを変えると枠が「100%」のまま残るためである。
 function hideProg() {
     prog.hidden = true;
     drawProg();
 }
 
-/// 経過の言い方である。
-///
-/// **ミリ秒は短い仕事のためのものである。** 2GB のチェックサムが終わったとき、
-/// 状態行は「チェックサム 1 件（103262 ms）」と言った。正しい数であるが、
-/// 読める形ではない。1秒を超えたら秒で、1分を超えたら
-/// 分と秒で言う。`always` は状態行の中の言い方で、始まったばかりでも
-/// 「0秒」と言う（刻みが ms と秒で跳ぶと、動いて見えないためである）。
+/// 経過時間を文字にする。1秒を超えたら秒で、1分を超えたら分と秒で表示する。ミリ秒の大きな数は読みにくいためである。
+/// `always` は状態行の表示で、開始直後も「0秒」と表示する。単位が ms と秒で切り替わると、動いて見えないためである。
 function tookText(ms, always = false) {
     const n = Math.max(0, Math.round(ms || 0));
     if (!always && n < 1000) return `${n} ms`;
@@ -897,8 +736,7 @@ function drawProg() {
     el.prog.hidden = false;
     el.pHead.textContent = tr(`${running.verb}`, `${running.verb}中`);
     el.pNow.textContent = truncateMiddle(running.path || '');
-    // By bytes where they are known, by files otherwise — cian-core's own
-    // rule (Progress::fraction), so the bar and the numbers cannot disagree.
+    // バイト数が分かる場合はバイト数で、分からない場合はファイル数で割合を出す（cian-core の Progress::fraction と同じ）。
     const frac = running.bytesTotal > 0
         ? running.bytes / running.bytesTotal
         : (running.total > 0 ? running.done / running.total : 0);
@@ -907,9 +745,7 @@ function drawProg() {
     const bytes = running.bytesTotal > 0
         ? `${human(running.bytes)} / ${human(running.bytesTotal)}   `
         : '';
-    // Stalled: the work has not reported for a while. Said plainly, because a
-    // bar that has not moved in twenty seconds is otherwise indistinguishable
-    // from a program that has died.
+    // 報告がしばらく無い場合は、止まっていることを表示する。表示しないと、止まった処理と終了したプログラムを区別できないためである。
     const still = prog.stalledAt && performance.now() - prog.stalledAt > 8000
         ? tr(`   ⚠ nothing for ${Math.round((performance.now() - prog.stalledAt) / 1000)}s`, `   ⚠ ${Math.round((performance.now() - prog.stalledAt) / 1000)} 秒動いていません`)
         : '';

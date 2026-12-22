@@ -1,31 +1,5 @@
-# cian-ime.ps1 — read or set the Windows IME's open state.
-#
-#   powershell -NoProfile -File cian-ime.ps1          → prints "on" or "off"
-#   powershell -NoProfile -File cian-ime.ps1 off      → turns the IME off
-#   powershell -NoProfile -File cian-ime.ps1 on       → turns it back on
-#
-# The Windows half of `cian.ime{}`, and the twin of `cian-ime.swift`. It
-# exists for the same reason: the setup should cost a compile or nothing at
-# all. `im-select` does the same job and is a third-party download; this is
-# the system call both of them make.
-#
-# **Windows is not macOS here.** On a Mac you switch the *input source*, which
-# is a global setting with an id like `com.apple.keylayout.ABC`. On Windows
-# the IME is open or closed **per window**, and the id of the keyboard layout
-# is a different thing again — switching layouts is not what turns 日本語入力
-# off. So this reads and writes the open state of whatever window has the
-# focus, and its two ids are the words `on` and `off`.
-#
-# That still fits `cian.ime{}` exactly, because the contract there is only
-# "print an id, and take one back": cian never looks inside the string.
-#
-#   cian.ime{
-#     helper = [[powershell -NoProfile -File C:\Users\you\cian-ime.ps1]],
-#     off    = "off",
-#   }
-#
-# The foreground window is cian's own while cian is the one asking, which is
-# the only moment this is ever called.
+# cian.ime{} の helper として、手前のウィンドウの IME の状態を "on" か "off" で表示し、引数があれば切り替える。
+# Windows の IME はウィンドウごとに開閉するため、Mac の cian-ime.swift と違い入力ソースの ID ではなく on・off を使う。
 
 param([string]$Want)
 
@@ -68,14 +42,14 @@ public static class CianIme {
 Add-Type -TypeDefinition $sig -Language CSharp | Out-Null
 
 if ([string]::IsNullOrWhiteSpace($Want)) {
-    # No argument: say which it is. cian remembers this and hands it back.
+    # 引数が無い場合は今の状態を表示する。cian は表示された値を保存し、後で引数として返す。
     if ([CianIme]::IsOpen()) { Write-Output "on" } else { Write-Output "off" }
     exit 0
 }
 
 $want = $Want.Trim().ToLowerInvariant()
 if ($want -ne "on" -and $want -ne "off") {
-    # Anything else is a mistake worth naming, not something to guess at.
+    # on・off 以外は推測せず、誤りとして名前を挙げて終了する。
     Write-Error "cian-ime: expected 'on' or 'off', got '$Want'"
     exit 1
 }

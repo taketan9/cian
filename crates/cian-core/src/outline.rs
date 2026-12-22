@@ -1,62 +1,42 @@
-//! The shape of a file: its headings, functions and sections, found with
-//! regular expressions rather than a parser.
-//!
-//! Sakura Editor's outline analysis is what this is for, and its lesson is
-//! that the cheap version is worth most of the expensive one. A language
-//! server would know more, but it would also mean shipping one per language,
-//! a background process, and a project that has to build before anything
-//! shows up. A dozen anchored patterns get you a jump list for a 4000-line
-//! shell script or a stored procedure on a machine that has no toolchain at
-//! all, which is exactly where the need is felt.
-//!
-//! Being approximate is fine here in a way it would not be for a compiler: a
-//! missed function costs one scroll, and a false positive costs one glance.
-//! The rules are therefore anchored and conservative — a definition at the
-//! start of a line — and deliberately blind to strings, comments and macros.
-//!
-//! Nesting comes from the pattern for languages that mark it (`##` in
-//! Markdown) and from leading whitespace for those that do not, which is what
-//! makes the same list usable for folding: a section runs until the next entry
-//! at its level or shallower.
+//! ファイルの見出し・関数・章を、構文解析ではなく正規表現で探してアウトラインを作る。
+//! 入れ子の深さは `##` のような印か行頭の字下げで決め、同じ一覧を折りたたみにも使う。
 
 use std::path::Path;
 
 use regex::Regex;
 
-/// What an entry is, so the list can be coloured and read at a glance.
+/// エントリの種類である。一覧で色を分けて、一目で読めるようにするために持つ。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// A document heading, or anything else that names a region of prose.
+    /// 文書の見出しなど、文章の範囲に名前を付けるもの。
     Heading,
-    /// A type, class, module or namespace — a container for other entries.
+    /// 型・クラス・モジュール・名前空間など、ほかのエントリを含むもの。
     Type,
-    /// A function, method, procedure or target.
+    /// 関数・メソッド・プロシージャ・make のターゲット。
     Function,
-    /// A config section, a label, an SQL statement — a flat marker.
+    /// 設定の章・ラベル・SQL の文など、入れ子を持たない目印。
     Section,
 }
 
-/// One entry in the outline.
+/// アウトラインの1つのエントリである。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
-    /// 0-based line the entry starts on.
+    /// エントリが始まる行の番号（0 始まり）。
     pub line: usize,
-    /// Depth, 0 being outermost. Drives the indent in the list and the extent
-    /// of a fold.
+    /// 深さ（0 が最も外側）。一覧の字下げと、折りたたむ範囲を決める。
     pub level: usize,
-    /// What to show — the line, trimmed, with the syntax that identified it
-    /// left in place. `## Notes` reads better than `Notes` in a list that also
-    /// holds `### Details`.
+    /// 一覧に表示する文で、行の前後の空白を除き、見分けに使った記号は残す。
+    /// `### Details` と並ぶ一覧では、`Notes` より `## Notes` の方が読みやすいためである。
     pub text: String,
     pub kind: Kind,
 }
 
-/// One rule: a pattern that identifies a line, and what to call it.
+/// 行を見分ける正規表現と、見分けた行の種類を組にした規則である。
 struct Rule {
     re: Regex,
     kind: Kind,
-    /// Depth comes from the length of capture group 1 rather than from
-    /// indentation — `#` in Markdown, where a heading is never indented.
+    /// 深さを字下げではなく、捕獲した1つ目の組の長さで決めるかどうか。
+    /// Markdown の `#` のように、見出しが字下げされない書式で使う。
     level_from_capture: bool,
 }
 
@@ -64,11 +44,8 @@ fn rule(pat: &str, kind: Kind) -> Rule {
     Rule { re: Regex::new(pat).expect("built-in outline pattern"), kind, level_from_capture: false }
 }
 
-/// The rules for `path`, chosen by extension.
-///
-/// Compiled per call. Building a dozen small regexes costs far less than
-/// reading the file that is about to be scanned, and the alternative — a
-/// process-wide cache — buys nothing measurable and has to be kept correct.
+/// `path` の拡張子から、アウトラインの規則を選んで返す。
+/// 規則は呼ぶたびに作る。小さな正規表現を作る時間は、走査するファイルを読む時間よりずっと短いためである。
 fn rules(path: &Path) -> Vec<Rule> {
     let ext = path
         .extension()
@@ -95,8 +72,7 @@ fn rules(path: &Path) -> Vec<Rule> {
         "js" | "mjs" | "cjs" | "jsx" | "ts" | "tsx" => vec![
             rule(r"^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(?:class|interface|enum|type)\s+\w", Kind::Type),
             rule(r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*\w", Kind::Function),
-            // `const handler = (…) => {` and the method shorthand inside a
-            // class body — between them these cover most modern code.
+            // `const handler = (…) => {` と、クラスの中のメソッドの省略形を見分ける。
             rule(r"^\s*(?:export\s+)?(?:const|let|var)\s+\w+\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\(|\w+\s*=>)", Kind::Function),
             rule(r"^\s{2,}(?:public|private|protected|static|async|get|set)?\s*\w+\s*\([^;]*\)\s*\{\s*$", Kind::Function),
         ],
@@ -106,14 +82,14 @@ fn rules(path: &Path) -> Vec<Rule> {
         ],
         "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" | "hh" => vec![
             rule(r"^\s*(?:typedef\s+)?(?:struct|union|enum|class|namespace)\s+\w", Kind::Type),
-            // A definition, not a declaration: the brace has to be there.
+            // 宣言ではなく定義だけを拾うため、波かっこの有無も見る。
             rule(r"^[A-Za-z_][\w \t\*&:<>,]*\**\s*\w+\s*\([^;]*\)\s*(?:const\s*)?\{?\s*$", Kind::Function),
             rule(r"^\s*#\s*(?:define|pragma\s+mark)\s+\w", Kind::Section),
         ],
         "sh" | "bash" | "ksh" | "zsh" => vec![
             rule(r"^\s*(?:function\s+)?\w[\w\-]*\s*\(\s*\)\s*\{?", Kind::Function),
             rule(r"^\s*function\s+\w[\w\-]*\s*\{?", Kind::Function),
-            // A banner comment is how long shell scripts are actually divided.
+            // 長いシェルスクリプトは、囲みのコメントで区切られていることが多いため、章として拾う。
             rule(r"^#{2,}\s*\S|^#\s*-{3,}", Kind::Section),
         ],
         "sql" | "pks" | "pkb" | "prc" | "trg" => vec![
@@ -145,7 +121,7 @@ fn rules(path: &Path) -> Vec<Rule> {
         "bat" | "cmd" => vec![rule(r"^\s*:\w", Kind::Section)],
         "mk" | "mak" => vec![rule(r"^[\w./$(){}%\-]+\s*:(?:[^=]|$)", Kind::Section)],
         _ => {
-            // Extensionless files that are still worth an outline.
+            // 拡張子の無いファイルのうち、アウトラインを作る価値のあるものを選ぶ。
             if name == "makefile" || name == "gnumakefile" {
                 vec![rule(r"^[\w./$(){}%\-]+\s*:(?:[^=]|$)", Kind::Section)]
             } else {
@@ -155,11 +131,8 @@ fn rules(path: &Path) -> Vec<Rule> {
     }
 }
 
-/// Read the shape of `lines`, using the rules for `path`'s type.
-///
-/// An empty result means "no rules for this kind of file", which the caller
-/// should say out loud — an outline panel that opens blank is indistinguishable
-/// from one that thinks the file has no structure.
+/// `path` の種類の規則で、`lines` のアウトラインを作る。
+/// 空の結果は「規則が無い種類のファイル」を表すため、呼ぶ側が規則の無いことを利用者に表示する。
 pub fn outline(path: &Path, lines: &[String]) -> Vec<Item> {
     let rules = rules(path);
     if rules.is_empty() {
@@ -167,8 +140,7 @@ pub fn outline(path: &Path, lines: &[String]) -> Vec<Item> {
     }
     let mut raw: Vec<(usize, usize, String, Kind)> = Vec::new();
     for (i, line) in lines.iter().enumerate() {
-        // Only the first rule that matches: `pub fn` is a function, and the
-        // later, looser patterns must not claim it a second time.
+        // 1行につき最初に一致した規則だけを使う。後のゆるい規則が `pub fn` を二重に拾わないためである。
         for r in &rules {
             let Some(caps) = r.re.captures(line) else { continue };
             let depth = if r.level_from_capture {
@@ -180,9 +152,8 @@ pub fn outline(path: &Path, lines: &[String]) -> Vec<Item> {
             break;
         }
     }
-    // Indentation is a column count, not a level: turn the distinct depths that
-    // actually occur into 0, 1, 2… so a file indented with eight spaces does
-    // not produce an outline indented off the side of the panel.
+    // 字下げの桁数を、実際に現れた深さの順に 0・1・2… の段に直す。
+    // 8桁で字下げしたファイルでも、アウトラインがパネルの外まで字下げされないためである。
     let mut depths: Vec<usize> = raw.iter().map(|(_, d, _, _)| *d).collect();
     depths.sort_unstable();
     depths.dedup();
@@ -200,12 +171,8 @@ fn indent_of(line: &str) -> usize {
     line.chars().take_while(|c| *c == ' ' || *c == '\t').map(|c| if c == '\t' { 4 } else { 1 }).sum()
 }
 
-/// The lines an entry covers: from its own line to just before the next entry
-/// at the same level or shallower, or the end of the file.
-///
-/// Returned end-inclusive, and `None` when the entry is a single line with
-/// nothing under it — there is nothing to fold, and offering to would be a
-/// key that appears to do nothing.
+/// エントリの範囲を、エントリの行から、同じか浅い段の次のエントリの前の行まで（末尾を含む）で返す。
+/// 下に何も無い1行だけのエントリは、折りたたむ物が無いため `None` を返す。
 pub fn extent(items: &[Item], idx: usize, total_lines: usize) -> Option<(usize, usize)> {
     let item = items.get(idx)?;
     let end = items[idx + 1..]
@@ -245,12 +212,11 @@ mod tests {
         assert_eq!(texts(&items), ["struct Config {", "pub async fn run() {}", "fn helper() {}"]);
         assert_eq!(items[0].kind, Kind::Type);
         assert_eq!(items[1].kind, Kind::Function);
-        // The indented one is a level deeper, from its indentation alone.
+        // 字下げだけから、字下げした行が1段深くなることを確かめる。
         assert!(items[2].level > items[1].level);
     }
 
-    /// The two kinds of shell function declaration, and the banner comments
-    /// long scripts are really divided by.
+    /// シェルの関数の2つの書き方と、長いスクリプトを区切る囲みのコメントを拾うことを確かめる。
     #[test]
     fn shell_finds_both_function_forms_and_banners() {
         let items = on(
@@ -276,12 +242,12 @@ mod tests {
     fn a_file_type_with_no_rules_says_so_by_being_empty() {
         assert!(on("notes.txt", "anything\nat all\n").is_empty());
         assert!(on("no-extension", "x\n").is_empty());
-        // …but a Makefile is worth one even without an extension.
+        // 拡張子が無くても、Makefile にはアウトラインを作る。
         assert_eq!(texts(&on("Makefile", "all: build\n\tgo build\nCFLAGS = -g\n")), ["all: build"]);
     }
 
-    /// A fold runs to the next entry at the same level or shallower — which is
-    /// what makes "collapse this section" mean the section and not the file.
+    /// 折りたたみの範囲が、同じか浅い段の次のエントリの前で終わることを確かめる。
+    /// 「この章を畳む」がファイル全体ではなく章だけを畳むためである。
     #[test]
     fn an_entry_extends_to_the_next_one_at_its_level() {
         let items = on("d.md", "# One\na\n## Under\nb\nc\n# Two\nd\n");
@@ -290,7 +256,7 @@ mod tests {
         assert_eq!(extent(&items, 1, total), Some((2, 4)), "## Under stops at # Two");
         assert_eq!(extent(&items, 2, total), Some((5, 6)), "the last runs to the end");
 
-        // Nothing beneath it is nothing to fold.
+        // 下に何も無いエントリは、折りたたむ範囲を返さない。
         let flat = on("e.md", "# One\n# Two\n");
         assert_eq!(extent(&flat, 0, 2), None);
     }

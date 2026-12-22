@@ -1,24 +1,18 @@
 'use strict';
-// The only thing the renderer can reach. One function, and it can only ask the
-// engine — no filesystem, no child processes, no `require`.
+// 画面（renderer）が呼べる関数を、エンジンへの問い合わせと画面の操作に限る。
+// ファイルシステム・子プロセス・`require` を画面に渡さないためである。
 
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('cian', {
-    /// Call an engine method. Rejects with the engine's own message, which is
-    /// written for a person and goes straight into a dialog.
+    /// エンジンのメソッドを呼ぶ。失敗した場合はエンジンの文言で reject し、画面がダイアログにそのまま表示する。
     call: async (method, params) => {
         const reply = await ipcRenderer.invoke('cian', method, params);
         if (reply.error) throw new Error(reply.error);
         return reply.ok;
     },
-    /// Where a dropped file actually is.
-    ///
-    /// A `File` from a drop no longer carries `.path` — Electron took that
-    /// away, and rightly: a page that can read the path of anything dragged
-    /// over it is a page that can read anything. `webUtils.getPathForFile` is
-    /// the replacement, and it lives here rather than in the page because the
-    /// page must not hold `webUtils` itself.
+    /// ドロップされたファイルの実際のパスを返す。Electron の `File` は `.path` を持たないため、
+    /// `webUtils.getPathForFile` を使う。画面に `webUtils` を渡さないため、preload の中で呼ぶ。
     pathOf: (file) => {
         try {
             return webUtils.getPathForFile(file);
@@ -26,29 +20,19 @@ contextBridge.exposeInMainWorld('cian', {
             return null;
         }
     },
-    /// Fill the screen, or stop filling it. Returns where it ended up.
-    ///
-    /// The window is the main process's to change, but the *key* has to be
-    /// read where every other key is read. Doing it in the main process with
-    /// `before-input-event` looked tidier and could not be tested: injected
-    /// input does not go through that path, so the driver pressed F11 and the
-    /// window did not move, with no way to tell a broken binding from a
-    /// driver that cannot reach it.
+    /// 全画面に切り替え、切り替えた後の状態を返す。キーは他のキーと同じく画面で読む。
+    /// main の `before-input-event` で読むと、drive.js が送るキーを受け取れず検査できないためである。
     fullscreen: () => ipcRenderer.invoke('cian-fullscreen'),
 
-    /// Say which way round the palette is, so the OS draws the frame to
-    /// match. The title bar is not the page's to paint — Windows draws it
-    /// from what the app declares its theme to be — so this is the one thing
-    /// about the window's own colour the renderer has to hand outwards.
+    /// 配色が明るいか暗いかを main に伝え、OS がタイトルバーを同じ明るさで描くようにする。
+    /// Windows はタイトルバーを、アプリが宣言したテーマで描くためである。
     frame: (light) => ipcRenderer.invoke('cian-frame', !!light),
 
-    /// Hand these files to the desktop's drag. Fire and forget on purpose —
-    /// the drag has to start while the gesture is still happening.
+    /// 指定したファイルを OS のドラッグに渡す。操作の途中でドラッグを始める必要があるため、返事を待たない。
     startDrag: (paths) => ipcRenderer.send('cian-drag', paths),
 
-    /// Listen for what the engine says unasked. The callback is handed the
-    /// message itself and nothing else — no event object, which would carry a
-    /// sender the renderer has no business holding.
+    /// エンジンが自分から送る通知を受け取る。callback には通知の本文だけを渡す。
+    /// event オブジェクトには送り手が入っており、画面に持たせないためである。
     onEvent: (fn) => {
         ipcRenderer.on('cian-event', (_e, msg) => fn(msg));
     },

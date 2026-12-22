@@ -1,19 +1,8 @@
 'use strict';
 // `:` コマンドの一覧と、タブ・ショートカット・AI・リモートのコマンドを持つ。
 
-// The commands, and the two ways to reach them.
-//
-// `:` for the name you already know, `C` for fuzzy-finding the one you don't.
-// Both run the same table, which is the point: a command added here gets a
-// prompt, a palette entry and a help line without any of them being written.
-// The terminal build reached the same arrangement, and for the same reason —
-// it has far more commands than it has keys.
-/// The dictionary, built for the language that is on.
-///
-/// Same reason as `helpRows`: a list of descriptions frozen at startup is a
-/// list that stops agreeing with the rest of the window the moment somebody
-/// switches. Cached per language, because `findCommand` runs on every `:`
-/// keystroke and this is a hundred and thirty-odd objects.
+// コマンドの一覧を、今の言語で作って返す。`:` で名前を入力しても、`C` のパレットで探しても、同じ一覧を使う。
+// `findCommand` は `:` の打鍵ごとに呼ぶため、言語ごとに作った一覧を記録して使い回す。
 let commandsFor = { lang: null, list: null };
 
 function commands() {
@@ -34,7 +23,7 @@ function buildCommandsFirst() {
     { name: 'attr', alias: ['stat'], about: tr("permissions & owner", '属性を見る'), run: cmdAttr },
     { name: 'chmod', about: tr("change the mode (e.g. :chmod 644)", 'モードを変える（例 :chmod 644）'), arg: tr('Mode', 'モード'), run: cmdChmod },
     { name: 'readonly', about: tr("set / clear read-only (on by default)", '読み取り専用にする / 解除（既定 on）'), run: cmdReadonly },
-    // `:md5` and `:sha256` are verbs of their own in cian-tui (commands.rs:402).
+    // `:md5` と `:sha256` は、端末版ではそれぞれ独立したコマンドである。
     { name: 'hash', alias: ['md5', 'sha256'], about: tr("checksum (sha256 by default; :hash md5 too)", 'チェックサム（既定 sha256、:hash md5 も）'), run: (a, as_) => cmdHash(as_ === 'md5' ? 'md5' : a) },
     { name: 'find', about: tr("find by name, through the whole tree", '名前で探す（この下すべて）'), arg: tr('name', '名前'), run: (a) => cmdSearch('name', a) },
     { name: 'grep', about: tr("search inside files, through the whole tree", 'ファイルの中を探す（この下すべて）'), arg: tr('a string, or /a regex/', '文字列か /正規表現/'), run: (a) => cmdSearch('content', a) },
@@ -47,9 +36,7 @@ function buildCommandsFirst() {
     { name: 'targz', alias: ['tar.gz'], about: tr("tar.gz the marks", 'マークを tar.gz にまとめる'), run: () => cmdCompress('targz') },
     { name: 'unzip', alias: ['extract', 'untar'], about: tr("extract the archive under the cursor, here", 'カーソルのアーカイブをここに展開'), run: cmdExtract },
     { name: 'lsar', about: tr("list an archive\u2019s contents", 'アーカイブの中身を見る'), run: cmdArchiveList },
- // `:log` went to diagnostics, so the commit log took the
-    // name a person says out loud. Both spellings reach one function: which
-    // VCS answers is the directory's business, not the verb's.
+ // コミットログは `:gitlog`（別名 `:svnlog`）で開き、`:log` は診断に使う。どちらの VCS かはフォルダから決める。
     { name: 'gitlog', alias: ['svnlog'], about: tr("the commit log (git / svn)", 'コミットログ（git / svn）'), run: () => cmdLog(false) },
     { name: 'log', about: tr("what this build is, and where it reads from. :log on|off starts and stops a diagnostic log", 'この版と、読んでいる設定の場所。:log on|off で診断ログの開始と停止'), arg: tr('on / off / a path', 'on / off / パス'), optional: true, run: cmdState },
     { name: 'filelog', about: tr("this file's history", 'このファイルの履歴'), run: () => cmdLog(true) },
@@ -60,10 +47,8 @@ function buildCommandsFirst() {
     { name: 'duplicate', alias: ['dup', 'dedup'], about: tr("find files with identical contents", '中身が同じファイルを探す'), run: cmdDedup },
     { name: 'redo', about: tr("redo what u undid", 'u で取り消した操作をやり直す'), run: redo },
     { name: 'image', about: tr("how images are drawn (a window always draws them)", '画像の表示方式（ウィンドウ版では常に描画されます）'), run: () => say(tr('a window always draws images. just press F3', 'ウィンドウ版では画像は常に表示されます。F3 でどうぞ')) },
-    // `finder` is NOT an alias here: it is `:files`'s, and a spelling that
-    // lives on two commands reaches only the first — the fuzzy finder its own
-    // about-text promised could never open. `:view finder` still works as an
-    // argument (cmdView maps it to details).
+    // `finder` は `:files` の別名のため、`:view` の別名にしない。2つのコマンドに同じ別名があると、先の方にしか届かない。
+    // `:view finder` は引数として受け付ける（cmdView が details に読み替える）。
     { name: 'view', alias: ['classic', 'details'], about: tr("which mode the window is in. :view classic | details", 'モード。:view classic | details'), arg: 'classic / details', optional: true, run: cmdView },
     { name: 'shell', about: tr("open the shell panel (also Shift+J)", 'シェルパネルを開く（Shift+J でも）'), run: openShell },
     { name: 'remote', alias: ['sftp'], about: tr("open a server in this pane (SFTP)", 'このペインでサーバを開く（SFTP）'), run: cmdSftpPicker },
@@ -73,23 +58,14 @@ function buildCommandsFirst() {
     { name: 'local', about: tr("close the server and come back to this disk", 'サーバを閉じてローカルへ戻る'), run: cmdDisconnect },
     { name: 'aicmd', needsAi: true, about: tr("AI: a shell command from a description", 'AI: 説明からシェルコマンドを作る'), arg: tr('what you want', 'やりたいこと'), run: cmdAiCmd },
     { name: 'ailog', alias: ['logtriage', 'triage'], hidden: true, about: tr("AI: triage the selected log (:ai log)", 'AI: 選択したログを診断する（:ai log）'), run: cmdAiLog },
-    // The argument is optional now that this opens a conversation rather than
-    // asking one question: `:ai` on its own is cian-tui's `new_ai_chat`, an
-    // empty window with the caret in it. It was required, so `:ai` stopped to
-    // demand a question before it would show you the place to type one.
- // **AI の入口は2語**。`:ai` が引数で振り分け、`:aicmd` だけは
-    // 別に残る（シェル向けで、答えが会話ではなく一行のコマンドだから）。
-    // 古い名前（`:aierror` `:aidiff` `:ailog` `:aicommit`）は通るが一覧には
-    // 出さない。説明が「ローカルモデル」だったのは誤りで、既定は社内の endpoint である。
+    // AI の入口は `:ai` と `:aicmd` の2つである。`:ai` は引数を省けば空の会話を開き、引数で用途を振り分ける（端末版の `new_ai_chat` と同じ）。
+    // `:aicmd` はシェル向けで、答えが1行のコマンドのため別に残す。古い名前（`:aierror` など）は受け付けるが、一覧には出さない。
     { name: 'ai', alias: ['chat'], needsAi: true, about: tr("AI: ask. :ai commit / error / diff / log for what is on screen", 'AI: 訊く。:ai commit / error / diff / log で画面のものを渡す'), arg: tr('what to ask, or commit / error / diff / log', '訊きたいこと、または commit / error / diff / log'), optional: true, run: cmdAi },
-    // Not `explain`: that word is cian-tui's `:aierror` (commands.rs:327), and
-    // having it mean "explain the diff" here made one name do two jobs.
+    // `explain` は別名にしない。端末版では `:aierror` の別名のため、同じ名前が2つの用途を持つことになる。
     { name: 'aidiff', alias: ['explaindiff'], hidden: true, about: tr("AI: explain the diff on screen (:ai diff)", 'AI: 表示中の差分を説明する（:ai diff）'), run: cmdAiDiff },
     { name: 'office', about: tr("open the cloud copy of an Office document", 'Office 文書のクラウド側を開く'), run: () => cmdOffice('office') },
     { name: 'officelink', about: tr("write a .url to the cloud copy (this is the one to paste in a mail)", 'クラウド側への .url を作る（メールに貼るのはこれ）'), run: () => cmdOffice('officelink') },
-    // `:source` はここにある。端末版がその意味で持っている語で、ウィンドウ版では
- // Markdown のプレビューに付いていた（外した）。**消すだけ
-    // では端末版で打てる語がウィンドウ版で死ぬ**ので、端末版の意味でこちらへ足す。
+    // `:source` は端末版と同じく init.lua の読み直しにする。端末版で入力できる名前が、ウィンドウ版で動かなくならないためである。
     { name: 'reload', alias: ['source'], about: tr("reload init.lua", 'init.lua を読み直す'), run: cmdReload },
     { name: 'key', about: tr("report each key as received (again stops)", '受け取ったキーをそのまま表示（もう一度で止める）'), run: toggleKeyEcho },
     { name: 'bookmark', about: tr("bookmark where you are", 'いまの場所を登録する'), arg: tr('name', '名前'), optional: true, run: cmdBookmark },
@@ -111,8 +87,7 @@ function buildCommandsFirst() {
     { name: 'rename', alias: ['ren'], about: tr("rename (also r)", 'リネーム（r でも）'), run: rename },
     { name: 'files', alias: ['finder'], about: tr("fuzzy-find a file below here (also //)", 'この下のファイルをあいまい検索（// でも）'), run: openFinder },
     { name: 'where', alias: ['config'], about: tr("where cian reads and writes its config", 'cian が読み書きする設定ファイルの場所'), run: cmdWhere },
-    // 設定画面である。**開き口は右クリックと Shift+Enter のメニュー**で、これは
-    // その名前を知っている人のための近道である（`:` を使う人はいる）。
+    // 設定画面を開くコマンドである。主な入口は右クリックと Shift+Enter のメニューで、`:settings` は名前を知っている利用者のための近道である。
     { name: 'settings', alias: ['prefs'], about: tr("the settings screen (also right-click / Shift+Enter)", '設定画面（右クリック / Shift+Enter でも）'), run: openSettings },
     // 同じく `:select`。cian の語彙では「選択」はマークのこと。
     { name: 'mark', alias: ['select'], about: tr("mark by wildcard (:mark *.rs)", 'ワイルドカードでマーク（:mark *.rs）'), arg: tr('pattern', 'パターン'), run: (a) => cmdMarkGlob(a, true) },
@@ -148,20 +123,14 @@ function buildCommandsSecond() {
     { name: 'theme', alias: ['colorscheme', 'colourscheme'], about: tr("twenty-one palettes. choosing one dresses the window (also in T\u2019s menu)", '配色 21 種。選ぶとその場で変わります（T のメニューにも）'), arg: tr('name', '名前'), optional: true, run: cmdTheme },
     { name: 'redraw', alias: ['refresh!'], about: tr("redraw the screen", '画面を描き直す'), run: () => { draw('left'); draw('right'); say(tr('redrawn', '描き直しました')); } },
     { name: 'preview', about: tr("follow the cursor and show what it is on (again stops)", 'カーソルのファイルを追って表示（もう一度で止める）'), run: togglePreview },
-    // cian-tui's `:mermaid` opens the file's diagrams in a browser. The window
-    // draws them in the preview, but the browser is still the place you go to
-    // make one big enough to read — so the verb exists here too, and does the
-    // same thing.
+    // 端末版の `:mermaid` は図をブラウザで開く。ウィンドウ版はプレビューに図を描き、`:mermaid!` でブラウザでも開く。
     { name: 'mermaid', alias: ['diagram'], about: tr("draw the mermaid diagrams (:mermaid! for a browser)", 'mermaid 図を描く（:mermaid! でブラウザ）'), run: (a, as_) => (as_ === 'mermaid!' ? cmdMermaidOut() : cmdMermaid()), alias: ['mermaid!'] },
- // **`:source` は外した**。端末版ではそれが init.lua の
-    // 読み直しで、設定を直して `:source` と打った人にここで Markdown が
-    // 組まれるのは、同じ語が前端で別の機能を指す `:history` と同じ形である。
+ // `:render` は Markdown のプレビューである。`:source` は端末版と同じ init.lua の読み直しに使うため、`:render` の別名にしない。
     { name: 'render', about: tr("set the Markdown (also Ctrl+E)", 'Markdown を組んで表示（Ctrl+E でも）'), run: togglePreview2 },
     { name: 'queue', about: tr("what is running, and how to stop it", '実行中の操作を見る・止める'), run: cmdQueue },
     { name: 'tab', about: tr("a new tab (also t / F9)", '新しいタブ（t / F9 でも）'), run: () => tabNew() },
     { name: 'tabclose', about: tr("close the tab (also w / F10)", 'タブを閉じる（w / F10 でも）'), run: () => tabClose() },
-    // The short ones the terminal build has, spelled the same way. A person who
-    // knows `:mkdir -p` should not have to find out that this one is different.
+    // 端末版と同じ短い名前と書き方（`:mkdir -p` など）で受け付ける。
     { name: 'mkdir', alias: ['md'], about: tr("make a folder (:mkdir -p a/b/c)", 'ディレクトリを作る（:mkdir -p a/b/c）'), arg: tr('name', '名前'), run: cmdMkdir },
     { name: 'touch', about: tr("no name: stamp the selection with now. a name: make that file", '名前なし: 選択の日時をいまに。名前あり: そのファイルを作る'), arg: tr('name (leave it out to stamp the selection)', '名前（省略すると選択の日時を更新）'), optional: true, run: cmdTouch },
     { name: 'cp', alias: ['copy'], about: tr("copy. to the other pane with no argument, or :cp <where>", 'コピー。引数なしで反対ペインへ、:cp <行き先> でそこへ'), arg: tr('where to', '行き先'), optional: true, run: (a) => a ? cmdTo('copyto', a) : operate('copy') },
@@ -189,12 +158,9 @@ function buildCommandsSecond() {
     { name: 'crlf', about: tr("line endings to CRLF", '改行を CRLF にする'), run: () => setEol('crlf') },
     { name: 'update', alias: ['svnupdate'], about: tr("svn update the working copy. svn only", 'svn update で作業コピーを更新。svn のみ'), run: () => cmdSvn('update') },
     { name: 'resolve', alias: ['svnresolve'], about: tr("svn resolve --accept working. svn only", 'svn resolve --accept working。svn のみ'), run: () => cmdSvn('resolve') },
- // **`:select` は外した**。端末版ではマーク（`:mark` の別名）で、
-    // cian の語彙では「選択」はビジュアル選択ではなくマークのこと。
+ // `:select` は `:visual` の別名にしない。端末版では `:mark` の別名で、cian の言葉で「選択」はマークを指すためである。
     { name: 'visual', about: tr("visual selection (also v)", 'ビジュアル選択（v でも）'), run: startVisual },
-    // `:back` is cian-tui's name for the history popup (commands.rs:248), not
-    // for stepping one directory back — that is Alt+← and `:cd -`, as it is
-    // there. The two builds had the same word doing two different things.
+    // `:back` は、端末版と同じく移動履歴の一覧を開く。1つ前のフォルダへ戻るのは Alt+← と `:cd -` である。
     { name: 'back', alias: ['history'], about: tr("this pane's directory history", 'このペインの移動履歴'), run: cmdHistory },
     { name: 'forward', about: tr("forward, one directory", 'ひとつ先のディレクトリへ'), run: () => step('forward') },
 
@@ -205,36 +171,22 @@ function buildCommandsSecond() {
     { name: 'hidden', about: tr("show / hide dotfiles", '隠しファイルの表示切替'), run: toggleHidden },
     { name: 'refresh', alias: ['rescan'], about: tr("reload", '読み直す'), run: reread },
     { name: 'undo', about: tr("undo the last operation", '直前の操作を取り消す'), run: undo },
-    // Two commands, not one alias for both: cian-tui's `:menu` is the
-    // right-click menu and `:toggle` is the switches (commands.rs:164/219).
-    // Here they were aliases of each other, both landing on the switches — so
-    // `:menu` opened something else entirely.
+    // `:menu` は右クリックのメニュー、`:toggle` は切り替えのメニューを開く（端末版と同じ）。2つを別名にしない。
     { name: 'menu', about: tr("the right-click menu", '右クリックメニュー'), run: () => openMenu(CONTEXT) },
     { name: 'toggle', about: tr("the switches menu (T)", 'トグル（T）'), run: () => openMenu(TOGGLES) },
     { name: 'help', alias: ['h', 'man'], about: tr("the key manual", 'キー一覧'), run: openHelp },
   ];
 }
 
-/// `:q` — with the question, as the terminal build asks it. A window's ✕
-/// button exists, so anyone typing :q is a person whose hands close things
-/// by keyboard — and a typo away from :w.
-/// `:cd`, the four ways the terminal build spells it. `-` is the previous
-/// directory — the pane's own history already remembers it, so it is `back`
-/// by another name. `~` and relatives resolve in the engine, against the
-/// pane rather than against wherever the engine process was started.
+/// `:cd` を端末版と同じ4つの書き方で受け付ける。`-` は1つ前のフォルダで、ペインの履歴で `back` と同じ動作をする。
+/// `~` などはエンジンが、エンジンを起動した場所ではなくペインのフォルダから解決する。
 async function cmdCd(dest) {
     if (dest.trim() === '-') { await step('back'); return; }
     await goToPath(dest.trim());
 }
 
-/// `q` / `:q` — 終わる。
-///
-/// **`q` が何にも割り当てられていなかった。** `:q` はあったが、端末版は
-/// 一覧の `q` で終了の確認を出す（`start_quit_confirm`、keys.rs:2350）。
-/// 押して何も起きないキーは、無いキーより悪い。
-///
-/// 訊くのは端末版と同じである。シェルで何か動いているかもしれない、というのが
-/// 訊く理由なので、それを言う。
+/// `q` / `:q` で、確認を出してから cian を終了する（端末版の `start_quit_confirm` と同じ）。
+/// シェルで動いているプログラムが止まるため、確認の文で終了を確かめる理由を伝える。
 async function cmdQuit() {
     if (!await confirm(tr('Quit cian', 'cian を終了します'),
         term.on ? tr('anything running in the shell ends', 'シェルで動いているものは終わります') : '')) {
@@ -245,7 +197,7 @@ async function cmdQuit() {
 }
 
 async function cmdMkdir(spec) {
-    // `-p a/b/c` makes the whole chain; without it, one directory here.
+    // `-p a/b/c` なら途中のフォルダもまとめて作り、無ければ今のフォルダに1つ作る。
     const deep = /^-p\s+/.test(spec);
     const name = spec.replace(/^-p\s+/, '').trim();
     if (!name) { say(tr('no name given', '名前がありません'), true); return; }
@@ -256,15 +208,7 @@ async function cmdMkdir(spec) {
     say(tr(`created ${name}`, `${name} を作りました`));
 }
 
-/// `:touch` — `touch(1)` の二つの半分を、名前の有無で分ける。
-///
-/// **名前なし: 選んでいるもの（マーク、無ければカーソル）の日時をいまにする。**
-/// **名前あり: そのファイルを作る。** 後者だけでは、選択に新しい日時を
-/// 打つ手段が無い。
-/// `:mirror` — 反対のペインが同じ動きをする。
-///
-/// 入り切りだけがここの仕事であり、**追随はエンジンが行う**（両方のペインを
-/// 持っているのは向こうで、`ask` が `mirrored` を受け取って描き直す）。
+/// `:mirror` で、反対のペインが同じ移動をするかを切り替える。移動の追随はエンジンが行い、`ask` が `mirrored` を受け取って描き直す。
 async function cmdMirror() {
     const r = await ask('mirror', {});
     if (!r) return;
@@ -275,7 +219,7 @@ async function cmdMirror() {
         : tr('mirror off', 'ミラー オフ'));
 }
 
-/// `:mask *.log` — 付けたまま歩くフィルタ。引数なしで解除する。
+/// `:mask *.log` で、フォルダを移動しても残る絞り込みを設定する。引数を省くと解除する。
 async function cmdMask(spec) {
     const text = (spec || '').trim();
     const was = state[state.focus].mask || '';
@@ -293,6 +237,7 @@ async function cmdMask(spec) {
     say(tr(`mask ${text}. ${n} shown`, `マスク ${text}。${n} 件`));
 }
 
+/// `:touch` で、名前を省いた場合は選んだもの（マーク、無ければカーソルの行）の日時を今にし、名前を指定した場合は指定した名前のファイルを作る。
 async function cmdTouch(name) {
     if (!name) {
         const r = await ask('touchnow', { pane: state.focus });
@@ -319,15 +264,10 @@ async function cmdLs(arg) {
     await reread();
 }
 
-/// Where the grep results are, so the viewer can walk them.
-///
-/// Kept after the report closes: opening a hit and then stepping to the next
-/// is the whole point of a grep, and it cannot be done from a screen that had
-/// to be closed to open the file.
+/// grep の結果の一覧と今の位置を持つ。結果の画面を閉じた後も、ビューアーから次の結果へ移れるようにする。
 const hits = { list: [], at: -1, needle: '' };
 
-/// `Ctrl+N` / `Ctrl+Shift+N` — the next or previous grep hit, opened and
-/// scrolled to its line.
+/// `Ctrl+N` / `Ctrl+Shift+N` で、次（前）の grep の結果を開き、結果の行までスクロールする。
 async function hopHit(step) {
     if (!hits.list.length) { say(tr('no grep results', 'grep の結果がありません'), true); return; }
     hits.at = (hits.at + step + hits.list.length) % hits.list.length;
@@ -342,9 +282,7 @@ async function hopHit(step) {
     say(`${hits.needle}   ${hits.at + 1} / ${hits.list.length}   ${h.path.split(/[\\/]/).pop()}`);
 }
 
-/// `:queue` — what is running, and a way to stop one without stopping the
-/// rest. A file manager copying ten thousand files should be able to say which
-/// ten thousand.
+/// `:queue` で、実行中と待ち中の処理を一覧にし、1つだけを止められるようにする。
 async function cmdQueue() {
     const r = await ask('queue', {});
     if (!r) return;
@@ -353,8 +291,7 @@ async function cmdQueue() {
     const waiting = r.jobs.filter((j) => j.state === 'waiting').length;
     show(tr('Operation queue', '操作キュー'), waiting ? tr(`1 running, ${waiting} waiting`, `実行中 1 件、待ち ${waiting} 件`) : tr('1 running', '実行中 1 件'),
         r.jobs.map((j) => ({
-            // The runner is marked, because "what is happening now" and "what
-            // is about to" are different questions and the list answers both.
+            // 実行中の処理には ▶ を付け、待ち中の処理と区別する。
             n: j.state === 'running' ? '▶' : `#${j.op}`,
             label: tr(`${verb[j.kind] || j.kind}  ${j.total}`, `${verb[j.kind] || j.kind}  ${j.total} 件`),
             sub: j.stopping ? tr('stopping…', '止めています…')
@@ -370,9 +307,7 @@ async function cmdQueue() {
                     say(tr(`stopping #${row.op}`, `#${row.op} を中止しています`));
                     closeReport();
                 },
-                // `b` puts it out of the way and leaves it running — the
-                // terminal build's word for it. Nothing is cancelled; the
-                // screen is. The bar goes with it, for the same reason.
+                // `b` で、処理を止めずに一覧と進捗バーを隠す（端末版と同じキー）。
                 b: () => {
                     hideProg();
                     closeReport();
@@ -382,12 +317,8 @@ async function cmdQueue() {
         });
 }
 
-/// `@` — the macros in `macro.lua`.
-///
-/// **A layout macro builds a grid of shell panes in the terminal build, and
-/// there are no splits here yet — so each pane becomes a tab.** The shells,
-/// their commands and their scripted steps all run; only the arrangement is
-/// lost. Said out loud in the list rather than discovered.
+/// `@` で、`macro.lua` のマクロを一覧にして実行する。
+/// 端末版はシェルのペインを分割して並べるが、ウィンドウ版は各ペインをタブにする。並べ方だけが変わることを一覧に書く。
 async function cmdMacros() {
     const r = await ask('macros', {});
     if (!r) return;
@@ -412,10 +343,7 @@ async function cmdMacros() {
                 pane: state.focus, name: row.name, ...shellSize(),
             });
             if (!done) return;
-            // Two kinds behind one name. A layout macro hands back shell
-            // panels; a script macro has already run and hands back what it
-            // did — and it used to be refused outright, so half of anybody's
-            // `macro.lua` worked and half said "not yet".
+            // マクロには2種類ある。配置のマクロはシェルのパネルを返し、スクリプトのマクロは実行済みで結果を返す。
             if (done.script) {
                 state.left = done.left;
                 state.right = done.right;
@@ -423,8 +351,7 @@ async function cmdMacros() {
                 draw('right');
                 const lines = done.messages || [];
                 if (done.error) {
-                    // The error *and* whatever it managed to say first: a
-                    // macro that stopped halfway has still done what it did.
+                    // 途中で止まった場合も、エラーと止まるまでに出した文を表示する。止まる前に実行した分は残っているためである。
                     show(tr(`${row.name}. stopped`, `${row.name} は途中で止まりました`),
                         done.error, lines.map((t) => ({ label: t })),
                         { foot: tr('Esc close', 'Esc 閉じる') });
@@ -444,18 +371,12 @@ async function cmdMacros() {
     });
 }
 
-// ---- Tabs ----
-//
-// One list per side, and the active tab *is* that pane. A tab opens where you
-// are standing, which is what makes it useful: the reason to open one is
-// nearly always "keep this, and go somewhere else for a moment".
+// ---- タブ ----
+// タブは左右のペインごとに持ち、今のタブがペインの表示になる。新しいタブは今のフォルダで開く。
 
 async function tabNew() {
     const which = state.focus;
-    // Asked, as cian-tui asks (`ask_new_tab`, actions.rs:2793): a tab opens
-    // silently, looks like the pane it came from, and nobody notices one has
-    // appeared until there are several. One keystroke, and the tab is
-    // something that was decided rather than something that happened.
+    // 新しいタブを開く前に確認を出す（端末版の `ask_new_tab` と同じ）。確認が無いと、タブが増えたことに利用者が気づかないためである。
     if (!await confirm(tr('New tab', '新しいタブ'), tr('Open another tab in this pane?', 'このペインにタブをもう一つ開きますか？'))) return;
     const pane = await ask('tabnew', { pane: which });
     if (!pane) return;
@@ -487,25 +408,8 @@ async function goTab(which, how) {
     say(pane.cwd);
 }
 
-/// `s` — the folders worth going back to.
-///
-/// The terminal build's own `shortcuts.lua`, read and written through the same
-/// renderer. A second bookmark list would be the worst kind of two-programs
-/// problem: which folders you had saved would depend on which one you saved
-/// them from.
-/// `s` — the bookmarks, and the keys that change them.
-///
-/// cian-tui edits them from this very popup (`a` add, `A` add a folder, `d`
-/// delete, `r` rename, `p` copy the target) and the window could only read
-/// the list and jump. Same letters, same file — `shortcuts.lua`, which both
-/// builds read, so a bookmark made in one is there in the other.
-/// Which folder of the bookmarks is open, as a list of row names.
-///
-/// cian-tui shows one level at a time and walks into a folder on Enter
-/// (keys.rs, over `sc_level(entries, path)`). The window laid the whole tree
-/// out flat and put two spaces of indent in front of each name to suggest the
-/// nesting — so a folder was permanently open, and the path in the second
-/// column inherited the indent and sat at a margin of its own.
+/// ショートカットの一覧で、今開いているフォルダの階層を、行の名前の並びとして持つ。
+/// 端末版と同じく1階層ずつ表示し、Enter でフォルダの中へ入る。
 let scPath = [];
 
 // エンジンが深さ優先で返したショートカットの行 rows を階層に組み直し、開いていた階層（scPath）の中身を返す。
@@ -531,16 +435,8 @@ function shortcutLevel(rows) {
     return here;
 }
 
-/// `s` — the bookmarks.
-///
-/// `keepLevel` is for the calls this function makes to itself: walking into a
-/// group, and re-reading the list after an edit, both want the level they are
-/// already standing in. **Opening it from the key does not.** `scPath` is
-/// module state, so making a group, walking into it and closing the popup
-/// left the path set — and the next `s` opened *inside that group*, with a
-/// 戻る row as the only clue that there was anything above it. A bookmark list
-/// that does not open at the top is a bookmark list you have to navigate out
-/// of before you can use it.
+/// `s` でショートカット（ブックマーク）の一覧を開く。キーから開いた場合は、最上位の階層から表示する。
+/// `keepLevel` は、フォルダへ入る場合と編集の後に読み直す場合に、今の階層を保つために使う。
 async function cmdShortcuts(keepLevel = false) {
     if (!keepLevel) scPath = [];
     const r = await ask('shortcuts', {});
@@ -559,7 +455,7 @@ async function cmdShortcuts(keepLevel = false) {
     if (scPath.length) {
         rows.unshift({ n: '◂', label: tr('back', '戻る'), sub: scPath.join(' / '), up: true, plain: '' });
     }
-    // Even with nothing in it: `a` has to have somewhere to be pressed.
+    // 一覧が空でも画面を開く。`a` で追加できるようにするためである。
     const edit = async (params, done) => {
         const res = await ask('shortcutedit', params);
         if (!res) return;
@@ -570,13 +466,10 @@ async function cmdShortcuts(keepLevel = false) {
     };
     show(tr('Shortcuts', 'ショートカット') + (scPath.length ? ` / ${scPath.join(' / ')}` : ''),
         rows.length ? (r.where || '') : tr('nothing bookmarked yet', '登録がありません'), rows, {
-        // The paths line up under each other; a column you read down has to
-        // start in the same place on every row.
+        // パスの列の開始位置を揃える。上下に読み比べるためである。
         align: true,
         foot: tr('Enter open / go   a add   A group   r rename   d delete   p path   Esc close', 'Enter 開く／そこへ   a 追加   A まとめる   r 名前   d 削除   p パス   Esc 閉じる'),
-        // Enter on a folder walks into it, as the terminal build's does; on a
-        // bookmark it goes there. Nothing else opens a level, so a folder that
-        // is not entered stays shut.
+        // Enter で、フォルダなら中へ入り、ショートカットならその場所へ移動する（端末版と同じ）。
         pick: (row) => {
             if (row.up) { scPath.pop(); closeReport(); cmdShortcuts(true); return; }
             if (row.group) { scPath.push(row.plain); closeReport(); cmdShortcuts(true); return; }
@@ -607,8 +500,7 @@ async function cmdShortcuts(keepLevel = false) {
             d: async () => {
                 const row = report.rows[report.at];
                 if (!row) return;
-                // Asked, like everything else that loses something. A folder
-                // takes its contents with it, and that is worth saying.
+                // 削除の前に確認を出す。フォルダは中身ごと削除されることも伝える。
                 const ok = await confirm(
                     row.group ? tr(`delete ${row.plain} and everything in it`, `${row.plain} を中身ごと削除`) : tr(`delete ${row.plain}`, `${row.plain} を削除`),
                     row.target || '',
@@ -632,29 +524,14 @@ async function cmdBookmark(name) {
     say(tr(`bookmarked ${r.name}`, `${r.name} を登録しました`));
 }
 
-// ---- The AI, where a site has configured one ----
-//
-// The prompts live in the engine, word for word the terminal build's. Two
-// front ends asking the same model differently would give two different
-// answers to the same question, which is the kind of difference nobody can
-// debug.
+// ---- AI（AI を設定した場合だけ使う） ----
+// AI へのプロンプトはエンジンが持ち、端末版と同じ文を使う。両前端で同じ質問に違う答えを返さないためである。
 
-/// `:aicmd` — a description in, a command out, into the shell's prompt but
-/// **not run**. A model that guesses wrong is a model that guesses wrong; the
-/// person presses Enter, not the program.
-/// What to do with the answer when it arrives. The engine runs the model on a
-/// worker — it waits on a python process talking to somebody else's network —
-/// so this is a question asked and an answer heard, not a call.
+/// AI の答えが届いたときに呼ぶ処理を持つ。エンジンは AI を別のスレッドで動かすため、答えは後から届く。
 let aiWaiting = null;
 
-/// 右クリックから選んだときは、**やりたいことを先に訊く。**
-///
-/// メニューの行は `cmdAiCmd('')` を呼んでいて、エンジンが「やりたいことを
-/// 書くこと」と断る一行が状態行に出るだけだった。ダイアログが開かないので、
-/// 選んでも**何も起きないように見える**。
-/// 端末版は同じ項目で入力ダイアログを開く（`MenuItem::AiShellCmd` →
-/// `start_ai_shell_prompt`）。`:aicmd` はパレットでも引数が必須で、
-/// 引数を省ける `:ai` とはそこが違う。
+/// 右クリックのメニューから選んだ場合は、先にやりたいことを入力させる（端末版の `start_ai_shell_prompt` と同じ）。
+/// `:aicmd` は引数が必須で、空のまま呼ぶとエンジンが断る文が状態行に出るだけのためである。
 async function promptAiCmd() {
     const what = await askFor(
         tr("describe what you want to do", 'やりたいことを説明してください'),
@@ -666,16 +543,13 @@ async function promptAiCmd() {
     await cmdAiCmd(what.trim());
 }
 
+/// `:aicmd` で、説明から AI にコマンドを作らせ、シェルの入力行へ入れる。実行は利用者が Enter で行う。
 async function cmdAiCmd(want) {
     const r = await ask('ai', { pane: state.focus, what: 'cmd', text: want });
     if (!r) return;
     say(tr('thinking…', '考えています…'));
     aiWaiting = async (answer) => {
-        // Shown before it is put anywhere. It was typed straight into the
-        // shell prompt — never run, which is the important half — but
-        // cian-tui asks first (AiShellConfirm), and a command you did not ask
-        // to see sitting on your prompt is a command you might Enter on
-        // reflex.
+        // AI が返したコマンドは、シェルへ入れる前に確認を出す（端末版の `AiShellConfirm` と同じ）。確認なしで入れると、利用者が誤って Enter を押下するためである。
         const line = answer.trim().split('\n')[0].replace(/^[$#>]\s*/, '');
         if (!line) { say(tr('the answer came back empty', '返事が空でした'), true); return; }
         const ok = await confirm(tr('Put this command at the prompt?', 'このコマンドをプロンプトに置きますか'),
@@ -697,12 +571,8 @@ async function cmdAiLog() {
     answerIntoChat();
 }
 
-/// `:ai <質問>` — 会話を開いて、質問を**打ち込む**。送らない。
-///
-/// 送るのは Enter を押したときである。何がこの機械から出ていくかを最後に見るのは
-/// 確かめられるようにするためで、F3 の要約を鍵の後ろに置いてあるのと同じ理由である。
-/// 端末版も同じ（`new_ai_chat_with`）。ここだけ即送信だと、同じ一行が前端に
-/// よって「下書き」だったり「送信」だったりすることになる。
+/// `:ai <質問>` で会話を開き、質問を入力欄に入れる。送信は利用者が Enter を押下したときに行う（端末版の `new_ai_chat_with` と同じ）。
+/// 機械から外へ出る文を、送信の前に利用者が確認できるようにするためである。
 async function cmdAiAsk(question) {
     openChat(tr('Chat', 'チャット'));
     const q = (question || '').trim();
@@ -714,14 +584,8 @@ async function cmdAiAsk(question) {
     }
 }
 
-/// The three things a file open in front of you is usually wanted for —
-/// cian-tui's `AiOverText` (ai.rs:476), prompt for prompt.
-///
-/// The window had one row here that pre-filled the command line with
-/// `ai この選択を直して` and two that were a plain chat wearing a different
-/// name. Same words on the menu, three different actions behind them.
-/// A function, not a constant: the second half of each pair is a *title*, and
-/// a title is words on a screen. See `sorts()` for what a `const` does to one.
+/// 開いているファイルに対する AI の3つの用途を、端末版の `AiOverText` と同じプロンプトで返す。
+/// 各組の2つ目は画面の見出しのため、言語を切り替えたら反映されるよう関数にする。
 function aiOverText() {
     return {
     writing: [
@@ -750,23 +614,14 @@ function aiOverText() {
     };
 }
 
-/// `:mermaid` — the open file's diagrams, drawn here.
-///
-/// **cian-tui opens a browser because a terminal cannot draw a diagram.** That
-/// is a workaround for a limitation this build does not have, and porting it
-/// unchanged was porting the limitation: the window has been rendering these
-/// inline in the Markdown preview all along. So `:mermaid` now shows the
-/// diagrams — all of them, full width, nothing else — in the reading panel.
-///
-/// The browser is still worth having and is still one row away
-/// (`:mermaid!` / `ブラウザで開く`): it is how a diagram gets printed, zoomed
-/// past the window's width, or handed to somebody who does not have cian.
+/// `:mermaid` で、開いているファイルの図だけを、ビューアーのパネルに全幅で描く。
+/// ブラウザで開くのは `:mermaid!` で、印刷や、ウィンドウより大きく表示する場合に使う。
 async function cmdMermaid() {
     if (!viewer.on || !viewer.ed) {
         say(tr('open a file first (F3)', '先にファイルを開いてください（F3）'), true);
         return;
     }
-    // The engine's extractor, not a second one written here.
+    // 図の取り出しはエンジンが行い、ウィンドウ版では行わない。
     const r = await ask('mermaid', { text: viewer.ed.getModel().getValue(), open: false });
     if (!r) return;
     const frag = document.createElement('div');
@@ -786,11 +641,7 @@ async function cmdMermaid() {
     say(tr(`${r.blocks.length} mermaid. Ctrl+E or Esc for the source, :mermaid! for a browser`, `mermaid ${r.blocks.length} 件。Ctrl+E か Esc でソースへ、:mermaid! でブラウザ`));
 }
 
-/// `:mermaid!` — the same diagrams, in a browser.
-///
-/// For printing, for a diagram wider than the window, and for handing to
-/// somebody without cian. Offline when `mermaid.min.js` sits beside the
-/// config, exactly as cian-tui does it.
+/// `:mermaid!` で、同じ図をブラウザで開く。設定の隣に `mermaid.min.js` があればオフラインで描く（端末版と同じ）。
 async function cmdMermaidOut() {
     if (!viewer.on || !viewer.ed) {
         say(tr('open a file first (F3)', '先にファイルを開いてください（F3）'), true);
@@ -801,11 +652,8 @@ async function cmdMermaidOut() {
     say(tr(`opened ${r.blocks} mermaid block(s) in the browser (${r.offline ? 'offline' : 'via CDN'})`, `mermaid を ${r.blocks} 件ブラウザで開きました（${r.offline ? 'offline' : 'via CDN'}）`));
 }
 
-/// `:summary` — what this file is, for someone about to work on it.
-///
-/// cian-tui's `summarize_viewer` (ai.rs:303), prompt and bound alike. Unlike
-/// the scans, this sends the file's **text** to the model, which is why it is
-/// an explicit row rather than something the viewer does on opening.
+/// `:summary` で、開いているファイルの要約を AI に頼む（端末版の `summarize_viewer` と同じ）。
+/// ファイルの本文を AI へ送るため、開いたときに自動では行わず、利用者が選んだ場合だけ行う。
 async function cmdSummary() {
     if (!viewer.on || !viewer.ed) {
         say(tr('open a file first (F3)', '先にファイルを開いてください（F3）'), true);
@@ -835,10 +683,7 @@ async function cmdAiOverText(kind) {
         return;
     }
     const [system, title] = aiOverText()[kind];
-    // The selection when there is one, the file when there is not — which is
-    // what cian-tui sends (`selected_text().unwrap_or(whole)`). A model has a
-    // limit and a file may be larger than it; the head is the part that says
-    // what the thing is.
+    // 選択があれば選択を、無ければファイル全体を送る（端末版と同じ）。AI の上限を超える場合は先頭を送る。
     const model = viewer.ed.getModel();
     const sel = viewer.ed.getSelection();
     const text = (sel && !sel.isEmpty() ? model.getValueInRange(sel) : model.getValue()).slice(0, 16000);
@@ -852,10 +697,7 @@ async function cmdAiOverText(kind) {
     answerIntoChat();
 }
 
-/// `:aidiff` — explain what is on the comparison screen.
-///
-/// Only from a comparison, because "explain the diff" with no diff up is a
-/// question about nothing.
+/// `:aidiff` で、比較の画面の内容を AI に説明させる。比較の画面を開いていない場合は断る。
 async function cmdAiDiff() {
     if (!report.on || !report.rows.length) {
         say(tr('compare something first, with =', '先に = で比較してください'), true);
@@ -893,17 +735,13 @@ async function cmdOffice(what) {
 async function cmdReload() {
     const r = await ask('reload', {});
     if (!r) return;
-    // Said plainly rather than "reloaded": some of init.lua is read once, at
-    // startup, and claiming otherwise sends people looking for a bug.
+    // init.lua の一部は起動時にしか読まないため、再起動が必要な項目があることを状態行に書く。
     say(tr(`init.lua re-read (AI ${r.ai ? 'yes' : 'no'}, `, `init.lua を読み直しました（AI ${r.ai ? 'あり' : 'なし'}、`)
         + tr(`${r.sync_maps} sync maps, ${r.ssh_hosts} hosts). borders and the like need a restart`, `同期 ${r.sync_maps} 件、SSH ${r.ssh_hosts} 件）— 枠線などは再起動が要ります`));
 }
 
-/// `:key` — show what the window actually received.
-///
-/// The first thing to ask when a key "does nothing": did it arrive, and as
-/// what? On this build it also answers whether a menu accelerator ate it,
-/// which is a Windows-only failure invisible from a Mac.
+/// `:key` で、ウィンドウが受け取ったキーをそのまま表示する。
+/// キーが動作しない場合に、キーが届いたか、メニューのショートカットに取られたかを調べるために使う。
 const keyEcho = { on: false };
 
 function toggleKeyEcho() {
@@ -913,28 +751,16 @@ function toggleKeyEcho() {
         : tr('key echo stopped', 'キー表示を止めました'));
 }
 
-// ---- A server, in this pane ----
-//
-// Not a transfer dialog. The rows are rows, `Enter` walks into a directory,
-// `..` climbs, and `c` across to the other pane is an upload or a download
-// depending on which side you are standing on. That is the terminal build's
-// arrangement, and the reason it is worth having at all: nothing new to learn.
+// ---- サーバーをペインで開く ----
+// リモートの行も手元と同じに扱う。`Enter` で中へ入り、`..` で上へ戻り、`c` で反対のペインとの間で送る（端末版と同じ）。
 
-/// `Shift+S` — the hosts init.lua declares, picked rather than typed.
-///
-/// Whether a password is stored comes over as a yes or a no; the password
-/// itself never leaves the engine, which resolves it (or runs password_cmd)
-/// at connect time.
-/// The hosts from `init.lua`'s `cian.ssh`, as picker rows. Two callers wanted
-/// the same list in the same shape and had a copy each.
+/// init.lua の `cian.ssh` のホストを、選ぶ一覧の行にする。パスワードはエンジンの外へ出さず、保存の有無だけを受け取る。
 function sshRows(hosts) {
     const rows = [];
     for (const h of hosts) {
         for (const u of h.users) {
             rows.push({
-                // Which credential is configured, not merely that one is.
-                // This said 鍵あり ("has a key") for a *password* — the one
-                // word it could not mean.
+                // 設定してある認証の種類（鍵か保存したパスワードか）を表示する。
                 n: u.keyed ? tr('key', '鍵') : (u.stored ? tr('saved', '保存') : ''),
                 label: `${u.name}@${h.name}`,
                 sub: `${h.host}:${h.port}`,
@@ -949,13 +775,8 @@ function sshRows(hosts) {
     return rows;
 }
 
-/// `:ssh` / Shift+S — **a shell on the far machine**, in the shell panel.
-///
-/// This used to open an SFTP listing in a pane, which is what `:sftp` is for.
-/// The terminal build has always run `ssh user@host` in its shell here
-/// (`App::ssh_connect`), so the same word did two different things depending
-/// on which build you were in — and the window's answer was the one nobody
-/// asked for: you press SSH接続 to get a prompt, not a file list.
+/// `:ssh` / Shift+S で、選んだホストへ `ssh user@host` を実行するシェルを開く（端末版と同じ）。
+/// ペインにサーバーのファイルを開くのは `:sftp` である。
 async function cmdSshPicker() {
     const r = await ask('sshhosts', {});
     if (!r) return;
@@ -975,8 +796,7 @@ async function cmdSshPicker() {
             const c = await ask('sshshell', { pane: state.focus, host: row.host, user: row.user, ...shellSize() });
             if (!c) return;
             takeShell(c);
-            // Said, because a password is about to be typed by the program
-            // rather than by the person, and that should never be a surprise.
+            // パスワードを cian が入力する場合は、状態行に接続先を出して利用者に伝える。
             say(c.keyed
                 ? tr(`→ ${c.who}`, `→ ${c.who}`)
                 : tr(`→ ${c.who} (the password goes in when it is asked for)`, `→ ${c.who}（訊かれたらパスワードを送ります）`));
@@ -984,28 +804,16 @@ async function cmdSshPicker() {
     });
 }
 
-/// The connection being made right now, and the promise waiting on it.
-///
-/// One at a time: a second attempt abandons the first, the same way `aiWaiting`
-/// does. The engine still finishes the one that was abandoned — it cannot be
-/// called off mid-handshake — but nothing adopts it, so the pane is not
-/// turned into a server's after the person has walked away.
+/// 今接続中の処理と、接続の完了を待つ Promise を持つ。接続は1つずつで、新しい接続を始めると前の接続の答えを待たない。
+/// エンジンは前の接続も最後まで進めるが、ペインには反映しない。
 let connectWaiting = null;
 
-/// Ask for a connection and wait for the engine to finish making it.
-///
-/// **The handshake is not a reply.** The engine answers one request at a
-/// time, so waiting for it inside the call froze the whole window for up to
-/// twenty seconds — a sleeping host or a firewall that drops rather than
-/// refuses is enough to spend all of it (所見 S4). The call now returns an
-/// operation number, the answer arrives as a `connected` event, and
-/// `connectdone` installs it. The shape handed back is the one the callers
-/// already knew: a pane, or a request for a password.
+/// 接続を頼み、エンジンが接続を終えるまで待つ。接続は処理番号を返し、答えは `connected` の通知で届く。
+/// 返事を待つと、応答しないホストに対してウィンドウが最大20秒止まるためである。
 async function connectThrough(pane, who, params) {
     const started = await ask('connect', params);
     if (!started) return null;
-    // An engine that answered outright (a pane that does not exist, a host
-    // with no name) has already said so.
+    // エンジンがすぐに断った場合（無いペイン・名前の無いホスト）は、エンジンが既に理由を出している。
     if (!started.connecting) return started;
     say(tr(`connecting to ${who}…`, `${who} に接続しています`));
     const ev = await new Promise((resolve) => {
@@ -1018,23 +826,8 @@ async function connectThrough(pane, who, params) {
     return ask('connectdone', { pane, op: started.op });
 }
 
-/// Connect `pane` to a picked host row, and hand back what `connect` answered.
-///
-/// **The password box came up for a login that did not need one.** A user with
-/// `key = "~/.ssh/id_ed25519"` was asked anyway, because the window counted
-/// only `password` / `password_cmd` as "something to log in with"; you pressed
-/// Enter on an empty box and the key let you in. A box you learn to dismiss is
-/// worse than no box — it teaches you to type past questions.
-///
-/// So: nothing configured, ask first. A key configured, do not — the engine
-/// offers it before any password, which is what the README says and what `ssh`
-/// itself does. The one moment the question is worth asking is *after* the key
-/// comes back refused, and the engine says so in as many words rather than
-/// failing, because the commonest reason is that this particular server has
-/// never been given that key.
-///
-/// Both callers wanted this and had a copy each, one of which is how the retry
-/// would have gone missing from the other.
+/// 選んだホストの行で `pane` を接続し、`connect` の答えを返す。パスワードも鍵も設定が無い場合だけ、先にパスワードを入力させる。
+/// 鍵を設定した場合は、エンジンが鍵を先に試し、鍵が拒否されたときだけパスワードを入力させる（`ssh` と同じ順）。
 async function connectPreset(pane, row) {
     const go = (password) => connectThrough(pane, row.who, {
         pane, preset_host: row.host, preset_user: row.user, password,
@@ -1048,15 +841,13 @@ async function connectPreset(pane, row) {
     }
     let c = await go(password);
     if (!c || !c.need_password) return c;
-    // Named, because *which* key was turned down is the thing you need in
-    // order to fix it, and it is the only part of a key that is safe to show.
+    // 拒否された鍵の名前を出す。直すにはどの鍵かが要り、鍵の名前は表示しても安全なためである。
     say(tr(`the key ${c.key} was refused by ${c.who}`, `鍵 ${c.key} が ${c.who} に断られました`), true);
     password = await askPass();
     if (password === null) return null;
     c = await go(password);
     if (c && c.need_password) {
-        // An empty box, twice. Say what the state is rather than leaving the
-        // pane where it was with nothing said.
+        // パスワードが2回とも空の場合は、接続していないことを状態行に出す。
         say(tr(`no password given. ${row.who} is not connected`,
             `パスワードが空です。${row.who} には繋いでいません`), true);
         return null;
@@ -1064,21 +855,15 @@ async function connectPreset(pane, row) {
     return c;
 }
 
-/// `:sftp` / `:remote` — **a server's files, in this pane.**
-///
-/// Offers what `init.lua` holds first. It went straight to a `user@host` box,
-/// so a machine with five hosts configured made you type one of them out —
-/// "init.lua でセットしているサーバの設定が有効にならなかった", which was
-/// exactly right: the configuration was never consulted. F2 still takes one
-/// by hand, for a host that is not in the file.
+/// `:sftp` / `:remote` で、サーバーのファイルを今のペインに開く。先に init.lua のホストを一覧で選ばせる。
+/// init.lua に無いホストは、F2 で入力して接続できる。
 async function cmdSftpPicker() {
     const r = await ask('sshhosts', {});
     if (!r) return;
     if (!r.hosts.length) { await cmdConnect(); return; }
     const rows = sshRows(r.hosts);
     show('SFTP', tr(`${rows.length} hosts (init.lua’s cian.ssh)`, `${rows.length} 件（init.lua の cian.ssh）`), rows, {
-        // A host list is long the moment there is more than a handful, and
-        // cian-tui narrows it as you type.
+        // ホストの一覧は、入力した文字で絞り込めるようにする（端末版と同じ）。
         filter: true,
         hint: tr('type to narrow (host or user)', 'フィルタ（ホスト名・ユーザー）'),
         foot: tr('type to narrow   Enter connect   F2 type one   Esc close', 'フィルタ   Enter 接続   F2 手で入力   Esc 閉じる'),
@@ -1094,22 +879,15 @@ async function cmdSftpPicker() {
     });
 }
 
-/// `転送 ▸` — send the marked files to a configured server, or fetch from one.
-///
-/// cian-tui's `SendMenu` picks a host and then opens a *modal* remote browser
-/// to choose the far end. The window already browses a server in a pane, which
-/// is the same journey in this build's own idiom and better: the far side is a
-/// listing you can navigate, mark in and sort, not a dialog. So this connects
-/// the **opposite** pane to the host and hands you back to `c`, which is the
-/// key that already means "across" in both builds.
+/// `転送 ▸` で、マークしたファイルを設定したサーバーへ送る、またはサーバーから取ってくる。
+/// 反対のペインをホストへ接続し、送り先はペインで移動して `c` で送る（端末版の `SendMenu` と違い、ダイアログを開かない）。
 async function cmdSend(dir) {
     const here = state[state.focus];
     if (dir === 'up') {
         const rows = (here.entries || []).filter((r) => r.marked && !r.parent);
         const one = here.entries[here.cursor];
         if (!rows.length && (!one || one.parent)) {
-            // Folders go too — `plan_upload` walks the tree — so this asks
-            // for "something", as the terminal build now does.
+            // フォルダも送れる（`plan_upload` が階層をたどる）ため、何かを選ぶよう伝える（端末版と同じ）。
             say(tr('choose something to upload', 'アップロードするものを選んでください'), true);
             return;
         }
@@ -1134,8 +912,7 @@ async function cmdSend(dir) {
                 if (!c) return;
                 state[other] = c.pane;
                 draw(other);
-                // Back to the key that already means "across". The far side is
-                // a listing now, so the folder is chosen by walking to it.
+                // 送り先はペインで移動して選び、`c` で送るよう伝える。
                 say(dir === 'up'
                     ? tr(`${c.host}  ${c.path}. walk to where it goes, then c`, `${c.host}  ${c.path}。送り先まで移動して c`)
                     : tr(`${c.host}  ${c.path}. mark what to fetch and press c there`, `${c.host}  ${c.path}。取ってくるものをマークして、そちらで c`));
@@ -1149,8 +926,7 @@ async function cmdConnect() {
     const m = spec.trim().match(/^([^@]+)@([^:/]+)(?::(\d+))?(?::?(\/.*))?$/);
     if (!m) { say(tr('write it as user@host', 'user@host の形で書いてください'), true); return; }
     const [, user, host, port, path] = m;
-    // Asked for, never stored. cian has nowhere to keep a password that would
-    // be better than not keeping one.
+    // パスワードは毎回入力させ、保存しない。
     const password = await askFor(tr(`password for ${user}@${host}`, `${user}@${host} のパスワード`), '', { secret: true });
     if (password === null) return;
     const r = await connectThrough(state.focus, `${user}@${host}`, {
@@ -1160,9 +936,7 @@ async function cmdConnect() {
         password,
     });
     if (!r) return;
-    // A hand-typed connection sends no key, so this is all but unreachable —
-    // said anyway, because a refusal nobody reports is the one that gets
-    // read as "nothing happened".
+    // 入力したホストへの接続は鍵を送らないため、鍵の拒否はほぼ起きないが、起きた場合は伝える。
     if (r.need_password) {
         say(tr(`the key ${r.key} was refused by ${r.who}`, `鍵 ${r.key} が ${r.who} に断られました`), true);
         return;
@@ -1180,11 +954,8 @@ async function cmdDisconnect() {
     say(pane.cwd);
 }
 
-/// The same keys, over the network.
-///
-/// `a`, `A`, `r`, `d` behave as they do locally — the rows look the same, so
-/// they should act the same. The one difference is said out loud rather than
-/// discovered: a remote delete is a delete, because SFTP has no trash.
+/// リモートのペインでも、`a`・`A`・`r`・`d` を手元と同じに動かす。
+/// SFTP にはゴミ箱が無いため、リモートの削除は元に戻せないことを伝える。
 async function remoteOp(what) {
     const which = state.focus;
     const pane = state[which];
@@ -1245,18 +1016,12 @@ async function transfer() {
     const head = relay
         ? tr(`Send ${what.length} to the other server`, `${what.length} 件を反対のサーバへ`)
         : tr(`${up ? 'Upload' : 'Download'} ${what.length}`, `${what.length} 件を ${up ? 'アップロード' : 'ダウンロード'}`);
-    // Named for what it does: there is no server-to-server SFTP, so the file
-    // comes here and goes out again, and a person watching the bytes twice
-    // should know why.
+    // サーバーからサーバーへ直接は送れないため、ファイルが手元のパソコンを経由することを確認の文に書く。
     const body = what.map((x) => x.name).join('\n')
         + (relay ? tr('\n\nthey pass through this machine on the way', '\n\nこのパソコンを経由します') : '');
     if (!await confirm(head, body)) { say(tr('stopped', 'やめました')); return; }
     say(tr(`${head}…`, `${head}中…`));
-    // The bar, before the transfer rather than after it. SFTP does not go
-    // through the job queue, so there is no op id to key on yet — the engine's
-    // first progress event carries it and the bar adopts it. Until this, a
-    // transfer of a 400MB file said "uploading…" once and then nothing, while
-    // cian-scp had been counting the bytes all along with nobody listening.
+    // 転送の前に進捗バーを出す。SFTP はキューを通らず処理番号が無いため、エンジンの最初の進捗の通知の番号を使う。
     running = {
         op: null, kind: 'transfer', verb: head,
         total: what.length, done: 0, bytes: 0, bytesTotal: 0, ms: 0, path: '',
@@ -1266,10 +1031,8 @@ async function transfer() {
     drawProg();
     const r = await ask('transfer', { pane: which });
     running = null;
-    // **`prog` は状態、`el.prog` が枠。** ここは状態だけを畳んで `drawProg()` を
-    // 呼んでおらず、転送が終わってもウィンドウ版が「100%」のまま残っていた。そして
-    // ウィンドウ版のハンドラは `running` が空になると何も報告しないので、Esc も b も後ろの一覧へ
-    // 抜けていた（Esc で接続が切れる）。ほかの2か所は呼んでいる
+    // `prog` は状態、`el.prog` は進捗バーの要素である。`hideProg()` で両方を消す。
+    // 状態だけを消すと、転送が終わっても進捗バーが「100%」のまま残り、Esc と b が後ろの一覧へ渡るためである。
     hideProg();
     if (!r) return;
     state.left = r.left;
@@ -1284,9 +1047,7 @@ async function transfer() {
     }
 }
 
-/// `:!cmd` — run it in the shell, in this pane's directory. `%` is the
-/// selection, `%f` the file, `%d` the directory; the engine substitutes them,
-/// quoted, because a path with a space in it is the common case.
+/// `:!cmd` で、今のペインのフォルダでシェルのコマンドを実行する。`%`（選択）・`%f`（ファイル）・`%d`（フォルダ）はエンジンが引用符付きで置き換える。
 async function cmdBang(line) {
     if (!term.on) await openShell();
     const r = await ask('run', { pane: state.focus, line });
@@ -1294,12 +1055,7 @@ async function cmdBang(line) {
     say(r.sent);
 }
 
-/// `:renamelist` — edit the names as a list, apply the list.
-///
-/// The other bulk rename. `:renamepattern` is for a rule; this is for the
-/// hundred names that follow no rule, which is most of them. Editing them as
-/// text is the only way that is not a hundred prompts, and it is what every
-/// filer that has this feature does.
+/// `:renamelist` で、名前の一覧をエディタで編集し、閉じたときに名前を変える。規則の無い名前の変更に使う（規則には `:renamepattern`）。
 async function cmdRenameList() {
     const pane = state[state.focus];
     const rows = pane.entries.filter((x) => x.marked);
@@ -1311,9 +1067,7 @@ async function cmdRenameList() {
         monaco = await loadMonaco();
     } catch (e) { say(e.message, true); return; }
 
-    // The editor, on a list rather than a file. Nothing is written until it is
-    // closed, and the line count has to still match — a list one line short is
-    // a rename that would pair the wrong names together, silently.
+    // 一覧をエディタで開く。閉じるまで何も変えず、行数が変わった場合は変えない。行数がずれると、違う名前同士を組にするためである。
     renameList.on = true;
     renameList.paths = what.map((x) => x.path);
     setViewerOn(true);
@@ -1358,11 +1112,7 @@ async function applyRenameList() {
     return true;
 }
 
-/// The open file's headings, and a way to land on one.
-///
-/// Closing the list rather than keeping it beside the text: a file manager's
-/// editor is a place you go to change one thing, and a permanent outline
-/// column would be a third of the width spent on navigation you use twice.
+/// `:outline` で、開いているファイルの見出しを一覧にし、選んだ見出しへ移る。一覧は選んだら閉じる。
 async function cmdOutline() {
     if (!viewer.on) { say(tr('open a file first', '先にファイルを開いてください'), true); return; }
     const r = await ask('outline', {});

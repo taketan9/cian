@@ -1,19 +1,6 @@
 #!/bin/sh
-# 窓版 cian を macOS の .app にして、Dock に置けるようにする。
-#
-# **中身は入れない。** 入れた日から古くなるからで、隣の amber の .app が
-# その形になっている ── `gui/` を丸ごと写したので、写した日のメモが一枚
-# 紛れ込んだまま今も入っている。ここに置くのは Electron 本体と、リポジトリの
-# `gui/main.js` を読む数行だけ。直したものが次に開いたときに出る、というのが
-# 「常に最新の cian」の中身で、そのために .app は薄い。
-#
-# エンジンも同じ考えで、起動のたびに `cargo build` を通す。何も変えていなければ
-# 一瞬で、変えていれば新しい方が動く（`gui/engine.js` は release と debug の
-# **新しい方**を選ぶ）。
-#
-#   packaging/macos/bundle-gui.sh [--dock] [出力先.app]
-#
-# 出力先の既定は /Applications/cian.app。--dock を付けると Dock にも並べる。
+# bundle-gui.sh [--dock] [出力先.app] は、ウィンドウ版の .app を /Applications/cian.app などに作る。
+# .app は gui/ をコピーせずに参照するため、開くたびにリポジトリの最新の gui/ が動く。
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -30,8 +17,8 @@ done
 app=${app:-/Applications/cian.app}
 case "$app" in /*) ;; *) app=$(pwd)/$app ;; esac   # Dock も plist も絶対パスしか見ない
 
-# Electron 本体。run.sh と同じ順で探す ── 環境変数、リポジトリの隣の配布版、
-# npm で入れたもの。
+# Electron 本体を run.sh と同じ順で探す。順は環境変数、リポジトリの隣の配布版、
+# npm で入れたものである。
 electron=
 if [ -n "${CIAN_ELECTRON_DIST:-}" ] && [ -d "${CIAN_ELECTRON_DIST}/Electron.app" ]; then
     electron=$CIAN_ELECTRON_DIST/Electron.app
@@ -46,7 +33,7 @@ fi
     exit 1
 }
 
-# 開いた瞬間に困るものは、ここで言う。どちらも .app の欠陥ではないので止めない。
+# 開いた直後に困るものを、.app を作る前に警告する。どちらも .app の欠陥ではないため止めない。
 [ -f "$root/gui/vendor/monaco/vs/loader.js" ] \
     || echo "注意: gui/vendor がありません（エディタは開けません）: node gui/vendor.js" >&2
 ls "$root"/target/*/cian-server >/dev/null 2>&1 \
@@ -62,8 +49,8 @@ echo "Electron: $electron"
 cp -R "$electron" "$work"
 rm -rf "$work/Contents/_CodeSignature"   # 中身を変えたあとの古い署名は「壊れている」と読まれる
 
-# 名前とアイコン。Electron の plist を土台に、cian のものだけ書き換える。
-# CFBundleVersion は Electron のまま ── これは実体の版で、cian の版ではない。
+# Electron の plist を土台に、名前とアイコンを cian のものに書き換える。
+# CFBundleVersion は Electron の実体の版を表すため、Electron の値のまま残す。
 plist=$work/Contents/Info.plist
 set_key() {
     /usr/libexec/PlistBuddy -c "Set :$1 $2" "$plist" >/dev/null 2>&1 \
@@ -79,21 +66,17 @@ set_key CFBundleShortVersionString "$version"
 python3 "$root/packaging/macos/icns.py" "$work/Contents/Resources/cian.icns"
 rm -f "$work/Contents/Resources/electron.icns"
 
-# Dock は最前面のアプリを**実行ファイルの居場所**から決める。だから exec する
-# Electron は同じ .app の中でなければならない ── 外の Electron を exec すると、
-# Dock に出るのは Electron の名前と Electron のアイコンになる。
+# 起動スクリプトは同じ .app の中の Electron を exec する。Dock はアプリの名前と
+# アイコンを実行ファイルのある .app から取るため、外の Electron では表示が Electron になる。
 cat > "$work/Contents/MacOS/cian" <<LAUNCH
 #!/bin/zsh
-# cian の入口。Dock も Finder もここを叩く。
+# cian の入口である。Dock も Finder も Contents/MacOS/cian を実行する。
 #
-# Dock から開くと PATH は最小限（/usr/bin:/bin:…）で、cargo はそこに無い。
+# Dock から開いた場合の PATH は /usr/bin:/bin などだけで、cargo を含まないため足す。
 PATH=/usr/local/bin:/opt/homebrew/bin:\$PATH
 
-# エンジンを最新にしてから開く。変えていなければ一瞬で終わる。
-#
-# **失敗しても開く** ── ファイラーが開かないよりは、古いエンジンで開いた方が
-# ましなので。ただし**警告は消さない**: 落ちた理由はここに残る。「直したのに適用されない」の
-# 答えがどこにも無い、というのを何度もやっている。
+# エンジンをビルドしてから開く。ビルドが失敗した場合も古いエンジンで開き、
+# 失敗の理由を cian-launch.log に残す（「直したのに適用されない」の原因を後から読めるようにする）。
 log=\${HOME}/Library/Logs/cian-launch.log
 {
     echo "--- \$(date '+%Y-%m-%d %H:%M:%S')  $root"
@@ -104,7 +87,7 @@ exec "\$0:A:h/Electron" "\$@"
 LAUNCH
 chmod +x "$work/Contents/MacOS/cian"
 
-# Electron が読むのはここ。本体を指すだけの数行を置く。
+# Electron は Resources/app を読む。本体の gui/main.js を指す数行だけを置く。
 mkdir -p "$work/Contents/Resources/app"
 cat > "$work/Contents/Resources/app/package.json" <<JSON
 {
@@ -115,16 +98,15 @@ cat > "$work/Contents/Resources/app/package.json" <<JSON
 }
 JSON
 cat > "$work/Contents/Resources/app/main.js" <<JS
-// 本体はここに無い。リポジトリの gui/ を読む ── そこを直せば、次に開いたときに出る。
-// \`__dirname\` を使う道（index.html・preload.js・cian.png・engine.js）は require が
-// 解決した先、つまりリポジトリの gui/ を向くので、写さなくても全部つながる。
+// 本体はリポジトリの gui/main.js にある。\`__dirname\` は require が解決した先の
+// gui/ を指すため、index.html・preload.js・engine.js もコピーせずに読める。
 const fs = require('node:fs');
 const body = '$root/gui/main.js';
 
 if (fs.existsSync(body)) {
     require(body);
 } else {
-    // 窓が出ないまま黙って終わるのが一番わかりにくい。理由を出してから終わる。
+    // ウィンドウを出さずに終わると利用者に理由が分からないため、ダイアログで理由を出してから終わる。
     const { app, dialog } = require('electron');
     app.whenReady().then(() => {
         dialog.showErrorBox('cian', '本体が見つかりません:\n' + body
@@ -134,10 +116,8 @@ if (fs.existsSync(body)) {
 }
 JS
 
-# その場で作った .app が「壊れている」と言われないための署名。配布用の署名では
-# なく、公証でもない ── それには Apple の証明書が要る。作った機械で動かす分には
-# これで足りる。**中身を全部置いたあとで署名する**（署名してから差し替えると、
-# 別のものを指す署名が残り、macOS はそれを破損と読む）。
+# 作った .app が破損と判定されないよう、中身を全部置いたあとで ad-hoc 署名する。
+# 配布用の署名と公証ではないため、作った機械で動かす用途にだけ使える。
 codesign --force --deep --sign - "$work" >/dev/null 2>&1 \
     || echo "注意: 署名できませんでした（動きますが、初回に警告が出ることがあります）" >&2
 
@@ -152,13 +132,8 @@ lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchSe
 
 echo "built $app  (cian $version)"
 
-# Dock に並べる。
-#
-# **`killall Dock` は Dock がまだ書いていない分を捨てる。** 書くのは `defaults`、
-# 読むのは起動時の Dock、という二人がいて、間に cfprefsd の写しが挟まる ──
-# `defaults read` と `~/Library/Preferences/com.apple.dock.plist` が食い違って
-# いるのを実際に見た（2026-09-10）。並べ替えている最中に掛けると、その並べ替えが
-# 消える。だから**入れたあとに読み直して、入っているかを確かめる**。
+# Dock に並べたあと、設定を読み直して入っているかを確かめる。`killall Dock` は
+# Dock がまだ書いていない並べ替えを消し、追加も消える場合があるためである。
 if [ "$dock" = yes ]; then
     in_dock() {
         defaults export com.apple.dock - 2>/dev/null \

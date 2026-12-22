@@ -2,22 +2,17 @@
 // `:` の入力欄（履歴・補完・実行）とコマンドパレットを持つ。
 
 function findCommand(name) {
-    // Aliases carry the terminal build's other spellings (`:duplicate`,
-    // `:dup`) without a second palette entry per spelling.
+    // 別名（`:duplicate`・`:dup` など）でも同じコマンドを探す。端末版の別の綴りを、パレットの項目を増やさずに受け付けるためである。
     return commands().find((c) => c.name === name || (c.alias || []).includes(name));
 }
 
-/// `:` — the name, then whatever it takes.
+/// `:` で、コマンドの名前と引数を入力する行を開く。
 function commandLine(initial = '') {
-    // On the prompt row at the foot, where cian-tui puts its command line —
-    // not in a sheet in the middle of the window. Purple, because `/` above
-    // it is green and the two take the same letters.
+    // 入力欄は、端末版と同じく画面の下端の入力行に表示する。色は紫にし、同じ文字を入力する緑の `/` と見分けられるようにする。
     openPrompt('cmd', initial);
 }
 
-/// Run whatever was typed on the command line.
-/// `:` の行で走らせた line。新しいものが末尾。**この起動のあいだだけ**
-/// （端末版と同じである。何を打ったかの記録を機械に残す理由がない）。
+/// `:` の行で実行したコマンドの履歴を、新しいものを末尾にして記録する。履歴は起動中だけ持つ（端末版と同じ）。
 const cmdLine = { history: [], at: null, draft: '' };
 
 /// ↑ と ↓。打ちかけの行は `draft` に置いておき、↓ で戻れるようにする。
@@ -40,10 +35,8 @@ function walkCmdHistory(step) {
     el.fInput.setSelectionRange(end, end);
 }
 
-/// Tab は、動詞か、キャレットの下の語をパスとして補う。
-///
-/// **候補が一致するところまでしか埋めない。** 選んでしまう Tab は、取り消す
-/// 羽目になる Tab だ。候補が複数あるときは名前を状態行に出す（端末版と同じ）。
+/// Tab で、コマンドの名前か、キャレットの位置の語をパスとして補完する。
+/// 補完は候補が一致する部分までにする。候補が複数ある場合は、端末版と同じく候補の名前を状態行に表示する。
 async function completeCmdLine() {
     const value = el.fInput.value;
     const caret = el.fInput.selectionStart ?? value.length;
@@ -55,9 +48,8 @@ async function completeCmdLine() {
 
     let hits;
     if (!before.trim()) {
-        // 別名も候補に。**打てば動くものは、Tab で書けるべき**だ。ウィンドウ版で
-        // 重複検出の本名は `dup` で `duplicate` は別名、端末版はその逆で、
-        // 名前だけ見ていると同じ `dupli` が前端によって当たったり外れたりする。
+        // 別名も補完の候補に入れる。入力すれば動く名前は、Tab でも補完できる必要があるためである。
+        // 重複検出の本名と別名は前端ごとに逆のため、名前だけでは同じ `dupli` が前端によって補完されない。
         hits = commands()
             .filter((c) => !c.hidden && !(c.needsAi && !cfg.ai))
             .flatMap((c) => [c.name, ...(c.alias || [])])
@@ -89,14 +81,13 @@ async function completeCmdLine() {
 async function runTypedCommand(line) {
     const text = line.trim();
     if (!text) return;
-    // 走らせる前に覚える。失敗した行こそ ↑ で戻したい。
+    // 実行の前に履歴へ記録する。失敗した行も ↑ で呼び戻せるようにするためである。
     if (cmdLine.history[cmdLine.history.length - 1] !== text) {
         cmdLine.history.push(text);
         if (cmdLine.history.length > 200) cmdLine.history.shift();
     }
     cmdLine.at = null;
-    // `!` is a prefix, not a name: everything after it is the command line
-    // itself, spaces and all.
+    // `!` は名前ではなく接頭辞として扱い、後ろの文字列を空白も含めてコマンドの行として渡す。
     if (text.startsWith('!')) {
         await cmdBang(text.slice(1).trim());
         return;
@@ -106,14 +97,12 @@ async function runTypedCommand(line) {
     const arg = at < 0 ? '' : text.slice(at + 1).trim();
     const cmd = findCommand(name);
     if (cmd && cmd.name !== name) {
-        // Called by an alias: the spelling used is information (`:icons` is
-        // `:view icons`, `:nvim` names its editor), so it rides along.
+        // 別名で呼ばれた場合は、入力した名前も渡す。`:icons` は `:view icons` を意味し、`:nvim` はエディタを指定するためである。
         await runCommand(cmd, arg, name);
         return;
     }
     if (!cmd) {
-        // Named, not "unknown command": the name typed is the one thing the
-        // person can compare against the list.
+        // 不明なコマンドは、入力した名前を添えて表示する。利用者が一覧と見比べられるのは名前だけのためである。
         say(tr(`:${name}?. C lists every command`, `:${name} は知りません。C でコマンド一覧`), true);
         return;
     }
@@ -122,18 +111,11 @@ async function runTypedCommand(line) {
 
 async function runCommand(cmd, arg, invokedAs) {
     let a = arg;
-    // Only where there is no sensible default, and only where there is no
-    // sensible *nothing*: `:theme` with no name shows the list, which is a
-    // better answer than a prompt. `:hash` means sha256 and `:readonly` means
-    // on; stopping to ask would be a prompt with one likely answer, which is
-    // the kind of question that trains people to hit Enter.
+    // 引数が要り、既定値も「無し」も無いコマンドだけ、引数を尋ねる。
+    // `:theme` は一覧を、`:hash` は sha256 を、`:readonly` はオンを既定にし、答えの決まった質問を出さないためである。
     if (cmd.arg && !a && !cmd.optional) {
-        // What it does, not what it is called. `Shift+F` opened a box headed
-        // `:find` and `Ctrl+F` one headed `:grep`, which are the two names
-        // hardest to tell apart from the outside — and neither says whether it
-        // is about to look at names or inside files. Every command already
-        // carries the sentence (`about`) and the word for its field (`arg`);
-        // they were being thrown away right here.
+        // 入力欄の見出しには、コマンドの名前ではなく動作の説明（`about`）と欄の名前（`arg`）を表示する。
+        // `:find` と `:grep` のような名前では、名前と中身のどちらを探すのか利用者に分からないためである。
         a = await askFor(cmd.about, '', {
             hint: cmd.arg,
             note: `:${cmd.name}`,
@@ -148,18 +130,15 @@ async function runCommand(cmd, arg, invokedAs) {
     }
 }
 
-/// `C` — every command, fuzzy.
+/// `C` で、全コマンドの一覧をあいまい検索で表示する。
 function openPalette() {
-    // **使うときだけ生えてくる。** `cian.ai{}` を書いていない機械では、一覧の
-    // 先頭に AI が並んでいた。いちばんよく開くパネルの、いちばん上に、その機械では
- // 何もできないものが。打てば今までどおり「未設定です」と
-    // 答えるので、経路は塞いでいない。`hidden` は `:ai` の引数に畳んだ古い名前である。
+    // AI のコマンドは、`cian.ai{}` を設定した場合だけ一覧に表示する。入力した場合は、従来どおり「未設定です」と表示する。
+    // `hidden` は、`:ai` の引数にまとめた古い名前である。
     const rows = commands()
         .filter((c) => !c.hidden && !(c.needsAi && !cfg.ai))
         .map((c) => ({ label: `:${c.name}`, sub: c.about, cmd: c }));
     show(tr('command', 'コマンド'), tr(`${rows.length}`, `${rows.length} 個`), rows, {
-        // The one the help has always called あいまい検索 and which walked
-        // a hundred and thirty rows with j and k until now.
+        // 一覧を、入力した文字でコマンドの名前と説明から絞り込めるようにする。
         filter: true,
         hint: tr('type to narrow (:name or the description)', 'フィルタ（:name か説明）'),
         foot: tr('type to narrow   ↑↓ choose   Enter run   Esc close', 'フィルタ   ↑↓ 選ぶ   Enter 実行   Esc 閉じる'),
@@ -167,4 +146,4 @@ function openPalette() {
     });
 }
 
-// ---- The commands themselves ----
+// ---- 各コマンドの処理 ----

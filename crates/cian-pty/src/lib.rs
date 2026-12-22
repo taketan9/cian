@@ -1,15 +1,5 @@
-//! cian-pty: a single PTY-backed shell session.
-//!
-//! Each [`PtySession`] owns a pseudo-terminal running the user's shell, a
-//! background reader thread that feeds raw output into a [`vt100::Parser`], and
-//! the writer end for sending keystrokes back. The UI layer locks the parser to
-//! render the current screen (via tui-term) and forwards input with
-//! [`PtySession::write_input`].
-//!
-//! Threading model: one reader thread per session pushes bytes into a
-//! `Mutex<Parser>` and flips an `AtomicBool` "dirty" flag. The UI's event loop
-//! checks the flag to decide when to repaint, so output appears without busy
-//! polling.
+//! 疑似端末（PTY）で動く1つのシェルのセッションを提供する。読み取りのスレッドが出力を [`vt100::Parser`] へ渡す。
+//! 前端は解釈器をロックして画面を描き、出力が届いたかを `take_dirty` で確かめてから描き直す。
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -21,12 +11,8 @@ use anyhow::Result;
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use vt100::Parser;
 
-/// The window title the shell sets, kept for the tab label.
-///
-/// vt100 0.16 stopped storing it on the screen and started handing it to a
-/// callback instead, so cian keeps it. Shared rather than owned by the
-/// parser, because the reader thread owns the parser and the UI thread is
-/// what asks for the title.
+/// シェルが設定したウィンドウのタイトルを持つ。タブの名前に使う。
+/// 解釈器は読み取りのスレッドが持ち、タイトルは前端のスレッドが尋ねるため、共有して持つ。
 #[derive(Clone, Default)]
 pub struct TitleSink(Arc<Mutex<String>>);
 
@@ -38,46 +24,30 @@ impl vt100::Callbacks for TitleSink {
     }
 }
 
-/// The parser, with cian's callbacks attached.
+/// cian のコールバックを付けた解釈器の型である。
 pub type ShellParser = Parser<TitleSink>;
 
 mod log_sink;
 use log_sink::LogSink;
 
-/// Rows of output kept above the top of the panel, to scroll back through.
-///
-/// vt100 keeps them, with their colours, exactly as they were on screen. It
-/// could not before 0.16 — an offset past the height of the screen panicked
-/// inside `visible_rows` — which is why cian briefly kept a plain-text ring
-/// of its own instead.
+/// パネルの上に流れた出力を、遡って読むために残す行数である。vt100 が色を含めて保持する。
 const SCROLLBACK: usize = 10_000;
 
 
-/// A per-session output log, shared with the reader thread. `None` when not
-/// logging.
+/// セッションの出力のログである。読み取りのスレッドと共有し、ログを取っていなければ `None` を持つ。
 type LogSlot = Arc<Mutex<Option<LogSink>>>;
 
 pub use cian_core::viewer::TextEncoding;
 
-/// The encoding the reader decodes PTY output with before feeding vt100 (which
-/// speaks UTF-8). Shared so a menu can change it live.
+/// 読み取りのスレッドが、PTY の出力を UTF-8 に直すときの文字コードである。
+/// メニューから実行中に切り替えられるように共有する。
 type EncSlot = Arc<Mutex<TextEncoding>>;
 
-/// The user's preferred shell, falling back to a sane default per platform.
-///
-/// On Windows this is **Windows PowerShell, not `cmd.exe`**. `COMSPEC` is
-/// what the platform answers when asked for "the shell", and what it names is
-/// the command interpreter from 1987 — which is the shell you get when nobody
-/// chose, not the shell anybody would choose. Asked for by name after the
-/// first Windows session had a `cmd.exe` in the panel.
-///
-/// `cian.set_option("shell", …)` still wins over this, and `fallback_shells()`
-/// still catches the machine where PowerShell has been removed or locked down
-/// — so this is a preference, not a requirement.
+/// 利用者の既定のシェルを返す。Windows では `cmd.exe` ではなく Windows PowerShell を返す。
+/// `cian.set_option("shell", …)` があればそちらを使い、起動できなければ `fallback_shells()` を順に試す。
 pub fn default_shell() -> String {
     if cfg!(windows) {
-        // The absolute path first: `powershell.exe` resolves through PATH,
-        // and PATH on a managed machine is somebody else's decision.
+        // 絶対パスを先に試す。管理された PC では PATH の中身を利用者が決められないためである。
         if let Ok(root) = std::env::var("SystemRoot") {
             let full = format!("{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
             if std::path::Path::new(&full).exists() {
@@ -90,16 +60,8 @@ pub fn default_shell() -> String {
     }
 }
 
-/// Split a configured shell into the program and its arguments.
-///
-/// `cian.set_option("shell", …)` is written the way one would type it, and
-/// "powershell.exe -NoLogo" is a perfectly ordinary way to type it. Handed
-/// whole to the spawner it becomes the *filename* `powershell.exe -NoLogo`,
-/// which does not exist — and the shell panel then stays empty for a reason
-/// nothing on screen could explain.
-///
-/// Double quotes group, because a Windows path with a space in it has to be
-/// writable: `"C:\Program Files\PowerShell\7\pwsh.exe" -NoLogo`.
+/// 設定のシェルを、プログラムと引数に分ける。二重引用符で囲んだ部分は1つの引数にする。
+/// 分けずに渡すと、`powershell.exe -NoLogo` という名前のファイルを探して起動に失敗するためである。
 pub fn split_command(spec: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();
@@ -129,19 +91,12 @@ pub fn split_command(spec: &str) -> Vec<String> {
     out
 }
 
-/// The shells to try, in order, when the configured one cannot be started.
-///
-/// A shell panel that stays empty is the least useful thing cian can do. If
-/// what was asked for will not start — a PowerShell that is not installed, a
-/// path that moved, a name with a typo in it — the next best thing is a shell,
-/// plus a note saying which one and why.
+/// 設定のシェルを起動できなかった場合に、順に試すシェルの一覧を返す。
+/// シェルのパネルを空のままにせず、どのシェルを起動したかを通知するためである。
 pub fn fallback_shells() -> Vec<String> {
     if cfg!(windows) {
-        // PowerShell first, then its absolute path, and only then the command
-        // interpreter. `COMSPEC` used to be inserted at the front, which made
-        // the *fallback* order disagree with `default_shell()`'s preference:
-        // a PowerShell that failed to start dropped straight to `cmd.exe`
-        // without trying the copy that is always at the same address.
+        // PowerShell、PowerShell の絶対パス、cmd.exe の順に試す。
+        // `default_shell()` と同じ順にし、PowerShell が起動しない場合も絶対パスの PowerShell を試すためである。
         let mut out = vec!["powershell.exe".to_string()];
         if let Ok(root) = std::env::var("SystemRoot") {
             out.push(format!("{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"));
@@ -156,7 +111,7 @@ pub fn fallback_shells() -> Vec<String> {
     }
 }
 
-/// A live shell running inside a pseudo-terminal.
+/// 疑似端末の中で動いているシェルを表す。
 pub struct PtySession {
     parser: Arc<Mutex<ShellParser>>,
     dirty: Arc<AtomicBool>,
@@ -165,24 +120,23 @@ pub struct PtySession {
     child: Box<dyn Child + Send + Sync>,
     rows: u16,
     cols: u16,
-    /// When the shell was started, so a panel that is still blank can say how
-    /// long it has been blank for.
+    /// シェルを起動した時刻である。空のパネルに、空のままの時間を表示するために使う。
     started: std::time::Instant,
-    /// Whether the shell's exit has already been written to the log.
+    /// シェルの終了を、既にログに書いたかを表す。
     reported_exit: bool,
-    /// Optional session log, shared with the reader thread.
+    /// セッションのログである。読み取りのスレッドと共有する。
     log: LogSlot,
     title: TitleSink,
-    /// Input encoding, shared with the reader thread.
+    /// 入力の文字コードである。読み取りのスレッドと共有する。
     encoding: EncSlot,
-    // Kept so the reader thread is owned by the session; it exits on EOF when
-    // the child dies (or when the session is dropped and the master closes).
+    // 読み取りのスレッドをセッションに持たせる。スレッドは、シェルが終わるか
+    // セッションを破棄して PTY が閉じたときに EOF を読んで終わる。
     _reader: JoinHandle<()>,
 }
 
 /// シェルを起動するコマンド（作業フォルダ・端末の種類・文字コードの環境変数つき）を作り、プログラムの名前と一緒に返す。
 fn shell_command(cwd: &Path, shell: &str) -> Result<(CommandBuilder, String)> {
-    // Split rather than handed over whole: see [`split_command`].
+    // 設定のシェルは、そのまま渡さずにプログラムと引数に分ける（[`split_command`]）。
     let argv = split_command(shell);
     let (program, args) = argv
         .split_first()
@@ -226,7 +180,7 @@ fn read_loop(
                     started.elapsed(),
                     if heard { "" } else { ", having heard nothing at all" },
                 ));
-                break; // EOF: child closed the pty
+                break; // EOF はシェルが PTY を閉じたことを表す
             }
             Ok(n) => {
                 // 届いた出力は、1秒に1行まで記録ファイルに書く。調べるのに要るのは、いつ何を出したかであり、全文ではないためである。
@@ -280,16 +234,13 @@ fn read_loop(
             }
         }
     }
-    // Final repaint so the UI reflects the closed/exited state.
+    // 閉じた状態と終了した状態を前端に反映するため、最後に描き直しを求める。
     reader_dirty.store(true, Ordering::Relaxed);
 }
 
 impl PtySession {
-    /// Spawn `shell` in a PTY, falling back to something that will start.
-    ///
-    /// Returns the session and, when the configured shell was not the one that
-    /// started, a note for the caller to show. A panel with `cmd.exe` in it and
-    /// a line saying why beats an empty panel every time.
+    /// `shell` を PTY で起動する。起動できなければ、`fallback_shells()` を順に試す。
+    /// 設定のシェルと違うシェルを起動した場合は、呼び出し側が表示する通知も返す。
     pub fn start(
         cwd: &Path,
         shell: &str,
@@ -315,7 +266,7 @@ impl PtySession {
         Err(first)
     }
 
-    /// Spawn `shell` inside a fresh PTY of `rows`×`cols`, starting in `cwd`.
+    /// `rows`×`cols` の新しい PTY で、`cwd` を作業ディレクトリにして `shell` を起動する。
     pub fn new(cwd: &Path, shell: &str, rows: u16, cols: u16) -> Result<Self> {
         let rows = rows.max(1);
         let cols = cols.max(1);
@@ -335,7 +286,7 @@ impl PtySession {
             "pty: {program:?} started in a {cols}x{rows} pty at {}",
             cwd.display(),
         ));
-        // Drop the slave handle so the master observes EOF once the child exits.
+        // スレーブの端を閉じる。シェルが終わったときに、マスターの側が EOF を読めるようにするためである。
         drop(pair.slave);
 
         let mut reader = pair.master.try_clone_reader()?;
@@ -377,13 +328,13 @@ impl PtySession {
         })
     }
 
-    /// The encoding the shell output is currently decoded with.
+    /// シェルの出力を UTF-8 に直すときの、現在の文字コードを返す。
     pub fn encoding(&self) -> TextEncoding {
         self.encoding.lock().map(|e| *e).unwrap_or(TextEncoding::Utf8)
     }
 
-    /// Set the encoding the shell output is decoded with. Takes effect on the
-    /// next output; already-drawn cells keep their glyphs until overwritten.
+    /// シェルの出力を UTF-8 に直すときの文字コードを設定する。次の出力から使う。
+    /// 既に描いた文字は、上書きされるまで元の字のまま残る。
     pub fn set_encoding(&self, enc: TextEncoding) {
         if let Ok(mut e) = self.encoding.lock() {
             *e = enc;
@@ -391,9 +342,8 @@ impl PtySession {
         self.dirty.store(true, Ordering::Relaxed);
     }
 
-    /// Start writing a scrubbed transcript of this session's output to `path`,
-    /// replacing any log already running. The reader thread picks it up on its
-    /// next read.
+    /// セッションの出力から制御シーケンスを除いたログを `path` に書き始める。
+    /// 既に取っているログは置き換える。読み取りのスレッドが、次の読み取りから書く。
     pub fn start_log(&self, path: &Path) -> Result<()> {
         let sink = LogSink::create(path)?;
         if let Ok(mut slot) = self.log.lock() {
@@ -402,7 +352,7 @@ impl PtySession {
         Ok(())
     }
 
-    /// Stop logging, flushing and closing the file.
+    /// ログを止め、ファイルをフラッシュして閉じる。
     pub fn stop_log(&self) {
         if let Ok(mut slot) = self.log.lock() {
             *slot = None;
@@ -413,33 +363,24 @@ impl PtySession {
         self.log.lock().map(|s| s.is_some()).unwrap_or(false)
     }
 
-    /// The path currently being logged to, if any.
+    /// ログを書いているファイルのパスを返す。ログを取っていなければ `None` を返す。
     pub fn log_path(&self) -> Option<PathBuf> {
         self.log.lock().ok().and_then(|s| s.as_ref().map(|k| k.path().to_path_buf()))
     }
 
-    /// Shared parser handle. Lock it and call `.screen()` to render.
-    /// Move the view `lines` back through the scrollback (negative goes
-    /// forward again) and report where it ended up. Zero is live output.
-    ///
-    /// The offset is measured from the bottom, so while a command is still
-    /// producing output the view drifts with it, as it would in a terminal
-    /// that scrolls under you. Reading back over something that has finished
-    /// — what this is for — holds still.
+    /// 表示を `lines` 行だけ遡り（負の値なら戻り）、遡った後の位置を返す。0 は最新の出力である。
+    /// 位置は下端から数えるため、出力が続いている間は表示も一緒に流れる。
     pub fn scroll_back(&self, lines: isize) -> usize {
         let Ok(mut p) = self.parser.lock() else { return 0 };
         let at = p.screen().scrollback() as isize;
         let to = at.saturating_add(lines).clamp(0, SCROLLBACK as isize) as usize;
         p.screen_mut().set_scrollback(to);
         self.dirty.store(true, Ordering::Relaxed);
-        // It clamps to what there actually is, so ask rather than assume: a
-        // fresh shell has nothing to go back through.
+        // vt100 は、ある分までしか遡らない。新しいシェルには遡る行が無いため、遡った位置を尋ねて返す。
         p.screen().scrollback()
     }
 
-    /// Back to live output. `write_input` calls it, so every keystroke does
-    /// this, as a terminal does — which this comment claimed for months while
-    /// nothing called it.
+    /// 表示を最新の出力に戻す。`write_input` が呼ぶため、キーを押すたびに最新の出力に戻る。
     pub fn scroll_to_bottom(&self) {
         if let Ok(mut p) = self.parser.lock() {
             if p.screen().scrollback() != 0 {
@@ -449,51 +390,36 @@ impl PtySession {
         }
     }
 
-    /// How far back the view is, in rows. Zero while at live output.
+    /// 表示が遡っている行数を返す。最新の出力を表示している間は 0 である。
     pub fn scrollback_pos(&self) -> usize {
         self.parser.lock().map(|p| p.screen().scrollback()).unwrap_or(0)
     }
 
-    /// The window title the shell last set, if any.
+    /// シェルが最後に設定したウィンドウのタイトルを返す。無ければ空の文字列を返す。
     pub fn window_title(&self) -> String {
         self.title.0.lock().map(|t| t.clone()).unwrap_or_default()
     }
 
+    /// 共有の解釈器を返す。前端はロックして `.screen()` で画面を描く。
     pub fn parser(&self) -> &Arc<Mutex<ShellParser>> {
         &self.parser
     }
 
-    /// Return whether new output has arrived since the last call, clearing the
-    /// flag. Drives the UI's "should I repaint?" decision.
+    /// 前の呼び出しの後に出力が届いたかを返し、印を消す。前端は戻り値で描き直すかを決める。
     pub fn take_dirty(&self) -> bool {
         self.dirty.swap(false, Ordering::Relaxed)
     }
 
-    /// Forward raw bytes (already encoded as terminal input) to the shell.
+    /// 端末の入力として符号化済みのバイトを、シェルへ送る。
     pub fn write_input(&mut self, bytes: &[u8]) {
-        // **Typing returns you to live output.** The comment on
-        // `scroll_to_bottom` has said "every keystroke does this, as a
-        // terminal does" since it was written, and nothing did it: the wheel
-        // over the panel walks the scrollback, and once back there the view
-        // stayed there for ever.
-        //
-        // That is worse than it sounds, because `vt100` answers the two
-        // halves of the question from different places — `cell()` gives the
-        // scrolled-back grid and `cursor_position()` gives the live cursor.
-        // So the panel showed old text with a cursor blinking and *moving* in
-        // it: a shell that looks broken rather than scrolled, which is
-        // exactly how it was reported ("文字を入力しても記載されている文字が
-        // かわらない。ただ、ぴこぴこしているカーソル位置は変わっている").
-        //
-        // Here rather than in the one caller, because every write is somebody
-        // typing or a program answering a prompt, and both mean "look at what
-        // is happening now".
+        // 入力したら、表示を最新の出力に戻す。vt100 は `cell()` を遡った画面から返し、
+        // `cursor_position()` を最新の画面から返す。戻さないと、古い文字の上でカーソルだけが動く。
         self.scroll_to_bottom();
         let _ = self.writer.write_all(bytes);
         let _ = self.writer.flush();
     }
 
-    /// Resize the PTY and the parser's screen. No-op if unchanged.
+    /// PTY と解釈器の画面の大きさを変える。大きさが同じなら何もしない。
     pub fn resize(&mut self, rows: u16, cols: u16) {
         let rows = rows.max(1);
         let cols = cols.max(1);
@@ -514,40 +440,24 @@ impl PtySession {
         self.dirty.store(true, Ordering::Relaxed);
     }
 
-    /// Current PTY size (rows, cols).
+    /// PTY の現在の大きさ（行, 桁）を返す。
     pub fn size(&self) -> (u16, u16) {
         (self.rows, self.cols)
     }
 
-    /// Whether the shell process is still running.
-    /// End this shell now, without waiting for it.
-    ///
-    /// Closing a pseudo-console on Windows *waits for the program inside it to
-    /// exit*, and a shell that has wedged — one stuck loading a profile, say —
-    /// never does. That wait happens inside `drop`, which is to say while cian
-    /// is trying to close its window: the window stops answering, and the only
-    /// way out is the task manager.
-    ///
-    /// So the child is killed first, deliberately and early, and the tidying up
-    /// that follows has nothing left to wait for.
+    /// シェルを待たずに、すぐ終了させる。Windows の疑似コンソールは、閉じるときに中のプログラムの終了を待つ。
+    /// 応答しないシェルを待つと cian のウィンドウが閉じなくなるため、先にシェルを終了させる。
     pub fn kill_now(&mut self) {
         let _ = self.child.kill();
     }
 
-    /// How long since this shell was started.
+    /// シェルを起動してからの経過時間を返す。
     pub fn age(&self) -> std::time::Duration {
         self.started.elapsed()
     }
 
-    /// Is there nothing on the screen at all?
-    ///
-    /// Not the same question as [`has_spoken`](Self::has_spoken): a shell can
-    /// speak without saying anything visible. What arrives first from ConPTY is
-    /// the terminal-mode sequences it sets for itself, and a shell that stops
-    /// there — no banner, no prompt — has started and then gone away to do
-    /// something. On Windows that something is usually a profile script, and on
-    /// a machine whose home directory is OneDrive's, a profile script can take
-    /// a very long time.
+    /// 画面に何も表示されていないかを返す。シェルが制御シーケンスだけを出して止まっている場合も true になる。
+    /// Windows で、OneDrive の上のプロファイルを読み込んでいるシェルが、長くこの状態になる。
     pub fn screen_is_blank(&self) -> bool {
         match self.parser.lock() {
             Ok(p) => p.screen().contents().trim().is_empty(),
@@ -555,14 +465,13 @@ impl PtySession {
         }
     }
 
+    /// シェルのプロセスがまだ動いているかを返す。
     pub fn is_alive(&mut self) -> bool {
         match self.child.try_wait() {
-            // Still running.
+            // 実行中である。
             Ok(None) => true,
-            // Finished, with a status. The panel closes on this — and the
-            // status is said once, because "the shell went away" and "the shell
-            // went away with code 1" are different problems and only one of
-            // them is cian's.
+            // 終了コードを持って終了した。パネルを閉じ、終了コードを1回だけ表示する。
+            // 終了コードで、シェルの側の問題か cian の問題かを利用者が見分けられるためである。
             Ok(Some(status)) => {
                 if !self.reported_exit {
                     self.reported_exit = true;
@@ -573,9 +482,8 @@ impl PtySession {
                 }
                 false
             }
-            // Asked and could not be told. "I do not know" is not "it exited",
-            // and treating it as one closes the panel the moment after it
-            // opened — which looks exactly like a shell that would not start.
+            // 状態を尋ねて答えが得られなかった。終了とは扱わない。終了と扱うと、
+            // パネルを開いた直後に閉じ、シェルが起動しないように見えるためである。
             Err(_) => true,
         }
     }
@@ -583,8 +491,7 @@ impl PtySession {
 
 impl Drop for PtySession {
     fn drop(&mut self) {
-        // Terminate the shell when its tab is closed. The reader thread then
-        // sees EOF and exits on its own.
+        // タブを閉じたらシェルを終了させる。読み取りのスレッドは EOF を読んで自分で終わる。
         let _ = self.child.kill();
     }
 }
@@ -596,9 +503,7 @@ impl Drop for PtySession {
 mod tests {
     use super::*;
 
-    /// `cian.set_option("shell", …)` is written the way one would type it.
-    /// Handed to the spawner whole, "powershell.exe -NoLogo" is the *name of a
-    /// file* — one that does not exist — and the panel stays empty.
+    /// 入力したとおりの `cian.set_option("shell", …)` を、プログラムと引数に分ける。
     #[test]
     fn a_shell_with_arguments_is_split_into_program_and_arguments() {
         assert_eq!(split_command("powershell.exe -NoLogo"), ["powershell.exe", "-NoLogo"]);
@@ -606,7 +511,7 @@ mod tests {
         assert_eq!(split_command("  /bin/zsh   -l  "), ["/bin/zsh", "-l"]);
     }
 
-    /// A Windows path has spaces in it, and has to be writable.
+    /// 空白を含む Windows のパスを、二重引用符で書ける。
     #[test]
     fn quotes_group_a_path_with_spaces() {
         assert_eq!(
@@ -621,8 +526,7 @@ mod tests {
         assert!(split_command("   ").is_empty());
     }
 
-    /// Something has to start. The ladder ends somewhere that exists on a bare
-    /// install of the platform.
+    /// 起動を試すシェルの最後は、OS を入れた直後にもあるシェルである。
     #[test]
     fn the_fallbacks_end_somewhere_that_exists() {
         let last = fallback_shells();
@@ -640,21 +544,17 @@ mod tests {
 mod scroll_tests {
     use super::*;
 
-    /// Typing while scrolled back must bring the view down.
-    ///
-    /// Without it the panel shows the old grid with a cursor blinking and
-    /// *moving* in it, because `vt100` answers `cell()` from the scrollback
-    /// and `cursor_position()` from the live screen. That reads as a frozen
-    /// shell, not a scrolled one — which is how it was reported.
+    /// 遡った状態で入力したら、表示が最新の出力に戻る。
+    /// 戻らないと、古い文字の上でカーソルだけが動き、シェルが止まったように見えるためである。
     #[test]
     fn writing_returns_the_view_to_the_bottom() {
         let cwd = std::env::temp_dir();
         let Ok((session, _note)) = PtySession::start(&cwd, &default_shell(), 24, 80) else {
-            // No pty on this runner: the assertion below has nothing to say.
+            // PTY を使えない環境では、確かめることが無い。
             return;
         };
         let session = std::sync::Arc::new(std::sync::Mutex::new(session));
-        // Enough output to have something to scroll back through.
+        // 遡れるだけの出力を出させる。
         {
             let mut s = session.lock().unwrap();
             for _ in 0..80 {
@@ -668,8 +568,7 @@ mod scroll_tests {
         }
         let back = session.lock().unwrap().scrollback_pos();
         if back == 0 {
-            // The shell produced less than a screen; nothing was scrolled and
-            // there is nothing to assert about coming back.
+            // シェルの出力が1画面に満たず、遡れなかった。戻ることを確かめられないため終える。
             return;
         }
         session.lock().unwrap().write_input(b"\n");

@@ -1,42 +1,36 @@
-//! A thin layer over the `git` command line.
-//!
-//! cian shows git state next to files and can stage/unstage/discard them. It
-//! shells out to `git` rather than linking libgit2 (a C dependency that would
-//! break the single self-contained binary) or pulling in a large pure-Rust
-//! implementation: every developer already has `git` on PATH, and a missing or
-//! non-repo directory simply yields `None`.
+//! `git` のコマンドを呼んで、ファイルの横に出す状態の取得と、ステージ・取り消しを行う。
+//! libgit2 は C の依存で単体の実行ファイルにできないため使わず、git が無い・リポジトリでない場合は `None` を返す。
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-/// One file's two-letter porcelain status: the index (staged) side and the
-/// worktree (unstaged) side, each a git status code (`M`, `A`, `D`, `?`, …).
+/// 1つのファイルの porcelain の2文字の状態を持つ。
+/// `index` はステージ済みの側、`worktree` は未ステージの側で、どちらも git の記号（`M`・`A`・`D`・`?` など）である。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileState {
     pub index: char,
     pub worktree: char,
 }
 
-/// A coarse category for colouring, collapsing the XY codes into what a glance
-/// needs.
+/// 色分けのための大まかな分類である。XY の記号を、一目で分かる種類にまとめる。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GitMark {
-    /// Staged (index has a change): green.
+    /// ステージ済み（インデックスに変更がある）。緑で表示する。
     Staged,
-    /// Modified in the worktree (unstaged): yellow.
+    /// 作業ツリーで変更済み（未ステージ）。黄で表示する。
     Modified,
     /// Not tracked: blue-grey.
     Untracked,
     /// Merge conflict: red.
     Conflict,
-    /// A directory that contains changes below it.
+    /// 下の階層に変更を含むディレクトリである。
     DirDirty,
 }
 
 impl GitMark {
-    /// The one/two-character badge shown before the name.
+    /// 名前の前に出す1〜2文字の印を返す。
     pub fn badge(self) -> &'static str {
         match self {
             GitMark::Staged => "●",
@@ -49,8 +43,8 @@ impl GitMark {
 }
 
 impl FileState {
-    /// The category to colour by. Conflict and staged win over a plain worktree
-    /// change, matching how you think about a file's state.
+    /// 色分けの分類を返す。
+    /// 衝突とステージ済みを、作業ツリーだけの変更より優先する。
     pub fn mark(self) -> GitMark {
         match (self.index, self.worktree) {
             ('?', '?') => GitMark::Untracked,
@@ -60,8 +54,8 @@ impl FileState {
         }
     }
 
-    /// Synthesize codes that yield `mark` — so a backend that speaks GitMark
-    /// (svn) can build a [`RepoStatus`].
+    /// `mark` になる記号を組み立てる。
+    /// GitMark で状態を返すバックエンド（svn）が [`RepoStatus`] を作るために使う。
     fn from_mark(mark: GitMark) -> Self {
         let (index, worktree) = match mark {
             GitMark::Staged | GitMark::DirDirty => ('M', ' '),
@@ -73,28 +67,27 @@ impl FileState {
     }
 }
 
-/// Everything cian shows about a repository the pane sits in.
+/// ペインがいるリポジトリについて、cian が表示する情報をまとめる。
 #[derive(Debug, Clone)]
 pub struct RepoStatus {
     pub root: PathBuf,
-    /// Branch name, or a short hash / "(detached)" when there is no branch.
+    /// ブランチ名である。ブランチが無い場合は短いハッシュか "(detached)" を入れる。
     pub branch: String,
     pub ahead: u32,
     pub behind: u32,
-    /// Normalised-path → its status. Directories that contain changes are keyed
-    /// in `dirty_dirs`.
+    /// 正規化したパスから状態を引く表である。
+    /// 変更を含むディレクトリは `dirty_dirs` が持つ。
     files: HashMap<String, FileState>,
-    /// Normalised paths of directories that contain a change below them.
+    /// 下の階層に変更を含むディレクトリの、正規化したパスの集合である。
     dirty_dirs: HashSet<String>,
 }
 
-/// Normalise an absolute path for cross-platform map keys: forward slashes, and
-/// lower-cased on Windows (its filesystem is case-insensitive). This absorbs the
-/// separator and case differences between `git`'s output and cian's paths.
+/// 絶対パスを、OS をまたいで表のキーに使える形に正規化する（区切りは `/`、Windows では小文字）。
+/// `git` の出力と cian のパスの、区切りと大文字小文字の違いを吸収するためである。
 fn norm(path: &Path) -> String {
     let mut s = path.to_string_lossy().replace('\\', "/");
-    // Drop the Windows verbatim prefix (`\\?\C:\…` → `C:/…`) so a canonicalised
-    // path lines up with git's plain output.
+    // Windows の verbatim の接頭辞（`\\?\C:\…` → `C:/…`）を外す。
+    // canonicalize したパスを git の出力と一致させるためである。
     if let Some(rest) = s.strip_prefix("//?/") {
         s = rest.to_string();
     }
@@ -107,8 +100,7 @@ fn norm(path: &Path) -> String {
 }
 
 impl RepoStatus {
-    /// The mark for `path` (a file's own state, or "contains changes" for a
-    /// directory), if any.
+    /// `path` の印を返す（ファイルは自身の状態、ディレクトリは「変更を含む」）。印が無ければ `None` を返す。
     pub fn mark_for(&self, path: &Path) -> Option<GitMark> {
         let key = norm(path);
         if let Some(st) = self.files.get(&key) {
@@ -120,7 +112,7 @@ impl RepoStatus {
         None
     }
 
-    /// Number of files with any change (staged or not, excluding untracked).
+    /// 変更のあるファイルの数を返す（ステージの有無を問わず、未追跡は除く）。
     pub fn changed_count(&self) -> usize {
         self.files
             .values()
@@ -128,9 +120,8 @@ impl RepoStatus {
             .count()
     }
 
-    /// Build a status from precomputed per-file marks — used by the SVN backend,
-    /// which shares GitMark and this display type. `label` fills the "branch"
-    /// slot (e.g. `"svn r123"`). Containing directories are tainted automatically.
+    /// ファイルごとの印から状態を組み立てる。GitMark と表示の型を共用する SVN のバックエンドが使う。
+    /// `label` はブランチ名の欄に入れ（例: `"svn r123"`）、変更を含むディレクトリには自動で印を付ける。
     pub fn from_marks(
         root: PathBuf,
         label: String,
@@ -156,14 +147,13 @@ impl RepoStatus {
     }
 }
 
-/// Run `git` in `dir`, returning its stdout as bytes on a zero exit. `None` on
-/// any failure (git missing, not a repo, non-zero exit) so callers can treat
-/// "no git here" uniformly.
+/// `dir` で `git` を実行し、終了コードが 0 なら標準出力を返す。
+/// git が無い・リポジトリでない・0 以外で終わった場合は、呼び出し側が同じに扱えるように `None` を返す。
 fn git_output(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
     let out = crate::proc::quiet("git")
         .arg("-C")
         .arg(dir)
-        // Never let a user's pager or prompts hang a captured command.
+        // 利用者のページャや問い合わせで、出力を受け取るコマンドが止まらないようにする。
         .env("GIT_PAGER", "cat")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .args(args)
@@ -176,7 +166,7 @@ fn git_output(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
     }
 }
 
-/// The status of the repository `dir` sits in, or `None` if it is not in one.
+/// `dir` がいるリポジトリの状態を返す。リポジトリの外なら `None` を返す。
 pub fn status(dir: &Path) -> Option<RepoStatus> {
     let root_out = git_output(dir, &["rev-parse", "--show-toplevel"])?;
     let root = PathBuf::from(String::from_utf8_lossy(&root_out).trim());
@@ -202,8 +192,8 @@ pub fn status(dir: &Path) -> Option<RepoStatus> {
             behind = be;
             continue;
         }
-        // Ordinary entry: "XY <path>". A rename/copy (X in R/C) is followed by
-        // the original path in the next NUL field, which we skip.
+        // 通常の項目は "XY <path>" である。
+        // 名前の変更とコピー（X が R か C）は次の NUL 区切りに元のパスが続くため、読み飛ばす。
         let bytes = field.as_bytes();
         if bytes.len() < 4 {
             continue;
@@ -212,11 +202,11 @@ pub fn status(dir: &Path) -> Option<RepoStatus> {
         let y = field.chars().nth(1).unwrap_or(' ');
         let path = field[3..].to_string();
         if x == 'R' || x == 'C' {
-            let _ = fields.next(); // consume the original path
+            let _ = fields.next(); // 元のパスを読み飛ばす
         }
         let abs = root.join(&path);
-        // A change taints every directory between the repo root and the file,
-        // so a folder in the listing can flag that it holds changes.
+        // リポジトリの最上位からファイルまでの間の全ディレクトリに、変更を含む印を付ける。
+        // 一覧のフォルダが、中に変更があることを表示できるようにするためである。
         let mut cur = abs.parent();
         while let Some(d) = cur {
             if !d.starts_with(&root) && d != root {
@@ -234,11 +224,10 @@ pub fn status(dir: &Path) -> Option<RepoStatus> {
     Some(RepoStatus { root, branch, ahead, behind, files, dirty_dirs })
 }
 
-/// Parse the porcelain branch header body (everything after `## `).
-/// Examples: `main...origin/main [ahead 2, behind 1]`, `main`,
-/// `No commits yet on trunk` (an unborn branch), `HEAD (no branch)`.
+/// porcelain のブランチの見出し（`## ` の後ろ）を読む。例は `main...origin/main [ahead 2, behind 1]` である。
+/// コミットの無いブランチは `No commits yet on trunk`、ブランチの外は `HEAD (no branch)` になる。
 fn parse_branch_line(rest: &str) -> (String, u32, u32) {
-    // A brand-new repo with no commits: "No commits yet on <branch>".
+    // コミットがまだ無い新しいリポジトリは "No commits yet on <branch>" を出す。
     if let Some(name) = rest.strip_prefix("No commits yet on ") {
         let branch = name.split_whitespace().next().unwrap_or("").to_string();
         return (if branch.is_empty() { "(unborn)".into() } else { branch }, 0, 0);
@@ -261,37 +250,37 @@ fn parse_branch_line(rest: &str) -> (String, u32, u32) {
     (branch, ahead, behind)
 }
 
-/// The staged diff (`git diff --cached`), or `None` if not in a repo. An empty
-/// string means "in a repo, but nothing staged".
+/// ステージ済みの差分（`git diff --cached`）を返す。リポジトリの外なら `None` を返す。
+/// 空の文字列は、リポジトリの中だがステージ済みの変更が無いことを表す。
 pub fn staged_diff(dir: &Path) -> Option<String> {
-    // `--no-color` so the AI sees plain text, not ANSI escapes.
+    // AI が ANSI のエスケープではなく素の文字列を受け取るように、`--no-color` を付ける。
     let out = git_output(dir, &["diff", "--cached", "--no-color"])?;
     Some(String::from_utf8_lossy(&out).into_owned())
 }
 
-/// A short summary of what is staged (`git diff --cached --stat`), for showing
-/// the user which files a generated message covers.
+/// ステージ済みの変更の要約（`git diff --cached --stat`）を返す。
+/// 生成したメッセージがどのファイルを含むかを、利用者に見せるために使う。
 pub fn staged_stat(dir: &Path) -> Option<String> {
     let out = git_output(dir, &["diff", "--cached", "--stat", "--no-color"])?;
     Some(String::from_utf8_lossy(&out).trim_end().to_string())
 }
 
-/// One commit in a log listing.
+/// ログの一覧の1件のコミットである。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Commit {
     /// Short hash.
     pub hash: String,
-    /// Author date, `YYYY-MM-DD`.
+    /// 作者の日付である（`YYYY-MM-DD`）。
     pub date: String,
     pub author: String,
     pub subject: String,
 }
 
-/// Recent commits, newest first (up to `limit`). `path`, when given, limits the
-/// log to commits that touched that file.
+/// 最近のコミットを新しい順に、最大 `limit` 件返す。
+/// `path` を指定した場合は、`path` のファイルを変えたコミットだけを返す。
 pub fn log(dir: &Path, path: Option<&Path>, limit: usize) -> Vec<Commit> {
     let n = format!("-{}", limit.max(1));
-    // Unit-separator (0x1f) between fields survives any subject text.
+    // 項目の間を単位区切り文字（0x1f）で区切る。件名にどんな文字があっても分けられるためである。
     let mut args: Vec<String> = vec![
         "log".into(),
         "--no-color".into(),
@@ -321,20 +310,19 @@ pub fn log(dir: &Path, path: Option<&Path>, limit: usize) -> Vec<Commit> {
         .collect()
 }
 
-/// The working-tree changes of `file` versus HEAD, as a unified diff (empty when
-/// there are none).
+/// `file` の作業ツリーの変更を、HEAD との unified diff で返す。変更が無ければ空を返す。
 pub fn file_diff(dir: &Path, file: &Path) -> Option<String> {
     let out = git_output(dir, &["diff", "HEAD", "--no-color", "--", &file.to_string_lossy()])?;
     Some(String::from_utf8_lossy(&out).into_owned())
 }
 
-/// A commit shown as a unified diff (`git show <hash>`).
+/// コミットを unified diff で返す（`git show <hash>`）。
 pub fn show(dir: &Path, hash: &str) -> Option<String> {
     let out = git_output(dir, &["show", "--no-color", hash])?;
     Some(String::from_utf8_lossy(&out).into_owned())
 }
 
-/// One line's blame: short commit hash, author, and date.
+/// 1行分の blame である。短いコミットのハッシュ・作者・日付を持つ。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BlameLine {
     pub hash: String,
@@ -342,9 +330,8 @@ pub struct BlameLine {
     pub date: String,
 }
 
-/// Per-line blame for `file`, one entry per line in order. `None` when the file
-/// is not tracked or git failed. Uncommitted lines blame to a zero hash and
-/// "Not Committed Yet".
+/// `file` の行ごとの blame を、行の順に返す。未追跡のファイルや git の失敗では `None` を返す。
+/// コミットしていない行は、ゼロのハッシュと "Not Committed Yet" になる。
 pub fn blame(dir: &Path, file: &Path) -> Option<Vec<BlameLine>> {
     let out = git_output(dir, &["blame", "--line-porcelain", "--", &file.to_string_lossy()])?;
     let text = String::from_utf8_lossy(&out);
@@ -358,7 +345,7 @@ pub fn blame(dir: &Path, file: &Path) -> Option<Vec<BlameLine>> {
                 date = d;
             }
         } else if line.starts_with('\t') {
-            // The content line closes a group; commit the accumulated blame.
+            // 内容の行で1行分の情報が終わるため、集めた blame を記録する。
             lines.push(BlameLine { hash: hash.clone(), author: author.clone(), date: date.clone() });
         } else {
             // A group header: "<40-hex> <orig> <final> [count]".
@@ -371,15 +358,13 @@ pub fn blame(dir: &Path, file: &Path) -> Option<Vec<BlameLine>> {
     Some(lines)
 }
 
-/// A unix timestamp as `YYYY-MM-DD`.
+/// unix の時刻を `YYYY-MM-DD` に変換する。
 fn epoch_ymd(ts: i64) -> Option<String> {
     chrono::DateTime::from_timestamp(ts, 0).map(|d| d.format("%Y-%m-%d").to_string())
 }
 
-/// Commit the staged changes with `message`. Fails if nothing is staged or the
-/// commit is rejected (e.g. a hook, or a missing identity); the git error text
-/// is returned so it can be shown in-app. Output is captured, never printed, so
-/// it cannot corrupt the TUI.
+/// ステージ済みの変更を `message` でコミットする。失敗した場合は、画面に出せるように git の誤りの文を返す。
+/// 出力は TUI の表示を崩さないように、端末へ出さずに受け取る。
 pub fn commit(dir: &Path, message: &str) -> Result<()> {
     let out = crate::proc::quiet("git")
         .arg("-C")
@@ -401,24 +386,21 @@ pub fn commit(dir: &Path, message: &str) -> Result<()> {
     }
 }
 
-/// How a working-file line differs from its committed (HEAD) version, for the
-/// viewer's change gutter.
+/// 作業中のファイルの行が、HEAD の版とどう違うかを表す。ビューアの変更の印に使う。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LineChange {
-    /// A line with no counterpart in HEAD.
+    /// HEAD の版に同じ位置の行が無い。
     Added,
-    /// A line that replaced a different one.
+    /// 別の行を置き換えた。
     Modified,
-    /// One or more lines were deleted immediately before this one.
+    /// 直前で1行以上が削除された。
     DeletedBefore,
 }
 
-/// Per-line change status of `file` versus its committed version, keyed by
-/// 0-based working-file line index. `None` when not in a repo or git is absent;
-/// an empty map means the file matches HEAD (or is unmodified). An untracked or
-/// brand-new file reports every line as [`LineChange::Added`].
+/// `file` の行ごとの変更を、作業中のファイルの0始まりの行番号をキーに返す。リポジトリの外や git が無い場合は `None` を返す。
+/// 空の表は HEAD と同じことを表し、未追跡や新しいファイルは全行を [`LineChange::Added`] にする。
 pub fn line_changes(dir: &Path, file: &Path) -> Option<std::collections::HashMap<usize, LineChange>> {
-    // Locate the file within its repo (git wants a repo-relative path).
+    // リポジトリの中でのファイルの位置を求める（git はリポジトリからの相対パスを受け取る）。
     let root_out = git_output(dir, &["rev-parse", "--show-toplevel"])?;
     let root = PathBuf::from(String::from_utf8_lossy(&root_out).trim());
     let rel = norm_rel(&root, file)?;
@@ -426,7 +408,7 @@ pub fn line_changes(dir: &Path, file: &Path) -> Option<std::collections::HashMap
     let work = std::fs::read_to_string(file).ok()?;
     let work_lines: Vec<String> = work.lines().map(|s| s.to_string()).collect();
 
-    // The committed version. Absent (new/untracked file) → the whole file is new.
+    // コミット済みの版を取る。版が無い（新しい・未追跡の）ファイルは、全行を新しい行にする。
     let spec = format!("HEAD:{}", rel);
     let head = git_output(dir, &["show", &spec]);
     let mut map = std::collections::HashMap::new();
@@ -442,8 +424,8 @@ pub fn line_changes(dir: &Path, file: &Path) -> Option<std::collections::HashMap
     Some(map)
 }
 
-/// Diff `base` against `work` and record each working line's change into `map`.
-/// Shared by the git and svn gutters (they differ only in how `base` is fetched).
+/// `base` と `work` の差分を取り、作業中の各行の変更を `map` に記録する。
+/// git と svn の変更の印が共用し、両者の違いは `base` の取り方だけである。
 pub(crate) fn changes_from_lines(
     base: &[String],
     work: &[String],
@@ -475,8 +457,7 @@ pub(crate) fn changes_from_lines(
     }
 }
 
-/// A repo-relative, forward-slashed path for `file` under `root`, or `None` if
-/// `file` is not inside `root`.
+/// `root` の下にある `file` の、リポジトリからの相対パスを `/` 区切りで返す。`root` の外なら `None` を返す。
 fn norm_rel(root: &Path, file: &Path) -> Option<String> {
     let r = norm(root);
     let f = norm(file);
@@ -488,20 +469,20 @@ fn norm_rel(root: &Path, file: &Path) -> Option<String> {
     }
 }
 
-/// `git add` the given paths.
+/// 指定のパスを `git add` する。
 pub fn stage(dir: &Path, paths: &[PathBuf]) -> Result<()> {
     run_git(dir, "add", paths)
 }
 
-/// `git reset HEAD` the given paths (unstage, keeping worktree changes).
+/// 指定のパスを `git reset HEAD` する（ステージを外し、作業ツリーの変更は残す）。
 pub fn unstage(dir: &Path, paths: &[PathBuf]) -> Result<()> {
     let mut args: Vec<String> = vec!["reset".into(), "HEAD".into(), "--".into()];
     args.extend(paths.iter().map(|p| p.display().to_string()));
     run_git_args(dir, &args)
 }
 
-/// Throw away worktree changes to the given tracked paths (`git checkout --`).
-/// Untracked files are left alone (git would not touch them anyway).
+/// 追跡中の指定のパスについて、作業ツリーの変更を消す（`git checkout --`）。
+/// 未追跡のファイルは git が触らないため、残る。
 pub fn discard(dir: &Path, paths: &[PathBuf]) -> Result<()> {
     run_git(dir, "checkout", paths)
 }
@@ -513,9 +494,8 @@ fn run_git(dir: &Path, verb: &str, paths: &[PathBuf]) -> Result<()> {
 }
 
 fn run_git_args(dir: &Path, args: &[String]) -> Result<()> {
-    // Capture output rather than inheriting it: git writes progress to the
-    // terminal (`git reset` prints "Unstaged changes after reset…"), which would
-    // corrupt the TUI. On failure the captured stderr becomes the error text.
+    // 出力を端末へ流さずに受け取る。git が進捗の文を端末に書くと、TUI の表示が崩れるためである。
+    // 失敗した場合は、受け取った標準エラーを誤りの文にする。
     let out = crate::proc::quiet("git")
         .arg("-C")
         .arg(dir)
@@ -551,14 +531,13 @@ mod tests {
             ("feature/x".into(), 3, 0)
         );
         assert_eq!(parse_branch_line("HEAD (no branch)"), ("HEAD".into(), 0, 0));
-        // A fresh repo before its first commit.
+        // 最初のコミットの前の新しいリポジトリを読む。
         assert_eq!(parse_branch_line("No commits yet on trunk"), ("trunk".into(), 0, 0));
     }
 
     #[test]
     fn norm_strips_the_windows_verbatim_prefix() {
-        // A canonicalised Windows path (`\\?\C:\…`) must key the same as git's
-        // plain `C:/…` output.
+        // canonicalize した Windows のパス（`\\?\C:\…`）は、git の出力の `C:/…` と同じキーになる必要がある。
         assert_eq!(norm(Path::new(r"\\?\C:\a\b")), norm(Path::new(r"C:\a\b")));
         assert_eq!(norm(Path::new("/a/b/")), norm(Path::new("/a/b")));
     }
@@ -569,7 +548,7 @@ mod tests {
         assert_eq!(FileState { index: 'M', worktree: ' ' }.mark(), GitMark::Staged);
         assert_eq!(FileState { index: ' ', worktree: 'M' }.mark(), GitMark::Modified);
         assert_eq!(FileState { index: 'U', worktree: 'U' }.mark(), GitMark::Conflict);
-        // Staged AND then modified again: the staged side wins the colour.
+        // ステージ後にさらに変更した場合は、ステージ済みの色を出す。
         assert_eq!(FileState { index: 'M', worktree: 'M' }.mark(), GitMark::Staged);
     }
 
@@ -584,14 +563,13 @@ mod tests {
             .unwrap_or(false)
     }
 
-    /// End-to-end against a real throwaway repo, skipped when git is absent.
-    /// Deliberately needs no commit — `git commit` depends on an identity and
-    /// signing config that vary across CI runners, whereas add/untracked do not.
+    /// 使い捨ての本物のリポジトリで試す。git が無ければ飛ばす。
+    /// コミットは作者と署名の設定が CI の実行環境ごとに違うため使わず、add と未追跡だけを試す。
     #[test]
     fn status_of_a_real_repo() {
         let d = tempfile::tempdir().unwrap();
-        // Canonicalise so paths match `git rev-parse --show-toplevel` (which
-        // resolves symlinks like macOS's /var → /private/var).
+        // パスを `git rev-parse --show-toplevel` と一致させるため、canonicalize する。
+        // git はシンボリックリンクを解決した最上位のパスを返すためである。
         let dir = &std::fs::canonicalize(d.path()).unwrap();
         if !git_init(dir) {
             eprintln!("git not available; skipping");
@@ -606,13 +584,13 @@ mod tests {
         assert_eq!(st.mark_for(&dir.join("untracked.txt")), Some(GitMark::Untracked));
         assert_eq!(st.mark_for(&dir.join("does-not-exist")), None);
 
-        // Unstage puts it back to untracked (it was never committed).
+        // ステージを外すと、未追跡に戻る（一度もコミットしていないため）。
         unstage(dir, &[dir.join("staged.txt")]).unwrap();
         let st = status(dir).unwrap();
         assert_eq!(st.mark_for(&dir.join("staged.txt")), Some(GitMark::Untracked));
     }
 
-    /// Per-line change status against HEAD, for the F3 viewer's git lens.
+    /// F3 のビューアの git の表示に使う、HEAD に対する行ごとの変更を確かめる。
     #[test]
     fn line_changes_classify_added_modified_and_deletions() {
         let d = tempfile::tempdir().unwrap();
@@ -637,7 +615,7 @@ mod tests {
         assert_eq!(m.get(&0), None, "line 1 unchanged");
         assert_eq!(m.get(&1), Some(&LineChange::Modified), "line 2 modified");
         assert_eq!(m.get(&3), Some(&LineChange::Added), "the appended line is new");
-        // A brand-new untracked file: every line is added.
+        // 未追跡の新しいファイルは、全行が追加になる。
         let n = dir.join("new.txt");
         std::fs::write(&n, "x\ny\n").unwrap();
         let mn = line_changes(dir, &n).unwrap();
@@ -663,30 +641,30 @@ mod tests {
         crate::proc::quiet("git").arg("-C").arg(dir).args(["add", "."]).status().unwrap();
         crate::proc::quiet("git").arg("-C").arg(dir).args(["commit", "-qm", "first commit"]).status().unwrap();
 
-        // log lists the commit.
+        // log がコミットを一覧に出す。
         let commits = log(dir, None, 10);
         assert_eq!(commits.len(), 1);
         assert_eq!(commits[0].subject, "first commit");
         assert_eq!(commits[0].author, "Alice");
         assert!(commits[0].date.len() == 10, "YYYY-MM-DD");
 
-        // blame attributes both committed lines to Alice.
+        // blame が、コミット済みの2行とも Alice の行とする。
         let b = blame(dir, &f).expect("blame");
         assert_eq!(b.len(), 2);
         assert_eq!(b[0].author, "Alice");
         assert_eq!(b[0].hash, commits[0].hash);
 
-        // file_diff shows a working-tree change vs HEAD.
+        // file_diff が、作業ツリーの HEAD に対する変更を表示する。
         std::fs::write(&f, "one\nTWO\n").unwrap();
         let diff = file_diff(dir, &f).expect("diff");
         assert!(diff.contains("-two") && diff.contains("+TWO"), "unified diff: {diff}");
-        // Uncommitted line now blames to the zero hash.
+        // コミットしていない行は、ゼロのハッシュの行になる。
         let b2 = blame(dir, &f).unwrap();
         assert!(b2[1].hash.starts_with("0000"), "line 2 is not committed yet: {:?}", b2[1]);
     }
 
-    /// The staged diff feeds the AI commit-message feature; commit clears it.
-    /// Sets an identity locally so the test does not depend on the runner's.
+    /// AI のコミットメッセージの機能が使うステージ済みの差分を、commit が空にすることを確かめる。
+    /// 実行環境の設定に頼らないように、作者をリポジトリの中で設定する。
     #[test]
     fn staged_diff_and_commit_round_trip() {
         let d = tempfile::tempdir().unwrap();
@@ -695,12 +673,12 @@ mod tests {
             eprintln!("git not available; skipping");
             return;
         }
-        // A repo-local identity, so `commit` does not depend on global config.
+        // `commit` が全体の設定に頼らないように、リポジトリの中だけの作者を設定する。
         for kv in [["user.email", "t@example.com"], ["user.name", "Test"]] {
             let _ = crate::proc::quiet("git").arg("-C").arg(dir).args(["config", kv[0], kv[1]]).status();
         }
 
-        // Nothing staged yet: an empty (but Some) diff.
+        // まだ何もステージしていないため、空の（ただし Some の）差分を返す。
         assert_eq!(staged_diff(dir).as_deref(), Some(""));
 
         std::fs::write(dir.join("a.txt"), "hello\n").unwrap();
@@ -709,9 +687,9 @@ mod tests {
         assert!(diff.contains("a.txt") && diff.contains("+hello"), "diff:\n{diff}");
 
         commit(dir, "add a.txt").unwrap();
-        // Post-commit the stage is empty again.
+        // コミットの後は、ステージ済みの変更が再び空になる。
         assert_eq!(staged_diff(dir).as_deref(), Some(""));
-        // The message landed.
+        // コミットのメッセージが記録された。
         let log = git_output(dir, &["log", "-1", "--pretty=%s"]).unwrap();
         assert_eq!(String::from_utf8_lossy(&log).trim(), "add a.txt");
     }

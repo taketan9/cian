@@ -17,9 +17,8 @@ fn main() -> Result<()> {
         println!("{}", cian_tui::manual_text());
         return Ok(());
     }
-    // Pull out the startup-macro options, and treat a bare `*.lua` argument as
-    // `--macro <that file>` so a macro file can be file-associated with cian and
-    // launched by double-click (cian's TeraTerm-`.ttl`-style entry point).
+    // 起動時のマクロの指定を取り出し、単独の `*.lua` 引数は `--macro` の指定として扱う。
+    // マクロのファイルを cian に関連付けておけば、ダブルクリックで実行できるためである。
     let mut macro_file: Option<PathBuf> = None;
     let mut macro_name: Option<String> = None;
     let mut positional: Vec<String> = Vec::new();
@@ -44,9 +43,8 @@ fn main() -> Result<()> {
         i += 1;
     }
 
-    // Paths default to the configured home (see cian_tui::run) when omitted,
-    // rather than to the process's working directory — which, launched from a
-    // shortcut, is wherever the exe sits.
+    // パスを省いた場合、cian_tui::run が設定のホームを開く。作業ディレクトリは使わない。
+    // ショートカットから起動した場合、作業ディレクトリは exe の置き場所になるためである。
     let left = positional.first().map(PathBuf::from);
     let right = positional.get(1).map(PathBuf::from);
     let startup = match (macro_file, macro_name) {
@@ -55,10 +53,8 @@ fn main() -> Result<()> {
         (None, None) => cian_tui::StartupMacro::None,
     };
     let result = cian_tui::run(left, right, startup);
-    // The terminal has been given back by now, and the session saved. Stopping
-    // here rather than unwinding means no destructor can decide to wait — the
-    // one that could is a pseudo-console with a wedged shell in it, and waiting
-    // for that is a program that will not quit. See `PtySession::kill_now`.
+    // 端末の復元とセッションの保存は済んでいるため、デストラクタを走らせずに即座に終了する。
+    // 応答しないシェルを抱えた疑似コンソールを待つと、cian が終了しなくなるためである。
     match result {
         Ok(()) => std::process::exit(0),
         Err(e) => {

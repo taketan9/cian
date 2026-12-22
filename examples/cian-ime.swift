@@ -1,12 +1,5 @@
-// cian-ime — read or set the macOS keyboard input source.
-//
-//   cian-ime                 → prints the current input source id
-//   cian-ime <input-source>  → switches to it (exit 1 if there is no such one)
-//
-// This is the whole helper cian.ime{} needs on macOS. It exists so the setup
-// costs nothing but a compile: macism and im-select do the same job, but both
-// are a third-party install, and this is thirty lines of the system API they
-// both call.
+// cian.ime{} の helper として、Mac の入力ソースの ID を引数なしで表示し、引数の ID があれば切り替える。
+// Windows では cian-ime.ps1 が同じ役目を持つ。どちらも OS の API を直接呼び、他のツールの導入を要らなくする。
 
 import Carbon
 import Foundation
@@ -25,8 +18,7 @@ guard args.count > 1 else {
 }
 
 let wanted = args[1]
-// Enabled sources first: selecting one that is merely installed fails, and the
-// error is clearer if we say so ourselves.
+// 有効な入力ソースから先に探す。入っているだけのソースは選べないため、選べない理由を自分で伝える。
 func find(_ id: String, installedToo: Bool) -> TISInputSource? {
     let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
     let list = TISCreateInputSourceList(filter, installedToo)?.takeRetainedValue()

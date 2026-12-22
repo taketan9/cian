@@ -1,17 +1,5 @@
-//! A shell, in the engine.
-//!
-//! **Not in the window.** Electron's usual answer is `node-pty`: a native
-//! module that wants a C++ toolchain and a rebuild against Electron's own ABI
-//! — the same several gigabytes this project already refused once, for SFTP.
-//! `cian-pty` is `portable-pty` and `vt100`, both plain Rust, and it is the
-//! very emulator the terminal build reads its shell through. So there is one
-//! emulator rather than two, and nothing to compile on the machine that runs
-//! the GUI.
-//!
-//! The window sends keystrokes and draws a grid. It does not know what an
-//! escape sequence is, which is right: interpreting them is a job with twenty
-//! years of edge cases in it, and having a second answer to any of them is how
-//! two front ends stop looking like one program.
+//! シェルをウィンドウではなくエンジンで動かす。`node-pty` は C++ のビルド環境と Electron 向けの再ビルドが要るためである。
+//! `cian-pty` は端末版と同じ `portable-pty` と `vt100` を使う。ウィンドウ版はキーを送って升目を描き、エスケープの列を解釈しない。
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -20,30 +8,17 @@ use cian_pty::PtySession;
 
 use crate::wire::Out;
 
-/// How often the screen is looked at.
-///
-/// A shell is the one thing here that changes without being asked, so it is
-/// polled — but only the *dirty* flag is polled. Serialising a grid nobody
-/// changed is the wasteful part, not the looking.
+/// 画面の変更を確かめる間隔（ミリ秒）である。シェルは頼まれずに変わるため定期的に確かめるが、確かめるのは変更のフラグだけである。
 const TICK_MS: u64 = 30;
 
-/// A password waiting for the prompt that will ask for it.
-///
-/// Held here rather than sent with the command because `ssh` reads the
-/// password from the terminal, not from its arguments — see
-/// `cian_core::auth`. The watcher thread below is already looking at every
-/// frame, so it is the natural place to notice the question.
+/// パスワードのプロンプトを待つ、預かったパスワードである。`ssh` は引数ではなく端末からパスワードを読むためである（`cian_core::auth`）。
 struct PendingAuth {
     secret: String,
     until: std::time::Instant,
 }
 
-/// Type the held password if this screen is asking for one.
-///
-/// Never logged, never echoed, never put in a message — it goes from the
-/// config straight to the pty and is dropped. Submitted with a carriage
-/// return, because `getpass` reads the line ended by CR and a bare `\n` may
-/// not end it.
+/// 画面がパスワードを求めている場合に、預かったパスワードを入力する。記録・表示・メッセージには出さない。
+/// `getpass` は CR で終わる行を読むため、`\n` ではなく CR で送る。
 fn send_pending_auth(session: &mut PtySession, slot: &Arc<Mutex<Option<PendingAuth>>>) {
     let Ok(mut held) = slot.lock() else { return };
     let Some(pending) = held.as_ref() else { return };
@@ -67,33 +42,19 @@ fn send_pending_auth(session: &mut PtySession, slot: &Arc<Mutex<Option<PendingAu
 pub struct Shell {
     session: Arc<Mutex<PtySession>>,
     stop: Arc<AtomicBool>,
-    /// Shared with the watcher thread, which is the one that sees the prompt.
+    /// プロンプトを見る監視のスレッドと共用する。
     auth: Arc<Mutex<Option<PendingAuth>>>,
-    /// Which shell this is, carried on every screen it sends.
-    ///
-    /// A hidden tab keeps running — that is the reason to have tabs — and it
-    /// keeps producing screens. Without a name on them the window would draw
-    /// whichever one moved last, and a build scrolling in tab two would keep
-    /// stamping itself over tab one.
+    /// シェルの番号で、シェルが送る各画面に付ける。隠れたタブも動き続け、番号が無いと別のタブの画面で上書きされるためである。
     pub id: u64,
     pub rows: u16,
     pub cols: u16,
-    /// The command line this panel was started with.
-    ///
-    /// Kept so the AI can be told which shell it is writing for. `cmd.exe`
-    /// batch and PowerShell share almost no syntax, and the suggested command
-    /// is *placed at this prompt* — so getting it wrong produces a line that
-    /// cannot run in the one place it is going to end up.
+    /// パネルを起動したコマンド行である。AI が `cmd.exe` と PowerShell のどちらのコマンドを書くかを決めるために持つ。
     pub program: String,
 }
 
 impl Shell {
-    /// `program` is what to run — the caller resolves `cian.set_option("shell",
-    /// …)` and falls back to the platform's own. **It used to be resolved
-    /// here, as `default_shell()` and nothing else**, which meant the option
-    /// worked in the terminal build and was silently ignored in this one:
-    /// a setting that does nothing is worse than a setting that is missing,
-    /// because there is no way to tell from the outside.
+    /// `program` は起動するシェルで、呼び出し側が `cian.set_option("shell", …)` を読んで決め、無い場合は OS の既定を使う。
+    /// エンジンで既定のシェルに固定すると、設定がウィンドウ版で通知せずに無視されるためである。
     pub fn start(
         id: u64,
         cwd: &std::path::Path,
@@ -103,10 +64,7 @@ impl Shell {
         out: Out,
     ) -> anyhow::Result<Self> {
         let shell = program.to_string();
-        // `start` rather than `new`: it falls back to something that will run
-        // and says which. A panel with cmd.exe in it and a line saying why
-        // beats an empty panel every time — which is exactly what `new` alone
-        // produced the first time this was tried.
+        // `new` ではなく `start` を使う。指定のシェルが起動できない場合に、動くシェルで代わりに起動し、理由を表示するためである。
         let (session, note) = PtySession::start(cwd, &shell, rows, cols)?;
         if let Some(note) = note {
             out.event("shellnote", serde_json::json!({ "note": note }));
@@ -122,28 +80,15 @@ impl Shell {
             let mut ticks: u32 = 0;
             while !watch_stop.load(Ordering::Relaxed) {
                 std::thread::sleep(std::time::Duration::from_millis(TICK_MS));
-                // Has the shell exited on its own — `exit`, Ctrl+D, a crash?
-                // Nothing used to ask, so a shell the person closed by typing
-                // `exit` left a frozen screen that looked alive. Asked twice a
-                // second, which is often enough to feel immediate and rare
-                // enough not to matter.
+                // シェルが自分で終了したか（`exit`・Ctrl+D・異常終了）を、1秒に約4回確かめる。確かめないと、終了したシェルの画面が残るためである。
                 ticks += 1;
-                // The second `watch_stop` check is not belt and braces: this
-                // thread is asleep for 30ms at a time, and `Drop for Shell`
-                // sets the flag *and kills the shell*. So a deliberate close
-                // makes `is_alive()` answer no on the very next tick, and the
-                // pane the engine has already removed announces its own death
-                // to a window that then asks for it to be closed again. Read
-                // the flag once more, right where it matters.
+                // `watch_stop` をもう一度読む。`Drop for Shell` はフラグを立ててシェルを止めるため、次の周期で `is_alive()` が偽を返す。
+                // フラグを読み直さないと、エンジンが外したペインの終了を通知し、ウィンドウ版が閉じる要求を二度送るためである。
                 if ticks % 8 == 0
                     && !watch.lock().map(|mut s| s.is_alive()).unwrap_or(false)
                     && !watch_stop.load(Ordering::Relaxed)
                 {
-                    // A pane whose shell has ended, not a panel to take down:
-                    // exactly what Shift+F10 does, which is why one word says
-                    // both. The old event said "gone" and the window heard
-                    // "the shell is over", so closing one split pane closed
-                    // every other pane with it.
+                    // 終わったのはシェルで、パネルではない。Shift+F10 と同じ `shellexit` で通知し、ウィンドウ版がペインを1つだけ閉じる。
                     out.event("shellexit", serde_json::json!({ "id": id }));
                     return;
                 }
@@ -152,35 +97,26 @@ impl Shell {
                     continue;
                 }
                 let Ok(mut s) = watch.lock() else { continue };
-                // Before the frame goes out, not after: if this screen is the
-                // password prompt, the person should never see it sitting
-                // there unanswered.
+                // 画面を送る前に、パスワードを入力する。パスワードのプロンプトが、答えのないまま表示されないためである。
                 send_pending_auth(&mut s, &watch_auth);
                 if let Some(mut grid) = render(&s) {
                     grid["id"] = serde_json::json!(id);
                     out.event("shell", grid);
                 }
             }
-            // Stopped because the Shell was dropped — the engine already knows,
-            // having done it. Saying so would be the engine telling the window
-            // about the window's own request.
+            // `Shell` が破棄されて止まった場合は通知しない。止めたのはウィンドウ版の要求を受けたエンジン自身であり、伝える相手がいないためである。
         });
 
         Ok(Shell { session, stop, auth, id, rows, cols, program: shell })
     }
 
-    /// A handle a worker can hold: writing and waiting, without the Shell
-    /// itself (which lives in the session and cannot cross a thread).
+    /// ワーカーが持つハンドルを返す。書き込みと待機ができ、スレッドをまたげない `Shell` 自体は渡さない。
     pub fn handle(&self) -> Handle {
         Handle { session: Arc::clone(&self.session) }
     }
 
-    /// Hold a password until this shell is asked for one.
-    ///
-    /// Armed for `AUTH_WINDOW` and then forgotten, whether or not it was ever
-    /// wanted — a keyed host never asks, and a secret left armed is a secret
-    /// that could be typed into whatever is on the screen twenty minutes
-    /// later.
+    /// 次にパスワードを求められるまで、パスワードを預かる。`AUTH_WINDOW` の間だけ預かり、使われなくても消す。
+    /// 鍵で入るホストは求めず、預けたままだと後の画面へパスワードを入力する危険があるためである。
     pub fn arm_auth(&self, secret: String) {
         if let Ok(mut slot) = self.auth.lock() {
             *slot = Some(PendingAuth {
@@ -216,8 +152,7 @@ impl Shell {
         }
     }
 
-    /// The screen as it stands, for a window that has just opened the panel and
-    /// has nothing to draw yet.
+    /// パネルを開いたばかりで描く物が無いウィンドウ版のために、今の画面を返す。
     pub fn screen(&self) -> Option<serde_json::Value> {
         self.session.lock().ok().and_then(|s| render(&s)).map(|mut g| {
             g["id"] = serde_json::json!(self.id);
@@ -225,15 +160,13 @@ impl Shell {
         })
     }
 
-    /// The window title the shell set, if any. A remote login usually puts
-    /// `user@host` here, which is the cheapest way to know where this panel
-    /// actually is.
+    /// シェルが設定したウィンドウのタイトルを返す。リモートへのログインでは `user@host` が入り、パネルの接続先が分かる。
     pub fn title(&self) -> Option<String> {
         let t = self.session.lock().ok().map(|s| s.window_title())?;
         (!t.trim().is_empty()).then_some(t)
     }
 
-    /// The visible screen as plain text, for the AI to read.
+    /// AI が読むために、表示中の画面を素の文字列で返す。
     pub fn contents(&self) -> Option<String> {
         self.session
             .lock()
@@ -276,7 +209,7 @@ impl Drop for Shell {
     }
 }
 
-/// What a macro's worker holds while it types into a shell it does not own.
+/// マクロのワーカーが、持ち主でないシェルへ入力する際に持つハンドルである。
 pub struct Handle {
     session: Arc<Mutex<PtySession>>,
 }
@@ -288,12 +221,7 @@ impl Handle {
         }
     }
 
-    /// Wait until `text` shows up on the screen, or `secs` pass.
-    ///
-    /// What makes a login macro possible: `sqlplus /nolog` is not ready when
-    /// the process starts, it is ready when it says so. Case-insensitive,
-    /// because a prompt's capitalisation is not something anyone should have
-    /// to get right in a config file.
+    /// `text` が画面に出るか、`secs` 秒が経つまで待つ。ログインのマクロが、プロンプトを待って入力するためである。大文字と小文字は区別しない。
     pub fn wait_for(&self, text: &str, secs: f64) {
         let want = text.to_lowercase();
         let until = std::time::Instant::now() + std::time::Duration::from_secs_f64(secs);
@@ -313,22 +241,15 @@ impl Handle {
     }
 }
 
-/// The screen, as runs of same-looking cells.
-///
-/// Per cell would be honest and enormous: eighty columns of separate objects,
-/// thirty times a second. A run holds while the colours and the emphasis hold,
-/// which on a real shell screen means a line is usually one or two of them.
+/// 画面を、見た目の同じセルの並びとして返す。セルごとに送ると、80桁の物を毎秒30回送る量になるためである。
 fn render(session: &PtySession) -> Option<serde_json::Value> {
     let parser = session.parser().lock().ok()?;
     let screen = parser.screen();
     let (rows, cols) = screen.size();
     let mut lines = Vec::with_capacity(rows as usize);
 
-    // **折り返しの印である。** 画面は桁で区切った升目なので、長い1行は何行にも
-    // なって並ぶ。どこが「続き」かをウィンドウ版へ伝えないと、そこから拾った文字列は
-    // 画面の桁で切られ、改行が挿し込まれた形になる（測ると
-    // 600 字の1行が `[149,149,149,149,4]` で戻る）。`vt100` は行ごとにこれを
-    // 持っているので、運ぶだけでいい。
+    // 各行が次の行へ折り返しているかの印を、ウィンドウ版へ渡す。`vt100` が行ごとに持つ値を運ぶ。
+    // 印が無いと、画面から拾った長い1行が桁で切られ、改行が挿し込まれた形になるためである。
     let mut wrapped = Vec::with_capacity(rows as usize);
 
     for row in 0..rows {
@@ -338,9 +259,7 @@ fn render(session: &PtySession) -> Option<serde_json::Value> {
         let mut style: Option<Style> = None;
         for col in 0..cols {
             let Some(cell) = screen.cell(row, col) else { continue };
-            // A wide character occupies two columns and reports its text in
-            // the first; the second is a continuation and must not be drawn
-            // again or every 全角 character doubles.
+            // 全角の文字は2桁を占め、文字は1桁目が持つ。2桁目は続きのため描かない。描くと全角の文字が二重に表示されるためである。
             if cell.is_wide_continuation() {
                 continue;
             }
@@ -374,7 +293,7 @@ fn render(session: &PtySession) -> Option<serde_json::Value> {
     }))
 }
 
-/// What a run of cells looks like.
+/// セルの並びの見た目（色と強調）である。
 #[derive(PartialEq, Eq)]
 struct Style {
     fg: Option<String>,
@@ -420,12 +339,8 @@ impl Style {
     }
 }
 
-/// A vt100 colour, as something CSS can use.
-///
-/// The sixteen named ones stay named — they are the palette the window's theme
-/// gets to choose, and freezing them to hex here would mean a shell that
-/// ignores 白磁 and 陰翳 alike. Only the 256-colour and true-colour cases,
-/// which a program picked deliberately, become fixed values.
+/// vt100 の色を、CSS で使える値にする。名前のある16色は名前のまま渡し、ウィンドウ版のテーマに選ばせる。
+/// プログラムが指定した256色とフルカラーだけを、固定の値にする。
 fn colour(c: vt100::Color) -> Option<String> {
     match c {
         vt100::Color::Default => None,
@@ -438,8 +353,7 @@ fn colour(c: vt100::Color) -> Option<String> {
     }
 }
 
-/// The xterm 256-colour cube and its grey ramp, which are arithmetic rather
-/// than a table anybody needs to read.
+/// xterm の256色の立方体と灰色の段階を、表ではなく計算で求める。
 fn xterm256(i: u8) -> (u8, u8, u8) {
     if i < 232 {
         let i = i - 16;
@@ -451,18 +365,12 @@ fn xterm256(i: u8) -> (u8, u8, u8) {
     }
 }
 
-/// How a tab's shells are arranged.
-///
-/// A tree rather than a list, because that is what splitting *is*: every split
-/// takes one pane and makes it two, and the pane it takes might itself be half
-/// of an earlier split. A flat list of panes with one direction covers "two
-/// side by side" and falls apart the moment somebody splits the right-hand one
-/// downwards — which is the second thing anybody does.
+/// タブのシェルの配置を、階層で表す。分割は1つのペインを2つにし、分割したペインがさらに分割される場合があるためである。
 pub enum Node {
     Leaf(u64),
     Split {
         down: bool,
-        /// What fraction the first half keeps, 0.05–0.95.
+        /// 前半が占める割合で、0.05 から 0.95 の間である。
         ratio: f32,
         a: Box<Node>,
         b: Box<Node>,
@@ -470,7 +378,7 @@ pub enum Node {
 }
 
 impl Node {
-    /// Replace the leaf `id` with a split holding it and `fresh`.
+    /// ペイン `id` を、`id` と `fresh` を持つ分割に置き換える。
     pub fn split_at(&mut self, id: u64, fresh: u64, down: bool) -> bool {
         match self {
             Node::Leaf(mine) if *mine == id => {
@@ -487,10 +395,7 @@ impl Node {
         }
     }
 
-    /// Remove the leaf `id`, collapsing the split it was half of.
-    ///
-    /// Returns false when `id` is the only leaf: a tab with no panes is not a
-    /// tab, and closing the last pane means closing the tab.
+    /// ペイン `id` を取り除き、ペインが属していた分割をたたむ。ペインが1つだけの場合は false を返し、呼び出し側がタブを閉じる。
     pub fn close(&mut self, id: u64) -> bool {
         let replacement = match self {
             Node::Leaf(_) => return false,
@@ -510,14 +415,10 @@ impl Node {
         }
     }
 
-    /// Nudge the split that `id` sits under, in the given direction.
-    ///
-    /// The *nearest* split of the right orientation, walking out from the
-    /// leaf: dragging a border means moving the one you can see, and the one
-    /// you can see is the innermost that runs the right way.
+    /// `id` が属する分割を、指定の向きに少し動かす。ペインから外へ辿り、向きの合う最も近い分割を動かす。
     pub fn resize(&mut self, id: u64, wider: bool, down_axis: bool) -> bool {
         let Node::Split { down, ratio, a, b } = self else { return false };
-        // Inner splits first: the border you can see is the innermost one.
+        // 内側の分割から試す。画面で見える境界は、最も内側の分割のものだからである。
         if a.resize(id, wider, down_axis) || b.resize(id, wider, down_axis) {
             return true;
         }
@@ -535,8 +436,7 @@ impl Node {
         } else {
             return false;
         };
-        // Which half the leaf is in decides which way "wider" goes: widening
-        // the right-hand pane means giving the first half less, not more.
+        // ペインが分割のどちら側にいるかで「広げる」の向きが決まる。右側のペインを広げる場合は、前半の割合を減らす。
         let step = if first == wider { 0.05 } else { -0.05 };
         *ratio = (*ratio + step).clamp(0.1, 0.9);
         true
@@ -552,18 +452,8 @@ impl Node {
         }
     }
 
-    /// Where each pane sits, as fractions of the panel: `(id, x, y, w, h)`.
-    ///
-    /// Worked out here rather than in the window because the tree is here.
-    /// The window places boxes; it does not need to know what a split is.
-    /// Where each divider sits, and which split it belongs to: `(a_leaf, down,
-    /// x, y, w, h)` in the same fractions `places` uses. `a_leaf` is the first
-    /// leaf of the split's left/top half, which is enough to name the split
-    /// again when the window says where the divider was dragged to.
-    ///
-    /// Here for the same reason `places` is here: the window places boxes and
-    /// does not need to know what a split is. cian-tui reaches this through
-    /// `DividerTarget::ShellSplit`; a window has a pointer and needs the box.
+    /// 各仕切りの位置と分割を、`places` と同じ割合の `(a_leaf, down, x, y, w, h)` で返す。`a_leaf` は分割の左か上のペインである。
+    /// 分割の階層はエンジンが持つため、エンジンが計算する。ウィンドウ版は枠を置くだけで、分割の仕組みを知らずに済む。
     pub fn dividers(
         &self,
         x: f32,
@@ -592,8 +482,7 @@ impl Node {
         }
     }
 
-    /// Put the split holding `id` on this axis at `ratio` outright, rather
-    /// than stepping it. A drag names a position, not a direction.
+    /// `id` を持つ分割を、指定の軸で `ratio` の位置に直接置く。ドラッグは方向ではなく位置を指定するためである。
     pub fn set_ratio(&mut self, id: u64, down_axis: bool, to: f32) -> bool {
         let Node::Split { down, ratio, a, b } = self else { return false };
         if a.set_ratio(id, down_axis, to) || b.set_ratio(id, down_axis, to) {
@@ -628,22 +517,8 @@ impl Node {
     }
 }
 
-/// Which tab a pane-close applies to.
-///
-/// `leaves` is each tab's pane ids, in tab order. `named` is the pane the
-/// request asked for — `Some` when a shell announced its own death,
-/// `None` for Shift+F10, which means "the focused one".
-///
-/// **`None` for a named pane nobody owns.** That case is a stale event: the
-/// shell has already been removed, usually by the very close that killed it,
-/// and the announcement arrives afterwards. Treating it as "the focused tab"
-/// — which is what the code did — means the dead pane is looked for in a tab
-/// it was never part of, not found, and read as "this tab had one pane, so
-/// closing it closes the tab". Pressing F10 on the third shell tab therefore
-/// also closed the second, splits and all. Reported twice from Windows before
-/// the race was found; it is in every close and lands about one time in eight
-/// (the watcher checks liveness every eighth 30ms tick, and a deliberate
-/// close is exactly what makes it answer no).
+/// ペインを閉じる要求が、どのタブに当たるかを返す。`leaves` はタブ順の各タブのペイン、`named` は指定のペイン（Shift+F10 は `None`）である。
+/// 指定のペインを持つタブが無い場合は `None` を返す。フォーカスのタブと見なすと、閉じる処理が無関係のタブまで閉じるためである。
 pub fn tab_for_close(leaves: &[Vec<u64>], named: Option<u64>, focused: usize) -> Option<usize> {
     match named {
         Some(id) => leaves.iter().position(|ids| ids.contains(&id)),
@@ -664,7 +539,7 @@ mod close_tests {
 
     #[test]
     fn a_named_pane_nobody_owns_closes_nothing() {
-        // The whole bug: this used to answer `Some(focused)`.
+        // 持ち主のいないペインの番号に対して、`Some(focused)` を返さないことを確かめる。
         let tabs = vec![vec![1], vec![2, 3, 4]];
         assert_eq!(tab_for_close(&tabs, Some(99), 1), None);
         assert_eq!(tab_for_close(&tabs, Some(99), 0), None);
@@ -674,7 +549,7 @@ mod close_tests {
     fn an_unnamed_close_means_the_focused_tab() {
         let tabs = vec![vec![1], vec![2, 3]];
         assert_eq!(tab_for_close(&tabs, None, 1), Some(1));
-        // …and nothing at all when there is no such tab.
+        // 該当するタブが無い場合は `None` を返す。
         assert_eq!(tab_for_close(&tabs, None, 7), None);
         assert_eq!(tab_for_close(&[], None, 0), None);
     }

@@ -1,11 +1,7 @@
-//! Turning a document's ```mermaid fences into a page a browser can draw.
-//!
-//! Both front ends do this: the terminal build has no way to draw a diagram at
-//! all and hands it to a browser, and the window draws them inline but still
-//! wants the browser for one big enough to read. The extractor and the page
-//! were written once, here, so `:mermaid` means the same thing in both.
+//! 文書の ```mermaid の囲みを取り出し、ブラウザが図を描けるページに変換する。
+//! 両前端が `:mermaid` を同じ意味で扱えるように、取り出しとページの生成を mermaid.rs にまとめている。
 
-/// Pull the contents of each ```mermaid ...``` fenced block out of `source`.
+/// `source` から ```mermaid の囲みの中身を1つずつ取り出して返す。
 pub fn extract_blocks(source: &[String]) -> Vec<String> {
     let mut blocks = Vec::new();
     let mut i = 0;
@@ -23,7 +19,7 @@ pub fn extract_blocks(source: &[String]) -> Vec<String> {
                 body.push('\n');
                 i += 1;
             }
-            i += 1; // consume the closing fence
+            i += 1; // 閉じる側の ``` を読み飛ばす
             if !body.trim().is_empty() {
                 blocks.push(body);
             }
@@ -34,8 +30,8 @@ pub fn extract_blocks(source: &[String]) -> Vec<String> {
     blocks
 }
 
-/// Wrap the blocks in a self-contained page. `script` is however mermaid is
-/// being loaded — a local copy beside the page, or the CDN.
+/// 取り出した図を、単独で開けるページに埋め込んで返す。
+/// `script` は mermaid を読み込む要素で、ページの隣に置いたコピーか CDN を指す。
 pub fn page(blocks: &[String], script: &str) -> String {
     let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let mut body = String::new();

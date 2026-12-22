@@ -1,28 +1,22 @@
-//! Disk-usage analysis — "what is eating the space under here", biggest first.
-//!
-//! For each immediate child of a directory it totals the bytes below it (a
-//! directory is summed recursively), then sorts largest first — the ncdu /
-//! WinDirStat view, but built from plain `read_dir` + `metadata` so it never
-//! reads a file's contents. Symlinks are not followed, so a link back up the
-//! tree can neither loop nor double-count.
+//! ディレクトリの直下の項目ごとに配下の合計の大きさを求め、大きい順に並べる。ファイルの中身は読まない。
+//! シンボリックリンクはたどらない。上の階層へ戻るリンクで、走査が終わらなくなったり二重に数えたりしないためである。
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// One immediate child of the analysed directory, with its total size.
+/// 調べたディレクトリの直下の項目1つと、項目の配下の合計の大きさを持つ。
 #[derive(Debug, Clone)]
 pub struct DuEntry {
     pub name: String,
     pub path: PathBuf,
-    /// Total bytes at or below this entry (recursive for a directory).
+    /// 項目の配下の合計のバイト数である（ディレクトリは再帰で合計する）。
     pub size: u64,
     pub is_dir: bool,
 }
 
-/// Total the size of each immediate child of `dir`, largest first. `on_progress`
-/// is called with the running count of entries visited so a long walk can show
-/// life; `cancel` stops it early (returning whatever was summed so far).
+/// `dir` の直下の項目ごとに大きさを合計し、大きい順に返す。`on_progress` は数えた項目の件数を受け取る。
+/// `cancel` が立つと走査を中止し、そこまでの合計を返す。
 pub fn analyze(dir: &Path, cancel: &AtomicBool, on_progress: &mut dyn FnMut(u64)) -> Vec<DuEntry> {
     let mut out = Vec::new();
     let Ok(rd) = fs::read_dir(dir) else { return out };
@@ -33,8 +27,8 @@ pub fn analyze(dir: &Path, cancel: &AtomicBool, on_progress: &mut dyn FnMut(u64)
         }
         let path = e.path();
         let ft = e.file_type();
-        // A symlink (even to a directory) is listed at its own link size, never
-        // followed — same rule as the recursive walk below.
+        // シンボリックリンクは、ディレクトリを指す場合もたどらず、リンク自身の大きさで載せる。
+        // 再帰の走査と同じ規則である。
         let is_symlink = ft.as_ref().map(|t| t.is_symlink()).unwrap_or(false);
         let is_dir = !is_symlink && ft.as_ref().map(|t| t.is_dir()).unwrap_or(false);
         let size = if is_dir {
@@ -50,8 +44,8 @@ pub fn analyze(dir: &Path, cancel: &AtomicBool, on_progress: &mut dyn FnMut(u64)
     out
 }
 
-/// Sum every regular file beneath `dir` (iterative, so a deep tree can't blow
-/// the stack). Symlinks are skipped.
+/// `dir` の配下の通常のファイルの大きさを合計する。シンボリックリンクは飛ばす。
+/// 深い階層でスタックがあふれないように、再帰ではなく繰り返しで走査する。
 fn dir_size(dir: &Path, cancel: &AtomicBool, visited: &mut u64, on_progress: &mut dyn FnMut(u64)) -> u64 {
     let mut total = 0u64;
     let mut stack = vec![dir.to_path_buf()];
@@ -62,8 +56,7 @@ fn dir_size(dir: &Path, cancel: &AtomicBool, visited: &mut u64, on_progress: &mu
         let Ok(rd) = fs::read_dir(&d) else { continue };
         for e in rd.flatten() {
             *visited += 1;
-            // Report every so often — a per-entry callback on a huge tree would
-            // itself dominate the walk.
+            // 進捗は512件ごとに報告する。1件ごとに呼ぶと、走査より報告の時間が長くなるためである。
             if *visited % 512 == 0 {
                 on_progress(*visited);
             }
@@ -89,7 +82,7 @@ mod tests {
     #[test]
     fn totals_each_child_recursively_and_sorts_largest_first() {
         let d = tempfile::tempdir().unwrap();
-        // a small file, and a directory holding a bigger one.
+        // 小さいファイルを1つと、大きいファイルを入れたディレクトリを1つ作る。
         fs::write(d.path().join("small.txt"), vec![0u8; 100]).unwrap();
         fs::create_dir(d.path().join("big")).unwrap();
         fs::write(d.path().join("big/data.bin"), vec![0u8; 5000]).unwrap();
@@ -101,7 +94,7 @@ mod tests {
         let result = analyze(d.path(), &cancel, &mut |n| seen = n);
 
         assert_eq!(result.len(), 2);
-        // "big" (7000, recursive) sorts before "small.txt" (100).
+        // 「big」（再帰で 7000）が「small.txt」（100）より前に並ぶ。
         assert_eq!(result[0].name, "big");
         assert!(result[0].is_dir);
         assert_eq!(result[0].size, 7000);

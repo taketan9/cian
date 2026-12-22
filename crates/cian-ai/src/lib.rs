@@ -1,13 +1,5 @@
-//! Optional AI features for cian, talking to Azure OpenAI through the same
-//! Windows broker (WAM) authentication.
-//!
-//! The actual auth and API call live in a small Python helper ([`SCRIPT`],
-//! embedded at build time and written to a cache dir on first use) because the
-//! broker credential is a Python/azure-identity concept with no practical pure
-//! Rust equivalent. cian shells out to it, one process per request, and treats
-//! any failure — no python, no packages, offline, not signed in — as "AI
-//! unavailable": the features simply do not appear. Nothing here ever blocks
-//! cian from running.
+//! cian の AI の機能を提供する。認証と API の呼び出しは同梱の Python の補助プログラム（[`SCRIPT`]）が行う。
+//! 補助プログラムが失敗した場合（Python やパッケージが無い・未サインインなど）は、AI を使えないものとして扱う。
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -16,19 +8,11 @@ use std::process::Stdio;
 use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
 
-/// The bundled Python helper, materialised to disk when needed.
+/// 同梱の Python の補助プログラムである。使うときにキャッシュのディレクトリへ書き出す。
 const SCRIPT: &str = include_str!("../cian_ai.py");
 
-/// How to reach the model. `auth_mode` is `broker` (Windows AAD), `apikey`
-/// (any OpenAI-compatible endpoint, Ollama included), `cli` (a locally
-/// installed Claude CLI), or `mock` (offline echo, for testing).
-///
-/// **`cli` exists because `mock` cannot answer anything.** It echoes the
-/// question back, which proves the wiring and nothing about the reply, so
-/// every AI feature was unverifiable away from the corporate endpoint. With
-/// `cli` the same features run against real answers on a machine with no key
-/// and no gateway; with `apikey` and `api_base_url` pointing at
-/// `http://localhost:11434/v1`, against a model on the same machine.
+/// モデルへの接続方法を表す。`auth_mode` は `broker`（Windows の AAD）・`apikey`（OpenAI 互換。Ollama を含む）・
+/// `cli`（手元の Claude CLI）・`mock`（質問をそのまま返す。試験用）のどれかである。
 #[derive(Debug, Clone)]
 pub struct AiConfig {
     pub python: String,
@@ -44,12 +28,8 @@ impl Default for AiConfig {
     fn default() -> Self {
         Self {
             python: "python".into(),
-            // Deliberately empty. This used to carry one organisation's
-            // internal API gateway, compiled into a program whose source is
-            // public — a hostname nobody outside that network can use and
-            // everybody outside it can read. Where the AI is meant to be used,
-            // `cian.ai{ endpoint = … }` says so; where it is not, an empty
-            // string is the honest default and the error names what to set.
+            // 既定の接続先は空にする。利用者は `cian.ai{ endpoint = … }` で設定し、
+            // 未設定の場合はエラーの文が設定する項目の名前を表示する。
             endpoint: String::new(),
             model: "gpt-5-mini".into(),
             api_version: "2025-04-01-preview".into(),
@@ -70,8 +50,8 @@ struct ChatRequest<'a> {
     api_key: &'a str,
     api_base_url: &'a str,
     max_tokens: u32,
-    /// Local image file paths to attach to the last user turn (Vision). The
-    /// helper reads and base64-encodes them; empty when there are none.
+    /// 利用者の最後の発言に添付する画像ファイルのパスである。無ければ空になる。
+    /// 補助プログラムが読み込み、base64 に変換する。
     #[serde(skip_serializing_if = "<[String]>::is_empty")]
     images: &'a [String],
 }
@@ -82,42 +62,21 @@ struct Message<'a> {
     content: &'a str,
 }
 
-/// One turn of a conversation already had.
-///
-/// **This did not exist, and its absence was invisible.** `chat` sent
-/// `[system, user]` and nothing else, so a chat window that showed six
-/// exchanges was six unrelated questions to a model that had been told none of
-/// them. On screen it looked exactly like a conversation; "as I said above"
-/// was answered by a stranger. Found by reading, because the one
-/// thing this cannot be caught by is looking at the transcript.
+/// 会話のうち、既に済んだ発言の1つを表す。
+/// 前の発言を送らないと、モデルは毎回の質問を前置き無しの別の質問として受け取るためである。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Turn {
-    /// True for the person's turn, false for the model's.
+    /// 利用者の発言なら true、モデルの発言なら false である。
     pub user: bool,
     pub text: String,
 }
 
-/// How much of a conversation is worth carrying, in bytes of UTF-8.
-///
-/// Every turn is re-sent every turn — that is what a memory costs against a
-/// stateless endpoint — so a long afternoon in one window would otherwise grow
-/// each question without limit until the endpoint refused it, and the refusal
-/// would arrive as "the AI stopped working". Oldest turns are dropped first,
-/// and whole: half a turn is a sentence with no speaker.
-///
-/// Bytes rather than tokens because cian cannot count the model's tokens
-/// without the model, and bytes are what it can measure exactly. Twenty-four
-/// thousand is about eight thousand Japanese characters, which leaves room
-/// beside a 1024-token reply.
+/// 会話の履歴として送る量の上限（UTF-8 のバイト数）である。上限を超えた分は古い発言から、発言単位で除く。
+/// 上限が無いと、長い会話で依頼が大きくなり続け、接続先に断られるためである。
 const CARRY: usize = 24_000;
 
-/// The turns to actually send: the most recent ones that fit in [`CARRY`].
-///
-/// **The newest turn is kept whatever it weighs.** It is the answer the
-/// question being asked is usually *about* — "fix line 30" after a page of
-/// code — so dropping it for being big turns the follow-up into nonsense. A
-/// request too large for the endpoint is refused and says so; a request that
-/// quietly lost the thing it refers to is answered, wrongly.
+/// 実際に送る発言を返す。[`CARRY`] に収まる、新しい側の発言である。
+/// 最も新しい発言は大きさに関わらず残す。次の質問は多くの場合、最も新しい発言について尋ねるためである。
 fn carried(prior: &[Turn]) -> &[Turn] {
     let Some(from_at_most) = prior.len().checked_sub(1) else { return prior };
     let mut used = prior[from_at_most].text.len();
@@ -141,13 +100,13 @@ struct Reply {
     error: String,
 }
 
-/// Write the embedded helper to a stable cache path and return it. Rewritten
-/// each call is cheap and keeps it in sync with the binary.
+/// 同梱の補助プログラムをキャッシュのディレクトリへ書き出し、パスを返す。
+/// 呼ぶたびに中身を比べ、補助プログラムを cian のビルドと同じ中身に保つ。
 fn script_path() -> Result<PathBuf> {
     let dir = cache_dir().join("cian");
     std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
     let path = dir.join("cian_ai.py");
-    // Only rewrite when the content differs, so a running helper is not clobbered.
+    // 中身が違う場合だけ書き直す。実行中の補助プログラムのファイルを上書きしないためである。
     let stale = std::fs::read_to_string(&path).map(|s| s != SCRIPT).unwrap_or(true);
     if stale {
         std::fs::write(&path, SCRIPT).with_context(|| format!("write {}", path.display()))?;
@@ -174,11 +133,10 @@ fn cache_dir() -> PathBuf {
     std::env::temp_dir()
 }
 
-/// Whether the AI helper is usable: python runs and the packages the auth mode
-/// needs import. Does not touch the network or prompt for sign-in. Cheap enough
-/// to call once at startup; cache the result.
+/// AI の補助プログラムが使えるかを返す。Python が動き、認証方式に要るパッケージを読み込めるかを確かめる。
+/// 通信もサインインの要求もしない。起動時に1回呼び、結果を保持して使う。
 pub fn available(cfg: &AiConfig) -> bool {
-    // `mock` is always available (no packages, no network) — handy for tests.
+    // `mock` はパッケージもネットワークも要らないため、いつでも使える。
     let Ok(script) = script_path() else { return false };
     cian_core::proc::quiet(&cfg.python)
         .arg(&script)
@@ -192,18 +150,13 @@ pub fn available(cfg: &AiConfig) -> bool {
         .unwrap_or(false)
 }
 
-/// Send a chat turn and return the assistant's reply. Blocks on the network, so
-/// callers run it on a worker thread.
+/// 質問を1つ送り、モデルの答えを返す。通信が終わるまで待つため、呼び出し側は別のスレッドで呼ぶ。
 pub fn chat(cfg: &AiConfig, system: &str, user: &str, images: &[String]) -> Result<String> {
     chat_with(cfg, system, &[], user, images)
 }
 
-/// Ask, with the conversation so far.
-///
-/// `prior` is oldest-first and excludes the question being asked. One-shot
-/// callers — the renamer, the search, the commit-message drafter — pass none
-/// and get exactly what [`chat`] always did: those parse the reply, and a
-/// previous turn in the request is a previous turn's format in the answer.
+/// 会話の履歴 `prior`（古い順。いまの質問は含まない）を添えて質問する。
+/// 名前の変更や検索のように答えを解析する呼び出し側は、履歴を渡さない。
 pub fn chat_with(
     cfg: &AiConfig,
     system: &str,
@@ -257,10 +210,8 @@ pub fn chat_with(
 }
 
 impl AiConfig {
-    /// Build a request-side config from what `cian.ai{…}` declared.
-    ///
-    /// Here rather than in a front end because there are two of them now, and
-    /// this is the one place that decides what a setting in `init.lua` means.
+    /// `cian.ai{…}` の設定から、依頼に使う設定を作る。
+    /// 前端が2つあるため、`init.lua` の設定の意味を決める処理を `cian-ai` の1か所に置く。
     pub fn from_lua(config: &cian_lua::Config) -> Option<AiConfig> {
         config.ai.as_ref().map(|a| AiConfig {
             python: a.python.clone(),
@@ -294,12 +245,8 @@ mod tests {
         assert_eq!(reply, "[mock] hello there", "the helper echoed the last message");
     }
 
-    /// The conversation reaches the helper, and is counted there.
-    ///
-    /// Asserted at the far end on purpose. Everything between here and the
-    /// model is `Serialize`, and a `prior` that is built correctly and then
-    /// dropped on the way out looks, from the Rust side, exactly like one that
-    /// arrived — which is the shape of the bug this fixes.
+    /// 会話の履歴が補助プログラムまで届き、補助プログラムが数えた数と一致することを確かめる。
+    /// Rust の側で正しく作った履歴でも、送る途中で落とすと Rust の側からは見分けられないためである。
     #[test]
     fn the_conversation_so_far_reaches_the_helper() {
         if !have_python() {
@@ -318,10 +265,10 @@ mod tests {
         );
     }
 
-    /// A conversation longer than [`CARRY`] loses its oldest turns, whole.
+    /// [`CARRY`] より長い会話は、古い発言から発言単位で除かれる。
     #[test]
     fn a_long_conversation_is_trimmed_from_the_front() {
-        // 一手あたり CARRY のおよそ 1/4。6手で足が出る。
+        // 1つの発言を CARRY のおよそ 1/4 にする。6つの発言で上限を超える。
         let big = "あ".repeat(CARRY / 12);
         let prior: Vec<Turn> = (0..6)
             .map(|i| Turn { user: i % 2 == 0, text: format!("{i}{big}") })
@@ -339,11 +286,8 @@ mod tests {
         );
     }
 
-    /// One turn heavier than the whole budget is still sent.
-    ///
-    /// It is what the next question is about. Dropping it leaves a follow-up
-    /// referring to something the model was never shown — answered, and wrong,
-    /// which is worse than a request the endpoint refuses out loud.
+    /// 上限より大きい発言でも、最も新しい発言なら送る。
+    /// 除くと、次の質問がモデルに見せていない発言を指すことになり、誤った答えが返るためである。
     #[test]
     fn the_newest_turn_survives_even_when_it_alone_is_too_big() {
         let prior = vec![
@@ -355,7 +299,7 @@ mod tests {
         assert_eq!(kept[0], prior[1], "the newest stayed");
     }
 
-    /// Nothing to carry is the one-shot case every structured caller uses.
+    /// 履歴が無い場合は、答えを解析する呼び出し側が使う1回だけの質問になる。
     #[test]
     fn no_prior_turns_is_the_request_it_always_was() {
         assert!(carried(&[]).is_empty());

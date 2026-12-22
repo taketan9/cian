@@ -1,14 +1,5 @@
-//! Long-running file operations that report progress and can be stopped.
-//!
-//! The plain routines in [`crate::ops`] block until they finish, which is fine
-//! for a handful of small files and unusable for anything bigger: copying a
-//! 700 MB file froze the whole UI for fourteen seconds with nothing on screen
-//! to say why. Everything here takes a cancel flag and a progress callback so
-//! the caller can run it on a worker thread, draw a bar, and abandon it.
-//!
-//! Files are copied in chunks rather than with a single `fs::copy` so that
-//! progress advances *within* a large file and a cancel is noticed promptly,
-//! instead of only between files.
+//! 時間のかかるファイル操作を、進捗を通知しながら実行し、途中で中止できるようにする。
+//! 大きなファイルの途中でも進捗と中止を反映するため、1つのファイルを塊に分けてコピーする。
 
 use std::fs;
 use std::io::{Read, Write};
@@ -19,23 +10,22 @@ use anyhow::{Context, Result};
 
 use crate::ops::{Conflict, OpReport};
 
-/// Copy buffer. Large enough that the syscall overhead disappears, small
-/// enough that a cancel is acted on quickly even on a slow volume.
+/// コピーに使う塊の大きさである。遅いボリュームでも中止を待たせない大きさにしている。
 const CHUNK: usize = 1024 * 1024;
 
-/// How far along a running operation is.
+/// 実行中の操作がどこまで進んだかを持つ。
 #[derive(Debug, Clone, Default)]
 pub struct Progress {
     pub bytes_done: u64,
     pub bytes_total: u64,
     pub files_done: usize,
     pub files_total: usize,
-    /// The entry being worked on, for display.
+    /// いま処理しているエントリの名前を、表示のために持つ。
     pub current: String,
 }
 
 impl Progress {
-    /// Completion in 0.0..=1.0, by bytes where that is known.
+    /// 進み具合を 0.0〜1.0 で返す。バイト数の合計が分かる場合はバイト数で測る。
     pub fn fraction(&self) -> f32 {
         if self.bytes_total > 0 {
             (self.bytes_done as f64 / self.bytes_total as f64) as f32
@@ -47,7 +37,7 @@ impl Progress {
     }
 }
 
-/// Everything a job needs to report in and be stopped.
+/// 操作が進捗を通知し、中止の指示を受けるために使う値をまとめて持つ。
 pub struct Ctl<'a> {
     pub cancel: &'a AtomicBool,
     pub on_progress: &'a mut dyn FnMut(&Progress),
@@ -59,9 +49,8 @@ impl Ctl<'_> {
     }
 }
 
-/// Every regular file under `root`, paired with its path relative to `root`.
-/// A file passed directly comes back as a single entry with an empty relative
-/// path.
+/// `root` の下の通常のファイルを、`root` からの相対パスと組にして返す。
+/// `root` がファイルの場合は、相対パスが空のエントリを1つ返す。
 fn walk(root: &Path) -> Vec<(PathBuf, PathBuf)> {
     if !root.is_dir() {
         return vec![(root.to_path_buf(), PathBuf::new())];
@@ -72,8 +61,8 @@ fn walk(root: &Path) -> Vec<(PathBuf, PathBuf)> {
         let Ok(rd) = fs::read_dir(&dir) else { continue };
         for e in rd.flatten() {
             let p = e.path();
-            // Symlinks are copied as the link's target would be read; not
-            // following them into a cycle matters more than fidelity here.
+            // シンボリックリンクの先のディレクトリには降りない。
+            // リンクが輪になっている場合に、走査が終わらなくなるためである。
             if p.is_dir() && !p.is_symlink() {
                 stack.push(p);
             } else {
@@ -85,7 +74,7 @@ fn walk(root: &Path) -> Vec<(PathBuf, PathBuf)> {
     out
 }
 
-/// Total size of `paths`, for the progress bar's denominator.
+/// `paths` の合計の大きさを、進捗バーの分母のために返す。
 pub fn total_size(paths: &[PathBuf]) -> u64 {
     paths
         .iter()
@@ -95,9 +84,8 @@ pub fn total_size(paths: &[PathBuf]) -> u64 {
         .sum()
 }
 
-/// Copy one file in chunks. Returns `false` if it was cancelled part-way, in
-/// which case the partial destination is removed rather than left behind
-/// looking like a complete file.
+/// 1つのファイルを塊に分けてコピーし、途中で中止した場合は `false` を返す。
+/// 中止した場合は書きかけのコピー先を削除する。完全なファイルに見える残骸を残さないためである。
 fn copy_file(src: &Path, dst: &Path, ctl: &mut Ctl, p: &mut Progress) -> Result<bool> {
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent)
@@ -120,21 +108,17 @@ fn copy_file(src: &Path, dst: &Path, ctl: &mut Ctl, p: &mut Progress) -> Result<
         p.bytes_done += n as u64;
         (ctl.on_progress)(p);
     }
-    // Best-effort: losing the mode should not fail an otherwise good copy.
+    // 権限の複製は失敗しても無視する。中身のコピーが成功していれば、コピー全体を失敗にしないためである。
     if let Ok(meta) = fs::metadata(src) {
         let _ = fs::set_permissions(dst, meta.permissions());
     }
-    // The date is part of what was copied, not a record of when the copy ran.
-    // Here rather than in a second pass over the tree, because the loop is
-    // already holding both paths and a walk of its own would cost a stat per
-    // file to learn what this line already knows.
+    // コピー元の日時をコピー先に移す。日時はコピーした中身の一部で、コピーした時刻ではないためである。
     crate::ops::copy_times(src, dst);
     Ok(true)
 }
 
-/// Every directory under `root`, relative to it, deepest first — the order the
-/// dates have to go on in, since writing a child resets its parent's mtime.
-/// Empty for a plain file, which has no directory of its own to stamp.
+/// `root` の下のディレクトリを、`root` からの相対パスで深い順に返す。中のファイルを書くと親の日時が変わるためである。
+/// `root` がファイルの場合は空を返す。
 fn dirs_deepest_first(root: &Path) -> Vec<PathBuf> {
     if !root.is_dir() {
         return Vec::new();
@@ -156,7 +140,7 @@ fn dirs_deepest_first(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Copy `srcs` into `dest_dir`, reporting progress and honouring cancellation.
+/// `srcs` を `dest_dir` へコピーし、進捗を通知して中止の指示に従う。
 pub fn copy_many(
     srcs: &[PathBuf],
     dest_dir: &Path,
@@ -187,10 +171,8 @@ pub fn copy_many(
             continue;
         }
         let mut failed = false;
- // **A folder that cannot be read is an error, not nothing**
-        // It was skipped and the copy reported success — and a move, which
-        // removes the source after a clean copy, then deleted what it had not
-        // copied. AVD's ACLs make this an everyday shape.
+        // 読めないフォルダは、何も無いフォルダではなく失敗として記録する。
+        // 読み飛ばして成功と報告すると、移動がコピーしていないコピー元まで削除するためである。
         for rel in dirs_deepest_first(src) {
             if fs::read_dir(src.join(&rel)).is_err() {
                 report.note_error(format!("{}: cannot be read", src.join(&rel).display()));
@@ -206,7 +188,7 @@ pub fn copy_many(
             (ctl.on_progress)(&p);
             match copy_file(&abs, &dst, ctl, &mut p) {
                 Ok(true) => p.files_done += 1,
-                // Cancelled: stop without recording an error.
+                // 中止された場合は、失敗を記録せずに止める。
                 Ok(false) => break,
                 Err(e) => {
                     if crate::elevate::is_permission_denied(&e) {
@@ -217,14 +199,11 @@ pub fn copy_many(
                 }
             }
         }
-        // The files carried their own dates across as they were written; the
-        // directories could not, because every file written inside one moves
-        // its mtime again. So they go on last, once nothing more will be
-        // written under this root, deepest first.
+        // ディレクトリの日時は、`root` の下に何も書かなくなってから、深い順に移す。
+        // 中のファイルを書くたびに、ディレクトリの日時が変わるためである。
         if !failed && !ctl.stopped() {
             for rel in dirs_deepest_first(src) {
-                // Empty folders are part of the tree too; nothing was written
- // inside them, so nothing made them.
+                // 空のフォルダもコピー先に作成する。中にファイルが無いため、ファイルのコピーでは作成されない。
                 let _ = fs::create_dir_all(root.join(&rel));
                 crate::ops::copy_times(&src.join(&rel), &root.join(&rel));
             }
@@ -234,12 +213,8 @@ pub fn copy_many(
     report
 }
 
-/// Move `srcs` into `dest_dir`.
-///
-/// A rename is tried first: within a volume it is instant, and no amount of
-/// progress reporting beats not copying at all. Only when that fails — the
-/// usual reason being a different filesystem — does it fall back to copying
-/// and then removing the source.
+/// `srcs` を `dest_dir` へ移動する。まず同じボリューム内で一瞬で終わる名前の変更を試す。
+/// 名前の変更が失敗した場合（多くは別のファイルシステム）は、コピーしてからコピー元を削除する。
 pub fn move_many(
     srcs: &[PathBuf],
     dest_dir: &Path,
@@ -263,10 +238,8 @@ pub fn move_many(
                 report.skipped += 1;
                 continue;
             }
-            // **A folder onto a folder is merged, as a copy is.** It used to
-            // `remove_dir_all` the destination first — not to the bin — so
-            // everything only the destination had was gone, behind the same
-            // "a = overwrite" a copy shows for a merge.
+            // フォルダをフォルダの上に移動する場合は、コピーと同じく中身を統合する。
+            // 移動先を先に削除すると、移動先にだけあったファイルが失われるためである。
             if target.is_dir() && src.is_dir() {
                 slow.push(src.clone());
                 continue;
@@ -285,8 +258,7 @@ pub fn move_many(
     if slow.is_empty() {
         return report;
     }
-    // Cross-volume leftovers: copy with progress, then remove the sources that
-    // arrived intact.
+    // 別のボリュームへ移す分は、進捗を通知しながらコピーし、届いたコピー元を削除する。
     let copied = copy_many(&slow, dest_dir, Conflict::Overwrite, ctl);
     let had_errors = !copied.errors.is_empty();
     report.merge(copied);
@@ -301,7 +273,7 @@ pub fn move_many(
     report
 }
 
-/// Delete `srcs`, reporting progress between entries.
+/// `srcs` を削除し、エントリの間で進捗を通知する。
 pub fn delete_many(
     srcs: &[PathBuf],
     mode: crate::ops::DeleteMode,
@@ -340,14 +312,8 @@ mod tests {
         fs::metadata(p).unwrap().modified().unwrap()
     }
 
-    /// A copy carries the source's date. Not a detail: `cp -p`, robocopy,
-    /// Explorer and afxw all do it, and cian stamping "now" on every file
-    /// flattened whole trees to the day they were copied — invisibly, because
-    /// `dirdiff` compares by content and is deliberately blind to mtime.
-    ///
-    /// Directories are checked too, and they are the harder half: a directory's
-    /// mtime moves again every time a file is written inside it, so stamping it
-    /// before its contents does nothing at all.
+    /// コピーがコピー元の日時をファイルとディレクトリの両方に移すことを確かめる。
+    /// ディレクトリの日時は中に書くたびに変わるため、中身より先に移しても残らない。
     #[test]
     fn a_copy_keeps_the_dates_it_copied() {
         let src = tempfile::tempdir().unwrap();
@@ -356,8 +322,7 @@ mod tests {
         fs::write(src.path().join("d/a.txt"), b"a").unwrap();
         fs::write(src.path().join("d/deeper/b.txt"), b"b").unwrap();
 
-        // Well before now, and each one different, so a test that passes by
-        // accident (everything stamped with the same "now") cannot.
+        // 日時は過去の別々の値にする。全部が同じ「今」の日時になる誤りでも、試験が通らないようにするためである。
         let base = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
         let want: Vec<(PathBuf, std::time::SystemTime)> = [
             ("d/deeper/b.txt", 30),
@@ -394,9 +359,8 @@ mod tests {
         }
     }
 
-    /// `:cp` and the copy-across in the comparison view do not go through
-    /// `copy_many` — they call `ops::copy_one`, which hands the work to
-    /// `fs_extra` and lost the date the same way. Two doors, one rule.
+    /// `:cp` と比較画面のコピーは `copy_many` を通らず `ops::copy_one` を使う。
+    /// `ops::copy_one` の経路でも、日時が移ることを確かめる。
     #[test]
     fn the_other_copy_path_keeps_the_dates_too() {
         let src = tempfile::tempdir().unwrap();
@@ -437,14 +401,13 @@ mod tests {
         assert_eq!(fs::read(dst.path().join("d/a.bin")).unwrap().len(), 300_000);
         assert_eq!(fs::read(dst.path().join("d/b.bin")).unwrap().len(), 200_000);
 
-        // Progress must actually move, not jump from nothing to everything.
+        // 進捗が途中の値を経て進むことを確かめる。0 から一度に完了へ飛ぶ誤りを検知するためである。
         assert!(seen.len() > 2, "expected several updates, got {}", seen.len());
         assert!(seen.windows(2).all(|w| w[1] >= w[0]), "progress went backwards");
         assert_eq!(*seen.last().unwrap(), 500_000);
     }
 
-    /// Cancelling has to take effect inside a large file, not merely between
-    /// files — one big copy is the case that hurts.
+    /// 大きなファイルのコピーの途中で中止が反映され、書きかけのファイルが残らないことを確かめる。
     #[test]
     fn cancelling_stops_partway_and_leaves_no_half_file() {
         let src = tempfile::tempdir().unwrap();
@@ -457,7 +420,7 @@ mod tests {
         let mut f = |_: &Progress| {
             hits += 1;
             if hits == 2 {
-                // Standing in for the user pressing Esc mid-copy.
+                // 利用者がコピーの途中で Esc を押下した場合と同じ状態を作る。
                 cancel.store(true, Ordering::Relaxed);
             }
         };
@@ -530,7 +493,7 @@ mod tests {
     fn fraction_prefers_bytes_and_never_divides_by_zero() {
         let p = Progress { bytes_done: 1, bytes_total: 4, ..Default::default() };
         assert!((p.fraction() - 0.25).abs() < 1e-6);
-        // No byte total (a delete): fall back to counting entries.
+        // 削除のようにバイト数の合計が無い場合は、エントリの数で進み具合を測る。
         let p = Progress { files_done: 1, files_total: 2, ..Default::default() };
         assert!((p.fraction() - 0.5).abs() < 1e-6);
         assert_eq!(Progress::default().fraction(), 0.0);
@@ -539,8 +502,8 @@ mod tests {
 
 #[cfg(test)]
 mod placing {
-    //! Two panes on one folder, and a folder moved into itself: what `c` and
- //! `m` used to turn into a zero-byte file and a deletion.
+    //! 2つのペインが同じフォルダを開いている場合と、フォルダを自分の中へ移す場合を試す。
+    //! `c` と `m` が空のファイルを作ったり、ファイルを削除したりしないことを確かめる。
     use super::*;
     use crate::ops::Conflict;
 
@@ -625,7 +588,7 @@ mod whole_trees {
         fs::set_permissions(&secret, fs::Permissions::from_mode(0o000)).unwrap();
         if fs::read_dir(&secret).is_ok() {
             fs::set_permissions(&secret, fs::Permissions::from_mode(0o755)).unwrap();
-            return; // running as root: nothing is unreadable
+            return; // root で実行している場合は、読めないフォルダを作れないため試験を飛ばす
         }
         let r = run(|c| copy_many(&[s.path().join("t")], d.path(), Conflict::Skip, c));
         fs::set_permissions(&secret, fs::Permissions::from_mode(0o755)).unwrap();

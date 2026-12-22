@@ -1,35 +1,6 @@
 #!/usr/bin/env python3
-"""設定画面が、cian の設定の**どこまで**を触れているか。
-
-設定画面が実装とずれていないかを確かめる。ずれると、`ssh.lua` の行き先の
-ような間違いが表に出ない。
-
-**画面に出ないものは、無いことにされる。** `Options` の 20 個と `cian.ai{}` と
-SSH ホストは触れるが、cian が読む設定はそれだけではない。キー割当も
-ブックマークもマクロもテーマもある。画面がそれらに一言も触れなければ、
-「設定画面に無い＝設定できない」と読まれる。
-
-    python3 scripts/settingscover.py          # 被覆
-    python3 scripts/settingscover.py --list   # 一つずつ
-
-## 何と何を比べているか
-
-* **観点 A：`cian.*` の API**（`cian-lua/src/lib.rs` の `cian.set(…)`）。
-  init.lua に書けることの全部
-* **観点 B：`:where` が挙げるファイル**（`cian-tui/src/actions/reports.rs`）。cian が
-  読む設定ファイルの全部
-
-どちらも「画面が触る」か「画面が**どこで直すか**を出している」
-（`settings_schema::elsewhere`）のどちらかであること。片方も無いものは、
-**画面から見えない設定**として挙げる。
-
-**免除には理由を書く。** `configcover.py` と同じで、消すのではなく
-「なぜ画面に出さないのか」を残す。
-
-## 下限
-
-`keycover.py` が 72 → 2 種に落ちたまま百分率を出し続けた形を避ける。
-数える元が読めなくなったら、それは「全部触れている」ではなく「読めていない」。
+"""cian の設定 API と設定ファイルのうち、設定画面が触るか行き先を出すものの割合を調べる。
+画面から見えない設定は、API_OK・FILE_OK に理由を書いた分だけ免除する（--list で一つずつ出す）。
 """
 
 from __future__ import annotations
@@ -41,20 +12,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 LUA = ROOT / "crates" / "cian-lua" / "src" / "lib.rs"
 SCHEMA = ROOT / "crates" / "cian-lua" / "src" / "settings_schema.rs"
-# cian が読む設定ファイルの一覧である。端末版も engine もここを歩く。
+# cian が読む設定ファイルの一覧 CONFIG_FILES は cian-lua にあり、端末版もエンジンも読む。
 CONFIG_FILES_AT = ROOT / "crates" / "cian-lua" / "src" / "lib.rs"
 SERVER = ROOT / "crates" / "cian-server" / "src" / "main.rs"
 # エンジンの要求の処理は、領域ごとのファイル（methods）に分けてある。
 METHODS = ROOT / "crates" / "cian-server" / "src" / "methods"
 
-# 画面に出さない API と、その理由である。**理由が要る。**
+# 設定画面に出さない API と、出さない理由の表である。
 API_OK = {
     "set_option": "画面の本体。20 個ぜんぶ出ている",
     "ai": "AI の項目で出ている",
     "ssh": "SSH の項目で出ている",
     "set_keymap": "キー割当の項目で出ている（押して決める）",
     "snippets": "スニペットの項目で出ている",
-    # 出さないもの：どれも「画面より良い方法がある」か「形が畳めない」。
+    # 次の API は、画面より良い手段があるか、欄に収まらない形のため画面に出さない。
     "set_theme": "`:theme` のギャラリーで選ぶ。21 個を一覧から選ぶのは画面の仕事ではない",
     "font": "`cian.font{ face }` はウィンドウ版だけ。書体の一覧を出す手段がまだ無い",
     "ime": "IME の切替は外部コマンドを呼ぶ設定で、動くかどうかは機械による（`:ime` で試す）",
@@ -65,7 +36,7 @@ API_OK = {
     "spawn": "設定ではなく、init.lua から外部コマンドを起こすためのツール",
 }
 
-# 画面に出さないファイルと、その理由である。
+# 設定画面が行き先を出さないファイルと、出さない理由の表である。
 FILE_OK = {
     "init.lua": "画面の本体",
     "ssh.lua": "SSH の項目が読み書きする",
@@ -81,12 +52,8 @@ def api_names() -> list[str]:
 
 
 def where_files() -> list[str]:
-    """cian が読む設定ファイルの全部（`:log` と `:where` が挙げるもの）。
-
-    `actions.rs` に直書きされた配列を読むと、設定を足した日に取り残される。いまは
-    **`cian-lua` の `CONFIG_FILES` が正**で、端末版も engine もそこを歩く
-    一覧が2か所にあると、片方に足した日にこの検査が古いほうを数える。
-    """
+    """cian が読む設定ファイルの全部を、`cian-lua` の `CONFIG_FILES` から読む。
+    `:log` と `:where` も同じ一覧を使うため、ほかの場所の配列は読まない。"""
     text = CONFIG_FILES_AT.read_text(encoding="utf-8")
     m = re.search(r"pub const CONFIG_FILES: \[&str; \d+\] = \[([^\]]*)\]", text)
     if not m:
@@ -125,12 +92,8 @@ def main() -> int:
     touched = screen_touches()
     named = named_in_screen()
 
-    # **下限である。** 読めなくなったら「全部触れている」ではなく「読めていない」。
-    #
- # ファイルの下限を 5 から 7 に上げた。一覧が
-    # `cian-lua::CONFIG_FILES` に移った日に変異テストをして、**init.lua を
-    # 1行消しても 6/6 で緑のまま**だったからである。被覆率は「読んだ一覧の
-    # 何割か」しか答えないので、一覧そのものが縮んだことは数では出ない。
+    # 数える元の件数に下限を置き、下回ったら「読めていない」として失敗する。
+    # 被覆率は読んだ一覧の割合しか表さず、一覧が縮んでも緑のままになるためである。
     if len(api) < 10 or len(files) < 7 or not touched:
         print("=" * 72)
         print(f"  数える元が読めていません。API {len(api)} 個 / ファイル {len(files)} 個"
@@ -141,8 +104,7 @@ def main() -> int:
 
     api_gap = [a for a in api if a not in touched and a not in API_OK]
     file_gap = [f for f in files if f not in named and f not in FILE_OK]
-    # 理由を書いたのに、画面も触っていて、`elsewhere` にも出ていないものである。
-    # 免除が古くなっている合図。
+    # API_OK に理由を書いたのに、cian.set が登録しなくなった API である。免除が古いことを表す。
     stale = [a for a in API_OK if a not in api]
 
     print("=" * 72)

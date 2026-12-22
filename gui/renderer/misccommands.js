@@ -12,9 +12,7 @@ async function cmdDf() {
     ], { foot: tr('Esc close', 'Esc 閉じる') });
 }
 
-/// `:head` / `:tail` — the ends of the file, without opening it. What a
-/// log asks for first: the tail says what is happening, the head says when
-/// it started.
+/// `:head`・`:tail` で、ファイルを開かずに先頭か末尾の行を表示する。ログの確認では、末尾で現在の状況を、先頭で開始の時刻を読むためである。
 async function cmdPeek(args, tail) {
     const n = Number(((args || '').match(/-n\s*(\d+)/) || [, 10])[1]) || 10;
     const r = await ask('peek', { pane: state.focus, n, tail });
@@ -24,7 +22,7 @@ async function cmdPeek(args, tail) {
         { foot: tr('Esc close', 'Esc 閉じる') });
 }
 
-/// `:recent` — the files this session has opened, newest first.
+/// `:recent` で、起動中に開いたファイルを新しい順に表示する。
 const recentFiles = [];
 
 function noteRecent(path, name) {
@@ -46,11 +44,8 @@ async function cmdRecent() {
 
 async function cmdVersion() {
     const w = await ask('where', {}) || {};
-    // When this engine was built, and from what. The version number is the
-    // same on every build this year by design, so on its own it cannot answer
-    // the only question anybody opens this to ask: am I running the thing I
-    // just downloaded? Local time, because that is the clock beside the person
-    // reading it.
+    // エンジンをビルドした日時と元のコミットを表示する。版の番号だけでは、ダウンロードした資材を動かしているかを判断できないためである。
+    // 日時は、読む人の時計と同じ現地時刻で表示する。
     const built = w.built_at
         ? new Date(w.built_at * 1000).toLocaleString('ja-JP',
             { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
@@ -82,27 +77,13 @@ async function cmdWc() {
         { foot: tr('Esc close', 'Esc 閉じる') });
 }
 
-/// `:where` — which of the config files cian actually found.
-///
-/// The question exists because a copy beside the executable wins over the one
-/// in the home directory, and that is not where anybody looks first. Editing
-/// the wrong file and wondering why nothing changed is the failure this
-/// answers.
-/// `:log` — the one thing to type when something is wrong.
-///
-/// 「ログをとってくれ」 is the sentence, so this is the verb.
-/// It answers what `:version`, `:where` and `:ime` answered separately, and
-/// it is the only way to start a diagnostic log without restarting.
-///
-///   :log          this build, the config it reads, where the log goes
-///   :log on       start writing diagnostics (`:log <path>` to choose where)
-///   :log off      stop
+/// `:log` で、実行中の版の情報・読んでいる設定ファイル・診断ログの書き込み先を表示する。`:log on`・`:log off` で診断ログを開始・停止する。
+/// コピーが実行ファイルの隣にある場合は、ホームの設定ファイルより優先される。誤ったファイルを編集する原因を確かめるために使う。
 async function cmdState(arg = '') {
-    // `diag`, not `log`: the engine's `log` op is the commit log.
+    // エンジンの要求は `log` ではなく `diag` を使う。エンジンの `log` はコミットの履歴を返すためである。
     const r = await ask('diag', { action: arg.trim() });
     if (!r) return;
-    // An action says what it did on the status line; without one there is
-    // nothing to say that the sheet does not show.
+    // 開始・停止の操作をした場合だけ、結果を状態行に表示する。操作が無い場合は、一覧が全部を表示するためである。
     if (r.message) say(r.message);
     const built = r.built_at
         ? new Date(r.built_at * 1000).toLocaleString('ja-JP',
@@ -110,21 +91,18 @@ async function cmdState(arg = '') {
         : tr('(unknown)', '(不明)');
     const rows = [
         { label: tr('Version', '版'), sub: `${r.version || '?'}   ${r.commit || ''}` },
-        // Second, not last: this is the line someone is told to send, and a
-        // sheet this long is scrolled past rather than read to the end.
+        // 保存先の行は2行目に置く。利用者が送る行であり、長い一覧は末尾まで読まれないためである。
         {
             label: tr('Saved to', '保存しました'),
             sub: r.saved || tr('(could not be written)', '（書き出せませんでした）'),
         },
         { label: tr('Built', 'ビルド日時'), sub: built },
-        // The user agent rather than `process.versions`: the page does not
-        // hold Node, deliberately (see gui/preload.js), and the Chromium
-        // build is the half of the answer that explains a rendering fault.
+        // 前端の版は `process.versions` ではなく user agent から取る。画面のページは Node を持たないためである（gui/preload.js）。
+        // 表示の不具合の原因を調べる際は、Chromium の版が要る。
         { label: tr('Front end', '前面'), sub: (navigator.userAgent.match(/Electron\/[\d.]+|Chrome\/[\d.]+/g) || []).join('  ') || navigator.userAgent },
         { label: tr('Typeface', '書体'), sub: `${resolvedFace()}   ${FONT.at}px` },
-        // **固まったという報告に、何が遅かったかを添えられるようにする。**
-        // エンジンは要求を1本ずつ処理するので、固まっている間に走っている
-        // 1件が診断結果である。診断ログを事前に入れていなくても読める。
+        // 遅かった要求を表示する。エンジンは要求を1件ずつ処理するため、固まっている間に実行中の1件が原因を示す。
+        // 診断ログを事前に開始していなくても、遅かった要求を読める。
         {
             label: tr('Slow requests', '遅かった要求'),
             sub: (r.slow && r.slow.length)
@@ -133,9 +111,7 @@ async function cmdState(arg = '') {
         },
         {
             label: tr('Diagnostics', '診断ログ'),
-            // Where it is *going*, not where it was asked to go: an
-            // unwritable path falls back to the temp directory rather than to
-            // silence, and that difference is the reason to look here.
+            // 指定した書き込み先ではなく、実際の書き込み先を表示する。書き込めないパスの場合は、一時ディレクトリに書くためである。
             sub: r.log || tr(`off. :log on writes to ${r.default_log}`, `オフです。:log on で ${r.default_log} に書きます`),
         },
         {
@@ -148,9 +124,7 @@ async function cmdState(arg = '') {
     for (const f of r.files || []) {
         rows.push({
             label: f.name,
-            // 文の組み立てを `tr()` の中で終わらせる。外で足すと、`i18n.py` が
-            // 「日本語だけの断片が地の文に混ざっている」と読む。実際そう
-            // 見えるのは正しくて、訳す単位は行のほうだ。
+            // 文は `tr()` の中で組み立てる。`tr()` の外で文字を足すと、`i18n.py` が日本語だけの断片が混ざっていると判定するためである。
             sub: f.path
                 ? tr(`${f.path}${f.present ? '' : '   (not present)'}`,
                      `${f.path}${f.present ? '' : '   (ありません)'}`)
@@ -164,11 +138,7 @@ async function cmdState(arg = '') {
             sub: tr(`${r.home} / ${r.userprofile}. cian follows HOME`, `${r.home} / ${r.userprofile}。cian は HOME を見ます`),
         });
     }
-    // **`wrap`, or the paths are cut.** Every row here is an absolute path,
-    // and the sheet's second column ellipsises by default — which hid the
-    // half of `…/config/keymap.lua (ありません)` that says whether the file is
-    // there at all. What is being read is the whole question this screen is
-    // open to answer.
+    // 2列目を省略せずに折り返す（`wrap`）。省略すると、パスの末尾の「(ありません)」が隠れ、ファイルの有無が読めないためである。
     show('cian', tr('what this build is, and where it reads from', 'この版と、読んでいる場所'), rows, {
         wrap: true,
         foot: tr('Esc close   (:log on / :log off for diagnostics)', 'Esc 閉じる   （:log on / :log off で診断ログ）'),
@@ -194,7 +164,7 @@ async function cmdMarkGlob(glob, on) {
     say(tr(`${glob}: ${r.matched} ${on ? 'marked' : 'unmarked'}`, `${glob}: ${r.matched} 件を${on ? 'マーク' : '解除'}`));
 }
 
-/// `:copyto` / `:moveto` — somewhere that is not the other pane.
+/// `:copyto`・`:moveto` で、反対ペイン以外の場所へコピーか移動をする。
 async function cmdTo(what, dest) {
     const r = await ask(what, { pane: state.focus, dest });
     if (!r) return;
@@ -202,20 +172,15 @@ async function cmdTo(what, dest) {
     if (!r.queued) say(tr(`${r.count} → ${r.dest}`, `${r.count} 件を ${r.dest} へ`));
 }
 
-/// `:vi` / `:vim` / `:nvim` — the file, in that editor, in a new shell tab.
-/// The tab is the terminal build's arrangement: the editor gets a real
-/// terminal, and closing it brings you back to the files rather than to a
-/// desktop window somewhere.
+/// `:vi`・`:vim`・`:nvim` で、ファイルをエディタで開き、シェルの新しいタブに表示する（端末版と同じ）。
+/// タブを閉じると、ファイルの一覧に戻る。
 async function cmdEditorTab(_arg, invokedAs) {
     const pane = state[state.focus];
     const row = pane.entries[pane.cursor];
     if (!row || row.parent || row.is_dir) { say(tr('choose a file first', 'ファイルを選んでください'), true); return; }
     const want = invokedAs && invokedAs !== 'vi' ? invokedAs : 'vi';
-    // **PATH に無くても、隣に置いてあれば使う。** 会社の Windows には vim が
-    // 入っておらず入れることもできない。ここまでは `vim %f` をそのまま
-    // シェルに打っていたので、そういう機械では `command not found` で
-    // 終わっていた。どれを起動するかは engine が答える（`cian_core::editor`、
-    // 端末版と同じ1か所）。括りも向こうで済んでいる。
+    // エディタは、PATH に無くても cian の隣に置いてあれば使う。vim を入れられない Windows でも、エディタを開けるようにするためである。
+    // 起動するコマンドと引数の括りは、エンジン（`cian_core::editor`、端末版と共通）が返す。
     const w = await ask('whichedit', { name: want });
     if (!w || !w.cmd) {
         say(want === 'nvim'
@@ -243,18 +208,15 @@ async function cmdEditStyle(arg, invokedAs) {
     say(tr(`editor: ${styleName(at)}`, `エディタ: ${styleName(at)}`));
 }
 
-/// `:scratch` — an empty buffer to think in. `:w` (or Ctrl+S) asks for a
-/// name and it becomes a real file where you stand; closing it unsaved
-/// costs nothing, which is the point of a scratchpad.
+/// `:scratch` で、空の下書きを開く。`:w`（または Ctrl+S）で名前を尋ね、現在のディレクトリにファイルとして保存する。
+/// 保存せずに閉じても、何も残らない。
 async function cmdScratch() {
     let monaco;
     try {
         monaco = await loadMonaco();
     } catch (e) { say(e.message, true); return; }
     if (viewer.on) await closeView(false);
-    // 下書きも一覧のあった場所に嵌まる。端末版の空ファイルと同じ扱いである
-    // （viewer.rs:4801「Docked where you were, like anything else opened
-    // from a listing」）。
+    // 下書きは、一覧があった場所に表示する。端末版で空のファイルを開いた場合と同じ扱いである（viewer.rs）。
     setViewerOn(true, dockForOpen());
     scratch.on = true;
     viewer.name = tr('Scratch', '下書き');
@@ -295,23 +257,8 @@ async function cmdLimit(spec) {
     say(r.bps ? tr(`transfer cap: ${human(r.bps)}/s`, `転送の上限: ${human(r.bps)}/s`) : tr('transfer cap: none', '転送の上限: なし'));
 }
 
-/// `:aicommit` — the staged diff in, a Conventional Commits message out,
-/// **shown, not committed**. Enter commits with it; Esc walks away. The
-/// model drafts; the person signs.
-/// `:commit`：ステージ済みの変更を、自分で書いたメッセージでコミットする。
-///
-/// これが無いあいだ、git へのコミットは `:aicommit` からしか行けなかった。AI に
-/// 下書きを作らせてからでないと確定に辿り着けないので、**社内の endpoint に
-/// 届かない機械では git にコミットできない**。svn の側には最初から素のコミットが
-/// あって（`cmdSvn('commit')`）、git にだけ無かった。
-///
-/// 訊き方も svn のコミットと同じにしてある。同じことをする2つの入口が違う
-/// 訊き方をすると、どちらを使っているのか分からなくなる。
-/// `:commit` — 一語で両方。どちらのリポジトリかはディレクトリが知っている。
-///
-/// **同じ語だが、取り返しのつかなさが違う。** git のコミットはこの機械の中で
-/// 終わる。svn のコミットは成功した瞬間にサーバへ届く。名前を揃えたので、
-/// その差は訊く画面が言う。
+/// `:commit` で、ステージ済みの変更を、利用者が書いたメッセージでコミットする。git と svn のどちらかは、ディレクトリから判定する。
+/// svn のコミットは成功した時点でサーバーに届くため、確認の画面で git との違いを表示する。`:aicommit` は AI が下書きしたメッセージを使う。
 async function cmdCommit() {
     const kind = repo[state.focus] && repo[state.focus].v && repo[state.focus].v.kind;
     if (kind === 'svn') { await cmdSvn('commit'); return; }
@@ -328,11 +275,8 @@ async function cmdCommit() {
     say(tr('committed', 'コミットしました'));
 }
 
-/// `:ai` は一語で、AI に訊くこと全部を受ける。
-///
-/// **引数は4つのキーワードか、質問そのものである。** `commit` `error` `diff` `log` は
-/// 「いま画面にあるものを渡す」で、それ以外は会話への質問になる。一語の質問
-/// （`:ai commit` と打って「commit とは何か」を訊きたい人）は想定していない。
+/// `:ai` で、AI への質問をすべて受け付ける。引数が `commit`・`error`・`diff`・`log` の場合は、画面にあるものを AI に渡す。
+/// ほかの引数は、会話への質問として送る。
 async function cmdAi(arg = '') {
     const a = arg.trim();
     if (a === 'commit') return cmdAiCommit();
@@ -349,13 +293,8 @@ async function cmdAiCommit() {
     aiWaiting = (answer) => showCommitDraft(answer.trim());
 }
 
-/// The drafted message, with a way to change it before it is signed.
-///
-/// **`e` edits it.** cian-tui's `CommitMessage` popup has a preview mode and a
-/// typing mode on that key (keys.rs:1813), and it matters more than it looks:
-/// the model drafts, and the person is the one whose name goes on the commit.
-/// A draft you can only accept or throw away is a draft you throw away and
-/// retype.
+/// AI が下書きしたコミットメッセージを表示する。Enter でコミットし、`e` でメッセージを編集する（端末版の `CommitMessage` と同じ）。
+/// 受け入れるか破棄するかだけでは、利用者が全文を入力し直すことになるためである。
 function showCommitDraft(msg) {
     const commit = async (text) => {
         closeReport();
@@ -376,8 +315,7 @@ function showCommitDraft(msg) {
             act: {
                 e: async () => {
                     closeReport();
-                    // One line in the box, the rest kept: a commit subject is
-                    // the line that gets read, and it is the line worth fixing.
+                    // 編集の欄には1行目だけを表示し、残りの行は保持する。コミットの件名が最も読まれる行のためである。
                     const first = msg.split('\n')[0];
                     const rest = msg.split('\n').slice(1).join('\n');
                     const edited = await askFor(tr('the commit message', 'コミットメッセージ'), first);
@@ -389,4 +327,4 @@ function showCommitDraft(msg) {
         });
 }
 
-/// The bulk-rename confirmation, callable with rows from anywhere — the
+/// 一括の名前の変更（`:renamepattern`）の確認は、archive.js の cmdRenamePattern が表示する。

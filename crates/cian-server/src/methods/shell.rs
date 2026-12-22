@@ -50,8 +50,7 @@ impl Session {
         Ok(self.shell_reply())
     }
 
-    // Split the focused pane. Shift+F8 side by side, Shift+F9 stacked
-    // — the terminal build's two keys.
+    // フォーカスのあるペインを分割する。端末版と同じく、Shift+F8 で左右に、Shift+F9 で上下に分ける。
     pub(super) fn on_shellsplit(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let down = req.params["down"].as_bool().unwrap_or(false);
@@ -71,13 +70,10 @@ impl Session {
         Ok(self.shell_reply())
     }
 
-    // Drag the border the focused pane sits against.
-    // Name this tab for what it is doing. An empty name puts the
-    // number back.
+    // タブに、作業の内容を表す名前を付ける。空の名前は番号の表示に戻す。
     pub(super) fn on_shellrename(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let name = arg(req, "name");
-        // A tab strip is a row of short labels; a long one would push
-        // every other tab off the strip it is supposed to help read.
+        // タブの列は短い名前を並べる。長い名前は、ほかのタブを列から押し出すためである。
         if name.chars().count() > 24 {
             anyhow::bail!("名前は 24 文字までです");
         }
@@ -89,9 +85,7 @@ impl Session {
         Ok(self.shell_reply())
     }
 
-    // A divider dragged to a place, rather than nudged in a
-    // direction. `id` is the first leaf of the split's near half, and
-    // `ratio` is where the boundary landed as a fraction of the split.
+    // 仕切りを指定の位置へドラッグで動かす。`id` は分割の手前側の最初のペイン、`ratio` は境界の位置を分割に対する割合で表す。
     pub(super) fn on_shellsetratio(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let id = req.params["id"].as_u64().unwrap_or(0);
         let down = req.params["down"].as_bool().unwrap_or(false);
@@ -112,18 +106,14 @@ impl Session {
             anyhow::bail!("シェルが開いていません");
         };
         let id = tab.focus;
-        // Said rather than raised. "No inner split along this axis" is
-        // not a failure — it is the case where the key means the
-        // outer divider instead, which is what the terminal build
-        // does with it (keys.rs `resize_split`). Bailing here made
-        // the front end show an error for a key that had more to try.
+        // 内側に同じ向きの分割が無いことは、失敗ではなく報告として返す。端末版と同じく、キーが外側の仕切りを動かす場合だからである。
         let moved = tab.root.resize(id, wider, down);
         let mut reply = self.shell_reply();
         reply["moved"] = serde_json::Value::Bool(moved);
         Ok(reply)
     }
 
-    // Move the keyboard to the next pane of this tab.
+    // キーボードの入力先を、タブの次のペインへ移す。
     pub(super) fn on_shellfocus(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let step = req.params["step"].as_i64().unwrap_or(1);
         let at = req.params["at"].as_u64();
@@ -145,23 +135,19 @@ impl Session {
         Ok(self.shell_reply())
     }
 
-    // Close the focused pane; the last one closes the tab.
+    // フォーカスのあるペインを閉じる。最後のペインを閉じるとタブも閉じる。
     pub(super) fn on_shellpaneclose(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
-        // Which pane: the focused one for Shift+F10, or a named one
-        // when a shell has ended by itself. The same close either way
-        // — a pane that is over is a pane that is over.
+        // 閉じるペインは、Shift+F10 ならフォーカスのあるペイン、シェルが自分で終了した場合は指定のペインである。閉じ方はどちらも同じである。
         let named = req.params["id"].as_u64();
         let owners: Vec<Vec<u64>> = self.tabs.iter().map(|t| {
             let mut ids = Vec::new();
             t.root.leaves(&mut ids);
             ids
         }).collect();
-        // The rule, and why a miss is not "the focused tab", is in
-        // `shell::tab_for_close` with its tests.
+        // ペインが見つからない場合にフォーカスのタブを閉じない理由は、`shell::tab_for_close` と、`tab_for_close` の試験にある。
         let Some(at) = shell::tab_for_close(&owners, named, self.shell_at) else {
             if named.is_some() {
-                // A pane that has already gone announcing that it has
-                // gone. Nothing to do, and nothing to report.
+                // 既に終了したペインが、終了を通知してきた場合である。処理も報告も要らない。
                 return Ok(self.shell_reply());
             }
             anyhow::bail!("シェルが開いていません");
@@ -180,7 +166,7 @@ impl Session {
             self.prune_shells();
             return Ok(self.shell_reply());
         }
-        // It was the only pane: closing it closes the tab.
+        // 最後のペインだった場合は、ペインを閉じるとタブも閉じる。
         self.tabs.remove(at);
         self.prune_shells();
         if self.tabs.is_empty() {
@@ -195,11 +181,11 @@ impl Session {
         let Some(tab) = self.tabs.get(self.shell_at) else {
             anyhow::bail!("シェルが開いていません");
         };
-        // With sync on, every pane of this tab hears it.
+        // 同期が有効な場合は、タブの全ペインに入力を送る。
         let targets: Vec<u64> = if tab.sync {
             let mut ids = Vec::new();
             tab.root.leaves(&mut ids);
-            // The chosen members if any are set, otherwise every pane.
+            // 対象を選んである場合は選んだペインに、無い場合は全ペインに送る。
             if !tab.sync_members.is_empty() {
                 ids.retain(|i| tab.sync_members.contains(i));
             }
@@ -215,7 +201,7 @@ impl Session {
         Ok(serde_json::json!({}))
     }
 
-    // Type into every pane of this tab at once, or stop.
+    // フォーカスのあるペインの拡大の表示と解除を切り替える。
     pub(super) fn on_shellpanezoom(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         let Some(tab) = self.tabs.get_mut(self.shell_at) else {
             anyhow::bail!("シェルが開いていません");
@@ -227,7 +213,7 @@ impl Session {
         Ok(reply)
     }
 
-    // Write everything this pane shows (and will show) to a file.
+    // ペインが表示する内容（以後の出力を含む）を、ファイルに書き出す。同じ要求をもう一度送ると止める。
     pub(super) fn on_shelllog(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let name = arg(req, "name");
         let dir = self.pane_cwd(req.params["pane"].as_str().unwrap_or("left"));
@@ -255,7 +241,7 @@ impl Session {
         };
         tab.sync = req.params["on"].as_bool().unwrap_or(!tab.sync);
         let on = tab.sync;
-        // A fresh sync is all panes; the subset is chosen after.
+        // 同期を始めた直後は全ペインが対象で、対象は後から選ぶ。
         if !on {
             tab.sync_members.clear();
         }
@@ -264,9 +250,7 @@ impl Session {
         Ok(reply)
     }
 
-    // Put this pane in the sync group, or take it out. With nobody
-    // chosen the group is every pane, so the first pane picked is the
-    // one that *narrows* it — cian-tui's `toggle_sync_member`.
+    // フォーカスのあるペインを同期の組に入れるか、外す。誰も選んでいない組は全ペインのため、最初に選ぶと組が絞られる（端末版の `toggle_sync_member`）。
     pub(super) fn on_shellsyncmember(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         let Some(tab) = self.tabs.get_mut(self.shell_at) else {
             anyhow::bail!("シェルが開いていません");
@@ -282,9 +266,7 @@ impl Session {
     }
 
     pub(super) fn on_shellresize(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
-        // Each pane gets the size of *its* box, not the panel's — a
-        // pane that thinks it is full width wraps its output at the
-        // wrong column, which is the classic broken-split look.
+        // 各ペインには、パネルではなくペイン自身の枠の大きさを渡す。全幅と誤ると、出力が誤った桁で折り返すためである。
         let (rows, cols) = (
             req.params["rows"].as_u64().unwrap_or(24) as f32,
             req.params["cols"].as_u64().unwrap_or(80) as f32,
@@ -342,11 +324,7 @@ impl Session {
         Ok(self.shell_reply())
     }
 
-    // Run a command in the shell, in this pane's directory.
-    //
-    // `%` is the selection, `%f` the file, `%d` the directory — the
-    // terminal build's substitutions, so a command that works there
-    // works here.
+    // ペインのディレクトリで、シェルのコマンドを実行する。置き換えは端末版と同じで、`%` は選択、`%f` はファイル、`%d` はディレクトリである。
     pub(super) fn on_run(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let line = req.params["line"].as_str().unwrap_or("").to_string();
@@ -365,8 +343,7 @@ impl Session {
         Ok(serde_json::json!({ "sent": text }))
     }
 
-    // One command per marked file. `{}` is the path — the terminal
-    // build's `:each`.
+    // マークした各ファイルに、コマンドを1つずつ実行する（端末版の `:each`）。`{}` はパスに置き換える。
     pub(super) fn on_each(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let line = req.params["line"].as_str().unwrap_or("").to_string();
@@ -390,7 +367,7 @@ impl Session {
             anyhow::bail!("コマンドがありません");
         }
         let lines: Vec<String> = lines_of(req).unwrap_or_else(|| file.lines.clone());
-        // UTF-16 is the exception: nothing reads it on a pipe.
+        // UTF-16 は例外として扱う。パイプで UTF-16 を読むコマンドが無いためである。
         let enc = match file.encoding {
             cian_core::viewer::TextEncoding::Utf16Le
             | cian_core::viewer::TextEncoding::Utf16Be => {
@@ -399,9 +376,7 @@ impl Session {
             other => other,
         };
         let input = enc.encode(&(lines.join("\n") + "\n"));
-        // The shell the panel below uses, read the same way it is read
-        // there (main.rs:575) — a pipe typed here does what the same
-        // pipe does down there.
+        // 下のパネルと同じシェルを、同じ方法で読む。`run` で打ったパイプが、下のパネルで打った場合と同じ動作になるためである。
         let shell = cian_pty::split_command(
             &cian_lua::load().options.shell.unwrap_or_else(cian_pty::default_shell),
         );
@@ -416,34 +391,15 @@ impl Session {
         }
         let out = enc.decode(&done.out);
         let mut got: Vec<String> = out.split('\n').map(str::to_string).collect();
-        // A command's output ends in a newline; that is the end of the
-        // last line, not an empty line after it.
+        // コマンドの出力の末尾の改行は最後の行の終わりであり、後に空の行があるわけではない。
         if got.last().is_some_and(|l| l.is_empty()) {
             got.pop();
         }
         Ok(serde_json::json!({ "ok": true, "lines": got, "took": lines.len() }))
     }
 
-    // ---- A server, in this pane ----
-    //
-    // Not a separate window or a transfer dialog: the rows are rows,
-    // and `c`/`m` across to the other pane are an upload or a
-    // download. That is the terminal build's arrangement and the
-    // reason it is worth having at all.
-    // The hosts init.lua declares, for the Shift+S picker. Names
-    // only — whether a password is stored is a yes or a no, never the
-    // password itself. Secrets do not travel to the window.
-    // `:ssh` / Shift+S / メニューの「SSH接続」 — a **shell session on
-    // the host**, which is what the terminal build has always meant by
-    // it (`App::ssh_connect`, ssh.rs). The window used to answer the
-    // same word by opening an SFTP listing in a pane, so the two
-    // builds disagreed about what `:ssh` *was*: one gave you a prompt
-    // on the far machine, the other gave you its files. Reported after
-    // the first Windows session — "本来はシェルパネルでSSHするはずだ",
-    // and quite right.
-    //
-    // The files are still one key away, and now under their own name:
-    // `:sftp` opens a host from `init.lua` in the pane.
+    // `:ssh`・Shift+S・メニューの「SSH接続」は、ホストへのシェルのセッションをペインに開く（端末版の `App::ssh_connect` と同じ）。
+    // ホストのファイルを一覧に開くのは `:sftp` で、`init.lua` のホストをペインに開く。
     pub(super) fn on_sshshell(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let rows = req.params["rows"].as_u64().unwrap_or(24) as u16;
@@ -459,9 +415,7 @@ impl Session {
             .ok_or_else(|| anyhow::anyhow!("そのユーザはありません"))?;
         let line = cian_core::auth::ssh_command(&u.name, &h.host, h.port);
         let label = format!("{}@{}", u.name, h.name);
-        // Resolved before the command is sent, so a slow `password_cmd`
-        // cannot make us miss the prompt — the terminal build learned
-        // this the same way.
+        // パスワードはコマンドを送る前に引く。`password_cmd` が遅い場合に、パスワードの入力の要求を取り逃さないためである。
         let secret = match (&u.password, &u.password_cmd) {
             (Some(p), _) => Some(p.clone()),
             (None, Some(cmd)) => {
@@ -470,9 +424,7 @@ impl Session {
             }
             (None, None) => None,
         };
-        // A panel that is not open yet is opened, rather than an error
-        // saying so: "connect to this host" is not a request that
-        // becomes invalid because no shell happens to be running.
+        // シェルのパネルが開いていない場合は、エラーにせずに開く。シェルが無いことは、接続の依頼を断る理由にならないためである。
         if self.tabs.is_empty() {
             let cwd = self.pane_mut(&which)?.cwd.clone();
             let id = self.new_shell(&cwd, rows, cols)?;

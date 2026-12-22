@@ -1,49 +1,6 @@
 #!/usr/bin/env python3
-"""公開済みの Release に、資材を1つ足す。
-
-    python3 scripts/release-asset.py v3.0.1 --zip cian-server-win-x64.exe
-    python3 scripts/release-asset.py v3.0.1 --add packaging/GUI.txt
-    python3 scripts/release-asset.py v3.0.1 --zip cian-server-macos.bin --dry-run
-
-## なぜ手順を1本にするのか
-
-crmaine の配布先（会社の運用端末）で**社内のネットワークが `.exe` の直接
-ダウンロードを止め**、Release からエンジンを落とせなかった。zip なら通るので
-`cian-server-win-x64.exe.zip` を足した。そのとき手で実行した手順が7つあり、
-**そのうち3つは飛ばしても成功したように見える**:
-
-  ① 公開されている資材を**落とす**（作り直さない）
-  ② 公開されている `SHA256SUMS` と照合して、落としたものが本物か確かめる
-  ③ zip を作る
-  ④ **取り出してバイト一致を確認する**
-  ⑤ `SHA256SUMS` の既存行を**一字も変えずに**追記する
-  ⑥ 上げる
-  ⑦ **落とし直して**、Release に載っているもので照合し直す
-
-飛ばすと危ないのは ①④⑦。作り直した zip は「同じ名前で中身が違うもの」に
-なり得るし、上げた後に確かめなければ「置いたつもり」で終わる。**いちばん
-気付けない壊れ方**で、しかも気付くのは会社端末で困っている人になる。
-
-だから手順ではなくコードにしてある。次に頼まれたとき、同じ順になる。
-
-## 作り直さない、という一点
-
-`--zip` が包むのは**その Release に載っているバイト列**であって、いま手元で
-ビルドできるものではない。同じコミットから建てても Rust の出力は環境で変わる
-し、そもそも `cargo clean` の後なら手元には何も無い。「公開されている exe を
-zip にした」以外のものを置いてはいけない。
-
-## 落とし穴（`SHA256SUMS` を手で継ぎ足した版について）
-
-このスクリプトが触った版に対して `release` ワークフローを**回し直すと**、
-バイナリが新しくビルドされ、ハッシュが全部違う `SHA256SUMS` で上書きされる。
-「彼が検証済みの版の資材は差し替えない」が破れる形。回し直すなら新しい版を
-切ること。
-
-## 次の版からは要らない
-
-`release.yml` は Windows / macOS のエンジンを最初から zip でも出す（依頼 185）。
-これは**既に出てしまった版**に後から足すためのツール。
+"""公開済みの Release に、公開中のバイト列から作った資材を1つ足す（例: v3.0.1 --zip <資材名>）。
+落とす・照合・zip 作成・取り出して一致確認・SHA256SUMS 追記・上げる・落とし直して照合を順に実行する。
 """
 
 from __future__ import annotations
@@ -64,7 +21,7 @@ SUMS = "SHA256SUMS"
 
 
 def run(*args: str, **kw) -> subprocess.CompletedProcess:
-    """`gh` を呼ぶ。落ちたら、その言い分ごと止める。"""
+    """`gh` を実行する。失敗した場合は gh のエラーメッセージを出して止める。"""
     p = subprocess.run(args, capture_output=True, text=True, **kw)
     if p.returncode != 0:
         sys.exit(f"✗ {' '.join(args)}\n{p.stderr.strip() or p.stdout.strip()}")
@@ -80,22 +37,15 @@ def sha256(path: Path) -> str:
 
 
 def make_zip(src: Path, dest: Path) -> None:
-    """中身は1つだけ、直下、名前はそのまま。
-
-    `zipfile` を使うのは、入るものを1つずつ決めるため。macOS の `zip` は
-    拡張属性や `__MACOSX` を混ぜることがあり、それが入ると「中身は1つだけ」
-    という約束が守れない。
-    """
+    """src だけを、元の名前のまま zip の直下に入れる。OS の zip コマンドは拡張属性や
+    `__MACOSX` を混ぜる場合があるため、`zipfile` で入れるものを1つずつ決める。"""
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(src, arcname=src.name)
 
 
 def zip_holds_exactly(zip_path: Path, name: str, want_sha: str) -> None:
-    """**取り出したものが元とバイト一致するか。** ④ の中身。
-
-    「zip を作った」は「正しい zip を作った」ではない。ここで見ないと、
-    名前だけ合っていて中身が違う資材を公開することになる。
-    """
+    """zip の中身が name の1つだけで、元と同じ SHA-256 かを調べる。
+    名前だけ合っていて中身が違う資材を公開しないためである。"""
     with zipfile.ZipFile(zip_path) as z:
         names = z.namelist()
         if names != [name]:
@@ -106,11 +56,7 @@ def zip_holds_exactly(zip_path: Path, name: str, want_sha: str) -> None:
 
 
 def merge_sums(existing: str, name: str, digest: str) -> str:
-    """`SHA256SUMS` に1行足す。**既存の行は一字も変えない。**
-
-    並びは `sha256sum cian-*` が作る順＝シェルの glob 順＝辞書順に合わせる。
-    次に自動生成へ切り替わったとき、同じ形になっているように。
-    """
+    """`SHA256SUMS` に1行足す。既存の行は変えず、`sha256sum cian-*` と同じ名前の辞書順に並べる。"""
     lines = [l for l in existing.splitlines() if l.strip()]
     for l in lines:
         if l.split(maxsplit=1)[1:] == [name]:
@@ -258,12 +204,8 @@ def main() -> int:
 
 
 def self_test() -> int:
-    """ネットワークを使わない部分だけを、その場で確かめる。
-
-    危ないのは zip の中身と `SHA256SUMS` の継ぎ足しで、どちらも純粋な関数。
-    **足した検査は壊して失敗させる**という規則がここにも要るので、壊れた形を
-    ぶつけて止まることまで見る。
-    """
+    """ネットワークを使わない zip の作成と `SHA256SUMS` の追記を試す。
+    壊れた zip と重複した行を渡し、止まることも確かめる。"""
     d = Path(tempfile.mkdtemp(prefix="cian-selftest-"))
     try:
         src = d / "cian-server-win-x64.exe"

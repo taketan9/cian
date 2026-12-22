@@ -21,8 +21,7 @@ pub mod du;
 pub mod editor;
 pub mod fileclip;
 pub mod fuzzy;
-/// Getting past an ACL with the administrator's backup privileges, without
-/// changing anybody's permissions. The other half of [`elevate`].
+/// 管理者のバックアップ特権で ACL を越えて読み書きする。権限の設定は変えない。[`elevate`] と対になるモジュールである。
 pub mod backup;
 pub mod elevate;
 pub mod git;
@@ -54,27 +53,24 @@ pub mod viewer;
 #[derive(Debug, Clone)]
 pub struct Entry {
     pub name: String,
-    /// `name` lowercased once at read time, so sorting/filtering never has to
-    /// re-lowercase inside the O(n log n) comparator.
+    /// `name` を読み込み時に一度だけ小文字にしたもの。並べ替えと絞り込みの比較のたびに小文字にしないためである。
     pub name_lower: String,
     pub path: PathBuf,
     pub is_dir: bool,
-    /// Size in bytes. Meaningless for directories, which report `0`.
+    /// 大きさ（バイト）である。ディレクトリでは意味を持たず `0` を返す。
     pub len: u64,
-    /// Last modification time, if the filesystem reports one.
+    /// 最終更新日時である。ファイルシステムが返さない場合は None である。
     pub modified: Option<SystemTime>,
-    /// A cloud placeholder: listed, but not downloaded (see [`crate::cloud`]).
-    /// Reading it would pull it over the network, so sweeps skip it and the
-    /// pane badges it.
+    /// クラウドのプレースホルダー（一覧に出るがダウンロードしていないファイル。[`crate::cloud`] を参照）である。
+    /// 読むとネットワークから取得するため、全件検査は飛ばし、ペインは印を付ける。
     pub cloud: bool,
-    /// True for the synthetic `..` row that steps up to the parent directory.
-    /// It is navigable but never a target: it cannot be marked, copied, moved,
-    /// renamed or deleted, and file operations skip it.
+    /// 親のディレクトリへ移る `..` の行の場合に true である。
+    /// `..` は移動にだけ使い、マーク・コピー・移動・名前の変更・削除の対象にしない。
     pub is_parent: bool,
 }
 
 impl Entry {
-    /// The synthetic `..` entry pointing at `parent`.
+    /// `parent` を指す `..` の行を作る。
     fn parent_row(parent: PathBuf) -> Self {
         Self {
             name: "..".to_string(),
@@ -88,12 +84,8 @@ impl Entry {
         }
     }
 
-    /// An [`Entry`] for a flat listing — branch view or search results — where
-    /// the row shows a path relative to the root (`rel`) instead of a bare name,
-    /// so files from different folders stay distinguishable. Size/mtime are
-    /// stat'd; a stat failure lists it with unknown size/time rather than
-    /// dropping it. Backslashes are shown as `/` so the display is stable across
-    /// platforms.
+    /// 平坦表示（展開した階層か検索の結果）の [`Entry`] を作る。名前は起点からの相対パス `rel` で、`\` は `/` で表示する。
+    /// 別のフォルダーのファイルを見分けるためである。`stat` に失敗しても項目は外さず、大きさと日時を不明にする。
     pub fn flat(rel: &std::path::Path, path: PathBuf, is_dir: bool) -> Self {
         let name = rel.display().to_string().replace('\\', "/");
         let name_lower = name.to_lowercase();
@@ -104,9 +96,8 @@ impl Entry {
         Self { name, name_lower, path, is_dir, len, modified, cloud, is_parent: false }
     }
 
-    /// An [`Entry`] for a **remote** listing (SFTP): built from the values the
-    /// server returned, with no local `stat` — the `path` holds the remote
-    /// absolute path as a string. `is_up` marks the synthetic `..` row.
+    /// リモート（SFTP）の一覧の [`Entry`] を、サーバーが返した値から作る（ローカルの `stat` はしない）。
+    /// `path` はリモートの絶対パスの文字列で、`is_up` は `..` の行を表す。
     pub fn remote(name: impl Into<String>, remote_path: impl Into<String>, is_dir: bool, size: u64, is_up: bool) -> Self {
         let name = name.into();
         Self {
@@ -122,8 +113,7 @@ impl Entry {
     }
 }
 
-/// Build an [`Entry`] straight from a `DirEntry` (Windows: its `metadata()` is
-/// cached from the directory enumeration, so this is essentially free).
+/// `DirEntry` から [`Entry`] を作る。Windows の `metadata()` は列挙の結果を使うため、追加の読み込みは無い。
 #[cfg(windows)]
 fn entry_from_de(de: fs::DirEntry) -> Option<Entry> {
     let name = de.file_name().into_string().ok()?;
@@ -136,9 +126,8 @@ fn entry_from_de(de: fs::DirEntry) -> Option<Entry> {
     Some(Entry { name, name_lower, path: de.path(), is_dir, len, modified, cloud, is_parent: false })
 }
 
-/// Stat one raw `(name, path, is_dir)` into an [`Entry`]. `symlink_metadata`
-/// (not `metadata`) matches `DirEntry::metadata`'s no-follow behaviour; a stat
-/// failure (broken symlink, race) still lists the entry with unknown size/time.
+/// 1件の `(name, path, is_dir)` を `stat` して [`Entry`] を作る。リンクを辿らないよう `symlink_metadata` を使う。
+/// `stat` に失敗した場合（壊れたリンクなど）も、大きさと日時を不明にして一覧に出す。
 #[cfg(not(windows))]
 fn mk_entry((name, path, is_dir): (String, PathBuf, bool)) -> Entry {
     let meta = fs::symlink_metadata(&path).ok();
@@ -149,9 +138,8 @@ fn mk_entry((name, path, is_dir): (String, PathBuf, bool)) -> Entry {
     Entry { name, name_lower, path, is_dir, len, modified, cloud, is_parent: false }
 }
 
-/// Stat every raw entry into an [`Entry`], fanning the per-file `stat` calls out
-/// across threads. `stat` is latency-bound (especially on network filesystems),
-/// so overlapping the calls is a big win; small directories skip the threads.
+/// 全項目を `stat` して [`Entry`] を作る。`stat` は待ち時間が長いため、複数のスレッドで同時に呼ぶ。
+/// 小さなディレクトリではスレッドを使わない。
 #[cfg(not(windows))]
 fn stat_entries(raws: Vec<(String, PathBuf, bool)>) -> Vec<Entry> {
     let n = raws.len();
@@ -159,8 +147,7 @@ fn stat_entries(raws: Vec<(String, PathBuf, bool)>) -> Vec<Entry> {
     if n < 256 || threads <= 1 {
         return raws.into_iter().map(mk_entry).collect();
     }
-    // Contiguous chunks so concatenating the results preserves readdir order
-    // (apply_sort re-orders anyway, but a stable input keeps ties predictable).
+    // 連続した区切りで分け、結果をつなぐと readdir の順に戻るようにする。値が同じ項目の順を一定にするためである。
     let chunk = n.div_ceil(threads);
     let mut buckets: Vec<Vec<(String, PathBuf, bool)>> = (0..threads).map(|_| Vec::new()).collect();
     for (i, r) in raws.into_iter().enumerate() {
@@ -181,8 +168,7 @@ fn stat_entries(raws: Vec<(String, PathBuf, bool)>) -> Vec<Entry> {
     out
 }
 
-/// Format a byte count the way a file manager should: short, aligned, and
-/// never more than one decimal place.
+/// バイト数を、小数点以下1桁までの短い表示に変換する。
 pub fn human_size(bytes: u64) -> String {
     const UNITS: [&str; 7] = ["B", "K", "M", "G", "T", "P", "E"];
     if bytes < 1024 {
@@ -201,41 +187,29 @@ pub fn human_size(bytes: u64) -> String {
     }
 }
 
-/// Format a timestamp as local `YYYY-MM-DD HH:MM`.
-///
-/// Uses chrono's `Local` rather than a hand-rolled offset: getting the zone
-/// right means DST rules and per-platform system calls, and cian is built and
-/// shipped for Windows from CI where that code could not be tested locally.
-/// Current local time as `YYYYMMDD_HHMMSS`, for building log file names.
+/// 現在の日時を `YYYYMMDD_HHMMSS` で返す。記録ファイルの名前に使う。
 pub fn timestamp_compact() -> String {
     chrono::Local::now().format("%Y%m%d_%H%M%S").to_string()
 }
 
+/// 日時を利用者の地域の時刻で `YYYY-MM-DD HH:MM` に整形する。夏時間と OS ごとの差は chrono の `Local` に任せる。
 pub fn format_time(t: SystemTime) -> String {
     let dt: chrono::DateTime<chrono::Local> = t.into();
     dt.format("%Y-%m-%d %H:%M").to_string()
 }
 
-/// [`format_time`], remembered.
-///
-/// Formatting one costs about a microsecond — chrono resolves the local zone
-/// for every call — and a file listing asks for the same eighty timestamps on
-/// every frame it is on screen, which is eighty microseconds a frame to
-/// recompute an answer that cannot have changed. A file's mtime is a fact
-/// about the past.
-///
-/// Thread-local, so no lock; bounded, so a session that walks a million files
-/// does not keep a string for each of them.
+/// [`format_time`] の結果を記録して再利用する。一覧は描画のたびに同じ日時を整形し、1件ごとに地域の時刻を求めるためである。
+/// スレッドごとに持つためロックは要らず、件数の上限を置いて大量のファイルを開いても増え続けないようにする。
 pub fn format_time_cached(t: SystemTime) -> String {
     use std::cell::RefCell;
     use std::collections::HashMap;
-    /// Enough for any listing on any screen, several times over.
+    /// どの画面の一覧にも足りる件数の上限である。
     const CAP: usize = 4096;
     thread_local! {
         static SEEN: RefCell<HashMap<u64, String>> = RefCell::new(HashMap::new());
     }
     let key = match t.duration_since(std::time::UNIX_EPOCH) {
-        // Displayed to the minute, so that is what is keyed on.
+        // 表示は分までのため、分を鍵にして記録する。
         Ok(d) => d.as_secs() / 60,
         Err(_) => return format_time(t),
     };
@@ -253,7 +227,7 @@ pub fn format_time_cached(t: SystemTime) -> String {
     })
 }
 
-/// What the listing is ordered by.
+/// 一覧を並べる基準を表す。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SortKey {
     Name,
@@ -272,16 +246,16 @@ impl SortKey {
         }
     }
 
-    /// The order the picker offers, so the UI and the core agree.
+    /// 並べ方の選択肢に出す順である。画面と cian-core の順を揃えるために置く。
     pub const ALL: [SortKey; 4] =
         [SortKey::Name, SortKey::Size, SortKey::Modified, SortKey::Extension];
 }
 
-/// How a pane's listing is ordered.
+/// ペインの一覧の並べ方を持つ。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sort {
     pub key: SortKey,
-    /// Largest / newest / last-alphabetically first.
+    /// true の場合は、大きい順・新しい順・名前の逆順に並べる。
     pub reverse: bool,
 }
 
@@ -291,32 +265,25 @@ impl Default for Sort {
     }
 }
 
-/// What a pane is showing.
+/// ペインが表示している一覧の種類を表す。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaneView {
-    /// The normal case: `reload` reads `cwd`.
+    /// 通常のディレクトリで、`reload` が `cwd` を読む。
     Dir,
-    /// A flattened subtree (branch view) or a search-results listing rooted at
-    /// `cwd`. The rows are handed in once — their `name` is a path relative to
-    /// the root — and `reload` keeps them rather than reading a directory. The
-    /// string labels the view in the pane title (e.g. "branch", "grep: todo").
+    /// 展開した階層（branch）か、`cwd` を起点にした検索の結果である。各行の `name` は起点からの相対パスである。
+    /// 行は一度だけ渡され、`reload` は行を残す。文字列はペインのタイトルに出す名前（"branch"・"grep: todo" など）である。
     Flat(String),
-    /// A directory on a remote host, browsed over SFTP. The rows are the ones
-    /// the TUI fetched (it drives the SFTP calls and re-fetches on navigation);
-    /// `reload` keeps them, like [`PaneView::Flat`]. `host` labels the title
-    /// (e.g. `user@host`) and `path` is the remote working directory.
+    /// SFTP で表示するリモートのホストのディレクトリである。行は端末版が取得し、`reload` は行を残す。
+    /// `host` はタイトルに出す名前（`user@host` など）、`path` はリモートの作業ディレクトリである。
     Remote { host: String, path: String },
-    /// Inside an archive, browsed as a folder. `archive` is the file on disk;
-    /// `sub` the directory within it (`""` at the root, else `"a/b/"` with a
-    /// trailing slash). The rows are synthesized by the TUI from the member
-    /// list; `reload` keeps them, like the other synthetic views.
+    /// 書庫の中をフォルダーとして表示する。`archive` は書庫のファイル、`sub` は書庫の中のディレクトリである。
+    /// `sub` は最上位では `""`、それ以外は `"a/b/"` のように末尾に `/` を付ける。行は端末版がメンバーの一覧から作る。
     Archive { archive: PathBuf, sub: String },
 }
 
 impl PaneView {
-    /// A synthetic listing — not a live local directory — so `reload` must keep
-    /// its rows instead of reading `cwd`, and the auto-refresh timer must leave
-    /// it alone. True for both the flat/search view and a remote pane.
+    /// ローカルのディレクトリでない一覧の場合に true を返す。
+    /// true の場合、`reload` は `cwd` を読まずに行を残し、自動の再読み込みも行わない。
     fn is_synthetic(&self) -> bool {
         !matches!(self, PaneView::Dir)
     }
@@ -325,51 +292,35 @@ impl PaneView {
 #[derive(Debug, Clone)]
 pub struct Pane {
     pub cwd: PathBuf,
-    /// Whether this is a live directory or a frozen flat/search listing.
+    /// 通常のディレクトリか、固定した平坦表示・検索の一覧かを表す。
     pub view: PaneView,
-    /// The visible list: [`Pane::all_entries`] narrowed by [`Pane::filter`].
-    /// Everything else (cursor, marks, file operations, rendering) works off
-    /// this, so filtering automatically scopes them all to what is on screen.
+    /// 画面に出す一覧で、[`Pane::all_entries`] を [`Pane::filter`] で絞ったものである。
+    /// カーソル・マーク・ファイル操作・描画は `entries` を使うため、絞り込むと画面に出ている項目だけが対象になる。
     pub entries: Vec<Entry>,
-    /// Every entry in `cwd`, before filtering.
+    /// `cwd` のすべての項目で、絞り込む前のものである。
     pub all_entries: Vec<Entry>,
-    /// Case-insensitive substring that narrows the listing. Empty shows all.
+    /// 一覧を絞る文字列で、大文字と小文字を区別せずに部分一致で比べる。空の場合はすべて表示する。
     pub filter: String,
-    /// The standing display mask: `*.log`, or a pattern in the search syntax.
-    ///
-    /// **Unlike [`Self::filter`], this survives a directory change.** That is
-    /// the whole difference between the two, and the reason both exist:
-    /// `/` is "narrow what I am looking at now" and is gone the moment you
-    /// leave, while a mask is "I am working on the log files today" and
-    /// follows you around until you take it off.
-    ///
-    /// The concept comes from AFXW, which cian carries over (the extension
-    /// rules and marks come from the same place). A `mask` option used to
-    /// exist in `init.lua` and was **removed in a cleanup because it only ever
-    /// displayed and never filtered** — this is that promise, kept.
+    /// 表示のマスク（`*.log`、または検索の書式のパターン）である。
+    /// [`Self::filter`] と違い、ディレクトリを移っても残る。マスクは外すまで適用し続けるためである。
     pub mask: String,
-    /// Show entries whose name starts with a dot. Defaults to true, which is
-    /// what cian has always done; most file managers hide them, so it is a
-    /// toggle rather than a fixed choice.
+    /// 名前がドットで始まる項目を表示するかを持つ。初期設定は true である。
+    /// 多くのファイラーは隠すため、固定せずに切り替えられるようにしている。
     pub show_hidden: bool,
-    /// Ordering of the listing.
+    /// 一覧の並べ方を持つ。
     pub sort: Sort,
     pub cursor: usize,
-    /// The first entry on screen. The view follows the cursor only when the
-    /// cursor would leave it — it used to be derived from the cursor, with a
-    /// formula that put the cursor on the *last* visible row, so clicking a
-    /// file or jumping to one scrolled it to the bottom of the pane.
+    /// 画面の先頭に出す項目の番号である。
+    /// カーソルが画面の外へ出る場合だけ表示を動かす。クリックやジャンプで一覧が下端まで流れないようにするためである。
     pub scroll: usize,
-    /// Marked entries keyed by full path (survives reload).
+    /// マークした項目を、完全なパスで持つ（再読み込みの後も残る）。
     pub marks: HashSet<PathBuf>,
-    /// Recently visited paths for this pane (most recent first, deduped, capped).
+    /// ペインで最近開いたパスを、新しい順に重複なしで上限まで持つ。
     pub history: Vec<PathBuf>,
-    /// Places `go_back` stepped away from, newest first — the other half of a
-    /// browser's pair of arrows. Any fresh navigation clears it, because once
-    /// you go somewhere new the branch you came back from is gone.
+    /// `go_back` で離れた場所を新しい順に持つ。ブラウザーの「進む」にあたる。
+    /// 新しい場所へ移ると、戻ってきた枝は無くなるため消す。
     pub forward: Vec<PathBuf>,
-    /// `cwd`'s modification time as of the last read, used to notice changes
-    /// made by anything other than cian.
+    /// 最後に読んだときの `cwd` の更新日時である。cian 以外が加えた変更を検知するために使う。
     stamp: Option<SystemTime>,
 }
 
@@ -377,11 +328,8 @@ const HISTORY_CAP: usize = 30;
 
 impl Pane {
     pub fn new(cwd: impl Into<PathBuf>) -> Result<Self> {
-        // `dunce` rather than `Path::canonicalize`, which on Windows returns an
-        // extended-length path (`\\?\C:\...`). That prefix is a filesystem
-        // convention the Windows *Shell* does not accept, so it would show up
-        // in pane titles and, worse, break trashing a file — every entry path
-        // is built by joining onto this one.
+        // `Path::canonicalize` ではなく `dunce` でパスを正規化する。
+        // Windows で `\\?\C:\...` が付くと、タイトルに表示され、ゴミ箱への移動も失敗するためである。
         let cwd = dunce::canonicalize(cwd.into()).context("invalid initial path")?;
         let mut pane = Self {
             cwd,
@@ -410,17 +358,12 @@ impl Pane {
         if self.history.len() > HISTORY_CAP {
             self.history.truncate(HISTORY_CAP);
         }
-        // Navigating anywhere new ends the forward branch, exactly as a
-        // browser drops "forward" once you follow a different link.
+        // 新しい場所へ移ると「進む」の履歴を消す。ブラウザーが別のリンクを開くと「進む」を消すのと同じである。
         self.forward.clear();
     }
 
-    /// Read `cwd` as a plain directory listing again: out of any synthetic
-    /// view, marks and filter dropped.
-    ///
-    /// Every arrival does this. It was written out six times, and the seventh
-    /// place to forget one line of it would be a pane still holding the last
-    /// folder's marks.
+    /// `cwd` を通常のディレクトリとして読み直し、平坦表示などを抜けてマークと絞り込みを消す。
+    /// ディレクトリへ移る処理はすべて `reread` を通す。1か所でも消し忘れると、前のフォルダーのマークが残るためである。
     fn reread(&mut self) -> Result<()> {
         self.view = PaneView::Dir;
         self.marks.clear();
@@ -428,21 +371,20 @@ impl Pane {
         self.reload()
     }
 
-    /// The same, with the cursor put on the first real row — which is what
-    /// every arrival wants except climbing out, where the cursor belongs on
-    /// the folder just left.
+    /// `reread` の後、カーソルを最初の実在の項目に置く。
+    /// 上の階層へ移る場合は、抜けてきたフォルダーにカーソルを置くため、`arrive` を使わない。
     fn arrive(&mut self) -> Result<()> {
         self.reread()?;
         self.cursor_to_first_real();
         Ok(())
     }
 
-    /// Step back to the previously visited directory (`Alt+←`). The place we
-    /// leave becomes the forward step, so the two arrows are inverses.
+    /// 前に開いたディレクトリへ戻る（`Alt+←`）。
+    /// 離れる場所を「進む」の先頭に積み、戻ると進むが逆の操作になるようにする。
     pub fn go_back(&mut self) -> Result<bool> {
         let Some(prev) = self.history.first().cloned() else { return Ok(false) };
         if !prev.is_dir() {
-            // It vanished while we were away; drop it and say nothing happened.
+            // 戻る先のディレクトリが消えていた場合は、履歴から外して false を返す。
             self.history.remove(0);
             return Ok(false);
         }
@@ -454,7 +396,7 @@ impl Pane {
         Ok(true)
     }
 
-    /// Step forward again (`Alt+→`), undoing a [`Pane::go_back`].
+    /// [`Pane::go_back`] を取り消して進む（`Alt+→`）。
     pub fn go_forward(&mut self) -> Result<bool> {
         let Some(next) = self.forward.first().cloned() else { return Ok(false) };
         if !next.is_dir() {
@@ -469,33 +411,18 @@ impl Pane {
         Ok(true)
     }
 
-    /// Whether `cwd` has changed since it was last read.
-    ///
-    /// A directory's own mtime moves when an entry is added, removed or renamed,
-    /// which covers "a file appeared while I was looking at this" — the case
-    /// where a stale listing actively misleads. Checking one stat is cheap
-    /// enough to do on a timer; re-reading the whole directory is not.
-    ///
-    /// But mtime is not reliable everywhere: **Windows/NTFS (and network shares)
-    /// often do not update a directory's mtime promptly** when a file is added or
-    /// removed, so a file dropped in from Explorer could sit invisible until
-    /// something else moved the timestamp. So when mtime says "unchanged", fall
-    /// back to comparing the entry count, which a fresh `read_dir` reports
-    /// directly regardless of any timestamp caching. That extra read is cheap for
-    /// ordinary directories (it never stats the entries) and is skipped for very
-    /// large ones, where the single-stat mtime path is the right trade-off.
+    /// `cwd` が最後に読んだ後に変わったかを返す。まずディレクトリの更新日時を比べ、変わらない場合は項目の数を比べる。
+    /// NTFS やネットワーク共有では、ファイルを足しても更新日時がすぐ変わらないことがあるためである。
     pub fn is_stale(&self) -> bool {
-        // A flat / search / remote listing is not backed by a live local
-        // directory, so the auto-refresh timer must leave it alone — re-reading
-        // `cwd` would throw the whole fetched set away.
+        // 平坦表示・検索・リモートの一覧は、自動の再読み込みの対象にしない。
+        // `cwd` を読み直すと、取得済みの行がすべて消えるためである。
         if self.view.is_synthetic() {
             return false;
         }
         let now = fs::metadata(&self.cwd).ok().and_then(|m| m.modified().ok());
         let mtime_changed = match (now, self.stamp) {
             (Some(a), Some(b)) => a != b,
-            // No timestamp either time: nothing to compare, assume unchanged
-            // rather than reloading forever.
+            // どちらの更新日時も取れない場合は、変化なしとする。変化ありとすると再読み込みを繰り返すためである。
             (None, None) => false,
             _ => true,
         };
@@ -505,9 +432,8 @@ impl Pane {
         const COUNT_CHECK_MAX: usize = 20_000;
         if self.all_entries.len() <= COUNT_CHECK_MAX {
             if let Ok(rd) = fs::read_dir(&self.cwd) {
-                // `read_dir` never yields `.`/`..`, and `all_entries` holds every
-                // real entry (pre-filter, hidden included) — so the two counts
-                // match exactly while the directory is unchanged.
+                // `read_dir` は `.`・`..` を返さず、`all_entries` は絞り込む前の全項目（隠しファイルを含む）を持つ。
+                // そのため、ディレクトリが変わらない間は2つの数が一致する。
                 let count = rd.filter(|e| e.is_ok()).count();
                 if count != self.all_entries.len() {
                     return true;
@@ -518,9 +444,8 @@ impl Pane {
     }
 
     pub fn reload(&mut self) -> Result<()> {
-        // A flat / search / remote listing has no local directory to re-read:
-        // keep the rows we were given and just re-narrow and re-order them, so
-        // `/` filter and the sort keys still work over the fetched set.
+        // 平坦表示・検索・リモートの一覧には読み直すディレクトリが無いため、渡された行を並べ直して絞り直す。
+        // 取得済みの行にも、`/` の絞り込みと並べ方を適用するためである。
         if self.view.is_synthetic() {
             self.apply_sort();
             self.apply_filter();
@@ -529,11 +454,8 @@ impl Pane {
         self.stamp = fs::metadata(&self.cwd).ok().and_then(|m| m.modified().ok());
         let rd = fs::read_dir(&self.cwd)
             .with_context(|| format!("read_dir failed: {}", self.cwd.display()))?;
-        // On Windows `DirEntry::metadata()` is free — size/mtime come from the
-        // directory enumeration itself — so there is nothing to parallelise; the
-        // straight read wins. On Unix each entry needs a `stat`, which is the
-        // slow bit (worse on network mounts), so the size/mtime pass is fanned
-        // out across threads (name/path/is_dir come cheaply from readdir).
+        // Windows では `DirEntry::metadata()` が列挙と同時に大きさと更新日時を返すため、順に読む。
+        // Unix では項目ごとに `stat` が要り遅いため、大きさと更新日時の取得を複数のスレッドに分ける。
         #[cfg(windows)]
         {
             self.all_entries = rd.filter_map(|r| r.ok()).filter_map(entry_from_de).collect();
@@ -552,11 +474,8 @@ impl Pane {
         }
         self.apply_sort();
         self.apply_filter();
-        // Forget marks whose path no longer exists in this directory. This
-        // checks the unfiltered list on purpose: narrowing the view must not
-        // silently drop marks on entries the filter is hiding.
-        // nothing marked, nothing to forget — skip building a set of
-        // every path in the directory.
+        // `cwd` に無くなったパスのマークを消す。絞り込みで隠れた項目のマークを消さないよう、絞り込む前の一覧で比べる。
+        // マークが無い場合は、全パスの集合を作らずに飛ばす。
         if !self.marks.is_empty() {
             let live: HashSet<&PathBuf> = self.all_entries.iter().map(|e| &e.path).collect();
             self.marks.retain(|p| live.contains(p));
@@ -564,11 +483,8 @@ impl Pane {
         Ok(())
     }
 
-    /// Order `all_entries` according to `sort`.
-    ///
-    /// Directories always come first regardless of key or direction — that is
-    /// what navigation depends on, and burying folders among files to satisfy
-    /// a size sort would make the pane much harder to move around in.
+    /// `all_entries` を `sort` の順に並べる。
+    /// 並べ方と向きによらず、ディレクトリを先頭に置く。ファイルの間に混ぜると移動しにくくなるためである。
     fn apply_sort(&mut self) {
         let sort = self.sort;
         self.all_entries.sort_by(|a, b| {
@@ -577,16 +493,15 @@ impl Pane {
                 (false, true) => return std::cmp::Ordering::Greater,
                 _ => {}
             }
-            // Compares the pre-lowercased names (no per-comparison allocation).
+            // 小文字にした名前を比べ、比べるたびに文字列を作らないようにする。
             let by_name = |x: &Entry, y: &Entry| x.name_lower.cmp(&y.name_lower);
             let ord = match sort.key {
                 SortKey::Name => by_name(a, b),
-                // Ties fall back to name so the order is stable and predictable
-                // rather than filesystem-dependent.
+                // 値が同じ場合は名前で比べる。ファイルシステムによらず同じ順に並べるためである。
                 SortKey::Size => a.len.cmp(&b.len).then_with(|| by_name(a, b)),
                 SortKey::Modified => a.modified.cmp(&b.modified).then_with(|| by_name(a, b)),
                 SortKey::Extension => {
-                    // Extension off the already-lowercased name.
+                    // 小文字にした名前から拡張子を取り出す。
                     fn ext(e: &Entry) -> &str {
                         std::path::Path::new(&e.name_lower)
                             .extension()
@@ -604,7 +519,7 @@ impl Pane {
         });
     }
 
-    /// Change the ordering and re-apply it, keeping the filter intact.
+    /// 並べ方を変えて並べ直す。絞り込みは変えない。
     pub fn set_sort(&mut self, sort: Sort) {
         self.sort = sort;
         self.apply_sort();
@@ -617,13 +532,8 @@ impl Pane {
         let needle = self.filter.to_lowercase();
         let mask = mask_matcher(&self.mask);
         let show_hidden = self.show_hidden;
-        // The synthetic `..` a remote or archive listing carries is pulled
-        // out first: it is navigation, not a listed file, so neither the
-        // hidden-file rule (its name *does* start with a dot) nor the filter
-        // nor the sort has any say over it. Left in the run, it sorted among
-        // the directories — under `..` on a name sort, at the bottom in
-        // reverse, gone with hidden files off — and a server's home with
-        // thirty dot-directories showed no way up at all.
+        // リモートと書庫の一覧が持つ `..` の行は、先に取り出す。
+        // `..` は移動のための行で、隠しファイル・絞り込み・並べ方の対象にすると上の階層へ戻る手段が消えるためである。
         let up = self.all_entries.iter().find(|e| e.is_parent).cloned();
         let groups = crate::query::terms(&needle);
         let mut entries: Vec<Entry> = self
@@ -632,29 +542,17 @@ impl Pane {
             .filter(|e| !e.is_parent)
             .filter(|e| show_hidden || !e.name.starts_with('.'))
             .filter(|e| {
-                // **An OR of ANDs** (`query::terms`): `仕事 週報` wants both,
-                // `仕事 OR 家` takes either. One decision about what a query
-                // means, in one place, so the terminal's `/` and the window's
-                // filter do not agree only until somebody types two words. A
-                // plain one-word filter goes down the same road and comes out
-                // where it always did.
+                // 絞り込みの語は `query::terms` で解釈する（`仕事 週報` は両方、`仕事 OR 家` はどちらか）。
+                // 端末版の `/` とウィンドウ版の絞り込みが、2語以上でも同じ結果になるようにするためである。
                 needle.is_empty() || crate::query::hits_lower(&e.name_lower, &groups)
             })
-            // The mask, on top of the filter: they are different questions
-            // and both can be true at once. A directory always survives it —
-            // a mask that hides the way through the tree is a mask you have
-            // to take off to move, which is not what it is for.
+            // マスクは絞り込みと別の条件で、両方を同時に適用する。
+            // マスクでディレクトリを隠すと移動の経路が消えるため、ディレクトリは常に残す。
             .filter(|e| mask.as_ref().map_or(true, |m| e.is_dir || m.matches(&e.name)))
             .cloned()
             .collect();
-        // A `..` row at the very top, so stepping up a level is a visible,
-        // clickable target (as in classic file managers). Not at the filesystem
-        // root, which has no parent. It always shows, even under a filter —
-        // hiding the way out would be surprising — but never when it would not
-        // match: it is navigation, not a listed file.
-        // ...but a synthetic listing (flat / search / remote) is not a local
-        // directory, so the local "up" row does not belong — the way out is to
-        // leave the view (or, for a remote pane, the TUI drives the up-nav).
+        // ローカルのディレクトリでは、上の階層へ移る `..` の行を先頭に置く（最上位のディレクトリを除く）。
+        // 平坦表示・検索・リモートはローカルのディレクトリではないため、`..` の行を置かない。
         if !self.view.is_synthetic() {
             if let Some(parent) = self.cwd.parent().map(|p| p.to_path_buf()) {
                 entries.insert(0, Entry::parent_row(parent));
@@ -668,15 +566,14 @@ impl Pane {
         }
     }
 
-    /// Narrow the listing. Passing an empty string shows everything again.
+    /// 一覧を絞り込む。空の文字列を渡すと、すべての項目を表示する。
     pub fn set_filter(&mut self, filter: impl Into<String>) {
         self.filter = filter.into();
         self.apply_filter();
     }
 
-    /// Show or hide dotfiles. Kept across directory changes, unlike the
-    /// filter: it is a preference about how you want to look at things, not a
-    /// query about one folder.
+    /// 隠しファイルを表示するかを設定する。
+    /// 見方の好みのため、絞り込みと違ってディレクトリを移っても設定を残す。
     pub fn set_show_hidden(&mut self, show: bool) {
         if self.show_hidden != show {
             self.show_hidden = show;
@@ -684,15 +581,13 @@ impl Pane {
         }
     }
 
-    /// Drop the filter. Called whenever the pane changes directory, since a
-    /// filter left over from the previous folder would hide files the user
-    /// has no reason to expect are missing.
-    /// Set the standing mask (`*.log`, `/\.rs$/`, …). Empty clears it.
+    /// マスク（`*.log`・`/\.rs$/` など）を設定する。空の文字列を渡すとマスクを外す。
     pub fn set_mask(&mut self, mask: impl Into<String>) {
         self.mask = mask.into();
         self.apply_filter();
     }
 
+    /// 絞り込みを外す。前のフォルダーの絞り込みが残ると、次のフォルダーのファイルが隠れるためである。
     pub fn clear_filter(&mut self) {
         if !self.filter.is_empty() {
             self.filter.clear();
@@ -700,20 +595,18 @@ impl Pane {
         }
     }
 
-    /// True when this listing is not a live local directory: a flat/search
-    /// view, an archive's inside, or a server. Public because anything that
-    /// wants to *join a path onto* this pane's cwd has to know first — the
-    /// mirror's follow being the case that asked for it.
+    /// 一覧がローカルのディレクトリでない場合（平坦表示・検索・書庫の中・サーバー）に true を返す。
+    /// ペインの cwd にパスをつなげる処理（ミラーの追従など）が、先に確かめるために公開している。
     pub fn is_synthetic_view(&self) -> bool {
         self.view.is_synthetic()
     }
 
-    /// True while showing a flat / search listing rather than a live directory.
+    /// 平坦表示か検索の一覧を表示している間は true を返す。
     pub fn is_flat(&self) -> bool {
         matches!(self.view, PaneView::Flat(_))
     }
 
-    /// The label of the current flat view, if any (for the pane title).
+    /// 平坦表示の名前を返す（ペインのタイトルに使う）。平坦表示でない場合は None を返す。
     pub fn flat_label(&self) -> Option<&str> {
         match &self.view {
             PaneView::Flat(l) => Some(l),
@@ -721,19 +614,18 @@ impl Pane {
         }
     }
 
-    /// True while this pane is browsing a remote host over SFTP.
+    /// SFTP でリモートのホストを表示している間は true を返す。
     pub fn is_remote(&self) -> bool {
         matches!(self.view, PaneView::Remote { .. })
     }
 
-    /// True for any non-directory view (flat / search / remote) — where reload
-    /// keeps the given rows and navigation is driven by the caller.
+    /// ディレクトリでない表示（平坦表示・検索・リモート）の間は true を返す。
+    /// ディレクトリでない表示では、再読み込みは渡された行を残し、移動は呼び出し側が行う。
     pub fn is_synthetic(&self) -> bool {
         self.view.is_synthetic()
     }
 
-    /// The `(host, path)` of the remote pane, if this is one — for the title and
-    /// for the TUI to know where to fetch/navigate.
+    /// リモートのペインの `(host, path)` を返す。タイトルの表示と、端末版が取得先を決めるために使う。
     pub fn remote_view(&self) -> Option<(&str, &str)> {
         match &self.view {
             PaneView::Remote { host, path } => Some((host, path)),
@@ -741,14 +633,14 @@ impl Pane {
         }
     }
 
-    /// Does this listing hold any cloud placeholder? Drives the ☁ column, so
-    /// an ordinary folder never pays for it.
+    /// 一覧にクラウドのプレースホルダーがあるかを返す。
+    /// ☁ の列を、プレースホルダーがある一覧にだけ表示するためである。
     pub fn has_cloud(&self) -> bool {
         self.entries.iter().any(|e| e.cloud)
     }
 
-    /// While browsing inside an archive: the archive file and the directory
-    /// within it (`""` at the root, else with a trailing `/`).
+    /// 書庫の中を表示している間は、書庫のファイルと書庫の中のディレクトリを返す。
+    /// 書庫の中のディレクトリは、最上位では `""`、それ以外は末尾に `/` を付ける。
     pub fn archive_view(&self) -> Option<(&std::path::Path, &str)> {
         match &self.view {
             PaneView::Archive { archive, sub } => Some((archive, sub)),
@@ -756,9 +648,8 @@ impl Pane {
         }
     }
 
-    /// Show a directory inside an archive, with rows the TUI synthesized from
-    /// the member list. Mirrors [`Pane::enter_remote`]: `cwd` stays the local
-    /// directory holding the archive, so leaving the view lands back there.
+    /// 書庫の中のディレクトリを、端末版がメンバーの一覧から作った行で表示する。
+    /// `cwd` は書庫を置いたローカルのディレクトリのままにし、表示を抜けると書庫のあるディレクトリへ戻る。
     pub fn enter_archive(&mut self, archive: PathBuf, sub: String, entries: Vec<Entry>) {
         self.view = PaneView::Archive { archive, sub };
         self.all_entries = entries;
@@ -770,10 +661,8 @@ impl Pane {
         self.cursor_to_first_real();
     }
 
-    /// Show a remote directory `path` on `host`, with the rows the TUI fetched
-    /// over SFTP. Each row's `path` holds the remote absolute path (as an
-    /// [`Entry`]), so the TUI can navigate/transfer from it. Marks and the filter
-    /// are cleared — a new directory starts fresh.
+    /// `host` のリモートのディレクトリ `path` を、端末版が SFTP で取得した行で表示する。
+    /// 各行の `path` はリモートの絶対パスである。新しいディレクトリのため、マークと絞り込みは消す。
     pub fn enter_remote(
         &mut self,
         host: impl Into<String>,
@@ -790,10 +679,8 @@ impl Pane {
         self.cursor_to_first_real();
     }
 
-    /// Replace the listing with a flat set of rows — a flattened subtree (branch
-    /// view) or search results. `cwd` stays the directory the view was launched
-    /// from, so [`Pane::leave_flat`] returns there; each row's own `path` points
-    /// at the real file, so marks and file operations act on it directly.
+    /// 一覧を平坦な行の集まり（展開した階層か検索の結果）に置き換える。
+    /// `cwd` は起動元のままにして [`Pane::leave_flat`] で戻れるようにし、各行の `path` は実在のファイルを指す。
     pub fn enter_flat(&mut self, label: impl Into<String>, entries: Vec<Entry>) {
         self.view = PaneView::Flat(label.into());
         self.all_entries = entries;
@@ -804,8 +691,7 @@ impl Pane {
         self.apply_filter();
     }
 
-    /// Leave a synthetic view (flat / search / remote) and read the local `cwd`
-    /// again as an ordinary directory.
+    /// ディレクトリでない表示（平坦表示・検索・リモート）を抜け、ローカルの `cwd` を読み直す。
     pub fn leave_flat(&mut self) -> Result<()> {
         if self.view.is_synthetic() {
             self.arrive()?;
@@ -828,8 +714,7 @@ impl Pane {
                 let prev = self.cwd.clone();
                 self.push_history(prev);
                 self.cwd = e.path;
-                // Stepping into a folder from a flat / search listing leaves the
-                // flat view: the destination is a real directory to read.
+                // 平坦表示や検索の一覧からフォルダーへ入ると、平坦表示を抜けて実在のディレクトリを読む。
                 self.arrive()?;
             }
         }
@@ -840,18 +725,13 @@ impl Pane {
         let parent_owned = self.cwd.parent().map(|p| p.to_path_buf());
         if let Some(parent) = parent_owned {
             let prev = self.cwd.clone();
-            // The folder being left, so the cursor can land on it upstairs.
+            // 上の階層でカーソルを置くために、抜けるフォルダーの名前を記録する。
             let came_from = prev.file_name().map(|n| n.to_string_lossy().into_owned());
             self.push_history(prev);
             self.cwd = parent;
             self.reread()?;
-            // Where you were, not where the listing starts.
-            //
-            // Going up from `abc/def` put the cursor on the first row of `abc`,
-            // which is nowhere near `def` in a folder of any size — so climbing
-            // one level and stepping back into it meant finding it again by
-            // eye. Every file manager lands on the folder you came out of, and
-            // it is the only row you are certainly interested in.
+            // 上の階層へ移ったら、抜けてきたフォルダーにカーソルを置く。
+            // 一覧の先頭に置くと、元のフォルダーへ戻るために目で探し直す必要があるためである。
             match came_from.and_then(|name| self.entries.iter().position(|e| e.name == name)) {
                 Some(i) => self.cursor = i,
                 None => self.cursor_to_first_real(),
@@ -860,27 +740,8 @@ impl Pane {
         Ok(())
     }
 
-    /// Walk this pane to a directory named from outside — `:cd`, `z`, `o`,
-    /// `O`, a bookmark, the place a grep hit lives.
-    ///
-    /// **This is not `Pane::new`.** The engine's `list` built a whole new
-    /// pane for the path, which meant every one of those keys silently threw
-    /// away the pane's history, its marks, its sort order and whether it was
-    /// showing hidden files. `h` after `o` showed nothing, because `o` had
-    /// just deleted the history it was going to show — reported as "自分の
-    /// 履歴を塗り替えてしまってない？", and it was worse than overwriting.
-    /// F5 went through the same door with the directory it was already in,
-    /// so a plain refresh reset the sort.
-    ///
-    /// Arriving somewhere clears what belonged to the place you left — the
-    /// filter, the marks, the archive or server view. It keeps what belongs
-    /// to the pane: how you like it sorted, whether you want dotfiles, and
-    /// where you have been.
-    ///
-    /// Standing still is not arriving. Asked for the directory it is already
-    /// in, it re-reads and touches nothing else — otherwise `o` with the two
-    /// panes already together would push the current directory onto its own
-    /// history, and `h` would offer to take you where you are.
+    /// 外から指定したディレクトリ（`:cd`・`z`・`o`・`O`・ブックマーク・grep の結果）へ移る。絞り込み・マーク・書庫とサーバーの表示は消す。
+    /// 並べ方・隠しファイルの設定・履歴はペインのものとして残す。今いるディレクトリを指定した場合は、読み直すだけで履歴に積まない。
     pub fn go_to(&mut self, path: impl Into<PathBuf>) -> Result<()> {
         let path = dunce::canonicalize(path.into()).context("no such directory")?;
         if path == self.cwd && matches!(self.view, PaneView::Dir) {
@@ -903,8 +764,7 @@ impl Pane {
         Ok(())
     }
 
-    /// Park the cursor on the first real entry, skipping the `..` row, so a
-    /// freshly opened directory does not start with the cursor on "up a level".
+    /// カーソルを `..` の行を飛ばした最初の項目に置く。開いた直後に「上の階層」を指さないためである。
     fn cursor_to_first_real(&mut self) {
         self.cursor = self.entries.iter().position(|e| !e.is_parent).unwrap_or(0);
     }
@@ -916,7 +776,7 @@ impl Pane {
     pub fn toggle_mark_at(&mut self, idx: usize) {
         if let Some(e) = self.entries.get(idx) {
             if e.is_parent {
-                return; // `..` is navigation, never a selection
+                return; // `..` は移動のための行で、選択の対象にしない
             }
             let p = e.path.clone();
             if !self.marks.remove(&p) {
@@ -949,10 +809,8 @@ impl Pane {
         self.marks.len()
     }
 
-    /// Return marked paths, or if none marked, the cursor's path as a fallback.
-    /// The synthetic `..` row is never a target — acting on the cursor while it
-    /// sits on `..` (delete, copy, rename, …) yields nothing rather than
-    /// operating on the parent directory.
+    /// マークした項目のパスを返し、マークが無い場合はカーソルの項目のパスを返す。
+    /// カーソルが `..` にある場合は空を返す。削除やコピーが親のディレクトリに及ばないようにするためである。
     pub fn target_paths(&self) -> Vec<PathBuf> {
         if !self.marks.is_empty() {
             let mut v: Vec<PathBuf> = self.marks.iter().cloned().collect();
@@ -970,8 +828,7 @@ impl Pane {
 mod tests {
     use super::*;
 
-    /// The standing mask: `*.log` follows you into the next directory, and
-    /// `/` does not. That difference is the whole feature.
+    /// マスク（`*.log`）は次のディレクトリへ移っても残り、`/` の絞り込みは消える。
     #[test]
     fn a_mask_survives_a_directory_change_and_a_filter_does_not() {
         let d = tempfile::tempdir().unwrap();
@@ -991,22 +848,21 @@ mod tests {
         pane.set_mask("*.log");
         assert_eq!(names(&pane), vec!["sub", "app.log"], "the mask, and the way through");
 
-        // **Into the next directory, and it is still on.** A `/` filter is
-        // cleared by `go_to`; this is the opposite promise.
+        // 次のディレクトリへ移ってもマスクは残る。`go_to` が `/` の絞り込みを消すのと逆である。
         pane.go_to(root.join("sub")).unwrap();
         assert_eq!(names(&pane), vec!["deep.log"], "still masked one level down");
 
-        // Several masks are an OR — a name cannot end in two extensions.
+        // 空白で区切った複数のマスクは、どれかに一致すればよい。拡張子を2つ持つ名前は無いためである。
         pane.go_to(root.clone()).unwrap();
         pane.set_mask("*.log *.trc");
         assert_eq!(names(&pane), vec!["sub", "app.log", "app.trc"]);
 
-        // A filter narrows *within* the mask; both are true at once.
+        // 絞り込みはマスクの中をさらに絞る。2つの条件を同時に適用する。
         pane.set_filter("trc");
         assert_eq!(names(&pane), vec!["app.trc"]);
         pane.clear_filter();
 
-        // `/…/` is the same spelling every other prompt takes.
+        // `/…/` は他の入力欄と同じ正規表現として扱う。
         pane.set_mask("/^app\\./");
         assert_eq!(names(&pane), vec!["sub", "app.log", "app.trc"]);
 
@@ -1015,7 +871,7 @@ mod tests {
     }
 
 
-    /// A pane over a temp dir containing `names` (all plain files).
+    /// `names` の普通のファイルを置いた一時ディレクトリと、一時ディレクトリを開いたペインを返す。
     fn pane_with(names: &[&str]) -> (tempfile::TempDir, Pane) {
         let dir = tempfile::tempdir().unwrap();
         for n in names {
@@ -1025,13 +881,8 @@ mod tests {
         (dir, pane)
     }
 
-    /// Paths must stay in the form the Windows Shell understands.
-    ///
-    /// `Path::canonicalize` returns `\\?\C:\...` on Windows. That prefix is a
-    /// filesystem convention the Shell rejects, so it would show up in pane
-    /// titles and make trashing fail — and since every entry path is joined
-    /// onto the pane's cwd, one bad root poisons all of them. This assertion
-    /// only means anything on the Windows CI runner, which is the point.
+    /// ペインのパスは、Windows のシェルが扱える形（`\\?\` の付かない形）に保つ。
+    /// `\\?\` が付くとタイトルに表示され、ゴミ箱への移動も失敗する。Windows の CI でだけ意味を持つ試験である。
     #[test]
     fn pane_paths_avoid_the_extended_length_prefix() {
         let (_d, pane) = pane_with(&["a.txt"]);
@@ -1079,7 +930,7 @@ mod tests {
     fn sorting_by_extension_then_name() {
         let (_d, mut pane) = pane_with(&["b.rs", "a.rs", "c.md"]);
         pane.set_sort(Sort { key: SortKey::Extension, reverse: false });
-        // .md before .rs, and within .rs alphabetically.
+        // .md が .rs より先で、.rs の中では名前の順に並ぶ。
         assert_eq!(names(&pane), vec!["c.md", "a.rs", "b.rs"]);
     }
 
@@ -1110,15 +961,13 @@ mod tests {
         assert_eq!(names(&pane), vec!["zdir", "a.txt"]);
     }
 
-    /// cian only ever reloaded after its own actions, so a file created by
-    /// anything else never appeared.
+    /// cian 以外のプログラムが作ったファイルも、ペインが変化を検知して一覧に出す。
     #[test]
     fn a_pane_notices_its_directory_changing_underneath_it() {
         let (dir, mut pane) = pane_with(&["a.txt"]);
         assert!(!pane.is_stale(), "nothing has happened yet");
 
-        // Directory mtimes have coarse resolution on some filesystems; make
-        // sure the change lands in a later tick.
+        // ファイルシステムによっては更新日時の精度が粗いため、変化が次の刻みに入るまで待つ。
         std::thread::sleep(std::time::Duration::from_millis(20));
         fs::write(dir.path().join("appeared.txt"), b"x").unwrap();
         assert!(pane.is_stale(), "a new entry should show as stale");
@@ -1134,20 +983,18 @@ mod tests {
         assert!(!names(&pane).contains(&"appeared.txt".to_string()));
     }
 
-    /// Windows/NTFS (and network shares) often do not bump a directory's mtime
-    /// when a file is added, so a file dropped in from Explorer would stay
-    /// invisible until F5. The entry-count fallback must catch it even with the
-    /// timestamp pinned to its old value.
+    /// ファイルを足してもディレクトリの更新日時が変わらない場合も、項目の数で変化を検知する。
+    /// NTFS とネットワーク共有では更新日時が変わらないことがあり、F5 まで一覧に出なくなるためである。
     #[test]
     fn a_new_entry_is_noticed_even_when_the_directory_mtime_does_not_move() {
         let (dir, mut pane) = pane_with(&["a.txt"]);
         assert!(!pane.is_stale());
-        // The mtime the pane recorded at load time.
+        // ペインが読み込んだときに記録した更新日時である。
         let pinned = fs::metadata(dir.path()).unwrap().modified().unwrap();
 
         std::thread::sleep(std::time::Duration::from_millis(20));
         fs::write(dir.path().join("b.txt"), b"x").unwrap();
-        // Simulate the OS not moving the directory timestamp on the add.
+        // OS がディレクトリの更新日時を変えない状況を再現する。
         filetime::set_file_mtime(dir.path(), filetime::FileTime::from_system_time(pinned)).unwrap();
 
         assert!(
@@ -1156,7 +1003,7 @@ mod tests {
         );
         pane.reload().unwrap();
         assert!(names(&pane).contains(&"b.txt".to_string()));
-        // And with the mtime still pinned and the count now matching, it settles.
+        // 更新日時が同じままでも、項目の数が一致すれば変化なしと判定する。
         filetime::set_file_mtime(dir.path(), filetime::FileTime::from_system_time(pinned)).unwrap();
         assert!(!pane.is_stale(), "no phantom change once the count agrees again");
     }
@@ -1170,8 +1017,7 @@ mod tests {
         pane.set_show_hidden(false);
         assert_eq!(names(&pane), vec!["a.txt"]);
 
-        // A preference about how to look at things, not a query about one
-        // folder, so it survives a reload — unlike the filter.
+        // 隠しファイルの表示は見方の好みのため、絞り込みと違って再読み込みの後も残す。
         pane.reload().unwrap();
         assert_eq!(names(&pane), vec!["a.txt"]);
 
@@ -1187,13 +1033,12 @@ mod tests {
         assert_eq!(names(&pane), vec!["notes.txt"], "the dotfile stays hidden");
     }
 
-    /// The listed names, excluding the synthetic `..` navigation row (a temp
-    /// dir always has a parent, so it is always present).
+    /// 一覧の名前を、`..` の行を除いて返す。一時ディレクトリには親があり、`..` の行が常に並ぶためである。
     fn names(pane: &Pane) -> Vec<String> {
         pane.entries.iter().filter(|e| !e.is_parent).map(|e| e.name.clone()).collect()
     }
 
-    /// Count of real entries (without the `..` row).
+    /// `..` の行を除いた、実在の項目の数を返す。
     fn real_len(pane: &Pane) -> usize {
         pane.entries.iter().filter(|e| !e.is_parent).count()
     }
@@ -1201,7 +1046,7 @@ mod tests {
     #[test]
     fn a_remote_view_holds_fetched_rows_and_leaves_back_to_the_local_dir() {
         let (dir, mut pane) = pane_with(&["local.txt"]);
-        // Rows as the TUI would build them from an SFTP listing (remote paths).
+        // 端末版が SFTP の一覧から作るのと同じ行（リモートのパス）を作る。
         let rows = vec![
             Entry::flat(std::path::Path::new("etc"), "/etc".into(), true),
             Entry::flat(std::path::Path::new("motd"), "/motd".into(), false),
@@ -1210,14 +1055,14 @@ mod tests {
 
         assert!(pane.is_remote());
         assert_eq!(pane.remote_view(), Some(("root@web1", "/")));
-        // No local `..` row, and a remote pane never auto-refreshes off cwd.
+        // リモートではローカルの `..` の行を作らず、cwd を元にした自動の再読み込みもしない。
         assert!(pane.entries.iter().all(|e| !e.is_parent), "no local up-row remotely");
         assert!(!pane.is_stale());
-        // reload keeps the fetched rows (the TUI owns the SFTP calls).
+        // 再読み込みは取得済みの行を残す（SFTP の呼び出しは端末版が持つため）。
         pane.reload().unwrap();
         assert_eq!(pane.entries.iter().filter(|e| !e.is_parent).count(), 2);
 
-        // Leaving returns to the real local directory.
+        // 平坦表示を抜けると、元のローカルのディレクトリへ戻る。
         pane.leave_flat().unwrap();
         assert!(!pane.is_remote());
         assert!(names(&pane).contains(&"local.txt".to_string()));
@@ -1225,10 +1070,8 @@ mod tests {
         let _ = dir;
     }
 
-    /// A remote listing's `..` is a row the TUI hands in, and it has to
-    /// behave like the local one: first, whatever the sort says, and shown
-    /// with hidden files off even though its name starts with a dot. It
-    /// used to be sorted with the directories and dropped with the dotfiles.
+    /// リモートの一覧の `..` は、並べ方によらず先頭に置き、隠しファイルを隠す設定でも表示する。
+    /// `..` は端末版が渡す行だが、ローカルの `..` と同じに見えないと上の階層へ戻れなくなるためである。
     #[test]
     fn a_remote_up_row_stays_first_under_any_sort_and_with_hidden_files_off() {
         let (_dir, mut pane) = pane_with(&["local.txt"]);
@@ -1271,25 +1114,25 @@ mod tests {
 
         assert!(pane.is_flat());
         assert_eq!(pane.flat_label(), Some("branch"));
-        // Relative paths are the row names, and there is NO `..` row in a flat
-        // view — the whole listing is real files.
+        // 平坦表示の行の名前は相対パスで、`..` の行は無い。
+        // 平坦表示の行はすべて実在のファイルであるため。
         assert!(pane.entries.iter().all(|e| !e.is_parent), "no up-row in flat view");
         let mut got = names(&pane);
         got.sort();
         assert_eq!(got, vec!["a.txt", "src/deep/main.rs"]);
 
-        // A flat listing is not backed by a directory, so it is never "stale"
-        // and a reload keeps the rows (it only re-sorts / re-filters).
+        // 平坦表示はディレクトリを元にしないため、古くなったと判定しない。
+        // 再読み込みは行を残したまま、並べ替えと絞り込みだけをやり直す。
         assert!(!pane.is_stale());
         pane.reload().unwrap();
         assert_eq!(real_len(&pane), 2, "reload must not throw the flat set away");
 
-        // The filter narrows the flattened set by relative path.
+        // 絞り込みは、平坦表示の行を相対パスで絞る。
         pane.set_filter("deep");
         assert_eq!(names(&pane), vec!["src/deep/main.rs"]);
         pane.clear_filter();
 
-        // Leaving returns to the live directory (with its `..` row back).
+        // 平坦表示を抜けると、元のディレクトリと `..` の行に戻る。
         pane.leave_flat().unwrap();
         assert!(!pane.is_flat());
         let back = names(&pane);
@@ -1324,8 +1167,8 @@ mod tests {
         let (_d, mut pane) = pane_with(&["a.txt", "b.txt", "c.txt"]);
         pane.cursor = 3;
         pane.set_filter("a.txt");
-        // Only `..` and the one match survive, so the cursor must not dangle
-        // past the end of the list.
+        // 残るのは `..` と一致した1件だけである。
+        // カーソルが一覧の末尾より後ろを指したままにならないことを確かめる。
         assert_eq!(real_len(&pane), 1);
         assert_eq!(pane.entries.len(), 2, "`..` plus the match");
         assert!(pane.cursor < pane.entries.len());
@@ -1335,18 +1178,16 @@ mod tests {
     fn no_match_yields_empty_list_and_zero_cursor() {
         let (_d, mut pane) = pane_with(&["a.txt"]);
         pane.set_filter("zzz");
-        // No real matches, but `..` stays as the way out.
+        // 一致が無くても、上の階層へ戻る手段として `..` は残る。
         assert_eq!(real_len(&pane), 0);
         assert_eq!(pane.cursor, 0);
         assert!(pane.selected().map(|e| e.is_parent).unwrap_or(false), "only `..` remains");
-        // `..` is never a target, so acting on the cursor yields nothing.
+        // `..` は操作の対象にならないため、カーソルの位置を操作しても対象は空になる。
         assert!(pane.target_paths().is_empty());
     }
 
-    /// `o`, `O`, `z`, `:cd` and F5 all went through the engine's `list`,
-    /// which built a whole new `Pane` — so each of them silently emptied the
-    /// history, the marks and the sort. Reported as `h` showing nothing after
-    /// `o`.
+    /// `o`・`O`・`z`・`:cd`・F5 でディレクトリを移動しても、履歴・マーク・並べ方を消さない。
+    /// エンジンの `list` が `Pane` を作り直すと、`h` の履歴が空になるためである。
     #[test]
     fn walking_to_a_directory_keeps_what_belongs_to_the_pane() {
         let (dir, mut pane) = pane_with(&["a.txt", "b.txt"]);
@@ -1367,9 +1208,8 @@ mod tests {
         assert!(pane.entries.iter().any(|e| e.name == "c.txt"));
     }
 
-    /// Standing still is not arriving: `o` with both panes already together
-    /// used to push the current directory onto its own history, so `h`
-    /// offered to take you where you already were.
+    /// 今いるディレクトリへの移動では、履歴に何も積まない。
+    /// 積むと、`h` が今いる場所への移動を候補に出すためである。
     #[test]
     fn going_where_we_already_are_does_not_touch_the_history() {
         let (_d, mut pane) = pane_with(&["a.txt"]);
@@ -1379,8 +1219,7 @@ mod tests {
         assert!(pane.entries.iter().any(|e| e.name == "a.txt"), "but it did re-read");
     }
 
-    /// Regression guard: reload() prunes marks against the *unfiltered* list,
-    /// so a mark on a hidden entry must survive a reload while filtered.
+    /// reload() は絞り込む前の一覧でマークを整理するため、絞り込み中に隠れた項目のマークも残す。
     #[test]
     fn reload_while_filtered_keeps_marks_on_hidden_entries() {
         let (_d, mut pane) = pane_with(&["keep.txt", "hidden.md"]);
@@ -1418,10 +1257,10 @@ mod tests {
     #[test]
     fn target_paths_prefers_marks_over_cursor() {
         let (_d, mut pane) = pane_with(&["a.txt", "b.txt"]);
-        // Move off the `..` row (index 0) onto a real entry first.
+        // 先に `..` の行（0番）から実在の項目へカーソルを移す。
         pane.cursor = 1;
         assert_eq!(pane.target_paths().len(), 1, "falls back to the cursor");
-        // set_mark_at skips `..`, so marking indices 1 and 2 marks both files.
+        // set_mark_at は `..` を飛ばすため、1番と2番のマークは2つのファイルに付く。
         pane.set_mark_at(1);
         pane.set_mark_at(2);
         assert_eq!(pane.target_paths().len(), 2);
@@ -1442,28 +1281,27 @@ mod format_tests {
         assert_eq!(human_size(10 * 1024), "10K");
         assert_eq!(human_size(1024 * 1024), "1.0M");
         assert_eq!(human_size(3 * 1024 * 1024 * 1024), "3.0G");
-        // Never wider than 5 columns, so the column can be fixed-width.
+        // human_size は5桁を超えないため、一覧の大きさの列を固定幅にできる。
         for n in [0u64, 1, 999, 1023, 1024, u64::MAX] {
             assert!(human_size(n).len() <= 5, "{} -> {}", n, human_size(n));
         }
     }
 
-    /// The bug this replaced: timestamps rendered in UTC instead of local
-    /// time. 2021-01-01 00:00 UTC is 09:00 the same day in JST, so a UTC
-    /// implementation shows the wrong hour (and, near midnight, wrong date).
+    /// format_time は時刻を UTC ではなく利用者の地域の時刻で表示する。
+    /// UTC の 0時は日本時間の 9時のため、UTC のままだと時と日付がずれる。
     #[test]
     fn format_time_uses_the_local_zone_not_utc() {
-        let t = UNIX_EPOCH + Duration::from_secs(1_609_459_200); // 2021-01-01 00:00 UTC
+        let t = UNIX_EPOCH + Duration::from_secs(1_609_459_200); // UTC の 0時ちょうどを表す値である
         let local = chrono::DateTime::<chrono::Local>::from(t);
         let offset_secs = local.offset().local_minus_utc() as i64;
 
         let s = format_time(t);
-        // Derive what local time *should* be from the offset the OS reports,
-        // so this passes in any zone the test happens to run in.
+        // OS が返す時差から期待する時刻を計算する。
+        // 試験を実行する機械の地域によらず通すためである。
         let expect = chrono::DateTime::<chrono::Utc>::from(t) + chrono::Duration::seconds(offset_secs);
         assert_eq!(s, expect.format("%Y-%m-%d %H:%M").to_string());
 
-        // And specifically: in a +09:00 zone this instant must read 09:00.
+        // 時差が +09:00 の地域では、9時と表示されることも確かめる。
         if offset_secs == 9 * 3600 {
             assert_eq!(s, "2021-01-01 09:00", "JST should be UTC+9");
         }
@@ -1471,12 +1309,12 @@ mod format_tests {
 
     #[test]
     fn format_time_renders_a_sortable_stamp() {
-        // 2021-01-01 00:00:00 UTC
+        // UTC の 0時ちょうどを表す値である。
         let t = UNIX_EPOCH + Duration::from_secs(1_609_459_200);
         let s = format_time(t);
         assert_eq!(s.len(), 16, "fixed width for column alignment: {:?}", s);
         assert!(s.starts_with("202"), "{}", s);
-        // Shape must be YYYY-MM-DD HH:MM regardless of the machine's zone.
+        // 機械の地域によらず、表示の形は YYYY-MM-DD HH:MM である。
         let bytes = s.as_bytes();
         assert_eq!(bytes[4], b'-');
         assert_eq!(bytes[7], b'-');
@@ -1487,12 +1325,12 @@ mod format_tests {
 
 #[cfg(test)]
 mod log_destination_tests {
-    /// The filter behind `:%!cmd`: bytes in, bytes out, and a failure that
-    /// leaves the caller able to keep what it had.
+    /// `:%!cmd` の絞り込みは、バイト列を渡してバイト列を受け取る。
+    /// コマンドが失敗した場合は、呼び出し側が元の内容を残せるように失敗を返す。
     #[test]
     fn a_filter_moves_bytes_through_a_shell_and_reports_a_refusal() {
         if cfg!(windows) {
-            return; // `sh` is not the shell there; the Windows path is CI's.
+            return; // Windows には `sh` が無いため、Windows の経路は CI が確かめる
         }
         let d = tempfile::tempdir().unwrap();
         let sh = vec!["/bin/sh".to_string()];
@@ -1501,19 +1339,8 @@ mod log_destination_tests {
         assert_eq!(r.code, 0);
         assert_eq!(String::from_utf8_lossy(&r.out), "a\nb\n");
 
-        // **Shift_JIS goes through as Shift_JIS.** Nothing is re-encoded on
-        // the way in or out, so the bytes that arrive are the bytes that
-        // leave.
-        //
-        // Through `cat`, not `tr`. The first version of this used
-        // `tr a-z A-Z` to prove the ASCII half changed while the Japanese
-        // half did not, and it passed here and failed on the CI runner:
-        // **BSD `tr` validates its input against the locale**, and in a UTF-8
-        // one it refuses Shift_JIS bytes and prints nothing. That is the
-        // command's business, not cian's — cian hands over the file's own
-        // bytes, and a command that will not take them says so (the exit code
-        // below is how). Measuring byte-transparency with a tool that has an
-        // opinion about encodings measures the tool.
+        // Shift_JIS のバイト列は、変換されずにそのまま通る。`tr` は地域の設定で入力を検査して断るため、`cat` で測る。
+        // `tr` が断るのはコマンドの事情で、cian は元のバイト列を渡し、断られた場合は終了コードで分かる。
         let sjis = crate::viewer::TextEncoding::ShiftJis.encode("あいう abc\n");
         let r = crate::proc::shell_filter(&sh, "cat", &sjis, d.path()).unwrap();
         assert_eq!(r.out, sjis, "the same bytes came back");
@@ -1523,43 +1350,35 @@ mod log_destination_tests {
             "and they still read as the Japanese that went in",
         );
 
-        // And a filter that only ever sees ASCII does change it.
+        // ASCII だけを受け取るコマンドは、内容を変えて返す。
         let r = crate::proc::shell_filter(&sh, "tr a-z A-Z", b"abc\n", d.path()).unwrap();
         assert_eq!(String::from_utf8_lossy(&r.out), "ABC\n");
 
-        // A command that fails says so, and says why, rather than handing back
-        // an empty buffer that would look like a file emptied on purpose.
+        // 失敗したコマンドは、失敗したことと理由を返す。
+        // 空の内容を返すと、意図して空にしたファイルと区別できないためである。
         let r = crate::proc::shell_filter(&sh, "echo nope >&2; exit 3", b"keep me\n", d.path())
             .unwrap();
         assert_eq!(r.code, 3);
         assert!(r.err.contains("nope"), "stderr is carried: {:?}", r.err);
     }
 
-    /// A log that cannot be written where it was asked for lands somewhere it
-    /// can, rather than nowhere at all. The path that prompted this —
-    /// `%USERPROFILE%\Desktop` on a machine whose Desktop is OneDrive's — does
-    /// not exist, and the silence cost an evening.
-    ///
-    /// **One test for the whole module**, because the destination is one
-    /// process-wide switch: two tests would take turns changing it out from
-    /// under each other, and the one that ran second would fail depending on
-    /// the thread schedule.
+    /// 指定の場所に書けない記録は、書ける場所へ書き、書いた場所を返す。
+    /// 書き先はプロセス全体で1つの設定である。試験を分けると実行順で結果が変わるので、1つの試験にまとめている。
     #[test]
     fn the_log_says_where_it_went_and_can_be_turned_on_at_runtime() {
         let started_with = crate::log::destination();
         match &started_with {
-            // Off unless asked for, which is the normal case.
+            // CIAN_LOG を指定しない通常の場合は、記録しない。
             None => assert!(!crate::log::enabled(), "no CIAN_LOG, no log"),
-            // Asked for: wherever it ended up, it takes a line.
+            // CIAN_LOG を指定した場合は、書き先がどこでも1行を書ける。
             Some(p) => {
                 crate::log::log("a line from the test suite");
                 assert!(p.exists(), "the log exists at {}", p.display());
             }
         }
 
-        // Turned on from inside a running cian — the reason this is not a
-        // startup-only switch. The fault worth logging is the one that does
-        // not happen twice, so "quit and set a variable" is not an answer.
+        // 起動中の cian からも記録を始められる。
+        // 一度しか起きない不具合を記録するには、終了して変数を設定する手段では間に合わないためである。
         let d = tempfile::tempdir().unwrap();
         let asked = d.path().join("runtime.log");
         let got = crate::log::start(Some(&asked)).expect("a writable path is taken");
@@ -1570,8 +1389,8 @@ mod log_destination_tests {
         assert!(body.contains("after :log on"), "the line landed: {body:?}");
         assert!(body.contains("--- log started ---"), "and the file says when: {body:?}");
 
-        // And off again, back to whatever the process started with, so the
-        // rest of the suite sees what it expects.
+        // 記録を止め、起動時の設定に戻す。
+        // 残りの試験が、起動時と同じ状態で動くようにするためである。
         assert_eq!(crate::log::stop(), Some(asked), "stop says where it had been going");
         assert!(!crate::log::enabled(), "off is off");
         if let Some(p) = started_with {
@@ -1580,23 +1399,14 @@ mod log_destination_tests {
     }
 }
 
-/// Turn a mask into the pattern language everything else in cian searches with.
-///
-/// **`*.log` is what a person types**, and it is a glob, not one of the two
-/// spellings `query::hits` knows (a literal, or `/regex/`). Rather than teach
-/// the query engine a third language, the glob is rewritten as a regex here —
-/// so a mask means exactly what the same characters mean at every other
-/// prompt, and `/…/` still gets through untouched for anyone who wants one.
-///
-/// Several masks separated by spaces are an OR (`*.log *.trc`), which is how
-/// AFXW's masks read and how nobody expects `*.log *.trc` to mean "both at
-/// once" — a name cannot end in two extensions.
+/// 利用者が入力したマスク（`*.log` などのグロブ）を、cian の検索と同じ正規表現に変換する。
+/// 空白で区切ったマスクはどれかに一致すればよく、`/…/` は正規表現としてそのまま使う。
 pub fn mask_matcher(mask: &str) -> Option<crate::search::Matcher> {
     let mask = mask.trim();
     if mask.is_empty() {
         return None;
     }
-    // `/…/` is already the language every other prompt speaks; hand it over.
+    // `/…/` は他の入力欄と同じ正規表現のため、そのまま渡す。
     if mask.starts_with('/') {
         return crate::search::Matcher::parse(mask).ok();
     }
@@ -1618,10 +1428,8 @@ pub fn mask_matcher(mask: &str) -> Option<crate::search::Matcher> {
     crate::search::Matcher::parse(&format!("/{}/i", parts.join("|"))).ok()
 }
 
-/// A transfer cap written the way a person writes one: `2M`, `500k`, `off`.
-///
-/// Moved here from cian-tui so both front ends read the same string the same
-/// way. Two parsers for one setting is two answers to "how fast is 2M".
+/// `2M`・`500k`・`off` のように書いた転送の上限を、バイト数に変換する。
+/// 両前端が同じ文字列を同じ値に読むように、cian-core に置いている。
 pub fn parse_rate(text: &str) -> Option<u64> {
     let t = text.trim().to_lowercase();
     let t = t.strip_suffix("/s").unwrap_or(&t).trim().to_string();

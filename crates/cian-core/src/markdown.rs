@@ -1,24 +1,11 @@
-//! Reading Markdown, once, for two front ends that draw it differently.
-//!
-//! The terminal build had all of this fused into its renderer: recognise a
-//! heading and emit a styled ratatui line in the same breath. That works while
-//! there is one way to draw, and the window is a second way — so the
-//! recognising moved down here and the drawing stayed up there.
-//!
-//! **The alternative was a second parser**, and a second parser is a second
-//! opinion about what `*a_b*` means. Two front ends of one program disagreeing
-//! about their own README is a small thing that reads as carelessness.
-//!
-//! Deliberately not CommonMark. cian reads the Markdown people write in
-//! READMEs and notes — headings, lists, fences, tables, task boxes, and the
-//! four inline marks — and stops there. A full implementation is a large
-//! dependency and most of it would never be reached.
+//! Markdown を読み取り、描き方の違う2つの前端に渡す。読み取りを cian-core に置き、描画は各前端に残す。
+//! 前端ごとに読み取ると `*a_b*` などの解釈が食い違うためである。CommonMark の全体ではなく、README とメモで使う書き方だけを読む。
 
-/// A run of text with one meaning.
+/// 1つの意味を持つ文字の並びを表す。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Inline {
     Text(String),
-    /// `` `code` `` — one span, never nested.
+    /// `` `code` `` の部分である。入れ子にしない。
     Code(String),
     Bold(String),
     Italic(String),
@@ -27,17 +14,13 @@ pub enum Inline {
         text: String,
         url: String,
     },
-    /// `<span style="color:#rrggbb">…</span>` — the one piece of HTML cian
-    /// reads, because Markdown has no colour and this is the notation the
-    /// most other tools already understand. **Only a validated hex colour
-    /// ever gets through**, so the promise made at `html` — that everything
-    /// from the file is escaped — still holds.
+    /// `<span style="color:#rrggbb">…</span>` の部分である。Markdown に色の書き方が無いため、色の `span` だけを読む。
+    /// 検査を通った16進の色だけを通すため、`html` の「ファイルの文字はすべてエスケープする」は保たれる。
     Colored { text: String, color: String },
 }
 
 impl Inline {
-    /// The characters, with the marks dropped. For a plain-text need — a
-    /// width measurement, a search — where the emphasis does not matter.
+    /// 記号を除いた文字を返す。幅の測定や検索のように、強調が関係しない用途に使う。
     pub fn text(&self) -> &str {
         match self {
             Inline::Text(t)
@@ -51,7 +34,7 @@ impl Inline {
     }
 }
 
-/// How a table column is lined up.
+/// 表の列の揃え方を表す。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Align {
     #[default]
@@ -60,12 +43,8 @@ pub enum Align {
     Right,
 }
 
-/// Split one line into its runs.
-///
-/// A scanner rather than a grammar: Markdown's inline marks are not nested in
-/// practice — nobody writes bold inside a link inside italics — and a scanner
-/// that gives up on an unclosed mark leaves it as text, which is what a reader
-/// expects from a stray asterisk.
+/// 1行を、意味ごとの並びに分ける。文法ではなく走査で読む。実際の文書では、行の中の記号はほとんど入れ子にならないためである。
+/// 閉じていない記号は文字として残す。迷い込んだ `*` を、利用者は文字として読むためである。
 pub fn inline(text: &str) -> Vec<Inline> {
     let chars: Vec<char> = text.chars().collect();
     let mut out: Vec<Inline> = Vec::new();
@@ -92,8 +71,7 @@ pub fn inline(text: &str) -> Vec<Inline> {
             }
         }
 
-        // Inline code first: everything inside a backtick pair is literal, so
-        // a `*` in there is an asterisk and not the start of emphasis.
+        // インラインのコードを先に読む。`` ` `` の組の中は文字のままで、`*` も強調の始まりではないためである。
         if c == '`' {
             if let Some(end) = chars[i + 1..].iter().position(|&x| x == '`') {
                 flush(&mut out, &mut buf);
@@ -103,7 +81,7 @@ pub fn inline(text: &str) -> Vec<Inline> {
             }
         }
 
-        // Bold **…** or __…__
+        // 太字（`*` か `_` を2つ重ねた記号で囲んだ部分）を読む。
         if (c == '*' || c == '_') && i + 1 < chars.len() && chars[i + 1] == c {
             if let Some(end) = find_run(&chars, i + 2, [c, c]) {
                 flush(&mut out, &mut buf);
@@ -123,8 +101,7 @@ pub fn inline(text: &str) -> Vec<Inline> {
             }
         }
 
-        // Italic *…* or _…_. A leading space rules it out, which is what stops
-        // `a * b * c` from turning half a sum into emphasis.
+        // 斜体（`*…*` か `_…_`）を読む。直後が空白なら斜体にしない。`a * b * c` の半分を強調にしないためである。
         if c == '*' || c == '_' {
             if let Some(end) = chars[i + 1..].iter().position(|&x| x == c) {
                 let inner: String = chars[i + 1..i + 1 + end].iter().collect();
@@ -162,7 +139,7 @@ pub fn inline(text: &str) -> Vec<Inline> {
     out
 }
 
-/// The start of a two-character `marker` run at or after `from`.
+/// `from` 以降で、2文字の `marker` の並びが始まる位置を返す。
 fn find_run(chars: &[char], from: usize, marker: [char; 2]) -> Option<usize> {
     let mut i = from;
     while i + 1 < chars.len() {
@@ -174,26 +151,11 @@ fn find_run(chars: &[char], from: usize, marker: [char; 2]) -> Option<usize> {
     None
 }
 
-// ---- Block recognisers ----
-//
-// Each answers one question about one line and nothing else. They were already
-// separate in the terminal build, which is why they could come down here
-// unchanged.
+// ---- ブロックを見分ける関数 ----
+// 各関数は、1行について1つの問いだけに答える。
 
-/// `## Heading` → `(2, "Heading")`.
-/// A heading's anchor, GitHub's way: lowercased, spaces to hyphens, and
-/// punctuation dropped.
-///
-/// **Runs of hyphens are not collapsed, and that is deliberate.** GitHub's
-/// slugger turns `v1.2 — notes` into `v12--notes` — the dash is dropped and
-/// the two spaces around it each become a hyphen — and the links inside a
-/// README were written against *that*. A tidier anchor would be a prettier
-/// string that none of the document's own links point at.
-///
-/// Japanese is *kept*, not stripped. GitHub percent-encodes it in the href and
-/// leaves the characters in the id — strip them and every heading in a
-/// Japanese document collapses to the same empty anchor, which is worse than
-/// no anchor at all. The window decodes the href before it looks the id up.
+/// 見出しのアンカーを GitHub と同じ規則で作る。小文字にし、空白を `-` にし、記号を除く。続く `-` はまとめない。
+/// GitHub は記号の前後の空白をそれぞれ `-` にし（`v12--notes`）、README のリンクも同じ形で書かれるためである。日本語は残す。
 pub fn slug(text: &str) -> String {
     let mut out = String::new();
     for c in text.trim().chars() {
@@ -202,12 +164,12 @@ pub fn slug(text: &str) -> String {
         } else if c.is_alphanumeric() || c == '-' || c == '_' {
             out.extend(c.to_lowercase());
         }
-        // Everything else — `.`, `(`, `:`, an emoji — is dropped, as GitHub
-        // drops it.
+        // ほかの文字（`.`・`(`・`:`・絵文字など）は、GitHub と同じく除く。
     }
     out
 }
 
+/// `## Heading` を `(2, "Heading")` に分ける。見出しでなければ `None` を返す。
 pub fn heading(line: &str) -> Option<(usize, String)> {
     let t = line.trim_start();
     let hashes = t.chars().take_while(|c| *c == '#').count();
@@ -215,14 +177,14 @@ pub fn heading(line: &str) -> Option<(usize, String)> {
         return None;
     }
     let rest = t[hashes..].trim_start();
-    // `#hashtag` is not a heading: a heading has a space after its hashes.
+    // `#hashtag` は見出しではない。見出しは `#` の後に空白を置く。
     if rest.len() == t.len() - hashes {
         return None;
     }
     Some((hashes, rest.to_string()))
 }
 
-/// `---`, `***`, `___` on their own.
+/// 1行だけの `---`・`***`・`___` かを返す。
 pub fn is_rule(line: &str) -> bool {
     let t = line.trim();
     t.len() >= 3 && (t.chars().all(|c| c == '-') || t.chars().all(|c| c == '*') || t.chars().all(|c| c == '_'))
@@ -234,7 +196,7 @@ pub fn fence_lang(line: &str) -> Option<String> {
     t.strip_prefix("```").map(|rest| rest.trim().to_string())
 }
 
-/// `- item` / `1. item` → `(marker, text, indent)`.
+/// `- item` や `1. item` を `(記号, 文字, 字下げ)` に分ける。
 pub fn list_item(raw: &str) -> Option<(String, String, usize)> {
     let indent = raw.len() - raw.trim_start().len();
     let t = raw.trim_start();
@@ -266,7 +228,7 @@ pub fn task_item(text: &str) -> Option<(bool, String)> {
     None
 }
 
-/// `| --- | :-: |` — the line under a table's header.
+/// 表の見出しの下の行（`| --- | :-: |`）かを返す。
 pub fn is_table_separator(line: &str) -> bool {
     let t = line.trim();
     if !t.contains('-') || !t.starts_with('|') {
@@ -280,7 +242,7 @@ pub fn is_table_separator(line: &str) -> bool {
         })
 }
 
-/// The cells of `| a | b |`.
+/// `| a | b |` のセルを返す。
 pub fn split_cells(line: &str) -> Vec<String> {
     line.trim()
         .trim_matches('|')
@@ -289,7 +251,7 @@ pub fn split_cells(line: &str) -> Vec<String> {
         .collect()
 }
 
-/// `:-:` → centre, `--:` → right, anything else → left.
+/// `:-:` は中央、`--:` は右、ほかは左に揃える。
 pub fn cell_align(sep: &str) -> Align {
     let s = sep.trim();
     match (s.starts_with(':'), s.ends_with(':')) {
@@ -299,17 +261,10 @@ pub fn cell_align(sep: &str) -> Align {
     }
 }
 
-// ---- Rendering to HTML ----
-//
-// The window's half. The terminal build draws the same parse as styled lines;
-// this turns it into a document, which is the one thing a window can do that a
-// terminal cannot — real proportional type, real tables, a real code block.
-//
-// **Every piece of text is escaped.** A README is a file from somewhere, and a
-// preview that runs what it finds is a preview that runs whatever was in the
-// repository somebody cloned.
+// ---- HTML への書き出し（ウィンドウ版が使う） ----
+// ファイルの文字はすべてエスケープする。README は外から来たファイルで、プレビューが中身を実行してはいけないためである。
 
-/// Escape the five characters that would otherwise be markup.
+/// マークアップになる5つの文字をエスケープする。
 fn esc(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -325,20 +280,15 @@ fn esc(s: &str) -> String {
     out
 }
 
-/// A URL safe to put in an `href`.
-///
-/// `javascript:` in a link is the oldest trick there is, and a README is a
-/// file from somewhere. Anything that is not plainly http, https, mailto or a
-/// relative path becomes no link at all — shown as text, so nothing is hidden,
-/// just not clickable.
+/// `href` に入れてよい URL を返す。http・https・mailto・相対パス以外はリンクにせず、文字として表示する。
+/// README は外から来たファイルで、`javascript:` のリンクを押下させないためである。
 fn safe_url(url: &str) -> Option<String> {
     let u = url.trim();
     let lower = u.to_ascii_lowercase();
     if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:") {
         return Some(esc(u));
     }
-    // A relative path: no scheme at all. `foo:bar` might be one, so anything
-    // with a colon before the first slash is refused.
+    // 相対パスはスキームを持たない。`foo:bar` はスキームの場合があるため、最初の `/` より前に `:` があれば断る。
     let scheme_ish = u.split('/').next().unwrap_or("").contains(':');
     if !scheme_ish && !u.is_empty() {
         return Some(esc(u));
@@ -371,9 +321,7 @@ fn inline_html(text: &str) -> String {
                 out.push_str(&esc(&t));
                 out.push_str("</del>");
             }
-            // The colour was validated as six hex digits before it got
-            // here, so this is the one place a style attribute is written
-            // and it cannot carry anything else.
+            // 色は6桁の16進であることを確かめてから渡されている。style の属性を書くのは `Colored` だけで、色のほかの値は入らない。
             Inline::Colored { text, color } => {
                 out.push_str(&format!(
                     "<span style=\"color:{color}\">{}</span>",
@@ -384,7 +332,7 @@ fn inline_html(text: &str) -> String {
                 Some(href) => {
                     out.push_str(&format!("<a href=\"{href}\">{}</a>", esc(&text)));
                 }
-                // Shown, not hidden — and not clickable.
+                // 安全でない URL は、隠さずに文字として表示し、押下できないようにする。
                 None => out.push_str(&esc(&text)),
             },
         }
@@ -392,35 +340,22 @@ fn inline_html(text: &str) -> String {
     out
 }
 
-/// Render Markdown as HTML.
-///
-/// Line-based, like the terminal renderer it shares a parser with: cian reads
-/// the Markdown people write, not the Markdown a specification describes.
+/// Markdown を HTML に書き出す。端末版の描画と同じ読み取りを使い、行ごとに読む。
 pub fn to_html(lines: &[String]) -> String {
     let mut out = String::new();
-    // The front matter goes, if there is one: it is how a document describes
-    // itself, not something it says. `front_matter_lines` decides whether the
-    // leading `---` is a front matter or a horizontal rule.
+    // 前書き（YAML）があれば除く。先頭の `---` が前書きか区切り線かは、`front_matter_lines` が決める。
     let mut i = front_matter_lines(lines);
-    // Which list levels are open, by indent. Markdown's nesting is indentation
-    // and nothing else, so this is the whole of it.
+    // 開いている箇条書きの階層を、字下げで持つ。Markdown の入れ子は字下げだけで決まる。
     let mut open_lists: Vec<usize> = Vec::new();
 
-    // A list item stays open until something ends it, because a deeper list
-    // belongs *inside* the item above it. Closing each `<li>` as it is written
-    // put the nested `<ul>` next to its parent rather than in it — which
-    // browsers tolerate and then indent wrongly.
-    //
-    // `li_open` means: the innermost open list has an item that has not been
-    // closed. Going deeper leaves it open on purpose; coming back out closes
-    // it, and closing a nested list re-opens the question for its parent,
-    // whose own item was never closed either.
+    // 項目の `<li>` は、何かが終わらせるまで開いておく。深い箇条書きは、上の項目の中に入れるためである。
+    // `li_open` は、最も内側の箇条書きに閉じていない項目があることを表す。
     let mut li_open = false;
     while i < lines.len() {
         let raw = &lines[i];
         let t = raw.trim();
 
-        // A fence takes everything to its close, verbatim.
+        // コードの囲みは、閉じるまでのすべての行を文字のまま出力する。
         if let Some(lang) = fence_lang(raw) {
             close_all_lists(&mut out, &mut open_lists, &mut li_open);
             i = fence_html(lines, i, &lang, &mut out);
@@ -442,10 +377,8 @@ pub fn to_html(lines: &[String]) -> String {
 
         if let Some((level, text)) = heading(raw) {
             close_all_lists(&mut out, &mut open_lists, &mut li_open);
-            // With an anchor, so `[…](#usage)` in the same file has somewhere
-            // to land. A README is mostly links to itself and its neighbours,
-            // and a preview that cannot follow either opens almost nothing
-            // the document points at.
+            // 見出しにアンカーを付け、同じファイルの `[…](#usage)` の行き先にする。
+            // README のリンクの多くは、自分自身と隣のファイルを指すためである。
             out.push_str(&format!(
                 "<h{level} id=\"{}\">{}</h{level}>\n",
                 slug(&text),
@@ -455,15 +388,15 @@ pub fn to_html(lines: &[String]) -> String {
             continue;
         }
 
-        // A table: a header row, a separator, then rows until they stop.
+        // 表は、見出しの行・区切りの行・続く行で読む。
         if t.starts_with('|') && i + 1 < lines.len() && is_table_separator(&lines[i + 1]) {
             close_all_lists(&mut out, &mut open_lists, &mut li_open);
             i = table_html(lines, i, &mut out);
             continue;
         }
 
-        // `>メモ` のように空白の無い引用も引用である（下の段落が `>` で止まるので、
-        // ここで拾わないと i が進まず、ウィンドウ版のプレビューが止まった）
+        // `>メモ` のように空白の無い引用も引用として読む。下の段落の処理は `>` で止まる。
+        // `>` の行を引用として読まないと i が進まず、ウィンドウ版のプレビューが止まる。
         if t.starts_with('>') {
             close_all_lists(&mut out, &mut open_lists, &mut li_open);
             let mut body = Vec::new();
@@ -485,9 +418,8 @@ pub fn to_html(lines: &[String]) -> String {
             continue;
         }
 
-        // A paragraph: this line and the ones after it that are not something
-        // else. Joined with a space, because a hard-wrapped paragraph is one
-        // paragraph and a window can wrap it itself.
+        // 段落は、現在の行と、ほかの種類ではない続く行で作る。行は空白でつなぐ。
+        // 改行で折り返した段落も1つの段落で、折り返しはウィンドウが行うためである。
         close_all_lists(&mut out, &mut open_lists, &mut li_open);
         let (para, next) = paragraph(lines, i);
         i = next;
@@ -517,7 +449,7 @@ fn close_lists_to(out: &mut String, open: &mut Vec<usize>, li: &mut bool, indent
         }
         out.push_str("</ul>\n");
         open.pop();
-        // The item this list was nested inside is still open.
+        // 内側の箇条書きを含んでいた項目は、まだ開いている。
         *li = !open.is_empty();
     }
     if *li && !open.is_empty() {
@@ -530,7 +462,7 @@ fn close_lists_to(out: &mut String, open: &mut Vec<usize>, li: &mut bool, indent
 /// 項目は閉じずに残す。より深い箇条書きは、上の項目の中に入るためである。
 fn list_item_html(out: &mut String, open: &mut Vec<usize>, li_open: &mut bool, (text, indent, line): (&str, usize, usize)) {
     if open.last().is_some_and(|d| indent > *d) {
-        // Deeper: the parent's item stays open and this list goes in it.
+        // 深くなる場合は、親の項目を開いたまま、新しい箇条書きを親の項目の中に入れる。
         open.push(indent);
         out.push_str("<ul>\n");
     } else {
@@ -562,7 +494,7 @@ fn fence_html(lines: &[String], mut i: usize, lang: &str, out: &mut String) -> u
         body.push('\n');
         i += 1;
     }
-    i += 1; // the closing fence
+    i += 1; // 閉じる囲みの行
     let class = if lang.is_empty() {
         String::new()
     } else {
@@ -623,10 +555,8 @@ fn paragraph(lines: &[String], mut i: usize) -> (Vec<String>, usize) {
     (para, i)
 }
 
-/// Whether `[ ] x` / `[x] x` starts this bullet's text, and which.
-///
-/// `[X]` counts too: a file written on somebody else's machine is still a file
-/// cian is being asked to read.
+/// 箇条書きの文字が `[ ] x` か `[x] x` で始まるかと、どちらかを返す。
+/// `[X]` も数える。ほかの機械で書かれたファイルも、cian が読むファイルのためである。
 fn ticked(rest: &str) -> Option<bool> {
     let b = rest.as_bytes();
     if b.len() < 3 || b[0] != b'[' || b[2] != b']' {
@@ -639,14 +569,8 @@ fn ticked(rest: &str) -> Option<bool> {
     }
 }
 
-/// Tick or untick the checkbox on one line, and hand the whole document back.
-///
-/// **By line number, not by which checkbox it is.** The preview on screen was
-/// drawn from a parse that may be a moment old; counting boxes would tick the
-/// wrong one the first time a file gains a task above the one that was
-/// pressed — which is why `to_html` writes the line number onto each box. A
-/// line that is not a checkbox is left exactly as it was: the screen and the
-/// file can disagree, and when they do nothing should happen.
+/// 1行のチェックボックスを付けるか外し、文書全体を返す。何番目のボックスかではなく、行番号で決める。
+/// 画面の表示は少し古い場合があるためである。チェックボックスでない行は変えない。
 pub fn set_check(text: &str, line: usize, done: bool) -> String {
     let mut lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
     let Some(row) = lines.get_mut(line) else { return text.to_string() };
@@ -667,16 +591,8 @@ pub fn set_check(text: &str, line: usize, done: bool) -> String {
     out
 }
 
-/// How many leading lines the YAML front matter takes, if there is one.
-///
-/// A `---` on the first line opens one and the next `---` or `...` closes it;
-/// anything else is a horizontal rule and the document starts at line zero.
-/// Only the *extent* is decided here — this module never reads the fields.
-///
-/// **Counting it rather than parsing it.** What a front matter *means* is a
-/// notes application's question and left with amber; what a Markdown renderer
-/// needs is where the prose begins, and an unterminated `---` must not eat the
-/// file.
+/// 前書き（YAML）が先頭の何行を使うかを返す。1行目の `---` で始まり、次の `---` か `...` で終わる。
+/// 中身は読まず、範囲だけを決める。閉じていない `---` は区切り線として扱い、ファイルの残りを前書きにしない。
 fn front_matter_lines(lines: &[String]) -> usize {
     if lines.first().map(|l| l.trim_end()) != Some("---") {
         return 0;
@@ -690,17 +606,8 @@ fn front_matter_lines(lines: &[String]) -> usize {
     }
 }
 
-/// A colour span at the very start of `s`: its text, its colour, and how
-/// many **characters** it took.
-///
-/// For the scanner in [`inline`], which walks a line character by character
-/// and needs to know whether *this* is the start of one.
-///
-/// **Characters and not bytes.** `find` counts bytes; the caller counts
-/// characters. With Japanese inside the span the two are three times apart,
-/// so the scanner jumped past the span *and* the text after it — which showed
-/// up as a second coloured word coming out as
-/// `e="color:#0E93A8">シアン</span>` in the middle of a sentence.
+/// `s` の先頭にある色の `span` の、文字・色・使った文字数を返す。[`inline`] の走査が使う。
+/// バイト数ではなく文字数で返す。日本語を含むとバイト数は3倍になり、走査が `span` の後まで飛び越えるためである。
 fn first_color(s: &str) -> Option<(String, String, usize)> {
     if !s.starts_with("<span") {
         return None;
@@ -713,12 +620,8 @@ fn first_color(s: &str) -> Option<(String, String, usize)> {
     Some((after[..end].to_string(), color, s[..bytes].chars().count()))
 }
 
-/// `#rrggbb` out of `<span style="color:#0e93a8">`, if that is what this is.
-///
-/// Only hex, and only six digits: a name like `red` means a different colour
-/// in every renderer. Anything else is left exactly as typed, including a
-/// `<span>` carrying some other style — cian is not an HTML renderer and
-/// should not pretend to be one.
+/// `<span style="color:#0e93a8">` から `#rrggbb` を取り出す。6桁の16進だけを受け付ける。
+/// `red` のような名前は描画の仕組みごとに色が違うためである。ほかの style の `span` は、入力したとおりに残す。
 fn color_of(open: &str) -> Option<String> {
     let lower = open.to_ascii_lowercase();
     let at = lower.find("color:")?;
@@ -737,9 +640,8 @@ mod tests {
 
     #[test]
     fn two_coloured_words_on_one_line_both_survive() {
-        // 一度これで壊れた: `find` はバイトを数え、走査は文字を数えていたので、
-        // 日本語を挟むと span の**先まで**飛び越えて、次の span の途中から
-        // 字が出ていた。
+        // `find` はバイトを数え、走査は文字を数える。数え方を混ぜると、日本語を含む行で `span` の後まで飛び越える。
+        // 飛び越えると、次の `span` の途中から文字が出る。
         let line = "ふつうの字と<span style=\"color:#D9822B\">だいだいの字</span>と、\
 <span style=\"color:#0E93A8\">シアン</span>。";
         let out = to_html(&lines(line));
@@ -754,7 +656,7 @@ mod tests {
         let out = to_html(&lines("---\ntitle: 週報\ntags: [仕事]\n---\n\n# 見出し\n"));
         assert!(!out.contains("title:"), "{out}");
         assert!(out.contains("見出し"), "{out}");
-        // 先頭の `---` が前書きでないなら、これまで通り区切り線。
+        // 先頭の `---` が前書きでない場合は、区切り線として扱う。
         let rule = to_html(&lines("---\n\n本文。\n"));
         assert!(rule.contains("<hr"), "{rule}");
     }
@@ -763,7 +665,7 @@ mod tests {
     fn a_colour_survives_the_escaping_and_nothing_else_does() {
         let out = to_html(&lines("ふつうと<span style=\"color:#0E93A8\">シアン</span>。"));
         assert!(out.contains("<span style=\"color:#0e93a8\">シアン</span>"), "{out}");
-        // 他の HTML は、これまで通り字にする。
+        // ほかの HTML は、文字として表示する。
         let out = to_html(&lines("<span onclick=\"x\">あ</span>"));
         assert!(out.contains("&lt;span"), "{out}");
         assert!(!out.contains("onclick=\"x\""), "{out}");
@@ -777,8 +679,8 @@ mod tests {
         let on = set_check(text, 1, true);
         assert_eq!(on, "- [ ] 牛乳\n- [x] 珈琲\n");
         assert_eq!(set_check(&on, 1, false), text);
-        // 行がずれていた・そこは箇条書きだった、のときは何もしない。
-        // 画面とファイルが食い違っているのに書き込むのが一番悪い。
+        // 行番号がずれた場合や、指した行が普通の箇条書きの場合は、何も変えない。
+        // 画面とファイルが食い違ったまま書き込むと、ファイルの別の行を変えるためである。
         assert_eq!(set_check(text, 9, true), text);
         assert_eq!(set_check("- ふつう\n", 0, true), "- ふつう\n");
         // 字下げは字下げのまま
@@ -810,15 +712,13 @@ mod tests {
 
     #[test]
     fn an_unclosed_mark_stays_text() {
-        // A stray asterisk is an asterisk. Treating it as the start of
-        // emphasis that never ends would swallow the rest of the line.
+        // 迷い込んだ `*` は文字として扱う。閉じない強調の始まりとして読むと、行の残りがすべて強調になる。
         assert_eq!(inline("2 * 3 = 6"), vec![Inline::Text("2 * 3 = 6".into())]);
     }
 
     #[test]
     fn code_wins_over_emphasis() {
-        // Inside backticks a `*` is an asterisk, which is the whole reason to
-        // write `*` in backticks.
+        // `` ` `` の中の `*` は文字として扱う。利用者が `*` を `` ` `` で囲むのは、文字として表示させたい場合である。
         assert_eq!(inline("`a*b*c`"), vec![Inline::Code("a*b*c".into())]);
     }
 
@@ -831,8 +731,7 @@ mod tests {
 
     #[test]
     fn a_javascript_link_is_not_a_link() {
-        // The oldest trick there is, and a README is a file from somewhere.
-        // The text still shows; it just does not go anywhere.
+        // README は外から来たファイルのため、`javascript:` のリンクを試す。文字は表示し、リンクにはしない。
         let html = to_html(&lines("[click](javascript:alert(1))"));
         assert!(html.contains("click"), "{html}");
         assert!(!html.contains("<a "), "{html}");
@@ -862,9 +761,7 @@ mod tests {
 
     #[test]
     fn a_nested_list_sits_inside_its_parent_item() {
-        // `<li>one</li><ul>…</ul>` is what the first version produced:
-        // tolerated by browsers and then indented as though the nesting were
-        // not there.
+        // `<li>one</li><ul>…</ul>` の形にしないことを確かめる。ブラウザは表示するが、入れ子が無いものとして字下げする。
         let html = to_html(&lines("- one\n  - deep"));
         let li = html.find("<li>one").unwrap();
         let ul = html[li..].find("<ul>").unwrap();
@@ -877,15 +774,14 @@ mod tests {
         let html = to_html(&lines("```rust\nlet x = *p;\n```"));
         assert!(html.contains(r#"<code class="language-rust">"#), "{html}");
         assert!(html.contains("let x = *p;"), "{html}");
-        // Not turned into emphasis on the way past.
+        // 途中で強調にしない。
         assert!(!html.contains("<em>"), "{html}");
     }
 
     #[test]
     fn a_list_closes_before_what_follows_it() {
-        // The first version dropped the record of the outermost list without
-        // emitting its `</ul>`, so the paragraph after a list arrived inside
-        // it — indented for ever, in every document that has a list.
+        // 外側の箇条書きの `</ul>` を出さずに記録だけを消すと、後の段落が箇条書きの中に入る。
+        // 箇条書きを含むすべての文書で、後の段落が字下げされたままになるため、確かめる。
         let html = to_html(&lines("- one\n  - deep\n- two\n\npara"));
         assert_eq!(html.matches("<ul>").count(), html.matches("</ul>").count(), "{html}");
         assert!(html.find("</ul>").unwrap() < html.find("<p>para").unwrap(), "{html}");
@@ -903,8 +799,8 @@ mod tests {
         let html = to_html(&lines("- [x] done\n- [ ] not"));
         assert!(html.contains("☑"), "{html}");
         assert!(html.contains("☐"), "{html}");
-        // 押せるようにするのに要るのはこれだけである。`note::set_check` は
-        // 行番号を取る。前書きの分もちゃんと数える。
+        // チェックボックスを押下できるようにするには、行番号を書くだけでよい。`markdown::set_check` は行番号を受け取る。
+        // 前書きの行も数えることを確かめる。
         assert!(html.contains("data-line=\"0\""), "{html}");
         assert!(html.contains("data-line=\"1\""), "{html}");
         let with_front = to_html(&lines("---\ntitle: x\n---\n\n- [ ] a\n"));
@@ -915,12 +811,9 @@ mod tests {
     fn headings_get_an_anchor_to_link_to() {
         assert_eq!(slug("Usage"), "usage");
         assert_eq!(slug("Getting started!"), "getting-started");
-        // Two spaces are two hyphens, and so is a dropped dash between them.
-        // GitHub's own slugger does this, and a README's links were written
-        // against GitHub's.
+        // 2つの空白は2つの `-` になり、間の記号は除く。GitHub の規則と同じで、README のリンクは GitHub の規則で書かれている。
         assert_eq!(slug("v1.2 — notes (draft)"), "v12--notes-draft");
-        // Japanese is kept: stripping it would collapse every heading in a
-        // Japanese document to the same empty anchor.
+        // 日本語は残す。除くと、日本語の文書のすべての見出しが同じ空のアンカーになる。
         assert_eq!(slug("使い方"), "使い方");
         assert_eq!(slug("  trailing  "), "trailing", "the ends are trimmed first");
         assert_eq!(slug("###"), "");

@@ -1,24 +1,6 @@
 #!/usr/bin/env python3
-"""設計書（`docs/*.ja.md`）が名乗る名前は、実在するか。
-
-crmaine の `TestDesignRulesPointAtRealThings` / `TestFeatureMapPointsAtRealCode`
-と同じ役目である。設計書は手で書くので、関数名を変えた日に誤った記述のまま残る。
-**誤った記述になった瞬間に失敗するのが、この検査の仕事である。**
-
-    python3 scripts/designdoc.py          通る／落ちる
-    python3 scripts/designdoc.py --list   何を見たか
-
-見るもの:
-
-  ① `名前()` と書いた関数が、`crates/` か `gui/` か `scripts/` に実在すること
-  ② `パス` と書いたファイル・ディレクトリが実在すること
-  ③ 文書どうしのリンク先が実在すること
-  ④ **数えた件数が下限を下回らないこと。** 取りこぼして「所見なし」になるのを
-     防ぐためである（`keycover.py` が対象を取り落として2種しか見ないまま百分率を
-     出し続けた型）
-
-③ の下限は、文書を1枚増やしたときに上げてすること。
-"""
+"""`docs/*.ja.md` が書く関数・パス・リンクが実在し、数えた件数が下限を下回らないかを調べる。
+使い方は `python3 scripts/designdoc.py [--list]` である。設計書は手で書くため、名前を変えると誤った記述が残る。"""
 
 from __future__ import annotations
 
@@ -51,15 +33,12 @@ def docs() -> list[Path]:
 
 
 def inline(text: str) -> list[str]:
-    """バックティックの中身を全部。"""
+    """バックティックの中身を全部返す。"""
     return re.findall(r"`([^`\n]+)`", text)
 
 
-# 手元に無くてよいパスである。**どれも `.gitignore` に挙がっていることを
-# 下の `absent_by_design` が確かめる。** 理由だけ書いて逃がすと、綴りを
-# 間違えたパスが永久に通る。
-#
-# キーはパス、値はなぜ手元に無いかである。
+# 手元に無くてよいパスと、無い理由である。`absent_by_design` が各パスの `.gitignore` への記載を確かめる。
+# 理由だけで通すと、綴りを間違えたパスが検査を通り続けるためである。
 ABSENT_BY_DESIGN = {
     "vim/": "同梱する vim。`python3 scripts/fetch-vim.py` が落とす",
     "dist/": "`node gui/pack.js --out dist` が作る",
@@ -91,13 +70,8 @@ def looks_like_func(tok: str) -> bool:
 
 
 def looks_like_path(tok: str) -> bool:
-    """`/` を含むものだけをパスとして見る。
-
-    **素のファイル名は場所を名乗っていない。** `keys.rs` は文中で短く呼ぶ
-    ための書き方で、`init.lua` は利用者が作る設定なのでリポジトリにない。
-    どちらも「ここに在る」と言っていないので、実在を確認しない。場所を
-    名乗るなら `crates/cian-tui/src/keys.rs` の形で書くこと。
-    """
+    """`/` を含むものだけをパスとして扱う。`keys.rs` のような素のファイル名は場所を名乗らないため確かめない。
+    場所を名乗る場合、設計書は `crates/cian-tui/src/keys.rs` の形で書く。"""
     if tok.startswith(("http://", "https://")) or "/" not in tok:
         return False
     return bool(re.fullmatch(r"[\w./-]+", tok))

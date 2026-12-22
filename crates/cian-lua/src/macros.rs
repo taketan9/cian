@@ -1,101 +1,76 @@
-//! User-defined macros (`macro.lua`) — read-only, loaded like `init.lua`.
-//!
-//! The first kind of macro is a **layout**: build a set of shell panes in one
-//! go, each optionally connecting somewhere, tinted a colour so the panes are
-//! told apart, and logging to a file. It folds a repetitive "split, ssh here,
-//! split, ssh there, start logging" ritual into one keystroke.
-//!
-//! ```lua
-//! return {
-//!   { name = "Prod session", panes = {
-//!     { cmd = "ssh admin@db",  bg = "#402018", log = "~/logs" },
-//!     { dir = "right", cmd = "ssh admin@app" },
-//!     { dir = "down",  steps = { "sqlplus /nolog", "connect user/pw@db" } },
-//!   }},
-//! }
-//! ```
-//!
-//! The first pane is the shell pane you are on; each later pane is split off the
-//! previous one in its `dir` ("right" = side by side, "down" = stacked).
+//! 利用者のマクロ（`macro.lua` と `macro/*.lua`）を読む。主な種類はレイアウトで、シェルのペインを一度に分割して並べる。
+//! 1つ目のペインは今いるシェルのペインで、後のペインは前のペインから `dir` の向き（right か down）に分割する。
 
 use std::path::Path;
 
 use mlua::{Lua, Table, Value};
 
-/// One macro. Usually a **layout** — a name and the shell panes it builds — but
-/// a macro whose table carries a `run` function is a **script macro** instead
-/// (see [`crate::macro_script`]): `panes` is then empty and `script` holds the
-/// macro file's source, to be re-evaluated and run on demand.
+/// マクロの1つを表す。通常はレイアウト（名前と、作るシェルのペイン）である。
+/// 表に `run` 関数があればスクリプトマクロで、`panes` は空、`script` にファイルのソースを持つ。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Macro {
     pub name: String,
     pub panes: Vec<PaneStep>,
-    /// Turn on input broadcast (synchronize) across the built panes once the
-    /// layout is up — for "run the same command on every server" setups.
+    /// レイアウトを作り終えたら、作ったペインへの入力の同時送信を有効にする。
     pub sync: bool,
-    /// Maximize the shell panel (as F12 does) before building the layout, so a
-    /// multi-pane grid has the whole window.
+    /// レイアウトを作る前に、F12 と同じくシェルのパネルを最大化する。
     pub zoom: bool,
-    /// Set for a **script macro**: the source of the file it was defined in, so
-    /// the caller can re-evaluate it and invoke this macro's `run` function.
+    /// スクリプトマクロの場合に、定義したファイルのソースを持つ。呼び出し側が評価し直して `run` を呼ぶ。
     pub script: Option<String>,
 }
 
 impl Macro {
-    /// True when this is a file-operation script macro rather than a layout.
+    /// レイアウトではなく、ファイルを操作するスクリプトマクロなら true を返す。
     pub fn is_script(&self) -> bool {
         self.script.is_some()
     }
 }
 
-/// One pane in a layout macro.
+/// レイアウトマクロの1つのペインを表す。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PaneStep {
-    /// How this pane splits off its source. Ignored for the first pane.
+    /// 元のペインから分割する向きである。1つ目のペインでは使わない。
     pub dir: Split,
-    /// Which earlier pane to split off (1-based, in `panes` order). `None` =
-    /// the pane created just before this one. Lets a macro build a real grid:
-    /// split pane 1 right for pane 2, split pane 1 down for pane 3, etc.
+    /// 分割する元のペインの番号（1 始まり、`panes` の順）である。`None` なら直前に作ったペインを使う。
+    /// 番号を指定すると、ペイン1を右に分けてペイン2、ペイン1を下に分けてペイン3のような格子を作れる。
     pub from: Option<usize>,
-    /// A command line to run in the pane (typed, then Enter). Runs before `steps`.
+    /// ペインで実行するコマンドの行である（入力してから Enter を押す）。`steps` より先に実行する。
     pub cmd: Option<String>,
-    /// A scripted sequence run in the pane after `cmd`: type lines, pause, or
-    /// wait for a prompt to appear — an in-tool login (`sqlplus /nolog` →
-    /// `connect …`), a paced command run, etc.
+    /// `cmd` の後にペインで順に行う操作である。行の入力・待機・表示の待ち合わせを並べ、
+    /// ツールの中でのログイン（`sqlplus /nolog` → `connect …`）などに使う。
     pub steps: Vec<Step>,
-    /// Background colour spec for the pane (a `"#rrggbb"` / named / `"r,g,b"`
-    /// string, parsed by the UI).
+    /// ペインの背景色である（`"#rrggbb"`・色の名前・`"r,g,b"`）。解釈は前端が行う。
     pub bg: Option<String>,
-    /// A directory to start a session log in for this pane.
+    /// ペインのセッションのログを書き始めるディレクトリである。
     pub log: Option<String>,
-    /// Percentage of the split the *source* pane keeps (5–95). `None` = 50/50.
-    /// Lets a grid make even thirds (33 then 50) instead of 1/2, 1/4, 1/4.
+    /// 分割の元のペインが残す割合（5〜95 の百分率）である。`None` なら半分ずつにする。
+    /// 33 の後に 50 を指定すると、3等分の列を作れる。
     pub ratio: Option<u16>,
 }
 
-/// One scripted action inside a pane. In Lua a bare string is a `Send`; a table
-/// is `{ send = }`, `{ wait = seconds }`, or `{ expect = "text", timeout = s }`.
+/// ペインの中で行う操作の1つを表す。Lua では文字列が `Send` になる。
+/// 表は `{ send = }`・`{ wait = 秒 }`・`{ expect = "文字", timeout = 秒 }` のどれかである。
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
-    /// Type a line and press Enter.
+    /// 1行を入力して Enter を押す。
     Send(String),
-    /// Pause for this many seconds before the next step.
+    /// 次の操作の前に、指定した秒数だけ待つ。
     Wait(f64),
-    /// Wait until `text` appears in the pane (case-insensitive), or `timeout`
-    /// seconds pass — for logins/tools that are ready only when they say so.
+    /// ペインに `text` が表示されるか（大文字と小文字を区別しない）、`timeout` 秒が過ぎるまで待つ。
+    /// 準備ができると文字を表示するログインやツールに使う。
     Expect { text: String, timeout: f64 },
 }
 
-/// Default seconds to wait on an `expect` before giving up and moving on.
+/// `expect` の待ち時間の既定（秒）である。過ぎたら次の操作へ進む。
 const DEFAULT_EXPECT_TIMEOUT: f64 = 30.0;
 
-/// The split direction for a pane relative to the previous one.
+/// 前のペインに対してペインを分割する向きを表す。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Split {
-    /// Side by side (a vertical divider).
+    /// 左右に並べる（縦の区切り線）。
     #[default]
     Right,
-    /// Stacked (a horizontal divider).
+    /// 上下に並べる（横の区切り線）。
     Down,
 }
 
@@ -108,13 +83,13 @@ impl Split {
     }
 }
 
-/// Read and evaluate a `macro.lua` file into a list of macros.
+/// `macro.lua` のファイルを読み、マクロの一覧に変換する。
 pub fn load(path: &Path) -> Result<Vec<Macro>, String> {
     let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     parse(&src)
 }
 
-/// Evaluate `src` (which must `return` a list of macros) into macros.
+/// マクロの一覧を返す Lua のソース `src` を評価し、マクロの一覧に変換する。
 pub fn parse(src: &str) -> Result<Vec<Macro>, String> {
     let lua = Lua::new();
     let val: Value = lua
@@ -123,8 +98,8 @@ pub fn parse(src: &str) -> Result<Vec<Macro>, String> {
         .eval()
         .map_err(|e| e.to_string())?;
     let mut out = match val {
-        // Either a single macro ({ name =, panes = }) — the natural shape for a
-        // per-macro file in macro/ — or a list of them (macro.lua).
+        // 1つのマクロ（{ name =, panes = }）か、マクロの一覧を受け付ける。
+        // macro/ の下のファイルは1つのマクロを書き、macro.lua は一覧を書くためである。
         Value::Table(t) => {
             if t.contains_key("name").map_err(|e| e.to_string())? {
                 vec![macro_from(&t)?]
@@ -139,8 +114,8 @@ pub fn parse(src: &str) -> Result<Vec<Macro>, String> {
         Value::Nil => Vec::new(),
         other => return Err(format!("a macro file must return a table, got {}", other.type_name())),
     };
-    // A script macro is re-run by re-evaluating its file, so each one carries the
-    // source it came from (the `run` closure itself cannot outlive this `Lua`).
+    // スクリプトマクロは、ファイルを評価し直して実行するため、元のソースを持たせる。
+    // `run` のクロージャは、`parse` の中の `Lua` より長く生きられないためである。
     for m in &mut out {
         if m.is_script() {
             m.script = Some(src.to_string());
@@ -151,9 +126,8 @@ pub fn parse(src: &str) -> Result<Vec<Macro>, String> {
 
 fn macro_from(t: &Table) -> Result<Macro, String> {
     let name: String = t.get("name").map_err(|_| "a macro is missing its name".to_string())?;
-    // A `run` function makes this a script macro — it automates file operations
-    // instead of building panes, so `panes` is not required (or read) for it.
-    // `parse` fills in `script` with the file source afterward.
+    // `run` 関数があればスクリプトマクロとして扱い、`panes` を読まない。
+    // `script` のソースは、後で `parse` が入れる。
     let is_script = matches!(t.get::<Value>("run"), Ok(Value::Function(_)));
     let sync = t.get::<Option<bool>>("sync").unwrap_or(None).unwrap_or(false);
     let zoom = t.get::<Option<bool>>("zoom").unwrap_or(None).unwrap_or(false);
@@ -194,8 +168,7 @@ fn pane_from(t: &Table) -> Result<PaneStep, String> {
     Ok(PaneStep { dir, from, cmd, steps, bg, log, ratio })
 }
 
-/// Parse one entry of a `steps` list: a bare string (`Send`), or a table
-/// carrying `send` / `wait` / `expect`.
+/// `steps` の1項目を読む。文字列なら `Send`、表なら `send`・`wait`・`expect` のどれかとして読む。
 fn step_from(v: Value) -> Result<Option<Step>, String> {
     match v {
         Value::String(s) => {
@@ -223,23 +196,8 @@ fn step_from(v: Value) -> Result<Option<Step>, String> {
     }
 }
 
-/// Every macro cian can see, and any file that would not parse.
-///
-/// `macro.lua` first (a list), then each `macro/*.lua` (one macro, or a list,
-/// per file) in filename order. Both are resolved portable-first, like the
-/// rest of the config.
-///
-/// **This lived in the terminal build and the window read only `macro.lua`.**
-/// So a person who had split their macros one-per-file — which the shipped
-/// examples do, and which `examples/macro.lua` tells them they can — opened
-/// the launcher in the window and found it empty, with nothing to say why.
-/// Discovery is a rule about where files are, not a thing a front end decides,
-/// so it belongs here.
-///
-/// Errors come back beside the macros rather than instead of them: one
-/// unparseable file should not hide the nine that are fine, and a short list
-/// with no explanation is the thing that sends people looking in the wrong
-/// place.
+/// cian が読めるマクロをすべて返し、読めなかったファイルの理由も返す。`macro.lua` の後に `macro/*.lua` をファイル名の順に読む。
+/// 読めないファイルがあっても、読めたマクロは返す。1つのエラーで残りのマクロが一覧から消えないためである。
 pub fn load_all() -> (Vec<Macro>, Option<String>) {
     let mut macros = Vec::new();
     let mut errors: Vec<String> = Vec::new();
@@ -258,9 +216,8 @@ pub fn load_all() -> (Vec<Macro>, Option<String>) {
             .flatten()
             .map(|e| e.path())
             .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("lua"))
-            // Skip the language reference copies (`Foo.en.lua`, `Foo.ja.lua`):
-            // `Foo.lua` is the one to load. Otherwise dropping the shipped
-            // example set into the config directory loads each macro twice.
+            // 言語別の参照用コピー（`Foo.en.lua`・`Foo.ja.lua`）は読まない。
+            // 同梱の見本を設定ディレクトリに置いた場合に、同じマクロを二重に読むためである。
             .filter(|p| {
                 let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
                 !name.ends_with(".en.lua") && !name.ends_with(".ja.lua")
@@ -303,7 +260,7 @@ mod tests {
         assert_eq!(m.panes[0].cmd.as_deref(), Some("ssh admin@db"));
         assert_eq!(m.panes[0].bg.as_deref(), Some("#402018"));
         assert_eq!(m.panes[0].log.as_deref(), Some("~/logs"));
-        assert_eq!(m.panes[0].dir, Split::Right); // default for the first pane
+        assert_eq!(m.panes[0].dir, Split::Right); // 1つ目のペインの既定の向きである
         assert_eq!(m.panes[1].dir, Split::Right);
         assert_eq!(m.panes[2].dir, Split::Down);
         assert_eq!(
@@ -338,7 +295,7 @@ mod tests {
         assert_eq!(m.panes.len(), 6, "six panes");
         assert!(!m.sync && m.zoom);
         assert_eq!(m.panes[0].from, None);
-        // Even-thirds ratios: the two column tops keep 33%.
+        // 3等分の割合では、2つの列の上のペインが 33% を残す。
         assert_eq!(m.panes[2].ratio, Some(33));
         assert_eq!(m.panes[3].ratio, Some(33));
         assert_eq!(m.panes[5].from, Some(4), "pane 6 splits off pane 4");
@@ -346,8 +303,8 @@ mod tests {
 
     #[test]
     fn shipped_grid_macro_parses() {
-        // The 2×2 SSH-login example must always load: 4 panes, sync off, each
-        // logging in with an expect/send pair.
+        // 2×2 の SSH ログインの見本を読む。4つのペインで同時送信は無効、
+        // どのペインも expect と send の組でログインする。
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/macro/Cgrid4.lua");
         if !path.exists() {
@@ -450,7 +407,7 @@ mod tests {
 
     #[test]
     fn a_single_macro_file_parses() {
-        // The shape a per-macro file in macro/ uses: one macro, not a list.
+        // macro/ の下のファイルの形である。一覧ではなく、1つのマクロを書く。
         let macros = parse(r#"return { name = "Solo", panes = { { cmd = "echo hi" } } }"#).unwrap();
         assert_eq!(macros.len(), 1);
         assert_eq!(macros[0].name, "Solo");

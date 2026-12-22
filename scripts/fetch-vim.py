@@ -1,30 +1,6 @@
 #!/usr/bin/env python3
-"""同梱する vim を落として、要るものだけ残す。
-
-**会社の Windows には vim が無く、入れることもできない。** `:vim` が
-「PATH にありません」としか言えなかったのがそこで、cian の隣に置いた vim を
-使えるようにした（`cian-core::editor::beside_exe`）。これはその vim を
-資材に積むためのツールだ。
-
-`cian-src-win.zip` と `cian-source-offline.zip` の両方がこれを呼ぶ。
-**pwsh と bash で二度書かない。** 片方を直したときに割れる。
-
-## 何を残して、何を落とすか
-
-配布元の zip は gvim 込みで 20.6MB ある。cian が起動するのは**端末版の
-vim** だけで、GUI 版も右クリック拡張も要らない。`:help` と翻訳メッセージと
-綴り辞書も落とす。3つで 25MB あり、**無くても vim は動く**（`:help` が
-「見つかりません」と言うだけ）。残るのは 8.3MB。
-
-落としたものが要るとわかったら、ここに足して数字を言い直す。**気づかれずに重く
-するのも、気づかれずに軽くするのも、同じだけ悪い**（フォントが抜けた 6MB 軽い zip
-が気づかれないまま出る）。
-
-## 版を上げるとき
-
-`VERSION` を書き換える。**ここでしか決めていない。** 展開先の階の名前
-（`vim92` など）は zip の中身そのままで、cian 側は名前で決め打ちせずに
-探している（`editor::vim_in`）ので、数字が上がっても実装は触らなくていい。
+"""Windows の資材に同梱する vim を配布元から取得し、端末版の vim に要るファイルだけを残す。
+cian-src-win.zip と cian-source-offline.zip の両方が呼ぶ。版は VERSION だけで決める。
 """
 
 import io
@@ -34,25 +10,22 @@ import sys
 import urllib.request
 import zipfile
 
-# **Windows の runner は stdout が cp1252 で、このツールの日本語が落ちる。**
-# 梱包が1行目の print で失敗することがある。落とす前に、言葉で。
-# 呼び出し側に `PYTHONIOENCODING` を立てさせない。次に別の場所から呼んだ
-# ときに同じことが起きる。決めるのはここだ。
+# 出力を UTF-8 に切り替える。Windows の runner の stdout は cp1252 で、日本語の print が
+# 失敗するためである。呼び出し側の `PYTHONIOENCODING` には頼らない。
 for stream in (sys.stdout, sys.stderr):
     if hasattr(stream, "reconfigure"):
         stream.reconfigure(encoding="utf-8", errors="replace")
 
-# 配布元 https://github.com/vim/vim-win32-installer/releases
-# **上げるのは意図してやること。** 通知せずに追従すると、社内に配った vim が
-# ある日入れ替わる。
+# 配布元は https://github.com/vim/vim-win32-installer/releases である。版は固定し、
+# 上げる場合は VERSION を手で書き換える。最新に追従すると、配った vim が予告なく変わる。
 VERSION = "9.2.1122"
 URL = (
     "https://github.com/vim/vim-win32-installer/releases/download"
     f"/v{VERSION}/gvim_{VERSION}_x64.zip"
 )
 
-# 実行に要るものである。`vim64.dll` が本体で、`vim.exe` はその入口である。
-# `xxd` と `diff` は vim が自分で呼ぶ（`:%!xxd`、`vimdiff`）。
+# vim の実行に要るファイルである。`vim64.dll` が本体で、`vim.exe` が起動用の実行ファイルである。
+# `xxd` と `diff` は vim が `:%!xxd` と `vimdiff` で呼ぶ。
 BINARIES = [
     "vim.exe",
     "vim64.dll",
@@ -63,8 +36,7 @@ BINARIES = [
     "diff.exe",
 ]
 
-# ランタイム。**構文色分けとインデントはここにある。** 落とすと vim は
-# 動くが、白黒のメモ帳になる。vimmer に渡すものとしては意味が無い。
+# vim のランタイムである。構文の色分けとインデントの定義を含むため、削ると vim が色なしで動く。
 RUNTIME_DIRS = [
     "syntax",
     "ftplugin",
@@ -86,16 +58,15 @@ RUNTIME_FILES = [
     "synmenu.vim",
     "optwin.vim",
     "rgb.txt",
-    # **ライセンスは落とさない。** vim は charityware で、再配布するなら
-    # これを一緒に運ぶ。要る・要らないの判断をする場所ではない。
+    # vim は charityware で、再配布する場合は LICENSE.txt を一緒に配る。
     "LICENSE.txt",
 ]
 
 
 def wanted(rel: str) -> bool:
-    """zip の中の `vim/vim92/…` というパスのうち、残すもの。"""
+    """zip の中のパス `vim/vim92/…` のうち、残すものなら True を返す。"""
     parts = rel.split("/")
-    # `vim/<版>/…` の形以外は捨てる（zip の最上位に置かれた install.exe など）
+    # `vim/<版>/…` の形以外のパス（zip の最上位の install.exe など）は残さない。
     if len(parts) < 3 or parts[0] != "vim":
         return False
     tail = parts[2:]
@@ -129,8 +100,8 @@ def main() -> int:
             kept += 1
             total += info.file_size
 
-    # **出口で検証する。** 落とし損ねても続くと、vim の入っていない zip が
-    # 気づかれないまま出る。気づくのは向こうの机の上になる。
+    # 展開先に vim.exe とランタイムのフォルダがあるかを最後に調べる。取得に失敗したまま続けると、
+    # vim の入っていない資材を配ることになるためである。
     exe = None
     for root, _, files in os.walk(out):
         if "vim.exe" in files:

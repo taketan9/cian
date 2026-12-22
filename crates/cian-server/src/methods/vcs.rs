@@ -18,12 +18,8 @@ pub(super) const METHODS: &[(&str, super::Handler)] = &[
 ];
 
 impl Session {
-    // Everything below here, one row per file.
-    //
-    // Its own method rather than a search for nothing: a search wants
-    // something to look for and is right to refuse an empty needle,
-    // and "show me all of it" is a different question with a different
-    // answer — directories are rows in a listing and noise in a branch.
+    // 現在のディレクトリより下のファイルを、1ファイル1行で返す。検索とは別の方法にする。
+    // 検索は空の語を断る。ディレクトリは一覧では行になるが、ブランチの表示では不要な行になるためである。
     pub(super) fn on_branch(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let root = self.pane_mut(&which)?.cwd.clone();
@@ -44,12 +40,7 @@ impl Session {
         }))
     }
 
-    // ---- Version control ----
-    //
-    // git and svn behind one set of methods, because a person standing
-    // in a working copy wants "the history of this file" and not "the
-    // git history of this file". Which one it is, is a property of the
-    // directory rather than a question worth asking.
+    // git と svn を同じ方法で扱う。どちらを使うかは、利用者が選ぶものではなく、ディレクトリで決まるためである。
     pub(super) fn on_vcs(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let (dir, paths) = {
@@ -58,14 +49,8 @@ impl Session {
         };
         let git = cian_core::git::status(&dir);
         let svn = cian_core::svn::is_working_copy(&dir);
-        // The per-row badge, worked out here because `mark_for` knows
-        // how a path is normalised and the window must not learn a
-        // second answer to that. Keyed by the same `path` string the
-        // rows carry, so the window is looking up rather than matching.
-        //
-        // Directories get `~` when something under them has changed,
-        // which is the whole reason the column is worth its width: it
-        // says where to go next without walking in.
+        // 行ごとの印は、パスの正規化を知っている `mark_for` を使ってエンジンが決め、行と同じ `path` の文字列で引けるようにする。
+        // 変更を含むディレクトリには `~` を付ける。中に入らずに、次に見る場所が分かるためである。
         let mut marks = serde_json::Map::new();
         if let Some(g) = git.as_ref() {
             for p in &paths {
@@ -85,9 +70,7 @@ impl Session {
             "kind": if git.is_some() { Some("git") } else if svn { Some("svn") } else { None },
             "branch": git.as_ref().map(|g| g.branch.clone()),
             "root": git.as_ref().map(|g| g.root.display().to_string()),
-            // What the terminal build puts on its status line: the
-            // branch bar every developer glances at. It answered only
-            // "which branch", so the window could not draw the rest.
+            // 端末版が状態行に出す内容（ブランチ・先行・遅れ）を返す。ブランチ名だけでは、ウィンドウ版が残りを描けないためである。
             "ahead": git.as_ref().map(|g| g.ahead),
             "behind": git.as_ref().map(|g| g.behind),
             "changed": git.as_ref().map(|g| g.changed_count()),
@@ -115,7 +98,7 @@ impl Session {
         }))
     }
 
-    // The diff of one file against what is committed, or of one commit.
+    // 1つのファイルのコミット済みの内容との差分か、1つのコミットの差分を返す。
     pub(super) fn on_vcsdiff(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let dir = self.pane_mut(&which)?.cwd.clone();
@@ -164,7 +147,7 @@ impl Session {
         }))
     }
 
-    // ---- svn, the three that are not shared with git ----
+    // svn だけの3つの操作（git と共用しないもの）を扱う。
     pub(super) fn on_svn(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let dir = self.pane_mut(&which)?.cwd.clone();
@@ -173,7 +156,7 @@ impl Session {
         }
         let paths = self.targets(&which).unwrap_or_default();
         let what = req.params["what"].as_str().unwrap_or("");
-        // These three answer with `()`; what to say is this end's job.
+        // svn の3つの操作は `()` を返すため、表示する文はエンジンが作る。
         let said = match what {
             "update" => {
                 cian_core::svn::update(&dir)?;
@@ -201,7 +184,7 @@ impl Session {
         }))
     }
 
-    // Who last changed each line of the open file.
+    // 開いているファイルの各行を、最後に変更した人を返す。
     pub(super) fn on_blame(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let dir = self.pane_mut(&which)?.cwd.clone();
@@ -224,8 +207,7 @@ impl Session {
         }))
     }
 
-    // The commit message, drafted from the staged diff. The prompt is
-    // the terminal build's, word for word.
+    // ステージした差分から、AI がコミットのメッセージの案を作る。プロンプトは端末版と同じ文を使う。
     pub(super) fn on_aicommit(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let cfg = ai_config()?;
@@ -242,7 +224,7 @@ impl Session {
         Ok(serde_json::json!({ "asked": true }))
     }
 
-    // Run the commit, with the message the person approved.
+    // 利用者が承認したメッセージで、コミットを実行する。
     pub(super) fn on_commit(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let message = arg(req, "message");

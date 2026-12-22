@@ -1,42 +1,25 @@
 'use strict';
 // ペインのマウス操作と、デスクトップからのファイルの受け取りを持つ。
 
-// Dropping files in from the desktop.
-//
-// The one thing a window can do that a terminal can only imitate. It **moves**
-// them, which is what the terminal build's drop does and what dragging between
-// two folders means everywhere else — and it asks first, by name, because a
-// drop is the easiest gesture in the whole program to make by accident.
+// デスクトップから落としたファイルを、落とした先のペインのフォルダへ移動する。
+// 落とす操作は誤って起きやすいため、移動の前に名前を並べて確認を出す。
 for (const which of ['left', 'right']) {
     const pane = el[which];
-    // Clicking a pane puts the keys in it — anywhere in it, and whether or
-    // not there is a row under the pointer.
-    //
-    // The row handlers moved the *cursor* and the current pane, which is not
-    // the same question: with the shell focused, clicking a listing left the
-    // keyboard in the shell, so neither surface looked right. Registered on
-    // the pane once rather than on every row every repaint, so an empty pane
-    // and the path line take focus too.
+    // ペインのどこを押下しても、キー入力を押下したペインへ移す。行ごとではなくペインに一度だけ登録し、空のペインとパスの行も対象にする。
     pane.addEventListener('mousedown', async (e) => {
         setShellFocus(false);
         state.focus = which;
         draw('left');
         draw('right');
-        // The empty ground below the listing clears the marks (grid.rs:372).
-        // A pane full of marks and no obvious way to drop them is a pane you
-        // reach for Esc in and hope.
-        // `state[which]` can be null — a pane the engine has not answered for
-        // yet, and every teardown path. The handler is async and threw into a
-        // promise nobody was holding, which is the quietest way for a click
-        // to go wrong.
+        // 一覧の下の空いたところを押下すると、マークをすべて外す（端末版と同じ）。
+        // `state[which]` はエンジンの返事が届く前と閉じる途中で null になるため、先に確かめる。
         if (e.target.classList.contains('rows') && state[which] && state[which].marked > 0) {
             const next = await ask('unmarkall', { pane: which });
             if (next) { state[which] = next; draw(which); say(tr('marks cleared', 'マークを解除しました')); }
         }
     });
-    // The menu on the pane's own background, its path line, an empty listing —
-    // cian-tui opens it for a right-click anywhere in the pane (mouse.rs), and
-    // this had it only on a row with something under the pointer.
+    // ペインの背景・パスの行・空の一覧を右クリックしても、メニューを開く。
+    // 端末版はペインのどこを右クリックしてもメニューを開くためである。
     pane.addEventListener('contextmenu', (e) => {
         e.preventDefault();
         setShellFocus(false);
@@ -45,9 +28,7 @@ for (const which of ['left', 'right']) {
         draw('right');
         openMenu(CONTEXT);
     });
-    // The wheel takes the pane too. Two panes side by side and a wheel that
-    // scrolls whichever one the pointer is over, while the keys stay in the
-    // other, is two different answers to "where am I".
+    // ホイールを回したペインへキー入力も移す。キー入力とスクロールが別のペインに向くと、利用者が今どのペインにいるか分からなくなるためである。
     pane.addEventListener('wheel', () => {
         if (state.focus === which && !(term.on && term.focused)) return;
         setShellFocus(false);
@@ -70,9 +51,7 @@ for (const which of ['left', 'right']) {
         if (!paths.length) { say(tr('the dropped items have no path I can read', '落とされたものの場所が分かりません'), true); return; }
         const dest = state[which];
         if (!dest) return;
-        // A drop lands in `pane.cwd`, and on a remote pane that is still the
-        // *local* directory from before the connection — the files would move
-        // somewhere real and invisible, which is the worst combination.
+        // リモートのペインでは、落としたファイルをアップロードする。`pane.cwd` へ移動すると、画面に見えない手元のディレクトリへ移るためである。
         const names = paths.map((p) => p.split(/[\\/]/).pop());
         if (dest.remote) {
             if (!await confirm(tr(`Upload ${paths.length} to ${dest.remote}`, `${paths.length} 件を ${dest.remote} へアップロードします`), names.join('\n'))) {

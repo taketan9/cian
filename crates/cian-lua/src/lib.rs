@@ -1,24 +1,5 @@
-//! cian-lua: mlua-based configuration host.
-//!
-//! Loads `~/.config/cian/init.lua` (overridable with `CIAN_CONFIG_DIR`) and
-//! exposes a small WezTerm-flavoured `cian` API to user scripts:
-//!
-//! ```lua
-//! cian.set_theme "solarized-light"   -- a named preset, or
-//! cian.set_theme({ accent = "#00d7d7", mark_fg = "yellow" })
-//! cian.set_keymap("x", "delete")          -- bind key `x` to the delete action
-//! cian.set_keymap("alt+g", "grep_recursive") -- …with a modifier, for the
-//!                                            -- Ctrl combinations a terminal
-//!                                            -- may keep to itself
-//! cian.on_open("md", function(path)        -- extension-dispatch execution
-//!   cian.spawn({ "open", "-a", "Typora", path })
-//! end)
-//! ```
-//!
-//! Loading never fails the program: any syntax/runtime error is captured in
-//! [`Config::errors`] and the UI falls back to defaults for whatever could not
-//! be applied. This crate stays UI-agnostic — colors are passed through as raw
-//! strings and parsed by the UI layer.
+//! mlua で利用者の設定 `init.lua` を読み、`cian` の API を Lua に渡す。場所は `CIAN_CONFIG_DIR` で変えられる。
+//! 読み込みのエラーは [`Config::errors`] に集め、cian は起動を止めずに既定値を使う。色は文字列のまま前端へ渡す。
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -39,15 +20,14 @@ pub mod settings_snips;
 pub mod settings_ssh;
 pub mod shortcuts;
 
-/// A color spec exactly as the user wrote it: `"#rrggbb"`, a named color
-/// (`"cyan"`, `"yellow"`), or `"r,g,b"`. Parsed by the UI layer.
+/// 利用者が書いたままの色の指定である（`"#rrggbb"`・`"cyan"` などの名前・`"r,g,b"`）。解釈は前端が行う。
 pub type ColorSpec = String;
 
-/// User-supplied color overrides. `None` means "keep the built-in default".
+/// 利用者が上書きする色である。`None` は組み込みの既定の色を使うことを表す。
 #[derive(Debug, Clone, Default)]
 pub struct Theme {
-    /// A named palette to start from — e.g. "solarized-light". Unset uses the
-    /// built-in dark theme. Per-key overrides below still apply on top.
+    /// 元にする配色の名前である（例: "solarized-light"）。未設定なら組み込みの暗い配色を使う。
+    /// 下の項目ごとの上書きは、配色の上に重ねて適用される。
     pub preset: Option<String>,
     pub accent: Option<ColorSpec>,
     pub status_bg: Option<ColorSpec>,
@@ -56,113 +36,73 @@ pub struct Theme {
     pub mark_fg: Option<ColorSpec>,
 }
 
-/// Behavioural switches. `None` means "keep the built-in default".
+/// 動作の設定である。`None` は組み込みの既定値を使うことを表す。
 #[derive(Debug, Clone, Default)]
 pub struct Options {
-    /// Ceiling on transfer speed to and from a server: `"2M"`, `"500k"`,
-    /// `"1.5MB/s"`. Unset is as fast as the link allows.
+    /// サーバーとの転送の速さの上限である（`"2M"`・`"500k"`・`"1.5MB/s"`）。未設定なら回線の限りの速さで送る。
     pub transfer_limit: Option<String>,
-    /// After an SFTP upload/download, re-read the remote file and compare its
-    /// checksum with the local one, warning on a mismatch. Off by default: it is
-    /// worth the second read of the data only when integrity matters more than
-    /// bandwidth. Verification needs SFTP (the SCP fallback cannot be re-read).
+    /// SFTP の転送の後にサーバーのファイルを読み直し、チェックサムが違えば警告する。初期設定では無効である。
+    /// データを2回読むため、帯域より正しさが大事な場合に有効にする。SCP の転送では検証できない。
     pub verify_transfers: Option<bool>,
-    /// Program to run in the embedded shell panel (e.g. "powershell.exe").
+    /// 組み込みのシェルのパネルで起動するプログラムである（例: "powershell.exe"）。
     pub shell: Option<String>,
-    /// Duration of split/zoom/close transitions in milliseconds. `0` disables
-    /// animation entirely.
+    /// 分割・最大化・閉じる動きのアニメーションの時間（ミリ秒）である。`0` ならアニメーションを止める。
     pub animation_ms: Option<u64>,
-    /// Which view the window opens in: `"classic"` or `"details"`.
-    ///
-    /// Only the windowed build has views to choose between; the terminal build
-    /// ignores it. Defaults to `"classic"` — the two panes, because that is
-    /// what cian is; `"details"` is one pane at a time and gives up the
-    /// arrangement the whole program is built around. Anyone who wants
-    /// Explorer's list says so here, or on `T`.
+    /// ウィンドウ版が開いたときの表示で、`"classic"` か `"details"` である。端末版は使わない。
+    /// 既定は2画面の `"classic"` である。`"details"` は1画面ずつ表示し、エクスプローラーの一覧に近い。
     pub view: Option<String>,
-    /// Show the contextual key-hint bar above the status line.
+    /// ステータス行の上に、状況に合わせたキーのヒントの行を表示する。
     pub key_hints: Option<bool>,
-    /// Which grammar the built-in editor answers to: `"vim"` or `"notepad"`.
-    ///
-    /// Defaults to vim — cian's editor is vi-shaped and so, usually, is the
-    /// person who installed it. `"notepad"` is for handing the same binary to
-    /// someone who has never used vi: arrows move, Shift and an arrow select,
-    /// and every letter is a letter. `T` flips it live either way; this is only
-    /// what a machine starts with.
+    /// 組み込みのエディタの操作体系で、`"vim"` か `"notepad"` である。既定は vim である。
+    /// `"notepad"` では矢印でカーソルが動き、Shift と矢印で選択し、文字のキーは文字を入力する。`T` で切り替えられる。
     pub edit_style: Option<String>,
-    /// Border corners: "rounded", "plain", or unset for per-terminal defaults.
+    /// 枠の角の形で、"rounded" か "plain" である。未設定なら端末ごとの既定を使う。
     pub borders: Option<String>,
-    /// Start with dotfiles visible. Defaults to true.
+    /// 起動時にドットファイルを表示する。既定は true である。
     pub show_hidden: Option<bool>,
-    /// Use Nerd Font glyphs (file-type icons, the branch/disk symbols).
-    ///
- /// **Default false** — "無い人の方が多いと思うからね".
-    /// A terminal without the font draws a column of tofu where the icons go,
-    /// and that is the state most terminals are in. The window ships its own
-    /// Nerd Font and never reads this.
+    /// Nerd Font の字形（ファイルの種類のアイコン、ブランチやディスクの記号）を使う。既定は false である。
+    /// 書体の無い端末ではアイコンの位置に豆腐が並ぶためである。ウィンドウ版は書体を同梱し、`nerd_fonts` を読まない。
     pub nerd_fonts: Option<bool>,
-    /// How many columns a tab reaches. Defaults to 4. Worth raising to 8 for
-    /// tab-separated data, which lines up only when every field is narrower
-    /// than the stop.
+    /// タブが届く桁数である。既定は 4 である。タブ区切りのデータを揃えるには 8 に上げる。
     pub tab_width: Option<usize>,
-    /// Directory both panes open in when cian is started with no path
-    /// argument. Unset falls back to the Desktop, then the working directory.
+    /// パスを指定せずに起動したときに、両方のペインで開くディレクトリである。
+    /// 未設定ならデスクトップ、無ければ作業ディレクトリを開く。
     pub home: Option<String>,
-    /// Interface language for the key manual and help text: "ja" (default) or
-    /// "en".
+    /// キーのマニュアルとヘルプの言語で、"ja"（既定）か "en" である。
     pub lang: Option<String>,
-    /// Language for the key manual (`?`) and the right-click context menu only,
-    /// overriding `lang` for those two surfaces. Unset = follow `lang`.
+    /// キーのマニュアル（`?`）と右クリックのメニューだけの言語である。未設定なら `lang` に従う。
     pub menu_lang: Option<String>,
-    /// External editor for `E` in the viewer / `:edit`. A command line, e.g.
-    /// "nvim" or "code -w". Unset falls back to $VISUAL/$EDITOR, then nvim →
-    /// vim → vi on PATH.
+    /// ビューアの `E` と `:edit` で使う外部エディタのコマンドである（例: "nvim"・"code -w"）。
+    /// 未設定なら $VISUAL・$EDITOR を使い、無ければ PATH の nvim・vim・vi の順に探す。
     pub editor: Option<String>,
-    /// Ring the terminal bell and post a desktop notification (OSC 9) when a
-    /// long-running job — a copy/move/delete, an archive, a transfer — finishes
-    /// while cian isn't in the foreground's attention. Defaults to true. The
-    /// job has to have run at least `notify_min_secs` for it to fire.
+    /// コピー・移動・削除・圧縮・転送などの長い作業が終わったら、端末のベルとデスクトップの通知（OSC 9）を出す。
+    /// 既定は true である。作業が `notify_min_secs` 秒以上かかった場合だけ通知する。
     pub notify: Option<bool>,
-    /// Start with the cursor-follow preview on (the shell panel shows the
-    /// file under the cursor). Defaults to true; :preview / T toggles live.
+    /// 起動時にカーソルに追従するプレビューを有効にする（シェルのパネルがカーソルのファイルを表示する）。
+    /// 既定は true である。`:preview` と `T` で切り替えられる。
     pub preview: Option<bool>,
-    /// Let sweeps (grep, :count, :hash, :dupes, :preview) read cloud
-    /// placeholder files, downloading them. Off by default — see
-    /// `cian_core::cloud`.
+    /// 全件検査（grep・:count・:hash・:dupes・:preview）がクラウドのプレースホルダーのファイルを読み、ダウンロードすることを許す。
+    /// 初期設定では無効である（`cian_core::cloud` を参照）。
     pub read_cloud_files: Option<bool>,
-    /// How many seconds a job must run before a finish notification fires.
-    /// Defaults to 5, so quick operations stay silent.
+    /// 作業の終わりを通知するのに必要な、作業の時間（秒）である。既定は 5 で、短い操作では通知しない。
     pub notify_min_secs: Option<u64>,
-    /// Extensions the cursor-follow preview leaves alone, without the dot and
-    /// case-insensitively: `{ "vsix", "iso" }`.
-    ///
-    /// For the kinds where showing it costs more than it is worth — a `.vsix`
-    /// is a zip of an editor extension, and unpacking one to list it stalls
-    /// the panel for a file nobody wanted to look inside. `F3` still opens
-    /// them: this is about what happens *without* being asked.
+    /// カーソルに追従するプレビューが開かない拡張子である（点を付けず、大文字と小文字を区別しない。例: `{ "vsix", "iso" }`）。
+    /// 一覧を作るのに時間のかかる書庫などを、カーソルを置いただけで展開しないためである。`F3` では開ける。
     pub preview_skip: Vec<String>,
 }
 
-/// A login on a host.
-///
-/// `password` is stored exactly as written in `init.lua`. That is a plaintext
-/// secret in a file, with everything that implies — it is opt-in, per user, and
-/// `password_cmd` exists so the value can come from a credential store instead
-/// without changing anything else. cian never logs or displays either.
+/// ホストへのログインの1つを表す。`password` は `init.lua` に書いたまま平文で持つ。
+/// `password_cmd` を使えば資格情報の保管場所から取り出せる。cian はどちらもログや画面に出さない。
 #[derive(Clone)]
 pub struct SshUser {
     pub name: String,
     pub password: Option<String>,
-    /// Shell command whose stdout is the password (trailing newline trimmed).
+    /// 標準出力がパスワードになるシェルのコマンドである（末尾の改行は除く）。
     pub password_cmd: Option<String>,
-    /// A private key to log in with — `key = "~/.ssh/id_ed25519"`.
-    ///
-    /// **cian could only ever offer a password.** That is not how most people
-    /// reach most servers, and on a key-only host there was no way in at all.
-    /// `~` is expanded here rather than at the call site, because a path in a
-    /// config file is written the way a person writes one.
+    /// ログインに使う秘密鍵のパスである（`key = "~/.ssh/id_ed25519"`）。
+    /// `~` は `key_path` が展開する。
     pub key: Option<String>,
-    /// The passphrase on that key, when it has one.
+    /// 秘密鍵のパスフレーズである。無ければ `None` である。
     pub key_pass: Option<String>,
 }
 
@@ -175,7 +115,7 @@ impl SshUser {
         self.password.is_some() || self.password_cmd.is_some() || self.key.is_some()
     }
 
-    /// The key file, with `~` expanded. `None` when none is configured.
+    /// 秘密鍵のパスを、`~` を展開して返す。設定されていなければ `None` を返す。
     pub fn key_path(&self) -> Option<std::path::PathBuf> {
         let raw = self.key.as_deref()?.trim();
         if raw.is_empty() {
@@ -190,7 +130,7 @@ impl SshUser {
         })
     }
 
-    /// Resolve the secret to send, running `password_cmd` if that is the source.
+    /// 送るパスワードを返す。`password_cmd` が設定されていれば実行して求める。
     pub fn secret(&self) -> Option<String> {
         if let Some(p) = &self.password {
             return Some(p.clone());
@@ -199,62 +139,47 @@ impl SshUser {
     }
 }
 
-/// How long `password_cmd` is given before cian stops waiting for it.
-///
-/// Generous on purpose: a password manager may put up a prompt, and a person
-/// reaching for a fingerprint reader is not a hung command. What it rules out
-/// is the command that never answers at all.
+/// `password_cmd` を待つ時間の上限（秒）である。パスワード管理ツールが指紋の入力を求める時間を見込み、長めにしてある。
 pub const PASSWORD_CMD_SECONDS: u64 = 60;
 
-/// Run a `password_cmd` and hand back what it printed, or why it did not.
-///
-/// **It used to be able to wait for ever.** `password_cmd` is a command
-/// someone else wrote, run at the one moment the program is least able to
-/// wait: the terminal build runs it while answering a key, the engine ran it
-/// while answering a request, and the engine answers one request at a time —
-/// so `password_cmd = "sleep 600"` was ten minutes of frozen window
-/// (所見 S11). One function, so both builds have the same
-/// deadline rather than one of them having none.
+/// `password_cmd` を実行し、出力したパスワードか、失敗した理由を返す。待つ時間は [`PASSWORD_CMD_SECONDS`] までである。
+/// 上限が無いと、応答しないコマンドで端末版もウィンドウ版も止まるためである。
 pub fn run_password_cmd(cmd: &str) -> Result<String, String> {
     let run = cian_core::proc::shell(cmd);
     match cian_core::proc::output_within(run, PASSWORD_CMD_SECONDS) {
         Ok(out) if out.status.success() => {
             Ok(String::from_utf8_lossy(&out.stdout).trim_end_matches(['\r', '\n']).to_string())
         }
-        // The command's own complaint is not repeated here: it is written by
-        // someone else and may hold the very thing this exists to keep out of
-        // sight. What went wrong is said; what it said is not.
+        // コマンドが出したエラーの文は表示しない。パスワードそのものを含むことがあるためである。
         Ok(out) => Err(format!("終了コード {} で終わりました", out.status.code().unwrap_or(-1))),
         Err(e) => Err(e.to_string()),
     }
 }
 
-/// Never let a secret reach a log line or a panic message.
+/// パスワードとパスフレーズを、ログの行やパニックのメッセージに出さない。
 impl std::fmt::Debug for SshUser {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SshUser")
             .field("name", &self.name)
             .field("password", &self.password.as_ref().map(|_| "<redacted>"))
             .field("password_cmd", &self.password_cmd.as_ref().map(|_| "<redacted>"))
-            // The *path* is safe to print and is the thing you want to see
-            // when a key is refused; the passphrase never is.
+            // 鍵のパスは表示してよく、鍵が断られたときに確かめたい値である。パスフレーズは表示しない。
             .field("key", &self.key)
             .field("key_pass", &self.key_pass.as_ref().map(|_| "<redacted>"))
             .finish()
     }
 }
 
-/// One SSH target: a host plus the users worth offering for it.
+/// SSH の接続先の1つを表す。ホストと、選べるユーザーを持つ。
 #[derive(Debug, Clone)]
 pub struct SshHost {
-    /// Label shown in the picker.
+    /// 選ぶ画面に表示する名前である。
     pub name: String,
-    /// Hostname or address passed to `ssh`.
+    /// `ssh` に渡すホスト名かアドレスである。
     pub host: String,
     pub users: Vec<SshUser>,
     pub port: Option<u16>,
-    /// Free-text facts about this server (OS, installed middleware, versions),
-    /// fed to the AI as context when a shell is connected here. `None` = none.
+    /// サーバーについてのメモ（OS・ミドルウェア・版など）である。シェルが接続している間、AI に文脈として渡す。
     pub notes: Option<String>,
 }
 
@@ -270,24 +195,20 @@ pub fn describe_shell(hosts: &[SshHost], title: Option<&str>, screen: Option<&st
     cian_core::shellwhere::describe(title, screen, known, cian_core::aiprompt::os_name(), local_shell)
 }
 
-/// One command snippet from `cian.snippets{...}`: a labelled line of shell
-/// text sent to the active shell pane on demand.
+/// `cian.snippets{...}` のスニペットの1つを表す。名前の付いたシェルの1行で、求めに応じてアクティブなシェルのペインへ送る。
 #[derive(Debug, Clone)]
 pub struct Snippet {
-    /// Label shown in the picker.
+    /// 選ぶ画面に表示する名前である。
     pub name: String,
-    /// The shell text to send.
+    /// 送るシェルの文字列である。
     pub cmd: String,
-    /// Append a newline so it runs immediately. Defaults to `true` — a snippet
-    /// is a one-action launcher; set `enter = false` to type it for review.
+    /// 送った後に改行を足してすぐ実行する。既定は `true` である。`enter = false` なら入力だけして利用者が確かめる。
     pub enter: bool,
-    /// Ask before sending (for destructive commands). Defaults to `false`.
+    /// 送る前に確認する（危険なコマンド用）。既定は `false` である。
     pub confirm: bool,
 }
 
-/// AI settings from `cian.ai{...}`. Presence enables the (optional) AI
-/// features; the TUI still verifies the helper actually works before showing
-/// them. Fields mirror crmaine's backend so the same Azure endpoint is reached.
+/// `cian.ai{...}` の AI の設定である。設定があれば AI の機能を有効にし、前端は補助プログラムが動くかを確かめてから表示する。
 #[derive(Debug, Clone)]
 pub struct AiOptions {
     pub python: String,
@@ -303,9 +224,8 @@ impl Default for AiOptions {
     fn default() -> Self {
         Self {
             python: "python".into(),
-            // No endpoint by default: see `cian_ai::AiConfig`. A site's own
-            // gateway belongs in that site's init.lua, not in a public
-            // repository.
+            // 既定の接続先は空にする（`cian_ai::AiConfig` を参照）。社内のゲートウェイは、
+            // 公開のリポジトリではなく、利用者の init.lua に書くためである。
             endpoint: String::new(),
             model: "gpt-5-mini".into(),
             api_version: "2025-04-01-preview".into(),
@@ -316,42 +236,30 @@ impl Default for AiOptions {
     }
 }
 
-/// Settings from `cian.ime{...}`: the commands cian runs to turn the system's
-/// input method off and on again.
-///
-/// cian cannot see a key an IME is still composing — the terminal holds it —
-/// so the only way single-key commands can work with Japanese input on is for
-/// the input method to be off while cian is being *driven*, and on again the
-/// moment it is being *typed into*. Doing that needs a helper that can switch
-/// the input source: `macism` or `im-select` on macOS, `zenhan` or
-/// `im-select` on Windows. cian runs whatever command is given here.
+/// `cian.ime{...}` の設定で、入力方式を切り替えるコマンドを持つ。cian は IME が変換中のキーを受け取れないためである。
+/// cian を操作する間は IME を切り、文字を入力する間は戻す。切り替えには `macism`・`im-select`・`zenhan` などを使う。
 #[derive(Debug, Clone, Default)]
 pub struct ImeOptions {
-    /// A program that prints the current input source when run with no
-    /// argument, and switches to the one named when given it. `macism`,
-    /// `im-select` and cian's own `cian-ime` all have this shape, so this one
-    /// field is usually the whole configuration.
+    /// 引数なしで実行すると現在の入力ソースを出力し、名前を渡すと名前の入力ソースに切り替えるプログラムである。
+    /// `macism`・`im-select`・cian の `cian-ime` が同じ使い方のため、通常は `helper` だけを設定する。
     pub helper: Option<String>,
-    /// Read the current input source (prints its id). Defaults to `helper`.
+    /// 現在の入力ソースを読むコマンドである（ID を出力する）。既定は `helper` である。
     pub query: Option<String>,
-    /// Switch to an input source; `{}` is replaced by its id. Defaults to
-    /// `helper {}`.
+    /// 入力ソースを切り替えるコマンドで、`{}` を ID に置き換える。既定は `helper {}` である。
     pub set: Option<String>,
-    /// The id of the input source that means "no IME" — the one cian switches
-    /// to whenever a keystroke is a command rather than text.
+    /// IME を使わない入力ソースの ID である。キーがコマンドとして使われるときに、cian が `off` の ID に切り替える。
     pub off: Option<String>,
-    /// Put back the input source the user was last typing with when cian
-    /// exits. Defaults to true.
+    /// cian の終了時に、利用者が最後に使っていた入力ソースに戻す。既定は true である。
     pub restore: bool,
 }
 
 impl ImeOptions {
-    /// The command that reads the current input source.
+    /// 現在の入力ソースを読むコマンドを返す。
     pub fn query_cmd(&self) -> Option<String> {
         self.query.clone().or_else(|| self.helper.clone())
     }
 
-    /// The command that switches to `id`.
+    /// `id` の入力ソースに切り替えるコマンドを返す。
     pub fn set_cmd(&self, id: &str) -> Option<String> {
         match (&self.set, &self.helper) {
             (Some(t), _) if t.contains("{}") => Some(t.replace("{}", id)),
@@ -362,41 +270,25 @@ impl ImeOptions {
     }
 }
 
-/// Settings from `cian.font{...}`: which face, and how to make the size
-/// bigger and smaller.
-///
-/// A program inside a terminal cannot resize that terminal's font — the font
-/// belongs to the emulator, and there is no portable escape sequence for it.
-/// What cian can do is run the command *your* terminal offers and remember
-/// the level, so `Ctrl+-` / `Ctrl++` mean the same thing in cian as they do
-/// everywhere else and the size survives a restart.
-///
-/// `face` is the window build's, and only the window build's, for the same
-/// reason: a terminal's face is the emulator's setting. The window draws
-/// through Chromium and can be told, so it is told.
+/// `cian.font{...}` の設定で、書体と文字の大きさを変えるコマンドを持つ。端末の中のプログラムは端末の書体を変えられないためである。
+/// cian は端末が用意したコマンドを実行し、大きさの段階を保存する。`face` はウィンドウ版だけが使う。
 #[derive(Debug, Clone, Default)]
 pub struct FontOptions {
-    /// The typeface the window build should draw the listing and the shell in.
-    ///
-    /// A request, not an instruction — the browser takes the first name on the
-    /// list it can actually find, and cian's bundled HackGen Console NF stays
-    /// behind this one as the fallback. `:version` reports which one was
-    /// really used, because a font that is not installed fails silently and
-    /// looks exactly like a font that is.
+    /// ウィンドウ版が一覧とシェルを描く書体の名前である。見つからなければ同梱の HackGen Console NF を使う。
+    /// 書体が無くても表示は崩れないため、実際に使った書体は `:version` が表示する。
     pub face: Option<String>,
-    /// Set an absolute size; `{}` is replaced by the level. Preferred, because
-    /// it is the only form that can be restored on the next launch.
+    /// 大きさを絶対値で設定するコマンドで、`{}` を段階に置き換える。次の起動で大きさを戻せるのは、`set` の形だけである。
     pub set: Option<String>,
-    /// Or a step either way, when the terminal only offers relative changes.
+    /// 端末が相対的な変更しか用意しない場合に、1段階ずつ大きく・小さくするコマンドである。
     pub bigger: Option<String>,
     pub smaller: Option<String>,
-    /// The level to start from, and the range to stay inside.
+    /// 始めの段階と、段階の範囲である。
     pub start: i64,
     pub min: i64,
     pub max: i64,
 }
 
-/// Mutable accumulator shared with the Lua callbacks during script execution.
+/// スクリプトの実行中に、Lua のコールバックが設定を書き込む共有の入れ物である。
 #[derive(Default)]
 struct Builder {
     theme: Theme,
@@ -406,63 +298,54 @@ struct Builder {
     ext_open: HashMap<String, Function>,
     ssh_hosts: Vec<SshHost>,
     ai: Option<AiOptions>,
-    /// Input-method switching, if `cian.ime{...}` was called.
+    /// `cian.ime{...}` を呼んだ場合の、入力方式の切り替えの設定である。
     ime: Option<ImeOptions>,
-    /// Font-size stepping, if `cian.font{...}` was called.
+    /// `cian.font{...}` を呼んだ場合の、文字の大きさの設定である。
     font: Option<FontOptions>,
-    /// Precondition facts about the environment, fed to every AI prompt.
+    /// AI のすべてのプロンプトに渡す、環境についての前提の事実である。
     ai_context: Vec<String>,
-    /// Command snippets declared with `cian.snippets{...}`.
+    /// `cian.snippets{...}` で書いたスニペットである。
     pub snippets: Vec<Snippet>,
     errors: Vec<String>,
 }
 
-/// Fully-parsed configuration.
-///
-/// Owns the Lua runtime so `ext_open` callbacks — and the helpers they call,
-/// like `cian.spawn` — stay valid for the whole life of the app.
+/// 読み終えた設定である。`ext_open` のコールバックと `cian.spawn` などを使えるように、Lua の実行環境を持ち続ける。
 #[derive(Default)]
 pub struct Config {
     pub theme: Theme,
     pub options: Options,
-    /// `(key, action-name)` pairs the user explicitly bound. The UI validates
-    /// the action names and reports any it does not recognise.
+    /// 利用者が割り当てた `(キー, 動作の名前)` の組である。動作の名前は前端が確かめ、知らない名前を報告する。
     pub keymaps: Vec<(String, String)>,
-    /// Synced SharePoint / OneDrive libraries: which local folder is which
-    /// address in the cloud. Stated rather than guessed — see
-    /// `cian_core::office::SyncMap`.
+    /// 同期した SharePoint と OneDrive のライブラリについて、手元のフォルダとクラウドのアドレスの対応である。
+    /// 推測せず、利用者が書いた対応を使う（`cian_core::office::SyncMap` を参照）。
     pub sharepoint: Vec<(String, String)>,
-    /// SSH targets declared with `cian.ssh{...}`.
+    /// `cian.ssh{...}` で書いた SSH の接続先である。
     pub ssh_hosts: Vec<SshHost>,
-    /// AI settings declared with `cian.ai{...}`, if any.
+    /// `cian.ai{...}` で書いた AI の設定である。無ければ `None` である。
     pub ai: Option<AiOptions>,
-    /// Input-method switching declared with `cian.ime{...}`, if any.
+    /// `cian.ime{...}` で書いた入力方式の切り替えの設定である。無ければ `None` である。
     pub ime: Option<ImeOptions>,
-    /// Font-size stepping declared with `cian.font{...}`, if any.
+    /// `cian.font{...}` で書いた文字の大きさの設定である。無ければ `None` である。
     pub font: Option<FontOptions>,
-    /// Precondition facts declared with `cian.ai_context{...}`, prepended to
-    /// every AI prompt so answers assume the user's actual environment.
+    /// `cian.ai_context{...}` で書いた前提の事実である。AI の答えが利用者の環境に合うように、プロンプトの先頭に付ける。
     pub ai_context: Vec<String>,
-    /// Command snippets declared with `cian.snippets{...}`, sent to the active
-    /// shell pane from the `:snip` picker.
+    /// `cian.snippets{...}` で書いたスニペットである。`:snip` の選ぶ画面から、アクティブなシェルのペインへ送る。
     pub snippets: Vec<Snippet>,
-    /// Non-fatal problems collected while loading (surfaced in a notice popup).
+    /// 読み込み中に起きた、起動を止めない問題である。前端が通知のパネルに表示する。
     pub errors: Vec<String>,
     ext_open: HashMap<String, Function>,
-    /// Held purely to keep the Lua runtime (and thus every `ext_open` handle and
-    /// helper) alive for the app's lifetime. Never read directly.
+    /// `ext_open` のハンドラが使えるように、Lua の実行環境を cian の終了まで持ち続ける。直接は読まない。
     #[allow(dead_code)]
     _lua: Option<Lua>,
 }
 
 impl Config {
-    /// Does the user have a handler registered for this (lower-cased) extension?
+    /// 小文字の拡張子 `ext` に、利用者のハンドラがあるかを返す。
     pub fn has_ext_open(&self, ext: &str) -> bool {
         self.ext_open.contains_key(&ext.to_lowercase())
     }
 
-    /// Invoke the user's handler for `ext`, passing the file path as a string.
-    /// Returns `None` if no handler is registered.
+    /// `ext` の利用者のハンドラに、ファイルのパスを文字列で渡して呼ぶ。ハンドラが無ければ `None` を返す。
     pub fn run_ext_open(&self, ext: &str, path: &Path) -> Option<Result<(), String>> {
         let f = self.ext_open.get(&ext.to_lowercase())?;
         let arg = path.to_string_lossy().into_owned();
@@ -470,15 +353,12 @@ impl Config {
     }
 }
 
-/// The user's home directory: `$HOME`, or `$USERPROFILE` on Windows.
-/// Case-insensitive `*`/`?` glob of a single filename component.
-///
-/// Case-insensitive because both callers want it that way: macro scripts match
-/// `*.log` against `app.LOG`, and `:mark` is typed in a hurry.
+/// ファイル名1つに、`*` と `?` のパターンを大文字と小文字を区別せずに当てる。
+/// マクロが `*.log` を `app.LOG` に当て、`:mark` は急いで入力されるため、区別しない。
 pub fn glob_match(pat: &str, name: &str) -> bool {
     let (p, n): (Vec<char>, Vec<char>) =
         (pat.to_lowercase().chars().collect(), name.to_lowercase().chars().collect());
-    // Classic iterative wildcard match with backtracking on `*`.
+    // `*` で後戻りする、反復の照合である。
     let (mut pi, mut ni, mut star, mut mark) = (0usize, 0usize, None, 0usize);
     while ni < n.len() {
         if pi < p.len() && (p[pi] == '?' || p[pi] == n[ni]) {
@@ -502,25 +382,23 @@ pub fn glob_match(pat: &str, name: &str) -> bool {
     pi == p.len()
 }
 
-/// The user's home directory. `HOME` everywhere but Windows, which sets
-/// `USERPROFILE` instead.
+/// 利用者のホームディレクトリを返す。Windows では `USERPROFILE`、ほかの OS では `HOME` を使う。
 pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
 }
 
-/// The cian config files that mark a directory as a cian config directory. Used
-/// for portable-mode detection: if any of these sits next to the executable,
-/// that directory is treated as a portable config set.
+/// ディレクトリが cian の設定ディレクトリであることを示すファイルである。
+/// 実行ファイルの隣にどれかがあれば、実行ファイルのディレクトリをポータブルの設定として扱う。
 const CONFIG_MARKERS: [&str; 3] = ["init.lua", "shortcuts.lua", "macro.lua"];
 
-/// The directory the running executable lives in, resolved through symlinks.
+/// 実行中の実行ファイルがあるディレクトリを、シンボリックリンクをたどって返す。
 pub fn exe_dir() -> Option<PathBuf> {
     std::env::current_exe().ok()?.parent().map(|p| p.to_path_buf())
 }
 
-/// The user config directory: `$CIAN_CONFIG_DIR` if set, else `~/.config/cian`.
+/// 利用者の設定ディレクトリを返す。`$CIAN_CONFIG_DIR` があればそれを、無ければ `~/.config/cian` を返す。
 pub fn user_config_dir() -> Option<PathBuf> {
     if let Ok(dir) = std::env::var("CIAN_CONFIG_DIR") {
         if !dir.is_empty() {
@@ -530,19 +408,14 @@ pub fn user_config_dir() -> Option<PathBuf> {
     Some(home_dir()?.join(".config").join("cian"))
 }
 
-/// True when the executable's directory holds a cian config file — i.e. cian is
-/// being run "portable", carried around with its config next to it.
+/// 実行ファイルのディレクトリに cian の設定ファイルがあれば true を返す。つまり、設定ごと持ち運ぶポータブルの使い方である。
 pub fn is_portable() -> bool {
     exe_dir()
         .map(|d| CONFIG_MARKERS.iter().any(|m| d.join(m).exists()))
         .unwrap_or(false)
 }
 
-/// Every file cian reads a setting out of, in the order they are looked for.
-///
-/// One list, because `:log` is asked "where does it read from" by two front
-/// ends and a third answer would be a fourth place to forget a file. The
-/// terminal build renders it as lines, the engine as JSON; both walk this.
+/// cian が設定を読むファイルの一覧を、探す順に返す。`:log` の「どこから読むか」に両前端が答えるため、1か所に置く。
 pub const CONFIG_FILES: [&str; 7] = [
     "init.lua",
     "ssh.lua",
@@ -553,24 +426,18 @@ pub const CONFIG_FILES: [&str; 7] = [
     "state.toml",
 ];
 
-/// Where to **read** config file `name` from. A copy sitting next to the
-/// executable wins (portable: carry cian + its `*.lua` on a stick and they take
-/// precedence); otherwise the user config directory.
+/// 設定ファイル `name` を読む場所を返す。実行ファイルの隣にコピーがあれば隣を、無ければ利用者の設定ディレクトリを返す。
 pub fn config_read_path(name: &str) -> Option<PathBuf> {
     read_path_in(exe_dir().as_deref(), user_config_dir().as_deref(), name)
 }
 
-/// Where to **write** config file `name`. Next to the executable when a copy is
-/// already there, or when the executable directory is a portable config set
-/// (so bookmarks/macros created in portable mode stay with the binary);
-/// otherwise the user config directory.
+/// 設定ファイル `name` を書く場所を返す。実行ファイルの隣にコピーがあるか、隣がポータブルの設定なら隣を返す。
+/// ポータブルで作ったブックマークやマクロを、実行ファイルと一緒に持ち運べるようにするためである。
 pub fn config_write_path(name: &str) -> Option<PathBuf> {
     write_path_in(exe_dir().as_deref(), user_config_dir().as_deref(), name)
 }
 
-/// The read-resolution logic, split out from the executable lookup so it can be
-/// tested against real directories: the portable copy next to the executable
-/// wins only if it actually exists, else the user directory.
+/// 読む場所を決める処理である。実際のディレクトリで試験できるように、実行ファイルの場所を探す処理から分けてある。
 fn read_path_in(exe_dir: Option<&Path>, user_dir: Option<&Path>, name: &str) -> Option<PathBuf> {
     if let Some(dir) = exe_dir {
         let p = dir.join(name);
@@ -581,9 +448,7 @@ fn read_path_in(exe_dir: Option<&Path>, user_dir: Option<&Path>, name: &str) -> 
     user_dir.map(|d| d.join(name))
 }
 
-/// The write-resolution logic (see [`read_path_in`]): next to the executable if
-/// that file is already there or the directory is a portable config set, else
-/// the user directory.
+/// 書く場所を決める処理である（[`read_path_in`] と同じく分けてある）。
 fn write_path_in(exe_dir: Option<&Path>, user_dir: Option<&Path>, name: &str) -> Option<PathBuf> {
     if let Some(dir) = exe_dir {
         let here = dir.join(name);
@@ -594,20 +459,13 @@ fn write_path_in(exe_dir: Option<&Path>, user_dir: Option<&Path>, name: &str) ->
     user_dir.map(|d| d.join(name))
 }
 
-/// Resolve `init.lua`: the portable copy next to the executable if present,
-/// otherwise `$CIAN_CONFIG_DIR`/`~/.config/cian`.
+/// `init.lua` の場所を返す。実行ファイルの隣にあれば隣を、無ければ `$CIAN_CONFIG_DIR` か `~/.config/cian` を返す。
 pub fn config_path() -> Option<PathBuf> {
     config_read_path("init.lua")
 }
 
-/// Load the configuration. Never panics and never returns an error: anything
-/// that goes wrong is recorded in [`Config::errors`] and defaults are used.
-/// Turn Lua's terse "invalid escape sequence" into advice.
-///
-/// Pasting a Windows path straight into a quoted string — the natural thing to
-/// do for `shell` — makes `\W`, `\S`, `\v` … look like escape sequences, and
-/// the resulting syntax error takes the *whole* config down with it. The raw
-/// message gives no hint that backslashes are the problem, so spell it out.
+/// Lua の「invalid escape sequence」のエラーに、助言を添える。
+/// Windows のパスを引用符の中に貼ると、`\W` などがエスケープと読まれ、設定全体が読めなくなるためである。
 fn escape_hint(err: &str) -> Vec<String> {
     if !err.contains("invalid escape sequence") {
         return Vec::new();
@@ -619,21 +477,17 @@ fn escape_hint(err: &str) -> Vec<String> {
     ]
 }
 
+/// 設定を読む。パニックもエラーも返さず、問題は [`Config::errors`] に記録して既定値を使う。
 pub fn load() -> Config {
     match config_path() {
-        // init.lua itself may be absent while a split file is not: somebody
-        // who only wanted key bindings writes keymap.lua and nothing else, and
-        // somebody tidying up deletes an init.lua that had become empty. Both
-        // used to lose their config in silence. `load_from` filters the split
-        // files for existence and reports a missing init.lua as nothing at
-        // all, so the path can be handed over either way.
+        // init.lua が無くても、分割したファイル（keymap.lua など）はあることがある。
+        // `load_from` は init.lua が無ければ何も報告しないため、パスをそのまま渡す。
         Some(p) if p.exists() || split_config_exists(&p) => {
             let mut c = load_from(&p);
-            // Only worth saying if a config actually holds a secret — and the
-            // secret may live in ssh.lua now rather than init.lua, so check both.
+            // 設定にパスワードがある場合だけ警告する。パスワードは ssh.lua にもあり得るため、両方を確かめる。
             if c.ssh_hosts.iter().any(|h| h.users.iter().any(|u| u.password.is_some())) {
                 let dir = p.parent();
-                // Only files that can carry a password (init.lua, ssh.lua).
+                // パスワードを書けるファイル（init.lua と ssh.lua）だけを確かめる。
                 for name in ["init.lua", "ssh.lua"] {
                     if let Some(f) = dir.map(|d| d.join(name)).filter(|f| f.exists()) {
                         c.errors.extend(permission_warning(&f));
@@ -646,9 +500,7 @@ pub fn load() -> Config {
     }
 }
 
-/// Warn when a config holding plaintext passwords is readable by anyone else
-/// on the machine. Storing them is the user's call; leaving them world-readable
-/// is almost never intended.
+/// パスワードを平文で持つ設定ファイルが、ほかの利用者にも読める場合に警告する。
 #[cfg(unix)]
 fn permission_warning(path: &Path) -> Vec<String> {
     use std::os::unix::fs::PermissionsExt;
@@ -666,19 +518,14 @@ fn permission_warning(path: &Path) -> Vec<String> {
 
 #[cfg(not(unix))]
 fn permission_warning(_path: &Path) -> Vec<String> {
-    // Windows ACLs are not a mode bitmask; a meaningful check would need the
-    // security API, and a wrong warning is worse than none.
+    // Windows の ACL は権限のビットではなく、確かめるには専用の API が要る。誤った警告を出さないため、確かめない。
     Vec::new()
 }
 
-/// The optional config files that may sit next to `init.lua` to keep it tidy:
-/// SSH hosts and key bindings can each move to their own file. They are plain
-/// Lua too, sharing init.lua's `cian.*` API, so `cian.ssh{…}` in `ssh.lua` and
-/// `cian.set_keymap(…)` in `keymap.lua` accumulate into the same config.
+/// `init.lua` の隣に置ける、分割した設定ファイルである。`init.lua` と同じ `cian.*` の API を使い、同じ設定に積み上がる。
 pub const SPLIT_CONFIG_FILES: [&str; 2] = ["ssh.lua", "keymap.lua"];
 
-/// Is there a `ssh.lua` or `keymap.lua` beside this (possibly absent)
-/// `init.lua`?
+/// `init.lua`（無くてもよい）の隣に `ssh.lua` か `keymap.lua` があるかを返す。
 fn split_config_exists(init: &Path) -> bool {
     init.parent().is_some_and(|dir| SPLIT_CONFIG_FILES.iter().any(|n| dir.join(n).exists()))
 }
@@ -695,8 +542,8 @@ fn load_from(path: &Path) -> Config {
     }
 
     let mut errors = Vec::new();
-    // init.lua first, then any split-out files in the same directory, all sharing
-    // one Lua context so their cian.* calls build one config.
+    // init.lua を先に、次に同じディレクトリの分割したファイルを、1つの Lua の実行環境で読む。
+    // どのファイルの cian.* の呼び出しも、1つの設定に積み上げるためである。
     let mut files = Vec::new();
     if path.exists() {
         files.push(path.to_path_buf());
@@ -709,8 +556,8 @@ fn load_from(path: &Path) -> Config {
         let src = match std::fs::read_to_string(f) {
             Ok(s) => s,
             Err(e) => {
-                // A missing init.lua is the caller's concern; a listed extra was
-                // filtered for existence, so a read error here is worth flagging.
+                // init.lua が無いことは呼び出し側が扱う。分割したファイルは在ることを確かめてあるため、
+                // 読めない場合はエラーとして報告する。
                 errors.push(format!("cannot read {}: {}", f.display(), e));
                 continue;
             }
@@ -721,8 +568,7 @@ fn load_from(path: &Path) -> Config {
         }
     }
 
-    // Pull the accumulated config out by cloning; the Lua handles stay valid
-    // because we move `lua` into the returned Config below.
+    // 積み上げた設定をコピーして取り出す。`lua` を返す Config に移すため、Lua のハンドルは有効なままである。
     #[allow(clippy::type_complexity)]
     let (theme, options, keymaps, sharepoint, ext_open, ssh_hosts, ai, ime, font, ai_context, snippets, builder_errors) = {
         let b = builder.borrow();
@@ -760,15 +606,8 @@ fn load_from(path: &Path) -> Config {
     }
 }
 
-/// Parse a `users` list, where each entry is either a bare name or a table
-/// carrying credentials:
-///
-/// ```lua
-/// users = { "root", { name = "deploy", password = "..." } }
-/// ```
-///
-/// Mixing the two matters: it lets a host move to key auth one login at a
-/// time, dropping the stored secret as each one is migrated.
+/// `users` の一覧を読む。各項目は名前の文字列か、資格情報を持つ表（`{ name = "deploy", password = "..." }`）である。
+/// 2つの形を混ぜられるため、ホストのログインを1つずつ鍵の認証へ移せる。
 fn parse_users(t: Option<Table>) -> mlua::Result<Vec<SshUser>> {
     let Some(t) = t else { return Ok(Vec::new()) };
     let mut out = Vec::new();
@@ -818,7 +657,7 @@ fn api_set_theme(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) 
         "set_theme",
         lua.create_function(move |_, v: mlua::Value| {
             let mut bm = b.borrow_mut();
-            // A bare string is shorthand for choosing a preset.
+            // 文字列は配色の名前の指定である。
             let t = match v {
                 mlua::Value::String(s) => {
                     bm.theme.preset = Some(s.to_str()?.to_string());
@@ -1033,7 +872,7 @@ fn api_ssh(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlu
         "ssh",
         lua.create_function(move |_, t: Table| {
             let mut bm = b.borrow_mut();
-            // Fleet-wide default, overridable per host.
+            // 全ホストの既定のユーザーである。ホストごとに上書きできる。
             let default_users = parse_users(t.get::<Option<Table>>("users")?)?;
             let hosts: Vec<Table> = match t.get::<Option<Vec<Table>>>("hosts")? {
                 Some(v) => v,
@@ -1050,7 +889,7 @@ fn api_ssh(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlu
                         continue;
                     }
                 };
-                // `name` is what the picker shows; default to the address.
+                // `name` は選ぶ画面に表示する名前である。無ければアドレスを使う。
                 let name = h.get::<Option<String>>("name")?.unwrap_or_else(|| host.clone());
                 let users = match h.get::<Option<Table>>("users")? {
                     Some(t) => parse_users(Some(t))?,
@@ -1219,7 +1058,7 @@ fn api_snippets(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -
     Ok(())
 }
 
-/// cian.on_open("md", function(path) ... end)
+/// `cian.on_open("md", function(path) ... end)` で、拡張子ごとにファイルを開くハンドラを登録する。
 fn api_on_open(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
     let b = builder.clone();
     cian.set(
@@ -1286,26 +1125,16 @@ fn os_open(target: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-// ---- Remembered UI state ----
-//
-// A plain `key = value` file beside the config, for the things a person
-// changes by using the program rather than by editing it: which look, which
-// editor grammar, how big the font. Deliberately not `init.lua` — that file is
-// written by hand and read as code, and a program that rewrites it would be
-// reformatting somebody's comments.
-//
-// Here rather than in a front end because there are two of them now, and a
-// look chosen in one and not the other would be two programs.
+// 画面で選んだ状態（配色・エディタの操作体系・文字の大きさ）を、設定の隣の `key = value` のファイルに保存する。
+// `init.lua` には書かない。利用者が手で書くファイルを cian が書き換えると、コメントの形が変わるためである。
 const STATE_FILE: &str = "state.toml";
 
-/// The theme name saved from a previous session's `:theme`, if any. Applied at
-/// startup on top of init.lua so a chosen theme survives a restart.
+/// 前のセッションで `:theme` が保存した配色の名前を返す。起動時に init.lua の上に重ねて適用する。
 pub fn load_saved_theme() -> Option<String> {
     state_get("theme")
 }
 
-/// One value out of the state file. Hand-parsed `key = value` — no TOML
-/// dependency for a handful of scalars.
+/// 状態ファイルから値を1つ読む。値が少ないため、TOML のライブラリを使わずに `key = value` を読む。
 pub fn state_get(key: &str) -> Option<String> {
     let path = config_read_path(STATE_FILE)?;
     let text = std::fs::read_to_string(path).ok()?;
@@ -1328,13 +1157,8 @@ pub fn state_get_in(text: &str, key: &str) -> Option<String> {
     None
 }
 
-/// Set one value, keeping the others. Returns where it was written.
-///
-/// **通知なしに捨てない。** 「書けなければ選択が残らないだけ」とすると、
-/// 「`:theme` が次の起動で戻る」という形で表に出たときに、
-/// **書けなかったのか、読めていないのかが分からない**
-/// 書けなかったことは、書けなかったと言えるようにする。
-/// 呼ぶ側が何も報告しないのは自由だが、何も報告しないと決められるのは呼ぶ側だけだ。
+/// 値を1つ設定し、ほかの値は残す。書いたパスを返し、書けなければ理由を返す。
+/// 書けなかったことを呼び出し側に返すのは、「読めていない」と「書けていない」を見分けるためである。
 pub fn state_set(key: &str, value: &str) -> Result<PathBuf, String> {
     let Some(path) = config_write_path(STATE_FILE) else {
         return Err("設定の保存場所が分かりません（HOME も USERPROFILE も無い）".into());
@@ -1346,31 +1170,20 @@ pub fn state_set(key: &str, value: &str) -> Result<PathBuf, String> {
     }
     let old = std::fs::read_to_string(&path).unwrap_or_default();
     let next = state_with(&old, key, value);
-    // **変わらないなら書かない。** 同じ値を書き直す場面はいくつもあり
-    // （起動で読み戻した見た目をそのまま覚え直す、など）、書かなければ
-    // 掴まれている隙に当たることもない。
+    // 値が変わらなければ書かない。書かなければ、ほかのプロセスがファイルを開いている瞬間に当たらない。
     if next == old {
         return Ok(path);
     }
-    // **掴まれていたら、少し待ってやり直す。**
-    //
-    // Windows では `os error 1224`（ERROR_USER_MAPPED_FILE）が返る。
-    // 「そのファイルをメモリにマップして開いているものがある」という意味で、
-    // 掴んでいるのは cian ではない（cian はどこもマップしていない）。会社の
-    // 機械ではウイルス対策や索引がファイルを一瞬マップする。`fs::write` は
-    // **切り詰めてから書く**ので、その一瞬に当たると弾かれる。
-    //
-    // マップはすぐ放されるので、待てば通る。**それでも駄目なら取りこぼしを報告する**。
- // 書けなかったことは書けなかったと言う（約束）。
+    // 書けなければ、少し待って最大5回やり直す。Windows ではウイルス対策などが一瞬ファイルをメモリにマップし、
+    // `os error 1224` が返るためである。最後まで書けなければ、書けなかった理由を返す。
     let mut last = String::new();
     let mut held = false;
     for attempt in 0..5 {
         match std::fs::write(&path, &next) {
             Ok(()) => return Ok(path),
             Err(e) => {
-                // 1224 = ERROR_USER_MAPPED_FILE。**誰が掴んでいるのかが
-                // 読む人に分からない**ので、そこだけは言葉を足す。cian の
-                // 不具合と読まれると、探す場所を間違える。
+                // 1224 は ERROR_USER_MAPPED_FILE で、cian 以外のプロセスがファイルを開いていることを表す。
+                // cian の不具合と誤解されないように、エラーの文に説明を足す。
                 held = e.raw_os_error() == Some(1224);
                 last = e.to_string();
                 std::thread::sleep(std::time::Duration::from_millis(40 * (attempt + 1)));
@@ -1385,8 +1198,7 @@ pub fn state_set(key: &str, value: &str) -> Result<PathBuf, String> {
     Err(format!("{} に書けません: {last}{why}", path.display()))
 }
 
-/// The state file's text with `key` set to `value` — replacing the line it
-/// was on, or added at the end.
+/// 状態ファイルの文字列で `key` を `value` にしたものを返す。`key` の行があれば置き換え、無ければ末尾に足す。
 pub fn state_with(text: &str, key: &str, value: &str) -> String {
     const HEAD: &str = "# cian runtime state — managed by cian (see :where)";
     let mut out: Vec<String> = Vec::new();
@@ -1419,10 +1231,7 @@ pub fn state_with(text: &str, key: &str, value: &str) -> String {
 #[cfg(test)]
 mod tests {
 
-    /// **同じ値なら書かない。** 書かなければ、掴まれている隙に当たることもない
-    /// Windows では `os error 1224`（誰かがファイルをメモリにマップして
-    /// いる）が返る。書けない場所に置いて確かめる:
-    /// 変わらない値なら通り、変わる値なら「書けません」と言う。
+    /// 同じ値なら書かない。書けない場所に置いて、変わらない値なら成功し、変わる値なら「書けません」を返すことを確かめる。
     #[test]
     fn the_state_file_is_left_alone_when_nothing_changed() {
         let dir = tempfile::tempdir().unwrap();
@@ -1444,13 +1253,8 @@ mod tests {
     }
     use super::*;
 
-    /// `cian.font{ face = … }` arrives, and does not disturb the size half.
-    ///
-    /// The face is the window build's; a terminal's belongs to the emulator.
-    /// So the only place this can be checked without a window is here, where
-    /// the config is read — and it is worth checking, because a setting that
-    /// is parsed into nothing looks from outside exactly like a font that is
-    /// not installed.
+    /// `cian.font{ face = … }` の書体の名前を読み、大きさのコマンドも残ることを確かめる。
+    /// 書体はウィンドウ版だけが使うため、ウィンドウ無しで確かめられるのは設定を読む `cian-lua` だけである。
     #[test]
     fn a_typeface_can_be_named_and_the_size_commands_still_work() {
         let dir = tempfile::tempdir().unwrap();
@@ -1467,11 +1271,8 @@ mod tests {
         assert_eq!(font.start, 14);
     }
 
-    /// A name that is only whitespace is no name.
-    ///
-    /// `face = ""` would otherwise reach the window as an empty family, and
-    /// `font-family: ""` is not "use the default" — it is a parse error that
-    /// takes the whole declaration with it, bundled fallbacks included.
+    /// 空白だけの名前は、書体を指定しなかったものとして扱う。
+    /// 空の名前をウィンドウ版に渡すと `font-family: ""` が構文エラーになり、同梱の書体まで使われなくなるためである。
     #[test]
     fn a_blank_typeface_is_the_same_as_not_saying_one() {
         let dir = tempfile::tempdir().unwrap();
@@ -1483,19 +1284,19 @@ mod tests {
     #[test]
     fn ssh_and_keymap_can_live_in_their_own_files() {
         let dir = tempfile::tempdir().unwrap();
-        // init.lua keeps only display / AI, per the intended split.
+        // init.lua には表示と AI の設定だけを残す。
         std::fs::write(
             dir.path().join("init.lua"),
             "cian.set_theme \"dracula\"\ncian.ai_context(\"deploy to RHEL 8\")\n",
         )
         .unwrap();
-        // SSH hosts move to ssh.lua …
+        // SSH のホストは ssh.lua に移す。
         std::fs::write(
             dir.path().join("ssh.lua"),
             "cian.ssh{ users = { \"root\" }, hosts = { { name = \"db\", host = \"10.0.0.9\" } } }\n",
         )
         .unwrap();
-        // … and key bindings to keymap.lua, all sharing one config.
+        // キー割当は keymap.lua に移し、どれも1つの設定に積み上がる。
         std::fs::write(
             dir.path().join("keymap.lua"),
             "cian.set_keymap(\"x\", \"delete\")\n",
@@ -1550,8 +1351,7 @@ mod tests {
 
     #[test]
     fn shipped_example_init_parses_cleanly() {
-        // The template users copy must always load without errors — the AI
-        // context block and every other snippet in it stay valid Lua.
+        // 利用者がコピーする見本は、AI の前提の章も含めて、エラー無しで読める。
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/init.lua");
         if !path.exists() {
@@ -1584,12 +1384,12 @@ ls]] },
         .unwrap();
         let cfg = load_from(&init);
         assert_eq!(cfg.snippets.len(), 4, "the entry without cmd is dropped");
-        // A multi-line cmd keeps its newlines so it runs as a sequence.
+        // 複数行の cmd は改行を残し、順に実行される。
         assert_eq!(cfg.snippets[3].cmd, "cd /x\npwd\nls");
         assert_eq!(cfg.snippets[0].name, "sqlplus dev");
         assert!(cfg.snippets[0].enter, "enter defaults to true");
         assert!(!cfg.snippets[0].confirm, "confirm defaults to false");
-        // A missing name falls back to the command text.
+        // 名前が無ければ、コマンドの文字列を名前にする。
         assert_eq!(cfg.snippets[1].name, "tail -f /var/log/app.log");
         assert!(!cfg.snippets[1].enter, "enter=false honoured");
         assert!(cfg.snippets[2].confirm, "confirm=true honoured");
@@ -1610,12 +1410,12 @@ ls]] },
     fn portable_copy_next_to_exe_wins_for_reading() {
         let exe = tempfile::tempdir().unwrap();
         let user = tempfile::tempdir().unwrap();
-        // No file next to the exe yet → read resolves to the user dir.
+        // 実行ファイルの隣にまだファイルが無ければ、読む場所は利用者の設定ディレクトリである。
         assert_eq!(
             read_path_in(Some(exe.path()), Some(user.path()), "init.lua"),
             Some(user.path().join("init.lua"))
         );
-        // Drop a copy next to the exe → it now wins.
+        // 実行ファイルの隣にコピーを置くと、隣のコピーを読む。
         std::fs::write(exe.path().join("init.lua"), "-- portable").unwrap();
         assert_eq!(
             read_path_in(Some(exe.path()), Some(user.path()), "init.lua"),
@@ -1627,13 +1427,13 @@ ls]] },
     fn writes_go_beside_the_exe_only_in_portable_mode() {
         let exe = tempfile::tempdir().unwrap();
         let user = tempfile::tempdir().unwrap();
-        // Nothing portable next to the exe → a new file is written to the user dir.
+        // 隣にポータブルの設定が無ければ、新しいファイルは利用者の設定ディレクトリに書く。
         assert_eq!(
             write_path_in(Some(exe.path()), Some(user.path()), "shortcuts.lua"),
             Some(user.path().join("shortcuts.lua"))
         );
-        // Once init.lua sits beside the exe, the directory is a portable set, so
-        // a freshly-created shortcuts.lua stays with the binary.
+        // 実行ファイルの隣に init.lua があればポータブルの設定のため、
+        // 新しく作る shortcuts.lua も実行ファイルの隣に書く。
         std::fs::write(exe.path().join("init.lua"), "-- portable").unwrap();
         assert_eq!(
             write_path_in(Some(exe.path()), Some(user.path()), "shortcuts.lua"),
@@ -1646,15 +1446,14 @@ ls]] },
         let exe = tempfile::tempdir().unwrap();
         let user = tempfile::tempdir().unwrap();
         std::fs::write(exe.path().join("shortcuts.lua"), "return {}").unwrap();
-        // Even without any other marker, an existing copy keeps being written there.
+        // ほかの印が無くても、隣に既にあるコピーには書き続ける。
         assert_eq!(
             write_path_in(Some(exe.path()), Some(user.path()), "shortcuts.lua"),
             Some(exe.path().join("shortcuts.lua"))
         );
     }
 
-    /// A Windows path pasted into a quoted string is the likeliest way for a
-    /// config to fail, and Lua's own message never mentions backslashes.
+    /// Windows のパスを引用符の中に貼ると設定が読めなくなり、Lua のエラーの文はバックスラッシュに触れない。
     #[test]
     fn an_invalid_escape_gets_a_windows_path_hint() {
         let msg = r#"syntax error: [string "init.lua"]:1: invalid escape sequence near '"C:\W'"#;
@@ -1678,9 +1477,7 @@ mod split_config_alone_tests {
 
     #[test]
     fn keymap_lua_is_read_without_an_init_lua() {
-        // Somebody who only wants key bindings writes keymap.lua and nothing
-        // else. It used to be read only when init.lua existed beside it, so
-        // that person's bindings vanished without a word.
+        // キー割当だけを使う利用者は、keymap.lua だけを書く。init.lua が無くても keymap.lua を読む。
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("keymap.lua"),

@@ -1,18 +1,13 @@
-//! A small fuzzy matcher, shared by the command palette and the jump list.
-//!
-//! `score(query, text)` returns `None` when `query` is not a (case-insensitive)
-//! subsequence of `text`, and otherwise a number where higher is a better match.
-//! It rewards matches at word/path boundaries, runs of consecutive matches, and
-//! an early first match, and lightly penalises very long candidates — enough to
-//! rank a picker sensibly without the cost of a full fzf-style DP.
+//! コマンドパレットとジャンプ一覧が共用する、あいまい検索の採点である。
+//! `score` は `query` が `text` の部分列でなければ `None` を返し、単語の境目・連続・早い一致・短い候補を高く採点する。
 
-/// Characters that begin a "word" — a match right after one (or at the very
-/// start) is worth much more, so "aio" ranks `ai/organize` above `mainaio`.
+/// 単語の始まりになる区切りの文字を判定する。区切りの直後か先頭の一致は高く採点する。
+/// 例えば「aio」は `mainaio` より `ai/organize` を上に並べる。
 fn is_boundary(c: char) -> bool {
     matches!(c, '/' | '\\' | '_' | '-' | ' ' | '.' | ':' | '@')
 }
 
-/// Fuzzy score of `query` against `text`. `None` = no match.
+/// `text` に対する `query` のあいまい検索の点数を返す。一致しない場合は `None` を返す。
 pub fn score(query: &str, text: &str) -> Option<i32> {
     if query.is_empty() {
         return Some(0);
@@ -31,11 +26,11 @@ pub fn score(query: &str, text: &str) -> Option<i32> {
             continue;
         }
         score += 1;
-        // Boundary bonus: start of string, or just after a separator.
+        // 文字列の先頭か、区切りの直後で一致した場合は加点する。
         if ti == 0 || is_boundary(t[ti - 1]) {
             score += 10;
         }
-        // Consecutive-match bonus.
+        // 直前の文字に続けて一致した場合は加点する。
         if let Some(p) = prev {
             if ti == p + 1 {
                 score += 6;
@@ -51,15 +46,14 @@ pub fn score(query: &str, text: &str) -> Option<i32> {
     if qi != q.len() {
         return None;
     }
-    // Prefer an early first match and a shorter candidate.
+    // 最初の一致が早い候補と、短い候補を上に並べる。
     score -= first.unwrap_or(0) as i32 / 4;
     score -= t.len() as i32 / 16;
     Some(score)
 }
 
-/// Rank `items` by their fuzzy score against `query`, best first, dropping
-/// non-matches; returns their original indices. A stable sort keeps ties in
-/// input order, and an empty query keeps every item in its original order.
+/// `items` を `query` との点数の高い順に並べ、一致した項目の元の添字を返す。
+/// 安定な並べ替えのため、同点と空の `query` では入力の順を保つ。
 pub fn rank<'a, I>(query: &str, items: I) -> Vec<usize>
 where
     I: IntoIterator<Item = &'a str>,
@@ -94,12 +88,12 @@ mod tests {
 
     #[test]
     fn boundary_and_consecutive_matches_score_higher() {
-        // "org" at a path boundary beats the same run buried mid-word.
+        // パスの区切りの直後で一致した「org」は、単語の途中の一致より高く採点される。
         let boundary = score("org", "ai/organize").unwrap();
         let buried = score("org", "storage").unwrap();
         assert!(boundary > buried, "boundary {boundary} should beat buried {buried}");
 
-        // A consecutive run beats a gappy match with no boundaries to reward.
+        // 連続した一致は、境目の無い飛び飛びの一致より高く採点される。
         let run = score("read", "readme").unwrap();
         let gappy = score("read", "rxexaxd").unwrap();
         assert!(run > gappy, "run {run} should beat gappy {gappy}");

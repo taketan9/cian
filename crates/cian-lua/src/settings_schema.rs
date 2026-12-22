@@ -1,19 +1,5 @@
-//! 設定画面に並べる項目の表。
-//!
-//! **手で並べない。** 項目は設定の定義から作る。手で並べると、設定を足した日に
-//! 取り残されるからだ（あちらでは `targetExtensions` が3箇所で食い違い、
-//! リーダーは対応しているのに索引されない形式が生まれた）。
-//!
-//! cian に `package.json` に当たるものは無く、Rust は doc コメントを実行時に
-//! 読めない。だから表はここに手で書く。**そのかわり、`Options` の項目と
-//! 1対1であることを検査が見る**（下の `every_option_has_a_row`）。増えたら
-//! 落ちるので、取り残されない。
-//!
-//! ## 言葉も、ここに両方持つ
-//!
-//! ウィンドウ版の文言はふつう `tr()` を通すが、この表は**両方の言葉をここに置く**。
-//! 項目の名前・説明・分類を2つのファイルに分けると、片方だけ直したときに
-//! ずれる。定義を1つのファイルに集めるのと同じ理由である。
+//! 設定画面に並べる項目の表 `FIELDS` を持つ。`FIELDS` と `Options` が1対1であることを試験が照合する。
+//! 項目の名前・説明・分類は、日本語と英語の両方を `FIELDS` に置く。2つのファイルに分けると、片方だけ直したときにずれるためである。
 
 /// 何を入れる欄か。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -26,21 +12,15 @@ pub enum Kind {
     Bool,
     /// 数である。
     Int,
-    /// いくつかの中から1つ。`(init.lua に書く値, 画面に出す名前)`。
-    ///
-    /// 二つに分けたのは**シェル**のためである。画面に出すのは
-    /// 「Windows PowerShell」で、`init.lua` に書くのは `powershell.exe`。
-    /// 同じにできるもの（`classic`、`vim`）は両方に同じ字を書く。
+    /// いくつかの中から1つを選ぶ欄である。`(init.lua に書く値, 画面に出す名前)` の組で持つ。
+    /// 2つに分けるのは、シェルのように画面の名前（Windows PowerShell）と書く値（`powershell.exe`）が違うためである。
     Choice(&'static [(&'static str, &'static str)]),
     /// 文字列の並び（`{ "bak", "dmp" }`）。
     List,
 }
 
-/// どちらの前端に適用されるか。
-///
-/// **適用されない設定を、適用されるふりをして並べない。** cian で最頻のバグは
-/// 「設定を直したのに適用されない」で、設定画面は放っておくとその発生源になる。
-/// `Options` の全部を並べれば、ウィンドウ版が読みもしない `nerd_fonts` にも欄が付く。
+/// 項目がどちらの前端に適用されるかを表す。
+/// 適用されない前端の設定画面には項目を出さない。直しても何も変わらない項目を並べないためである。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Applies {
     /// 両方。
@@ -57,19 +37,13 @@ pub struct Field {
     /// `cian.set_option("…")` に渡す名前である。
     pub name: &'static str,
     pub kind: Kind,
-    /// 既定が**一つの値に決まる**なら、その値である。
-    ///
-    /// 決まるなら、選ぶ欄には**その値を選んだ状態で出す。** 「（既定）」と
- /// 書くのをやめた。既定が classic と分かっている
-    /// ものを「（既定）」と書くのは、**答えを持っているのに何も表示しない**のと
-    /// 同じである。決まらないもの（枠の角は端末ごと、メニューの言葉は画面に従う）は
-    /// `None` で、そのとき先頭に出るのは `default_ja` の**言葉**になる。
+    /// 既定が1つの値に決まる場合は、既定の値を持つ。選ぶ欄は既定の値を選んだ状態で表示する。
+    /// 決まらない場合（枠の角は端末ごとに違うなど）は `None` で、欄の先頭に `default_ja` の文を表示する。
     pub default_value: Option<&'static str>,
     /// どちらの前端に適用されるか。
     pub applies: Applies,
-    /// **何も書かなかったときどうなるか**を、人の言葉で書く。値そのものではない。
-    /// `home` の既定は「デスクトップ、無ければ作業ディレクトリ」で、
-    /// 字面にできない。
+    /// 何も書かなかった場合にどうなるかを、利用者の言葉で書く。値そのものは書かない。
+    /// `home` の既定（デスクトップ、無ければ作業ディレクトリ）のように、値で書けないものがあるためである。
     pub default_en: &'static str,
     pub default_ja: &'static str,
     pub category_en: &'static str,
@@ -80,8 +54,7 @@ pub struct Field {
     pub help_ja: &'static str,
 }
 
-/// 画面に出す順。**分類ごとにまとまっている。** 45 項目をフラットに並べない
-/// のが理由である。cian は 20 項目だが、同じやり方にする。
+/// 設定画面に出す順に項目を返す。項目は分類ごとにまとめて並べてある。
 pub fn fields() -> &'static [Field] {
     FIELDS
 }
@@ -386,23 +359,15 @@ const FIELDS: &[Field] = &[
     },
 ];
 
-/// 設定画面が**触らない**設定の置き場を返す。
-///
-/// **画面に出ないものは、無いことにされる。** `Options` の 20 個と `cian.ai{}`
-/// と SSH ホストは触れるが、cian が読む設定はそれだけではない。キー割当も
-/// ブックマークもマクロもテーマもある。画面がそれらに一言も触れなければ、
-/// 「設定画面に無い＝設定できない」と読まれる。
-///
-/// だからここに並べて、画面の最後に**どこで直すか**を出す。並びが実装と
-/// ずれないよう、`scripts/settingscover.py` が
-/// `:where` の一覧（`actions.rs`）と `cian.*` の API を数えて突き合わせる。
+/// 設定画面が扱わない設定（キー割当・ブックマーク・マクロ・テーマなど）の置き場を返す。
+/// 設定画面の最後に直す場所を表示し、`scripts/settingscover.py` が `:where` の一覧と突き合わせる。
 #[derive(Debug, Clone, Copy)]
 pub struct Elsewhere {
     /// `:where` に出るファイル名。init.lua に直接書くものは "init.lua"。
     pub file: &'static str,
     pub what_en: &'static str,
     pub what_ja: &'static str,
-    /// どうやって直すか。
+    /// 設定をどうやって直すかの説明である。
     pub how_en: &'static str,
     pub how_ja: &'static str,
 }
@@ -461,16 +426,11 @@ pub fn elsewhere() -> &'static [Elsewhere] {
     ]
 }
 
-/// 画面が受け取った値を、`init.lua` に書く **Lua の字面**にする。
-///
-/// `set_option_in` が字面を要るのは、ここで型を推し量らせないためである。
-/// `"true"` という**文字列**を真偽値に化けさせない。空は「書かない」なので
-/// `None`。
+/// 設定画面が受け取った値を、`init.lua` に書く Lua の字面にする。空の値は書かないため `None` を返す。
+/// 型は `kind` で決め、文字列の `"true"` を真偽値にしない。
 pub fn to_lua(kind: Kind, value: &str) -> Option<String> {
-    // **前後の空白は落とす。** 空かどうかをここで決めている以上、
-    // `" "` を「書いてある」と読むわけにいかない。そしてコマンド行や
-    // アドレスに前後の空白が要る場面は無く、打ち間違いのほうがずっと多い。
-    // 落ちることを知らずに使うと驚くので、書いておく。
+    // 前後の空白を除いてから、空かどうかを判定する。`" "` を値として書かないためである。
+    // コマンドやアドレスで前後の空白が要る場面は無く、打ち間違いのほうが多い。
     let v = value.trim();
     if v.is_empty() {
         return None;
@@ -496,11 +456,8 @@ pub fn to_lua(kind: Kind, value: &str) -> Option<String> {
     })
 }
 
-/// 設定リファレンス（`docs/config-reference.ja.md`）の中身を組み立てる。
-///
-/// **この表から文書を作るのは、手で書いた一覧が必ず古くなるためである。**
-/// 設定を足した人が文書を直し忘れても、下の
-/// `the_config_reference_is_the_one_the_schema_makes` が落ちる。
+/// 設定リファレンス（`docs/config-reference.ja.md`）の中身を、`FIELDS` の表から組み立てる。
+/// 文書を直し忘れると、試験 `the_config_reference_is_the_one_the_schema_makes` が失敗する。
 pub fn config_reference_markdown() -> String {
     let mut out = String::new();
     out.push_str(HEADER);
@@ -537,8 +494,7 @@ pub fn config_reference_markdown() -> String {
     out
 }
 
-/// 生成した文書の前半である。**散文もここに置く。**
-/// 文書の側に書くと、生成し直した日に消える。
+/// 生成する文書の前半を持つ。文書の側に散文を書くと、生成し直したときに消えるためである。
 const HEADER: &str = r#"# 設定リファレンス（自動生成）
 
 **このファイルは `CIAN_UPDATE_DOCS=1 cargo test -p cian-lua config_reference` で
@@ -593,30 +549,23 @@ const FOOTER: &str = r#"
 [README.ja.md](../README.ja.md) にあります。
 "#;
 
-// **逃がし方は1つ。** ここに自前の `escape` を持っていたせいで、
-// `settings_list::quote` を改行に対応させても**こちらだけ直らず**、
-// `editor` や AI のエンドポイントに複数行を入れると保存が壊れたままだった
-// （意地の悪い値の全件検査で出た）。書き方を2つ持つと、片方だけ
-// 直したときにそちらだけ壊れる。
+// 文字列のエスケープは `settings_list::quote` だけを使う。自前の関数を別に持つと、
+// 片方だけ直したときに、複数行の値を保存すると設定ファイルが壊れるためである。
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// **表と `Options` が1対1であること。**
-    ///
-    /// 手で並べた表は、設定を足した日に取り残される。そのため機械で数える。
-    /// Rust は doc コメントを実行時に
-    /// 読めないので、`lib.rs` の字を読む（マニュアルと README を縛っている
-    /// 端末版のテストと同じ手）。
+    /// `FIELDS` の表と `Options` の項目が1対1であることを確かめる。
+    /// Rust は doc コメントを実行時に読めないため、`lib.rs` のソースの文字を読む。
     #[test]
     fn every_option_has_a_row_and_no_row_is_invented() {
         let src = include_str!("lib.rs");
         let start = src.find("pub struct Options {").expect("the Options struct");
         let body = &src[start..start + src[start..].find("\n}").expect("its end")];
         let mut in_struct: Vec<&str> = Vec::new();
-        // 見出しの行（`pub struct Options {`）も `pub ` で始まる。項目は
-        // `pub 名前: 型,` の形だけである。名前に空白は入らない。
+        // 見出しの行（`pub struct Options {`）も `pub ` で始まる。
+        // そのため `pub 名前: 型,` の形で、名前が英小文字と `_` だけの行を項目とする。
         for line in body.lines() {
             let t = line.trim();
             let Some(rest) = t.strip_prefix("pub ") else { continue };
@@ -637,11 +586,8 @@ mod tests {
         assert!(invented.is_empty(), "Options に無いものが表にあります: {invented:?}");
     }
 
-    /// **文書は、この表から作ったものと1字も違わない。**
-    ///
-    /// 設定を足した人が `docs/config-reference.ja.md` を直し忘れると、
-    /// 文書だけが古くなる。`CIAN_UPDATE_DOCS=1` を付けて走らせると、
-    /// このテストが書き直す。
+    /// `docs/config-reference.ja.md` が、`FIELDS` の表から作った文書と1字も違わないことを確かめる。
+    /// `CIAN_UPDATE_DOCS=1` を付けて実行すると、試験が文書を書き直す。
     #[test]
     fn the_config_reference_is_the_one_the_schema_makes() {
         let doc = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -651,9 +597,8 @@ mod tests {
             std::fs::write(&doc, &want).expect("書けません");
             return;
         }
-        // **改行で比べない。** Windows の checkout は `core.autocrlf` で CRLF に
-        // なるため、字が同じでも 1 文字ずつ違う形で読める。CI の Windows が
-        // ここで落ちた。
+        // 改行の違いは比べない。Windows の checkout は `core.autocrlf` で
+        // 改行を CRLF にするため、CRLF を LF に直してから比べる。
         let got = std::fs::read_to_string(&doc).unwrap_or_default().replace("\r\n", "\n");
         assert_eq!(
             got, want,
@@ -662,7 +607,7 @@ mod tests {
         );
     }
 
-    /// 型のとおりの字面になる。**`"true"` を真偽値に化けさせない。**
+    /// 値が型のとおりの字面になる。文字列の `"true"` を真偽値にしない。
     #[test]
     fn values_become_the_lua_they_should() {
         assert_eq!(to_lua(Kind::Bool, "true").as_deref(), Some("true"));
@@ -671,32 +616,28 @@ mod tests {
         assert_eq!(to_lua(Kind::Text, "true").as_deref(), Some("\"true\""));
         assert_eq!(to_lua(Kind::List, "bak, dmp").as_deref(), Some("{ \"bak\", \"dmp\" }"));
         assert_eq!(to_lua(Kind::List, "bak\ndmp").as_deref(), Some("{ \"bak\", \"dmp\" }"));
-        // 空は「書かない」。
+        // 空の値は書かない。
         assert_eq!(to_lua(Kind::Text, "   "), None);
         assert_eq!(to_lua(Kind::Int, "yes"), None);
     }
 
-    /// **複数行も通る。** `editor` に2行入れても、保存が壊れない。
-    ///
-    /// ここに自前の `escape` を持っていたせいで、`settings_list::quote` を
-    /// 改行に対応させてもこちらだけ直らず、意地の悪い値の全件検査で出た
- /// 逃がし方は1つ。
+    /// 改行を含む値も1行の Lua の文字列になり、保存した設定ファイルが壊れない。
     #[test]
     fn a_value_with_a_newline_stays_one_lua_line() {
         let lua = to_lua(Kind::Text, "cd /var/log\ntail -f x").expect("a value");
         assert!(!lua.contains('\n'), "{lua}");
         assert_eq!(lua, "\"cd /var/log\\ntail -f x\"");
-        // 書いたものが Lua として読める。
+        // 書き出した設定は Lua として読める。
         let out = crate::settings_edit::set_option_in("", "editor", Some(&lua));
         assert_eq!(crate::settings_edit::syntax_error(&out), None, "{out}");
     }
 
-    /// **Windows のパスが毎回ここを通る。**
+    /// Windows のパスの `\` をエスケープする。
     #[test]
     fn a_windows_path_survives_the_quoting() {
         let lua = to_lua(Kind::Path, r"C:\Users\you\Desktop").expect("a value");
         assert_eq!(lua, r#""C:\\Users\\you\\Desktop""#);
-        // 引用符も。
+        // 引用符もエスケープする。
         assert_eq!(to_lua(Kind::Text, "a\"b").as_deref(), Some(r#""a\"b""#));
     }
 

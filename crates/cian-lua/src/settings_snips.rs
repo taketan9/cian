@@ -1,24 +1,5 @@
-//! 設定画面からスニペットを足す・直す・消す。
-//!
-//! スニペットは「シェルへ送る一行」に名前を付けたもの（`Ctrl+Shift+Enter` /
-//! `:snip` で選ぶ）。`cian.snippets{ { name = …, cmd = … }, … }` と書く。
-//!
-//! **同梱の見本には、これが一行も無い。** マニュアルは名前を挙げているのに
-//! `examples/init.lua` に例が無く、書き方を知る手段が「ソースを読む」しか
-//! なかった。設定画面がその穴を埋める側になる。
-//!
-//! ## 置き場は `init.lua`
-//!
-//! SSH とキー割当には分割ファイル（`ssh.lua` / `keymap.lua`）があるが、
-//! スニペットには**無い**（`SPLIT_CONFIG_FILES` は2つだけ）。増やすのは
-//! cian 側の話で、設定画面が勝手に決めることではないので、`init.lua` に書く。
-//!
-//! ## `enter` と `confirm` は、既定と違うときだけ書く
-//!
-//! `enter` は既定 `true`（送ってすぐ走る）、`confirm` は既定 `false`。
-//! 既定と同じ値をいちいち書くと、`init.lua` が「読む価値のない行」で太る。
-//! ただし**書いてあったものは消さない**。「書いてある既定値」は明示であって、
-//! 既定と同じだからと落とすと機能が勝手に戻る。
+//! 設定画面から、`init.lua` の `cian.snippets{ … }` のスニペットを追加・変更・削除する。
+//! `enter` と `confirm` は既定と違う場合と、もとから書いてあった場合だけ書き出す。
 
 use std::path::PathBuf;
 
@@ -34,7 +15,7 @@ pub struct Snip {
     pub enter: bool,
     /// 送る前に訊くか。既定 `false`。
     pub confirm: bool,
-    /// もとの行に `enter` / `confirm` が**書いてあったか**。書いてあったものは
+    /// もとの行に `enter` / `confirm` が書いてあったかを表す。書いてあった値は
     /// 既定と同じでも書き戻す。
     pub wrote_enter: bool,
     pub wrote_confirm: bool,
@@ -76,9 +57,8 @@ pub fn snips_in(text: &str) -> Vec<Snip> {
 
 /// スニペット1つを、1行の Lua に。
 fn render(s: &Snip, indent: &str) -> String {
-    // **`cmd` だけ長括弧を許す。** 複数行のコマンドは手で書く人の形が
-    // `[[ … ]]` で、そこを1行の逃がし字に畳むと、設定画面から1つ直した
-    // だけで触っていない見た目まで変わる。
+    // `cmd` だけは長括弧 `[[ … ]]` のまま書き戻す。1行のエスケープに畳むと、
+    // 設定画面で別の項目を1つ直しただけで、複数行のコマンドの見た目が変わるためである。
     let mut parts =
         vec![format!("name = {}", quote(&s.name)), format!("cmd = {}", quote_block(&s.cmd))];
     // 既定と違うときと、もとから書いてあったときだけである。
@@ -143,7 +123,7 @@ pub fn set_snip_in(text: &str, name: &str, row: Option<&Snip>) -> String {
     out
 }
 
-/// 読む場所と書く場所である。**分割ファイルは無い**ので、どちらも `init.lua`。
+/// 読む場所と書く場所を返す。スニペットには分割ファイルが無いため、どちらも `init.lua` である。
 pub fn snip_files() -> (Option<PathBuf>, Option<PathBuf>) {
     let read = crate::config_read_path("init.lua").filter(|p| {
         std::fs::read_to_string(p)
@@ -182,13 +162,8 @@ cian.snippets {
         assert!(!got[2].enter && got[2].wrote_enter);
     }
 
-    /// **書いてあったものは、既定と同じでも書き戻す。**
-    ///
-    /// 「書いてある既定値」は明示であって、既定と同じだからと落とすと機能が
-    /// 勝手に戻る。
-    /// **手で書く人は長括弧を使う。** 手で書いた `init.lua` が
-    /// この形で、設定画面には `[[` の2文字だけが出ていた。3行のコマンドが
-    /// 画面から消えて見えた。`[[` の直後の改行は Lua が1つ落とす。
+    /// 長括弧で書いた複数行の `cmd` を、設定画面が全行読めることを確かめる。
+    /// `[[` の直後の改行は Lua の規則で1つ除かれるため、`[[` だけが表示されてはいけない。
     #[test]
     fn a_long_bracket_command_is_read_whole() {
         const LONG: &str = "\
@@ -209,8 +184,8 @@ connect GKSUSR/GKSUSR@db01
         );
     }
 
-    /// 読んで、書き戻して、また読む。**複数行は長括弧のまま**に保つ。
-    /// `"…\n…"` に畳むと、触っていない見た目まで変わる。
+    /// 読んで書き戻して再び読み、複数行の `cmd` が長括弧のまま残ることを確かめる。
+    /// `"…\n…"` に畳むと、利用者が触っていない行の見た目まで変わるためである。
     #[test]
     fn a_multi_line_command_survives_the_round_trip() {
         const LONG: &str = "\
@@ -280,7 +255,7 @@ two
         assert_eq!(snips_in(&out).len(), 1);
     }
 
-    /// **訊くやつを、訊かないやつに変えない。**
+    /// `confirm = true` のスニペットを、書き戻しで `confirm` の無いものに変えない。
     #[test]
     fn confirm_survives_a_round_trip() {
         let mut out = SN.to_string();
@@ -308,24 +283,15 @@ two
         assert_eq!(snips_in(&out).last().unwrap().cmd, r#"grep -r "foo\bar" /var"#);
     }
 
-    /// **複数行のコマンドが、往復して同じもので戻る。**
-    ///
-    /// エンジンは受け取った字をそのままシェルへ書いて最後に改行を足すので、
-    /// 複数行はそのまま動く。書く側が壊していただけだった。生の改行を
-    /// Lua の `"…"` に入れると `unfinished string` で落ちる。
-    ///
- /// **字面を変えた。** ここは `cmd = "…\n…"` の1行だと
-    /// 主張していたが、手で書く人は `[[ … ]]` を使う（その場合、設定画面には
-    /// `[[` の2文字しか出ない）。守るものは
-    /// 「1行であること」ではなく **Lua として読めること**と**往復して同じ
-    /// ものが戻ること**なので、そちらを見る。
+    /// 複数行のコマンドを書き戻すと、Lua として読めて、読み直すと同じコマンドが戻ることを確かめる。
+    /// 生の改行を `"…"` に入れると、Lua が `unfinished string` のエラーで読めなくなるためである。
     #[test]
     fn a_multi_line_command_survives() {
         let cmd = "cd /var/log\ntail -f messages";
         let row = Snip { name: "追う".into(), cmd: cmd.into(), enter: true, ..Default::default() };
         let out = set_snip_in(SN, "追う", Some(&row));
         assert_eq!(crate::settings_edit::syntax_error(&out), None, "{out}");
-        // 書かれた字面は長括弧。**逃がし字に畳まない。**
+        // 書き出した `cmd` は長括弧であり、エスケープした1行に畳まれていない。
         assert!(out.contains("cmd = [[\ncd /var/log\ntail -f messages]]"), "{out}");
         // 読み直すと、もとの複数行である。
         let back = snips_in(&out);

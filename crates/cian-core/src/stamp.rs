@@ -1,48 +1,26 @@
-//! "Has this file changed since I read it?"
-//!
-//! **cian's save wrote unconditionally.** It kept the encoding, the BOM and
-//! the line endings the file arrived with — everything about *how* to write —
-//! and never asked whether the thing it was about to write over was still the
-//! thing it had read. Two people editing one note on a shared drive both
-//! saved, and the second one silently erased the first. Nothing on screen
-//! said so, because nothing had looked.
-//!
-//! That is a hazard on any shared folder — a synced OneDrive library, a
-//! SharePoint mount over WebDAV, an NFS home — and it costs one `metadata`
-//! call to notice.
-//!
-//! **What this cannot catch**: a change made within the same second that
-//! leaves the file exactly as long. Filesystems keep mtime to a second on
-//! some volumes, so that pair really can repeat. Catching it would mean
-//! hashing the contents on every read, which is a file-sized cost paid on
-//! every open to close a hole this small. The trade is written down rather
-//! than papered over: if the length and the timestamp both match, this says
-//! unchanged, and it can be wrong.
+//! 保存の前に、読んだ後でファイルが変わったかを長さと更新時刻で判定する。共有フォルダで他人の保存を上書きしないためである。
+//! 同じ秒に同じ長さで書き換えられた場合は、変化なしと判定する。内容のハッシュを毎回取る費用を避けるためである。
 
 use std::path::Path;
 use std::time::SystemTime;
 
-/// What a file looked like when it was read.
+/// 読んだ時点のファイルの長さと更新時刻を持つ。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stamp {
     pub len: u64,
-    /// `None` where the filesystem would not say — a stamp with no time
-    /// compares on length alone, which is weaker but still catches the
-    /// common case.
+    /// ファイルシステムが更新時刻を返さない場合は `None` である。`None` の印は長さだけで比べる。
     pub modified: Option<SystemTime>,
 }
 
-/// Take a file's stamp. `None` when it is not there — which is itself an
-/// answer: a file that has since been created where none was is a change.
+/// ファイルの印を取る。ファイルが無い場合は `None` を返す。
+/// 後で同じ場所にファイルが作られた場合は、`None` との違いで変化として判定される。
 pub fn of(path: &Path) -> Option<Stamp> {
     let m = std::fs::metadata(path).ok()?;
     Some(Stamp { len: m.len(), modified: m.modified().ok() })
 }
 
-/// Did the file move under us?
-///
-/// A file that has *gone* counts as changed: writing would put it back
-/// without anyone asking, and somebody deleted it on purpose.
+/// 読んだ後でファイルが変わったかを返す。ファイルが消えた場合も変化として扱う。
+/// 保存すると、誰かが意図して消したファイルを確認なしに戻してしまうためである。
 pub fn changed(path: &Path, since: &Stamp) -> bool {
     match of(path) {
         Some(now) => now != *since,
@@ -50,7 +28,7 @@ pub fn changed(path: &Path, since: &Stamp) -> bool {
     }
 }
 
-/// How to say it to a person: what is different, not that something is.
+/// 何が変わったか（消えた・長さが違う・書き換えられた）を、利用者に見せる文にして返す。
 pub fn describe(path: &Path, since: &Stamp) -> String {
     let name = path
         .file_name()
@@ -85,7 +63,7 @@ mod tests {
         assert!(!changed(&p, &s));
     }
 
-    /// The case this exists for: somebody else wrote to it while it was open.
+    /// 開いている間に他の人がファイルへ書き込んだ場合を確かめる。
     #[test]
     fn a_different_length_is_a_change() {
         let d = tempfile::tempdir().unwrap();
@@ -97,8 +75,7 @@ mod tests {
         assert!(describe(&p, &s).contains("4 → 8"), "{}", describe(&p, &s));
     }
 
-    /// **A file that has gone is a change.** Saving would put it back, and
-    /// somebody removed it deliberately.
+    /// 消えたファイルは変化として扱う。保存すると、意図して消したファイルを戻してしまうためである。
     #[test]
     fn a_missing_file_is_a_change() {
         let d = tempfile::tempdir().unwrap();
@@ -110,16 +87,15 @@ mod tests {
         assert!(describe(&p, &s).contains("消えています"));
     }
 
-    /// A rewrite of the same length, far enough apart in time to be seen.
-    /// (Within one second it cannot be — that hole is in the module's doc.)
+    /// 同じ長さの書き換えでも、時刻が離れていれば変化として判定されることを確かめる。
+    /// 同じ秒の中の書き換えは判定できない（モジュールの doc に書いてある）。
     #[test]
     fn the_same_length_at_a_different_time_is_a_change() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("note.md");
         write(&p, "one\n");
         let s = of(&p).unwrap();
-        // Set the time back rather than sleeping: a test that waits a second
-        // is a test people start skipping.
+        // 更新時刻を120秒前に戻して、待たずに時刻の違いを作る。1秒待つ試験は実行を遅くするためである。
         let old = std::fs::metadata(&p).unwrap().modified().unwrap()
             - std::time::Duration::from_secs(120);
         std::fs::OpenOptions::new().write(true).open(&p).unwrap().set_modified(old).unwrap();

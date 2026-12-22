@@ -1,14 +1,9 @@
-//! A small, dependency-free syntax highlighter for the F3 viewer.
-//!
-//! Not a parser — a per-line lexer that colours strings, comments, numbers and
-//! a per-language keyword/type set (plus tags/attributes for markup). It carries
-//! only "am I inside a block comment" across lines, which is enough to read
-//! code at a glance without pulling in a heavyweight grammar engine. The lexer
-//! emits a [`Category`] per character; mapping those to colours is the UI's job.
+//! F3 のビューアーが使う、外部のクレートに頼らない構文の色付けを行う。
+//! 行ごとに字句を分けて文字ごとに [`Category`] を返し、行をまたいで持つのは複数行のコメントの中かどうかだけである。
 
 use std::path::Path;
 
-/// What a run of characters is, semantically.
+/// 連続した文字が、構文の上で何であるかを表す。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
     Plain,
@@ -19,12 +14,11 @@ pub enum Category {
     Number,
     /// A markup tag (`<div`, `>`).
     Tag,
-    /// A markup attribute name.
+    /// マークアップの属性の名前を表す。
     Attr,
 }
 
-/// A language the highlighter knows. Markdown is excluded — it has its own
-/// rendered preview.
+/// 色付けできる言語を表す。Markdown は専用のプレビューで表示するため含めない。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lang {
     Rust,
@@ -41,7 +35,7 @@ pub enum Lang {
     Json,
 }
 
-/// Pick a language from the file extension, or `None` to leave it unhighlighted.
+/// 拡張子から言語を選ぶ。色付けしない拡張子では `None` を返す。
 pub fn detect(path: &Path) -> Option<Lang> {
     let ext = path.extension()?.to_str()?.to_lowercase();
     Some(match ext.as_str() {
@@ -50,7 +44,7 @@ pub fn detect(path: &Path) -> Option<Lang> {
         "js" | "mjs" | "cjs" | "jsx" => Lang::JavaScript,
         "ts" | "tsx" => Lang::TypeScript,
         "java" => Lang::Java,
-        // JSP is markup with embedded tags; the HTML lexer reads it well enough.
+        // JSP はタグを埋め込んだマークアップのため、HTML の字句の規則で読める。
         "html" | "htm" | "xml" | "xhtml" | "jsp" | "vue" | "svg" => Lang::Html,
         "css" | "scss" | "less" => Lang::Css,
         "sql" => Lang::Sql,
@@ -62,12 +56,12 @@ pub fn detect(path: &Path) -> Option<Lang> {
     })
 }
 
-/// Highlight `lines`, returning one [`Category`] per character (same shape as the
-/// input, so `out[line][col]` is the category of `lines[line]`'s `col`-th char).
+/// `lines` を色付けし、文字ごとに [`Category`] を返す。
+/// 戻り値は入力と同じ形で、`out[行][列]` が `lines[行]` の `列` 番目の文字の種類である。
 pub fn highlight(lines: &[String], lang: Lang) -> Vec<Vec<Category>> {
     let spec = spec(lang);
     let mut out = Vec::with_capacity(lines.len());
-    let mut in_block = false; // inside a block comment, carried across lines
+    let mut in_block = false; // 複数行のコメントの中にいるかを、行をまたいで持つ
     for line in lines {
         let chars: Vec<char> = line.chars().collect();
         let mut cats = vec![Category::Plain; chars.len()];
@@ -81,7 +75,7 @@ pub fn highlight(lines: &[String], lang: Lang) -> Vec<Vec<Category>> {
     out
 }
 
-/// Per-language lexing rules.
+/// 言語ごとの字句の規則を持つ。
 struct Spec {
     line_comments: &'static [&'static str],
     block: Option<(&'static str, &'static str)>,
@@ -94,7 +88,7 @@ struct Spec {
 fn highlight_code_line(chars: &[char], cats: &mut [Category], in_block: &mut bool, spec: &Spec) {
     let n = chars.len();
     let mut i = 0;
-    // Finish a block comment carried in from a previous line.
+    // 前の行から続いている複数行のコメントを、閉じる記号まで色付けする。
     if *in_block {
         if let Some((_, end)) = spec.block {
             match find_str(chars, 0, end) {
@@ -112,13 +106,13 @@ fn highlight_code_line(chars: &[char], cats: &mut [Category], in_block: &mut boo
         }
     }
     while i < n {
-        // Line comment → rest of the line.
+        // 行コメントは、記号から行末までをコメントとする。
         if let Some(lc) = spec.line_comments.iter().find(|lc| starts_with(chars, i, lc)) {
             let _ = lc;
             fill(cats, i, n, Category::Comment);
             return;
         }
-        // Block comment start.
+        // 複数行のコメントの始まりを探す。
         if let Some((start, end)) = spec.block {
             if starts_with(chars, i, start) {
                 match find_str(chars, i + start.chars().count(), end) {
@@ -144,7 +138,7 @@ fn highlight_code_line(chars: &[char], cats: &mut [Category], in_block: &mut boo
             i = end;
             continue;
         }
-        // Numbers (a digit, optionally with a leading sign handled as punctuation).
+        // 数字で始まる語を数値とする。前に付く符号は記号として扱う。
         if c.is_ascii_digit() {
             let end = scan_number(chars, i);
             fill(cats, i, end, Category::Number);
@@ -173,8 +167,8 @@ fn highlight_code_line(chars: &[char], cats: &mut [Category], in_block: &mut boo
     }
 }
 
-/// A pragmatic markup lexer for HTML/XML/JSP: tags, attribute names, quoted
-/// values, and `<!-- -->` comments (carried across lines).
+/// HTML・XML・JSP のマークアップを色付けする。対象はタグ・属性の名前・引用符で囲んだ値・`<!-- -->` のコメントである。
+/// `<!-- -->` のコメントは行をまたいで続く。
 fn highlight_markup_line(chars: &[char], cats: &mut [Category], in_block: &mut bool) {
     let n = chars.len();
     let mut i = 0;
@@ -209,9 +203,9 @@ fn highlight_markup_line(chars: &[char], cats: &mut [Category], in_block: &mut b
             }
         }
         if chars[i] == '<' {
-            // A tag: `<`, name and `/`, attributes, quoted values, up to `>`.
+            // タグは `<` から `>` までで、名前・`/`・属性・引用符で囲んだ値を含む。
             let mut j = i + 1;
-            // `<`, optional `/`, and the tag name are the tag colour.
+            // `<` と、続く `/` とタグの名前を、タグの色にする。
             while j < n && (chars[j] == '/' || chars[j] == '!' || is_ident_part(chars[j])) {
                 j += 1;
             }
@@ -258,7 +252,7 @@ fn scan_string(chars: &[char], start: usize, quote: char) -> usize {
         }
         i += 1;
     }
-    n // unterminated — colour to end of line
+    n // 閉じる引用符が無い場合は、行末までを文字列とする
 }
 
 fn scan_number(chars: &[char], start: usize) -> usize {
@@ -289,7 +283,7 @@ fn starts_with(chars: &[char], at: usize, pat: &str) -> bool {
     at + p.len() <= chars.len() && chars[at..at + p.len()] == p[..]
 }
 
-/// Index in `chars` at or after `from` where `pat` begins.
+/// `chars` の `from` 以降で `pat` が始まる位置を返す。
 fn find_str(chars: &[char], from: usize, pat: &str) -> Option<usize> {
     let p: Vec<char> = pat.chars().collect();
     if p.is_empty() || chars.len() < p.len() {
@@ -444,7 +438,7 @@ const CSS: Spec = Spec {
 
 const HTML: Spec = Spec {
     line_comments: &[],
-    block: None, // handled by the markup lexer (`<!-- -->`)
+    block: None, // `<!-- -->` のコメントはマークアップの字句の処理が扱う
     strings: &['"', '\''],
     keywords: &[],
     types: &[],
@@ -481,7 +475,7 @@ mod tests {
         assert_eq!(detect(Path::new("a.rs")), Some(Lang::Rust));
         assert_eq!(detect(Path::new("a.TS")), Some(Lang::TypeScript));
         assert_eq!(detect(Path::new("a.jsp")), Some(Lang::Html));
-        assert_eq!(detect(Path::new("a.md")), None); // markdown has its own preview
+        assert_eq!(detect(Path::new("a.md")), None); // Markdown は専用のプレビューで表示する
         assert_eq!(detect(Path::new("a")), None);
     }
 
@@ -500,7 +494,7 @@ mod tests {
         let c = cats("a /* start\nmiddle\nend */ b", Lang::Rust);
         assert_eq!(c[1][0], Category::Comment, "middle line is all comment");
         assert_eq!(c[2][0], Category::Comment, "up to the close is comment");
-        // After `*/ ` the `b` is plain again.
+        // `*/ ` の後の `b` は、ふつうの文字に戻る。
         assert_eq!(*c[2].last().unwrap(), Category::Plain, "code resumes after close");
     }
 

@@ -1,29 +1,17 @@
 'use strict';
 // 切り替えの一覧と、メニュー（右クリック・並べ替え・ビューア）を持つ。
 
-/// The switches, on `T` — the key the terminal build puts them on.
-///
-/// Not a key each. cian-tui gathers the live settings into one menu rather
-/// than spending a letter on every one of them, and a front end that scattered
-/// them would be a second set of habits to learn.
+/// `T` で開く切り替えのメニュー（端末版と同じキー）。設定ごとにキーを割り当てず、1つのメニューにまとめる。
 const TOGGLES = {
     key: 'T',
     foot: () => tr("\u2191\u2193 choose  Enter toggle  Esc close", '↑↓ 選ぶ  Enter 切替  Esc 閉じる'),
     stay: true,
-    // The rows are cian-tui's `toggle_rows()` (toggles.rs:41), in its order and
-    // with its words — including its ON / OFF, which used to be four different
-    // pairs here (出す・表示・する…). The window's own three come after, so the
-    // shared part of the list is the same list in both builds.
+    // 行は端末版の `toggle_rows()`（toggles.rs）と同じ順・同じ言葉（ON / OFF を含む）で並べ、ウィンドウ版だけの3つを後ろに足す。
     rows: () => {
         const pane = state[state.focus];
         const onoff = (b) => (b ? 'ON' : 'OFF');
         return [
-            // the window's own three
-            //
-            // Put where it can be found. A view you can only leave by knowing
-            // the words `:view classic` is a view you are stuck in — and
-            // icons is the one that hides the listing you would have read the
-            // help from.
+            // ウィンドウ版だけの3つの行。表示の種類は `:view classic` を知らなくても戻れるように、メニューに置く。
             {
                 label: tr("Mode", 'モード'),
                 value: viewName(viewMode),
@@ -74,9 +62,8 @@ const TOGGLES = {
                 run: () => { togglePreview(); drawMenu(); },
             },
             {
-                // 印を先頭に置かない。置くと、この行だけ左端がずれる（端末版の
-                // `toggles.rs` に同じ註）。**同じ言葉であること**が parity の
-                // 見ているところなので、二つを一緒に動かす。
+                // 印を行の先頭に置かない。置くと、クラウドの行だけ左端がずれる（端末版の `toggles.rs` に同じ註がある）。
+                // parity が両前端の言葉の一致を照合するため、2か所を一緒に変える。
                 label: tr("Read \u2601 cloud-only files", 'クラウド上（☁）のファイルも読む'),
                 value: onoff(switches.cloud),
                 run: async () => {
@@ -94,8 +81,7 @@ const TOGGLES = {
                 value: lang === 'en' ? 'English' : '日本語',
                 run: () => { setLang(lang === 'en' ? 'ja' : 'en'); drawMenu(); },
             },
-            // Named by what it *is*, not by on/off — as cian-tui names it, and
-            // for its reason: neither of the two is the absence of the other.
+            // ON / OFF ではなく操作の名前（notepad / vim）で表示する（端末版と同じ）。どちらも、もう片方が無い状態ではないためである。
             {
                 label: tr("Editor keys", 'エディタのキー操作'),
                 value: styleName(style),
@@ -104,9 +90,7 @@ const TOGGLES = {
             {
                 label: tr("Theme (whole app)", 'テーマ（全体）'),
                 value: palette || LOOKS[look][1],
-                // Opens the gallery rather than cycling: there are twenty-one
-                // of them now, and stepping through twenty-one with one key is
-                // not choosing, it is waiting.
+                // 配色は数が多いため、1つずつ巡らずに一覧を開いて選ばせる。
                 run: () => { closeMenu(); cmdTheme(); },
             },
             {
@@ -133,78 +117,41 @@ const SORT_MENU = {
         value: k === (state[state.focus]?.sort_key ?? 'name') ? '●' : letter,
         run: () => applySort(k),
     })),
-    // The letters, so the picker is skippable once it is in the fingers —
-    // the terminal build has the same four.
+    // 並べ替えのメニューでは、キーの文字（端末版と同じ4つ）で直接選べる。
     letters: Object.fromEntries(sorts().map(([k, , letter]) => [letter, () => applySort(k)])),
 };
 
-/// `M` — everything you can do to the row under the cursor.
-///
-/// Built fresh each time from what the row actually is, so a directory is not
-/// offered "extract" and a plain file is not offered it either. The terminal
-/// build's menu does the same, and it is the discoverable half of a program
-/// whose other half is a hundred and forty keys.
-/// The context menu, built the way cian-tui builds it.
-///
-/// **Taken from the terminal build's own tree, group for group.** It was
-/// twelve flat items here and about a hundred in five zones there, which is
-/// most of what "全然違う" meant: in the terminal, `M` is how you reach
-/// everything cian does without remembering a key for it, and a short flat
-/// list is not that. The zones are its zones — launchers, then the frequent
-/// file operations, then the groups, then the OS, then quit — so items sit
-/// where the hand already expects them.
-///
-/// A group with nothing in it is not offered: an entry that can only refuse
-/// is worse than no entry.
-/// The viewer's own menu — cian-tui's `open_viewer_menu` (menu.rs:10), item
-/// for item. Right-clicking an open file used to raise Monaco's own editor
-/// menu, which is a menu about a text box rather than about the file.
-///
-/// The one that loses work is last and on its own, as it is there.
+/// ビューアーのメニューを、端末版の `open_viewer_menu`（menu.rs）と同じ項目で作る。
+/// 保存せずに閉じる行は、作業を失うため最後に分けて置く（端末版と同じ）。
 function viewerRows() {
     const v = [];
-    // The AI heading is unconditional here as it is in the file menu — the
-    // engine says so when no model is configured, which is a better answer
-    // than a menu that quietly has one item fewer on some machines.
-    // Only when it is configured, as in the listing's menu and as cian-tui
-    // does here (menu.rs open_viewer_menu: `if self.ai.is_some() && ai_ready`).
+    // AI の行は、AI を設定した場合だけ出す（端末版の `open_viewer_menu` と同じ条件）。
     if (cfg.ai) v.push(group('AI - simple ▸', aiRows));
     v.push({ label: tr("Copy", 'コピー'), value: 'Ctrl+C', run: () => document.execCommand('copy') });
     if (cfg.ai) v.push({ label: tr("Summarise this file", 'このファイルを要約'), value: ':summary', run: cmdSummary });
     v.push({ label: tr("Save", '保存'), value: 'Ctrl+S', run: saveFile });
     v.push({ label: tr("Open in my editor", '外部エディタで開く'), value: ':edit', run: cmdEditExternal });
     v.push({ label: tr("Text encoding\u2026", '文字コードを指定…'), value: ':enc', run: () => cmdEncoding() });
-    // `?` はキーの取り合いになりうる。vim の後方検索、IME、配列である。
-    // **鍵の取り合いにならない経路**を一本、メニューに置く。
+    // `?` は vim の後方検索・IME・配列とキーが重なるため、キーを使わない手段としてメニューにも置く。
 
     v.push({ label: tr("Who changed each line", '各行の最終変更者'), value: ':blame', run: cmdBlame });
-    // cian-tui's row here is `mermaid 図をブラウザで開く`; the window draws the
-    // diagrams in the preview instead, so this is the same row by another road.
+    // 端末版の行は「mermaid 図をブラウザで開く」で、ウィンドウ版はプレビューの中に図を描く。
     v.push({ label: tr("Markdown preview", 'Markdown プレビュー'), value: 'Ctrl+E', run: togglePreview2 });
     v.push({ label: tr("Draw the mermaid diagrams", 'mermaid 図を描く'), value: ':mermaid', run: cmdMermaid });
     v.push({ label: tr("Mermaid diagrams in a browser", 'mermaid 図をブラウザで開く'), value: ':mermaid!', run: cmdMermaidOut });
     v.push({ label: tr("Jump by heading", '見出しから飛ぶ'), value: 'Ctrl+Shift+O', run: cmdOutline });
-    // The `:` family, which notepad style has no command line to reach.
+    // `:` のコマンドの行の操作を、コマンド行の無い notepad の操作からも選べるようにする。
     v.push(group(tr("Line operations \u25b8", '行の操作 ▸'), lineOpRows));
-    // Where the file lives, for when reading it raises a question about the
-    // folder it is in. The cursor is already on it, so this is just the way
-    // back out of the viewer.
+    // ビューアーを閉じ、ファイルのある一覧へ戻る。一覧のカーソルは既にファイルの行にある。
     v.push({ label: tr("Show where this file is", 'このファイルの場所を開く'), value: '', run: () => closeView(false) });
     v.push({ label: tr("Editor keys: notepad / vim", 'エディタのキー操作: notepad / vim'), value: styleName(style), run: () => setStyle(style + 1) });
     v.push({ label: tr("Theme (whole app)", 'テーマ（全体）'), value: ':theme', run: () => cmdTheme() });
     v.push({ label: tr("Close without saving", '保存せずに閉じる'), value: '', run: () => closeView(false) });
-    // `?` はこの中のキー、`:help` は cian 全体。**別のもの**で、
-    // ここは `?` と書いておきながら全体のほうを開いていた。押した人は
-    // 「? を押したのに違うものが出た」としか思えない。
+    // `?` はビューアーのキーの一覧を、`:help` は cian 全体のキーの一覧を開く。2つは別の画面である。
     v.push({ label: tr("Keys in here", 'ここのキー一覧'), value: '?', run: viewerHelp });
     v.push({ label: tr("The whole manual", 'cian のキー一覧（全体）'), value: ':help', run: openHelp });
-    // **`:key` に、ここから届く経路が無かった。**
-    //
-    // あれは押されたキーを全部飲み込む。それが目的なので正しい。だが
-    // Enter も飲み込むので、**echo を点けてからファイルを開くことはできない**。
-    // そしてエディタの中では `:` は vim のもので、cian のコマンド行ではない。
-    // つまり「エディタでこのキーが動かない」を調べる手段が、エディタの中には
-    // 一本も無かった。ファイルを開いてから、ここで点ける。
+    // `:key` は押下したキーをすべて受け取り、エディタの中では `:` が vim のコマンド行のため、メニューにも置く。
+    // ファイルを開いてからメニューで `:key` を有効にすると、エディタで動作しないキーを調べられる。
     v.push({ label: tr("Watch the keys", 'キーを見る'), value: ':key', run: toggleKeyEcho });
     return v;
 }
@@ -216,18 +163,8 @@ const VIEWER_MENU = {
     rows: viewerRows,
 };
 
-/// The line operations, as a menu rather than as `:` commands only.
-///
-/// **They were unreachable in notepad style, in both builds.** Every one of
-/// them has a `:` command and nothing else, and the editor's command line is
-/// vim's — so `:sort` exists for a person using vim keys and does not exist at
-/// all for a person using the other grammar. The default grammar is vim, which
-/// is why this went unnoticed: the style that could not reach them is the one
-/// nobody testing was in.
-///
-/// Nothing new is implemented here. It is the same `textOp` and `setEol` the
-/// commands call, given the second door the menu was already the right place
-/// for.
+/// 行の操作（`:sort` など）を、`:` のコマンドだけでなくメニューからも選べるようにする。
+/// notepad の操作では `:` が vim のコマンド行に届かず、行の操作を選べないためである。処理はコマンドと同じ `textOp`・`setEol` を使う。
 function lineOpRows() {
     return [
         { label: tr("Sort the lines", '行をソート'), value: ':sort', run: () => textOp('sort') },
@@ -244,26 +181,21 @@ function lineOpRows() {
     ];
 }
 
-/// `:s/old/new/g`, asked for rather than typed — the menu's way in.
+/// `:s/old/new/g` を、メニューから入力欄で尋ねて実行する。
 async function cmdSubstitutePrompt() {
     const spec = await askFor(tr('replace s/old/new/g', '置換 s/古い/新しい/g'), 's///g');
     if (!spec) { say(tr('stopped', 'やめました')); return; }
     await cmdSubstitute(spec);
 }
 
-/// What init.lua turned on, as far as the menu is concerned. Filled from the
-/// `settings` reply at startup; false until then, which is the safe way round
-/// — a row that is missing for a moment beats a row that leads nowhere.
+/// init.lua で有効にした機能を、メニューの表示のために持つ。起動時の `settings` の返事で埋め、それまでは false にする。
+/// 何も起きない行を出すより、一時的に行が無い方が利用者を誤らせないためである。
 const cfg = { ai: false, snippets: false, macros: false, hosts: false, tabWidth: 0,
-              /// The face `cian.font{ face = … }` asked for, so the opening line
-              /// can say whether it is the one that drew. See [`applyFace`].
+              /// `cian.font{ face = … }` で指定した書体名を持つ。起動時の行で、指定した書体で描けたかを伝える（`applyFace` を参照）。
               faceAsked: null };
 
-/// init.lua の `tab_width` を、いま開いているモデルに当てる。
-///
-/// **`create` の options ではなくモデルの側である。** タブ幅は Monaco では文書の
-/// 性質（`ITextModelUpdateOptions`）で、エディタの表示設定ではない。作る
-/// ときに渡しても適用されない。差分エディタは2つのモデルを持つので、両方に渡す。
+/// init.lua の `tab_width` を、今開いているモデルに設定する。Monaco のタブ幅はエディタではなくモデルの設定である。
+/// 差分のエディタは2つのモデルを持つため、両方に設定する。
 function applyTabWidth() {
     if (!cfg.tabWidth) return;
     const opts = { tabSize: cfg.tabWidth };
@@ -272,26 +204,16 @@ function applyTabWidth() {
     }
 }
 
-/// What this platform will do, from the engine — not from the user agent.
-///
-/// `navigator.platform` knows which browser this is, and the file manager is a
-/// different question: "Open with…" is a Windows shell verb and the properties
-/// panel exists on two of the three. cian-tui gates the same two rows on the
-/// same facts (menu.rs `OsMenu`), so the engine answers for both.
+/// OS で使える操作を、ユーザーエージェントではなくエンジンから受け取る（端末版の `OsMenu` と同じ判定）。
+/// 「プログラムから開く」は Windows だけ、プロパティは2つの OS だけが持つためである。
 const osCan = { open_with: false, properties: false, file_manager: 'Finder' };
 
-/// Where the synced Office libraries are on this disk, from init.lua's
-/// `cian.sharepoint{…}`. Empty until the engine answers, which is the safe way
-/// round — the two Office rows appear a moment late rather than appearing and
-/// then only being able to refuse.
+/// init.lua の `cian.sharepoint{…}` が指定した、同期された Office のライブラリのパスを持つ。
+/// エンジンの返事が届くまでは空にし、Office の行は返事が届いてから出す。
 let sharepoint = [];
 
-/// Would the Office rows do anything for the row under the cursor?
-///
-/// The two tests `cloud_url` and `classify` do, run here: is this an Office
-/// document, and is it inside a configured library. cian-tui asks the same
-/// pair before it pushes the rows (menu.rs: `!sharepoint.is_empty() &&
-/// office_target_ok()`).
+/// カーソルの行が Office の行の対象かを返す。Office の文書で、設定したライブラリの中にある場合に true を返す。
+/// 端末版と同じ条件である（menu.rs の `office_target_ok()`）。
 function officeTarget(row) {
     if (!sharepoint.length || !row || row.is_dir || row.parent) return false;
     if (!/\.(docx?|docm|xlsx?|xlsm|xlm|pptx?|pptm|pdf)$/i.test(row.name)) return false;
@@ -305,12 +227,7 @@ function contextRows() {
     const inShell = term.on && term.focused;
     const v = [];
 
-    // first, because it is the switch reached for most
-    //
- // 「クラシックやアイコン・cian モードへの遷移はトグル・
-    // メニューの最上位に移動してほしい」. It changes what the window *is* —
-    // a file manager or a wall of tiles — and everything below is a thing to
-    // do inside whichever one you are in.
+    // 表示の種類の切り替えを、最もよく使う切り替えとしてメニューの先頭に置く（利用者の依頼）。
     if (!inShell) {
         v.push(group(tr('Mode ▸', 'モード ▸'), () => VIEWS.map((m) => ({
             label: viewName(m) + (m === viewMode ? '  \u25cf' : ''),
@@ -319,43 +236,32 @@ function contextRows() {
         }))));
     }
 
-    // launchers
-    //
-    // Each only when it has something to offer, which is the rule cian-tui
-    // follows (menu.rs open_context_menu: `if ai`, `if !snippets.is_empty()`,
-    // `if !macros.is_empty()`). Offered unconditionally here, three of the
-    // first four rows led to "there is nothing here" on a machine with no
-    // init.lua — and pushed everything that does work further down.
+    // 起動する機能の行は、使えるものがある場合だけ出す（端末版の `open_context_menu` と同じ条件）。
+    // init.lua が無い機械で、何も無いと答える行を先頭に並べないためである。
     if (cfg.ai) v.push(group('AI - simple ▸', aiRows));
     if (cfg.snippets) v.push({ label: tr("Snippets", 'スニペット'), value: ':snip', run: cmdSnippets });
     if (cfg.macros) v.push({ label: tr("Macros", 'マクロ'), value: '@', run: cmdMacros });
-    // Bookmarks are a launcher too, so cian-tui keeps them in this cluster
-    // rather than down among the connect rows — but only in a file pane.
+    // ブックマークも起動する機能の行に置く（端末版と同じ）。ファイルのペインの場合だけ出す。
     if (!inShell) v.push({ label: tr("Shortcuts", 'ショートカット'), value: 's', run: cmdShortcuts });
 
     if (inShell) {
         contextShellRows(v, pane, row);
     }
 
-    // the frequent file operations
+    // よく使うファイル操作の行。
     if (has && !inShell) {
         contextFileRows(v, pane, row);
     }
 
-    // Inspect and the version control groups belong to a listing; cian-tui
-    // keeps them inside the non-shell branch, and a shell has no cursor for
-    // them to act on.
+    // 調べる行とバージョン管理の行は、一覧のカーソルに対して動くため、シェルでは出さない（端末版と同じ）。
     if (!inShell) {
         contextInspectRows(v, row, has);
     }
-    // shared: connect, then appearance, then the way out
+    // 共通の行：接続・見た目・終了の順に並べる。
     v.push({ label: tr("SSH connect", 'SSH接続'), value: ':ssh', run: cmdSshPicker });
-    // cian-tui offers the remote pane right under SSH (menu.rs RemotePane).
-    // The window had `:sftp` as a command only, so the one way to reach a
-    // server by mouse was the ssh picker — which opens a shell, not a pane.
+    // リモートのペインを開く行を、SSH の直下に置く（端末版の `RemotePane` と同じ）。
     v.push({ label: tr("Open server in pane", 'サーバをペインで開く'), value: ':sftp', run: cmdSftpPicker });
-    // cian-tui offers this group only when init.lua names a host — with none
-    // configured the two rows can only say so (menu.rs: `if has_hosts`).
+    // 転送のグループは、init.lua がホストを指定した場合だけ出す（端末版の `has_hosts` と同じ条件）。
     if (cfg.hosts) {
         v.push(group(tr("Transfer \u25b8", '転送 ▸'), () => [
             { label: tr("Upload \u2192 server", 'アップロード → サーバ'), value: '', run: () => cmdSend('up') },
@@ -363,18 +269,10 @@ function contextRows() {
         ]));
     }
     v.push({ label: tr("Running operations", '動いている処理'), value: ':queue', run: cmdQueue });
-    // Appearance sits at the top level in cian-tui (ThemePick, between
-    // Background and Lang), not folded into the view group. It was two levels
-    // down here, which is how someone with twenty-one palettes in front of
-    // them came to ask whether themes could be chosen at all.
-    // cian-tui's appearance zone, in its order: Background, then the whole-app
-    // theme (menu.rs pushes them adjacent, ahead of Lang and the view group).
-    // Menu-only, as it is there: cian-tui gives this no key and no `:` verb.
+    // 背景色とテーマ（全体）を、端末版と同じ順で最上位に並べる（端末版の `ThemePick`）。キーと `:` のコマンドは割り当てない。
     if (!inShell) v.push({ label: tr("Background color", '背景色'), value: '', run: cmdPaneGround });
     v.push({ label: tr("Theme (whole app)", 'テーマ（全体）'), value: ':theme', run: cmdTheme });
-    // Labelled with the language it switches *to*, so the row is clear
-    // whichever language the menu is currently in — cian-tui's own reasoning
-    // for the same row (`MenuItem::Lang`).
+    // 言語の行は、切り替えた後の言語で表示する（端末版の `MenuItem::Lang` と同じ）。どちらの言語のメニューからも読めるためである。
     v.push({
         label: lang === 'en' ? '日本語に切替' : 'Switch to English',
         value: '',
@@ -382,16 +280,13 @@ function contextRows() {
     });
     v.push({ label: tr("Full screen", '全画面'), value: 'F11', run: cmdFullscreen });
     v.push({ label: tr("Zoom this surface", 'この枠を広げる'), value: 'F12', run: zoomFocused });
-    // The listing's own groups, and the OS group: both act on a file under a
-    // cursor, so cian-tui leaves them out of the shell menu.
+    // 一覧のグループと OS のグループは、カーソルのファイルに対して動くため、シェルのメニューでは出さない（端末版と同じ）。
     if (!inShell) {
         contextListingRows(v, pane, row);
     }
- // 設定。**右クリックと Shift+Enter から開ける**（依頼）。
-    // コマンドを覚えないと開けない設定画面は、設定画面を必要とする人には
-    // 開けない。
+ // 設定の画面を、右クリックと Shift+Enter のメニューから開けるようにする（利用者の依頼）。
     v.push({ label: tr("Settings\u2026", '設定…'), value: ':settings', run: openSettings });
-    // cian-tui ends Quit then Manual — the way out, then the way to find out.
+    // 端末版と同じく、終了・キー一覧の順で最後に並べる。
     v.push({ label: tr("Quit cian", 'cian を終了'), value: 'q', run: cmdQuit });
     v.push({ label: tr("Key manual", 'キー一覧'), value: '?', run: openHelp });
     return v;
@@ -399,39 +294,27 @@ function contextRows() {
 
 // シェルにフォーカスがある場合の行（貼り付け・履歴・ペインの操作）を v に足す。
 function contextShellRows(v, pane, row) {
-    // `:` is a character in a shell, so the command line needs a way in
-    // that is not a keystroke — which is why cian-tui puts this row here
-    // and only here (menu.rs). In a file pane the key works, and a row
-    // that duplicates a working key is a row in the way.
+    // シェルでは `:` が文字のため、コマンド入力の行をシェルのメニューだけに置く（端末版と同じ）。
     v.push({ label: tr("Command", 'コマンド入力'), value: 'Ctrl+Enter', run: () => commandLine() });
-    // The shell's own menu: what can be done to a terminal, not to a file.
+    // シェルのメニュー：ファイルではなく、シェルに対する操作を並べる。
     v.push({ label: tr("Paste", '貼り付け'), value: 'Ctrl+V', run: shellPaste });
     v.push({ label: tr("Copy the selection", '選択をコピー'), value: 'Ctrl+C', run: shellCopy });
- // **Where Ctrl+C went.** the shell's Ctrl+C/X/V are the
-    // clipboard now, which is what hands coming from Windows expect —
-    // so the interrupt needs somewhere to live, and this is the menu
-    // that is already one keystroke away. Right-click opens the same one.
+ // シェルの Ctrl+C/X/V はクリップボードの操作のため、中断の行をメニューに置く。右クリックでも同じメニューを開く。
     v.push({ label: tr("Interrupt  (sends Ctrl+C)", '中断  （Ctrl+C を送る）'), value: 'Ctrl+Q', run: () => ask('shellinput', { text: '\x03' }) });
     v.push(group(tr('Session ▸', 'セッション ▸'), () => [
-        // Named for what it will do, as cian-tui names it (`StartLog` /
-        // `StopLog`, chosen in `submenu_children` from whether this pane is
-        // already recording). One row that says "start／stop" makes the
-        // reader work out which of the two they are about to get.
+        // セッションログの行は、記録中かどうかで「開始」と「停止」を分けて出す（端末版の `StartLog` / `StopLog` と同じ）。
         el.shell.classList.contains('logging')
             ? { label: tr("Stop session log  \u25cf", 'セッションログ停止  ●'), value: ':sessionlog', run: cmdShellLog }
             : { label: tr("Start session log", 'セッションログ開始'), value: ':sessionlog', run: cmdShellLog },
         { label: tr("Text encoding", '文字コード'), value: 'e', run: () => cmdEncoding() },
-        // 同じ理由である。シェルでも `:` は文字なので、ここが唯一の経路である。
+        // `:key` をシェルのメニューにも置く。シェルでも `:` は文字のため、メニューだけが `:key` へ届く手段である。
         { label: tr("Watch the keys", 'キーを見る'), value: ':key', run: toggleKeyEcho },
     ]));
     v.push(group(tr('Window ▸', 'ウィンドウ ▸'), () => [
         { label: tr("Split left / right", '左右に分割'), value: 'S-F8', run: () => splitShell(false) },
         { label: tr("Split top / bottom", '上下に分割'), value: 'S-F9', run: () => splitShell(true) },
         { label: tr("New tab", '新規タブ'), value: 'F9', run: shellTab },
-        // Whichever close matches what is active — a split pane when this
-        // tab is split, otherwise the tab (cian-tui `WindowMenu`). The
-        // window only ever offered the split one, so from an unsplit shell
-        // the menu's close key answered nothing.
+        // 閉じる行は、分割している場合は分割したペイン、していない場合はタブを閉じる（端末版の `WindowMenu` と同じ）。
         ...(shellPaneCount() > 1
             ? [{ label: tr("Close split pane", '分割パネルを閉じる'), value: 'S-F10', run: () => closePane() }]
             : [{ label: tr("Close tab", 'タブを閉じる'), value: 'F10', run: () => shellCloseTab() }]),
@@ -439,13 +322,9 @@ function contextShellRows(v, pane, row) {
         { label: tr("This pane only", 'このペインだけ'), value: 'S-F12', run: () => ask('shellpanezoom', {}).then((r) => r && takeShell(r)) },
     ]));
     v.push({ label: tr("Name this shell", 'このシェルに名前を付ける'), value: ':shellname', run: cmdShellName });
-    // cian-tui offers this only when there is more than one pane to
-    // synchronise (menu.rs: `if active_pane_count() > 1`). One pane
-    // "broadcasting" to itself is a row that describes nothing.
+    // 同時入力の行は、ペインが2つ以上ある場合だけ出す（端末版の `active_pane_count() > 1` と同じ条件）。
     if (shellPaneCount() > 1) {
-        // cian-tui offers the member row only while sync is on: with it
-        // off the group is a thing that does not exist yet, and narrowing
-        // nothing is not an action.
+        // 同時入力の対象を選ぶ行は、同時入力が有効な間だけ出す（端末版と同じ）。
         if (term.sync) {
             v.push({ label: tr("Stop synchronize  \u21c4", 'シンクロ入力を停止  ⇄'), value: 'Ctrl+S', run: cmdSync });
             v.push({ label: tr("Toggle this pane in sync group  \u21c4", 'このペインをシンクロ入力に含める/外す  ⇄'), value: '', run: cmdSyncMember });
@@ -454,18 +333,12 @@ function contextShellRows(v, pane, row) {
         }
     }
     v.push({ label: tr("Back to the files", 'ファイルへ戻る'), value: 'Esc', run: () => { setShellFocus(false); say(tr('files', 'ファイル')); } });
-    // and on into the shared block below — the shell menu used to stop
-    // here, so connecting to a server, changing the colours and quitting
-    // were all unreachable by mouse from the shell. cian-tui runs both
-    // menus through the same tail for exactly that reason.
+    // シェルのメニューも、シェルの行の後に共通の行（接続・見た目・終了）を続ける（端末版と同じ）。
 }
 
 // カーソルの行に対する、よく使うファイル操作の行を v に足す。
 function contextFileRows(v, pane, row) {
-    // cian-tui's order, item for item (menu.rs `open_context_menu`):
-    // copy, the two ways of copying *what it is*, cut, paste, rename,
-    // delete, open in a tab. The window had `開く` first and the three
-    // copies scattered, which is a different menu wearing the same words.
+    // 端末版の `open_context_menu` と同じ順（コピー・パスのコピー・名前のコピー・切り取り・貼り付け・名前の変更・削除・タブで開く）で並べる。
     v.push({ label: tr("Copy", 'コピー'), value: 'Ctrl+C', run: () => hold('copy') });
     v.push({ label: tr("Copy path text", 'パスをコピー'), value: 'p', run: copyPaths });
     v.push({ label: tr("Copy file(s). paste into Finder/Explorer", 'ファイルをコピー。Finder/エクスプローラに貼り付け'), value: 'Shift+P', run: clipFiles });
@@ -474,8 +347,7 @@ function contextFileRows(v, pane, row) {
     v.push({ label: tr("Rename", 'リネーム'), value: 'r', run: rename });
     v.push({ label: tr("Delete", '削除'), value: 'd', run: () => operate('delete') });
     v.push({ label: tr("Open in a new tab", '新規タブで開く'), value: 't', run: tabNew });
-    // cian-tui's EditTab: the file in $EDITOR, in a shell tab of its own.
-    // It was reachable only by knowing `:vim`.
+    // カーソルのファイルを、シェルの新しいタブで $EDITOR で開く（端末版の `EditTab`）。
     v.push({ label: tr("Edit in new tab", '新規タブで編集'), value: ':vim', run: () => cmdEditorTab('') });
     v.push(group(tr("File \u25b8", 'ファイル操作 ▸'), () => [
         { label: tr("Copy to other pane", '反対ペインへコピー'), value: 'c', run: () => operate('copy') },
@@ -484,8 +356,7 @@ function contextFileRows(v, pane, row) {
         { label: tr("Rename by pattern", 'パターンでリネーム'), value: ':renamepattern', run: cmdRenamePattern },
         { label: tr("Rename in editor", 'エディタでリネーム'), value: ':renamelist', run: cmdRenameList },
     ]));
-    // cian-tui nests this one: `アーカイブ ▸` holds `圧縮 ▸` and, only on
-    // an archive, `ここに解凍`. Same two levels here.
+    // `アーカイブ ▸` の中に `圧縮 ▸` と、書庫の場合だけ「ここに解凍」を置く（端末版と同じ2段）。
     v.push(group(tr("Archive \u25b8", 'アーカイブ ▸'), () => {
         const rows = [group(tr("Compress \u25b8", '圧縮 ▸'), () => [
             { label: '→ .zip', value: ':zip', run: () => cmdCompress('zip') },
@@ -510,11 +381,8 @@ function contextInspectRows(v, row, has) {
         { label: tr("Disk usage", '容量分析'), value: ':du', run: cmdDu },
         { label: tr("Find duplicate files", '重複ファイルを検出'), value: ':duplicate', run: cmdDedup },
     ]));
-    // One of the two, and only where there is a repository. Both were
-    // offered everywhere, so a plain directory showed thirteen version
-    // control rows that could only answer "not a repository" — and in a
-    // git checkout, `svn ▸` sat there claiming otherwise. cian-tui matches
-    // on the kind and pushes one (menu.rs `match self.vcs_kind()`).
+    // バージョン管理の行は、リポジトリの種類（git か svn）に合う方だけを出す（端末版の `vcs_kind()` と同じ）。
+    // リポジトリでないフォルダには出さない。
     const kind = repo[state.focus] && repo[state.focus].v && repo[state.focus].v.kind;
     if (kind === 'git') {
         v.push(group('Git ▸', () => [
@@ -524,10 +392,7 @@ function contextInspectRows(v, row, has) {
             { label: tr("Diff vs HEAD", 'HEADとの差分'), value: 'git diff', run: () => cmdVcsDiff(null) },
             { label: tr("History / log", '履歴 / ログ'), value: 'git log', run: () => cmdLog(false) },
             { label: tr("Commit", 'コミット'), value: ':commit', run: cmdCommit },
-            // cian-tui's GitHistory is one row (repo, or the file's own
-            // history). The file-scoped one has no counterpart there, so
-            // it keeps its own row rather than changing what the shared
-            // one means.
+            // ファイルの履歴の行は、端末版の `GitHistory` に当たる行が無いため、ウィンドウ版の行として別に置く。
             { label: tr("This file's history", 'このファイルの履歴'), value: ':filelog', run: () => cmdLog(true) },
         ]));
     } else if (kind === 'svn') {
@@ -545,13 +410,8 @@ function contextInspectRows(v, row, has) {
 
 // 一覧そのものの群と、OS の群を v に足す。
 function contextListingRows(v, pane, row) {
-    // cian-tui's ViewMenu, dotfiles, then the switches. Its glyphs too —
-    // they are what the corner switcher shows.
-    //
- // **並びは一つに揃えた**: クラシック → 詳細一覧である。
-    // 最上位の `モード ▸` は `VIEWS` を並べ、ここは同じ順を写す。端末版の
-    // `menu.rs` も同じ順にする。順番が二つあるのは順番が無いのと同じで、
-    // どちらが「正しい並び」か言えなくなる。
+    // 表示のグループを、端末版の `ViewMenu` と同じ記号で、ドットファイル・切り替えの順に並べる。
+    // 種類の順は `VIEWS` と同じ（クラシック → 詳細一覧）にし、端末版の `menu.rs` も同じ順にする。
     v.push(group(tr("View \u25b8", '表示 ▸'), () => [
         { label: tr("\u25a5 Classic", '▥ クラシック'), value: ':view classic', run: () => { setView('classic'); say(tr('listing: classic', '一覧: クラシック')); } },
         { label: tr("\u25a4 Details", '▤ 詳細一覧'), value: ':view details', run: () => { setView('details'); say(tr('listing: details', '一覧: 詳細一覧')); } },
@@ -560,17 +420,14 @@ function contextListingRows(v, pane, row) {
         { label: tr("Switches\u2026", 'トグル…'), value: 'T', run: () => openMenu(TOGGLES) },
     ]));
     v.push(group(tr("Open / reveal  \u25b8", '開く / 場所 ▸'), () => {
-        // cian-tui's OsMenu, row for row and gated the same way: a row that
-        // could only answer "not on this platform" is worse than no row.
+        // OS のグループを、端末版の `OsMenu` と同じ行と条件で作る。動いている OS で使えない行は出さない。
         const rows = [
             { label: tr("Open", '開く'), value: 'Ctrl+Enter', run: openOut },
         ];
         if (osCan.open_with) {
             rows.push({ label: tr("Open with", 'プログラムから開く'), value: '', run: cmdOpenWith });
         }
-        // Only where there are libraries to resolve against and the file
-        // is one of theirs — an item that can only ever refuse is not
-        // worth the row (cian-tui's words for its own version of this).
+        // Office の行は、カーソルのファイルが設定したライブラリの中にある場合だけ出す。
         if (officeTarget(row)) {
             rows.push({ label: tr("Open in Office (the cloud copy)", 'Office で開く（クラウド側）'), value: ':office', run: () => cmdOffice('office') });
             rows.push({ label: tr("Shortcut to the cloud copy", 'クラウド側へのショートカットを作成'), value: ':officelink', run: () => cmdOffice('officelink') });
@@ -585,12 +442,7 @@ function contextListingRows(v, pane, row) {
 }
 
 /// A row that opens a submenu instead of doing something.
-///
-/// `rows` is a function, not a list: what a group offers depends on what is
-/// under the cursor at the moment it is opened, and a list built when the
-/// parent was drawn would be a list about the file you were on then.
-/// Which modifier means "add this to the selection". Not the same key
-/// everywhere: Ctrl+click is the secondary click on macOS.
+/// 選択に加える修飾キーを決める。macOS では Ctrl+クリックが右クリックになるため ⌘ を、Windows では Ctrl を使う。
 const ON_MAC = navigator.userAgent.includes('Mac');
 const ADD_TO_MARKS = (e) => (ON_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey);
 
@@ -602,11 +454,7 @@ function isArchive(row) {
     return row && !row.is_dir && /\.(zip|tar|gz|tgz|bz2|xz|7z|rar|jar)$/i.test(row.name);
 }
 
-/// The AI group, in cian-tui's three shapes (menu.rs `submenu_children`,
-/// `MenuItem::AiMenu`): chat leads all three, then what the surface underneath
-/// is for. The names are its names — this list said 自由に訊く・不要さがし・
-/// 畳み方の案 for rows the terminal build calls チャット・ゴミファイル検出・
-/// ディレクトリ構成を提案, which is one program with two vocabularies.
+/// AI のグループを、端末版の `submenu_children` と同じ3つの形で、同じ名前で作る。どの形もチャットを先頭に置く。
 function aiRows() {
     if (viewerHasKeys()) {
         return [
@@ -637,48 +485,32 @@ const CONTEXT = {
     rows: contextRows,
 };
 
-/// Called as the menu cursor passes a row, for a menu whose rows *are* the
-/// thing being chosen — a colour is looked at, not read. The sheet is a small
-/// centred panel, so the panes are visible around it and the preview is
-/// actually on screen; the full-width report is not (which is why the colour
-/// pickers use this and not `show()`).
+/// メニューのカーソルが行を通るたびに、`spec.move` を呼ぶ。配色のように、見て選ぶメニューのためである。
+/// メニューは中央の小さなパネルのため、周りのペインで配色の結果が見える。
 function menuMoved(spec, rows) {
     if (spec.move) spec.move(rows[menu.at]);
 }
 
-/// One menu driver, not one per menu.
-///
-/// The switches and the sort picker are the same object with different rows,
-/// and a third near-copy of "draw a list, move a cursor, run the row" is how
-/// they would start behaving differently from each other.
+/// すべてのメニュー（切り替え・並べ替えなど）を、同じ処理で描き、カーソルを動かし、行を実行する。
 const menu = { spec: null, at: 0, byKey: false };
 
-/// Where a submenu came from, so ← and Esc go back one level rather than
-/// dropping you out of the menu entirely — which in a tree this size means
-/// starting the whole search again.
+/// サブメニューを開いた元を積み、← と Esc で1段ずつ戻れるようにする。
 const menuStack = [];
 
 function openMenu(spec) {
     if (!spec.child) menuStack.length = 0;
     menu.spec = spec;
     menu.at = Math.max(0, spec.at ? spec.at() : 0);
-    // **開いた瞬間も、カーソルはキーボードのものである。** 行はいま作られて、止まって
-    // いるマウスの下に現れる。それで `mouseenter` が走り、カーソルがマウスの
-    // 乗っている行へ飛んでいた。`T` を押して Enter を叩くと、マウスがたまたま
-    // 乗っている行が切り替わる。一周の最初の段がそれで「言語」を押し、画面が
- // 英語になった。作り直しと巻き上げの2つは塞いであり
-    // （`paintMenuCursor` の註）、開くときが3つ目だった。マウスが本当に動けば
-    // `mousemove` が返してくれる。
+    // 開いた直後のカーソルは、キーボードのものとして扱う。行がマウスの下に現れると `mouseenter` が起き、カーソルが移るためである。
+    // マウスを実際に動かした場合は、`mousemove` が `menu.byKey` を戻す。
     menu.byKey = true;
     el.find.hidden = false;
-    // A function when the text depends on the language: a menu built as a
-    // `const` had its foot translated once, at startup, and then said the
-    // wrong language for ever after the first switch.
+    // 言語で変わる文は関数で渡す。定数にすると、起動時の言語のまま変わらないためである。
     el.findFoot.textContent = typeof spec.foot === 'function' ? spec.foot() : spec.foot;
     drawMenu();
 }
 
-/// Do what a row says: open its submenu, or run it and close.
+/// 行を実行する。サブメニューの行なら開き、ほかの行なら実行してメニューを閉じる。
 function runMenuRow(row, spec) {
     if (!row) return;
     if (row.back) { menuBack(); return; }
@@ -690,83 +522,56 @@ function runMenuRow(row, spec) {
             key: spec.key,
             foot: () => tr("\u2191\u2193 choose   Enter run   \u2190 / Esc back", '↑↓ 選ぶ   Enter 実行   ← / Esc 戻る'),
             child: true,
-            // A *copy* each time. The submenu closed over one array, and
-            // menuRows() appends the `◂ 戻る` row to what it is given — so
-            // asking twice put two of them on, and the drawing and the keys
-            // ask separately.
+            // サブメニューの行は毎回コピーを返す。menuRows() が渡された配列に「◂ 戻る」を足すため、同じ配列では行が重なる。
             rows: () => rows.slice(),
         });
         return;
     }
-    // What the row opened, if it opened anything. `トグル…` and the two
-    // colour pickers all answer by raising another menu — and this line then
-    // closed it again, one statement after it appeared. The switches menu was
-    // therefore reachable by `T` and not by the menu row that names it.
+    // 行が別のメニューを開いた場合は、メニューを閉じない（「トグル…」と2つの配色の一覧）。
     const before = menu.spec;
     row.run();
     if (!spec.stay && menu.spec === before) closeMenu();
 }
 
-/// Up one level, or out. cian-tui's `menu_back()` — written once here now
-/// that the mouse wants it too (right-click inside a submenu).
+/// 1段上のメニューへ戻る。最上位なら閉じる（端末版の `menu_back()` と同じ）。
 function menuBack() {
     if (menuStack.length) openMenu(menuStack.pop());
     else closeMenu();
 }
 
 function closeMenu() {
-    // A menu that has been changing something while you looked at it gets to
-    // put it back when you leave without choosing — the same promise `show()`
-    // keeps with `leave`, and the reason Esc on the colour pickers restores
-    // the ground rather than leaving whatever the cursor last passed over.
+    // 選ばずに閉じた場合は、`spec.leave` を呼び、カーソルが行を通るたびに変わった設定を元に戻す。
     if (menu.spec && menu.spec.leave) menu.spec.leave();
     menuStack.length = 0;
     menu.spec = null;
     el.find.hidden = true;
 }
 
-/// Close without the `leave` promise — for the row that *chose* something.
+/// `leave` を呼ばずにメニューを閉じる。行を選んで閉じる場合に使う。
 function closeMenuChosen() {
     if (menu.spec) menu.spec.leave = null;
     closeMenu();
 }
 
-/// The rows the menu is showing, including the `◂ 戻る` cian-tui ends every
-/// submenu with. One function, because the drawing and the keys both need
-/// them and a Back row added to only one of the two lists puts the cursor and
-/// the row it runs one apart.
+/// メニューの行を返す。端末版と同じく、サブメニューの末尾に「◂ 戻る」を足す。
+/// 描く処理とキーの処理が同じ関数を使い、カーソルと実行する行がずれないようにする。
 function menuRows() {
     const rows = menu.spec.rows();
     if (menuStack.length) rows.push({ label: tr("\u25c2 Back", '◂ 戻る'), value: 'Esc', back: true });
     return rows;
 }
 
-/// Move the highlight without rebuilding the menu.
-///
-/// **`mouseenter` fires when the element arrives under the pointer, not only
-/// when the pointer arrives over the element.** `drawMenu()` replaces every
-/// row, so pressing ↓ built a fresh row underneath a pointer that had not
-/// moved — which fired mouseenter, which put `menu.at` straight back where
-/// the mouse was resting. The highlight could not be moved off whatever the
-/// pointer happened to be over, in T and in M both, while the listing was
-/// fine because it binds no such handler.
-///
-/// The heuristic version of this fix compared pointer coordinates and could
-/// not tell the two cases apart — they have identical coordinates. Not
-/// rebuilding the rows is the whole fix: no element is created, so no
-/// synthetic mouseenter exists to be filtered.
+/// メニューを作り直さずに、カーソルの表示だけを移す。
+/// 作り直すと、止まっているマウスの下に新しい行が現れて `mouseenter` が起き、カーソルがマウスの行へ戻るためである。
 function paintMenuCursor() {
-    // The keyboard has the cursor until the pointer is actually moved. Set
-    // *before* the scroll, because the scroll is the thing that fires the
-    // event this is guarding against.
+    // マウスを実際に動かすまで、カーソルはキーボードのものとして扱う。スクロールが `mouseenter` を起こすため、スクロールの前に設定する。
     menu.byKey = true;
     const hits = el.findHits.children;
     for (let i = 0; i < hits.length; i += 1) hits[i].classList.toggle('on', i === menu.at);
     hits[menu.at]?.scrollIntoView({ block: 'nearest' });
 }
 
-// A real pointer movement, as opposed to the list moving underneath a
-// stationary one. Captured, so an overlay cannot hide it.
+// マウスを実際に動かした場合だけ、カーソルをマウスに渡す。キャプチャで登録し、上のパネルに止められないようにする。
 document.addEventListener('mousemove', () => { menu.byKey = false; }, true);
 
 function drawMenu() {
@@ -787,30 +592,16 @@ function drawMenu() {
             menu.at = i;
             runMenuRow(row, menu.spec);
         });
-        // The pointer moves the cursor, as it does in cian-tui (mouse.rs:609).
-        // Without it the highlight and the pointer disagree about which row
-        // a click is going to land on.
-        // The pointer moves the cursor, as it does in cian-tui (mouse.rs:609)
-        // — but only when the pointer is what moved.
-        //
-        // **`mouseenter` fires when the row arrives under the pointer too**,
-        // and there are two ways for that to happen. Rebuilding the list was
-        // the first, and not rebuilding it fixed that one. Scrolling is the
-        // second, and it is the one that bit at the bottom of a long menu:
-        // ↓ past the last visible row scrolls the list, the row under the
-        // resting mouse changes, mouseenter fires, and the cursor jumps back
-        // to the pointer. So the keyboard holds the cursor until a genuine
-        // `mousemove` says otherwise. Coordinates cannot tell these apart —
-        // in both cases the pointer is exactly where it was.
+        // マウスを動かした場合だけ、マウスの下の行へカーソルを移す（端末版と同じ）。
+        // スクロールでも行がマウスの下に来て `mouseenter` が起きるため、`menu.byKey` の間は移さない。
         div.addEventListener('mouseenter', () => {
             if (menu.at === i || menu.byKey) return;
             menu.at = i;
-            // Not `paintMenuCursor()`: that would hand the cursor back to the
-            // keyboard, and the pointer is what just moved it.
+            // `paintMenuCursor()` は呼ばない。呼ぶとカーソルがキーボードに戻るが、今カーソルを動かしたのはマウスである。
             const hits = el.findHits.children;
             for (let n = 0; n < hits.length; n += 1) hits[n].classList.toggle('on', n === menu.at);
         });
-        // Right-click climbs one level, which is the mouse's Esc here.
+        // 右クリックで1段上のメニューへ戻る。マウスの Esc として扱う。
         div.addEventListener('contextmenu', (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -819,44 +610,27 @@ function drawMenu() {
         frag.append(div);
     });
     el.findHits.replaceChildren(frag);
-    // Keep the highlight on screen. ↓ moved `menu.at` past the bottom of a
-    // long menu and nothing scrolled after it, so the chosen row was somewhere
-    // below the fold and the menu looked as though the key had stopped
-    // working. `nearest` so a row already in view does not jump.
+    // カーソルの行が画面に入るようにスクロールする。`nearest` で、見えている行は動かさない。
     if (cursorRow) cursorRow.scrollIntoView({ block: 'nearest' });
 }
 
-// Clicking away from a sheet closes it. cian-tui works out whether the click
-// landed on the popup's ink and sends Esc when it did not (mouse.rs:966) —
-// here the sheet simply swallowed the click and stayed open, which is the one
-// thing every window in the world does differently.
+// シートの外を押下するとシートを閉じる（端末版と同じ）。
 function dismissFind() {
     if (menu.spec) closeMenu();
     else if (finder.open) closeFinder();
     else if (help.on) closeHelp();
 }
 
-// Written out rather than looped: a call through a destructured name is a
-// call the audit cannot follow to a definition, and a checker that shrugs at
-// one call shrugs at the next one too.
-// Right-click on an open file opens cian's menu, not Monaco's. Monaco's is a
-// menu about a text box — cut, copy, the command palette — where the question
-// is about the file: save it, re-read it in another encoding, who changed
-// this line, close it without saving.
-// Captured, because Monaco handles `contextmenu` on its own container and
-// stops it there — a listener waiting for the bubble never hears the click.
-/// 嵌まったパネルを**クリックしたら、キーもそこへ移す。**
-///
-/// Monaco は押された時点で自分の textarea に焦点を取る。こちらの
-/// `state.focus` がまだ隣の一覧を指していると、打った字が二重に入る
-/// （一覧が拾い、拾い残しが Monaco に入る）。端末版も同じことを
-/// `inside_panel` で見ている（mouse.rs:145）。
+// ペインに入れたビューアーを押下したら、キー入力もビューアーのペインへ移す（端末版の `inside_panel` と同じ）。
+// 移さないと、隣の一覧と Monaco の両方が入力を受け、文字が二重に入るためである。
 el.view.addEventListener('mousedown', () => {
     if (!viewerDock) return;
     if (term.on && term.focused) setShellFocus(false);
     if (state.focus !== viewerDock) focusPane(viewerDock);
 }, true);
 
+// 開いたファイルを右クリックすると、Monaco ではなく cian のメニューを開く。
+// Monaco は自分の要素で `contextmenu` を止めるため、キャプチャで登録する。
 el.view.addEventListener('contextmenu', (e) => {
     if (!viewer.on) return;
     e.preventDefault();
@@ -865,7 +639,7 @@ el.view.addEventListener('contextmenu', (e) => {
 }, true);
 
 el.find.addEventListener('mousedown', (e) => {
-    if (e.target !== e.currentTarget) return;   // the sheet itself, not its ink
+    if (e.target !== e.currentTarget) return;   // シートの外側を押下した場合だけ閉じる
     dismissFind();
 });
 el.report.addEventListener('mousedown', (e) => {
@@ -880,8 +654,7 @@ document.addEventListener('keydown', (e) => {
     const rows = menuRows();
     const pick = spec.letters && spec.letters[e.key];
     if ((e.key === 'Escape' || e.key === 'ArrowLeft' || e.key === 'h') && menuStack.length) {
-        // Up one level, not out. The terminal build's `Back` row, on the key
-        // a vi user's hand is already on.
+        // 1段上のメニューへ戻る（端末版の「戻る」の行と同じ）。
         menuBack();
     }
     else if (e.key === 'Escape' || e.key === spec.key) closeMenu();
@@ -892,13 +665,7 @@ document.addEventListener('keydown', (e) => {
         runMenuRow(rows[menu.at], spec);
     } else return;
     e.preventDefault();
-    // Not `stopPropagation`: that stops the event travelling *onward*, and
-    // every one of these handlers is on `document`, so it stops nothing here.
-    // The row this Enter ran may have opened a list — and that list's handler,
-    // registered later on the same element, then saw the same Enter and picked
-    // its first row. `テーマ（全体）` from this menu therefore chose 白磁 and
-    // closed before anyone could look at the gallery, which is what was
-    // reported on Windows as "配色が選べない" and diagnosed as the menu being
-    // two levels deep. It was two faults wearing one symptom.
+    // `stopImmediatePropagation` で、同じ要素に後から登録したハンドラにも Enter を渡さない。
+    // 渡すと、Enter で開いた一覧が同じ Enter で最初の行を選んで閉じるためである。
     e.stopImmediatePropagation();
 }, true);

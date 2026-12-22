@@ -2,24 +2,14 @@
 // AI との会話の画面と、書体の選択を持つ。
 
 const chat = { on: false, log: [], pending: false, title: '',
-               /// Images pasted for the *next* question, as base64 PNG. Sent
-               /// with it and cleared then, as cian-tui's `chat_attachments`
-               /// is — an image belongs to the question it was pasted for, and
-               /// one that rode along with every later turn would be a
-               /// screenshot answering questions it was not about.
+               /// 次の質問に添える貼り付けた画像を、base64 の PNG で持つ。送信したら空にする（端末版の `chat_attachments` と同じ）。
+               /// 画像を後の質問にも添えると、関係の無い質問に画像が答えの材料として渡るためである。
                images: [] };
 
-/// The one door. Everything that opens or closes the chat comes through here.
-///
-/// Written as a door because of what happened to the viewer: state set in
-/// four places, one of which forgot the element, and a sheet that reported
-/// itself open while nothing was drawn. The hint bar reads `chat.on`, so the
-/// flag and the element have to move together or the keys it advertises are
-/// not the keys that work.
+/// 会話のパネルを開閉する唯一の入口である。ヒントの行は `chat.on` を読むため、変数と要素を同時に切り替える。
+/// 2つがずれると、ヒントの行が表示するキーと実際に動くキーが食い違うためである。
 function setChatOn(on) {
-    // Put the conversation away before the log is cleared. Not on every turn:
-    // a history that grows while you are still talking would show the same
-    // exchange at four lengths.
+    // 会話の記録を消す前に、会話を履歴に保存する。発言のたびに保存すると、同じ会話が長さ違いで何件も履歴に並ぶためである。
     if (!on && chat.on) archiveChat();
     chat.on = on;
     el.chat.hidden = !on;
@@ -33,15 +23,8 @@ function setChatOn(on) {
     drawHints();
 }
 
-/// Write the open conversation into `ai_history.json` — the *same* file the
-/// terminal build reads.
-///
-/// Two stores would be the one place where "two programs wearing one name" is
-/// not merely untidy: the reason to open a history is to find something you
-/// asked before, and "before" does not know which build you were in.
-///
-/// Nothing is kept until the model has answered once. A window opened and shut
-/// is not a conversation.
+/// 開いている会話を `ai_history.json` に書き込む。端末版も同じファイルを読み、どちらの前端の会話も同じ履歴から探せるようにする。
+/// AI が1回も答えていない会話は保存しない。
 function archiveChat() {
     if (!chat.log.some((m) => !m.user)) return;
     ask('aihistory', {
@@ -55,10 +38,7 @@ function archiveChat() {
     });
 }
 
-/// `Ctrl+R` in the chat: the conversations had before, newest first.
-///
-/// Enter reopens one, `d` forgets it — cian-tui's `AiHistory` popup, key for
-/// key. The list is the engine's, which is the same file, which is the point.
+/// 会話のパネルで `Ctrl+R` を押下すると、過去の会話を新しい順に表示する。Enter で開き直し、`d` で削除する（端末版の `AiHistory` と同じ）。
 async function openChatHistory() {
     const r = await ask('aihistory', { do: 'list' });
     if (!r) return;
@@ -72,12 +52,8 @@ async function openChatHistory() {
         sub: c.skin || '',
         at: c.at,
     }));
-    // **Out of the way, not closed.** `#report` is z-index 11 and the chat is
-    // 12, so a list raised from in here would open *behind* the conversation
-    // it was raised from — the exact accident that cost three rounds when
-    // `#view` and `#report` shared a number and the sheet opened behind the
-    // editor. The chat's state is untouched; only the element steps aside,
-    // and `leave` brings it back for an Esc that chose nothing.
+    // 会話のパネルを閉じずに隠す。`#report` の z-index は 11、会話のパネルは 12 で、一覧が会話の裏に開くためである。
+    // 会話の状態は変えず、何も選ばずに Esc を押下した場合は `leave` で会話のパネルを戻す。
     el.chat.hidden = true;
     show(tr('Past conversations', '過去の会話'), tr('newest first', '新しい順'), rows, {
         foot: tr('Enter reopen   d forget   Esc back', 'Enter 開き直す   d 削除   Esc 戻る'),
@@ -105,18 +81,10 @@ async function openChatHistory() {
     });
 }
 
-/// Open a conversation. `seed` is an opening turn already spoken — the log to
-/// triage, the diff to explain — or nothing, for `:ai`.
-///
-/// `sent` is what that turn really was, when the readable version is a label
-/// for something much larger. Left out for the doors the *engine* composes
-/// (`:ailog`, `:aierror`): the window never sees what they sent, so a
-/// follow-up there leans on the answer being in the transcript — which it is,
-/// and which is what a follow-up usually refers to anyway.
+/// 会話を開く。`seed` は最初の発言（調べるログや説明する差分）で、`:ai` の場合は無い。`sent` は AI に実際に送る内容である。
+/// エンジンが送る内容を作るコマンド（`:ailog`・`:aierror`）では `sent` を渡さない。ウィンドウ版は送った内容を知らないためである。
 function openChat(title, seed = null, sent = null) {
-    // Put the previous conversation away first, as cian-tui's
-    // `start_ai_chat_as` does. Deduped by the engine, so archiving the same
-    // exchange twice is one row.
+    // 前の会話を先に履歴へ保存する（端末版の `start_ai_chat_as` と同じ）。同じ会話を2回保存しても、エンジンが1件にまとめる。
     if (chat.on) archiveChat();
     chat.title = title;
     chat.log = seed ? [{ user: true, text: seed, sent: sent || undefined }] : [];
@@ -132,11 +100,7 @@ function openChat(title, seed = null, sent = null) {
     el.cIn.focus();
 }
 
-/// What the line under the input says, including anything waiting to go with
-/// the next question.
-///
-/// An attachment nobody can see is an attachment nobody knows they made — and
-/// the next thing they do is paste it again.
+/// 入力欄の下の行に、キーと、次の質問に添える画像の件数を表示する。件数を表示しないと、利用者が同じ画像をもう一度貼り付けるためである。
 function drawChatHint() {
     const keys = tr('Enter send   Shift+Enter newline   Ctrl+R history   Esc close',
                     'Enter 送信   Shift+Enter 改行   Ctrl+R 履歴   Esc 閉じる');
@@ -154,9 +118,7 @@ function drawChat() {
         div.className = 'cturn ' + (m.user ? 'you' : 'ai');
         const who = document.createElement('span');
         who.className = 'cwho';
-        // The same two names the terminal build prints. Not "User" and
-        // "Assistant": `parity.py` compares the words, and two builds that
-        // name the speakers differently are two programs.
+        // 話者の名前は端末版と同じ2つにする。`parity.py` が両前端の語を照合するためである。
         who.textContent = m.user ? tr('you', 'あなた') : 'AI - simple';
         const body = document.createElement('div');
         body.className = 'ctext';
@@ -171,20 +133,15 @@ function drawChat() {
         frag.append(w);
     }
     el.cBody.replaceChildren(frag);
-    // The newest turn, always. A transcript that keeps its scroll where it
-    // was is a transcript whose answer arrives off-screen.
+    // 最新の発言まで、常にスクロールする。スクロールの位置を保つと、届いた答えが画面の外に表示されるためである。
     el.cBody.scrollTop = el.cBody.scrollHeight;
     drawChatHint();
-    // …and the bar, because Esc means *stop* while an answer is coming and
-    // *close* when none is. A label that says the wrong one of those is the
-    // bar telling you which key to press to lose your transcript.
+    // キーの案内の行も描き直す。Esc は、答えの待機中は中断、待機していない場合は会話を閉じる操作のためである。
     drawHints();
 }
 
-/// Send what is typed, carrying the conversation it belongs to.
-///
-/// `prior` is the log *before* this question — the engine appends the
-/// question itself, and a log that already holds it would send it twice.
+/// 入力した質問を、会話の記録と一緒に送る。`prior` は質問の前までの記録である。
+/// エンジンが質問を記録に足すため、質問を含む記録を送ると、質問が2回送られる。
 async function sendChat() {
     const text = el.cIn.value.trim();
     if (!text || chat.pending) return;
@@ -213,21 +170,13 @@ async function askChat(text) {
     answerIntoChat();
 }
 
-/// Hand the next AI answer to the open chat.
-///
-/// The five doors that used to print into a read-only list all end here now.
-/// A list you can only read was the whole of the window's AI: "and the bigger
-/// one?" meant starting again with the context retyped.
+/// 次の AI の答えを、開いている会話のパネルに渡す。AI を使う5つのコマンドは、どれも答えを会話のパネルに表示する。
 function answerIntoChat() {
     aiWaiting = (answer) => {
-        // Stopped waiting. The engine has no idea, so the answer still
-        // arrives — pushed in, it would land under a "cancelled" line as if
-        // the cancel had not happened.
+        // 待機を中断した場合は、届いた答えを表示しない。エンジンは中断を知らずに答えを送り、答えが「中断しました」の行の下に入るためである。
         if (!chat.pending) return;
         chat.pending = false;
-        // Closed while the answer was in flight. The engine has no idea a
-        // window shut, so the reply still arrives; pushed onto a cleared log
-        // it would be a stray turn waiting in the next conversation.
+        // 答えの待機中に会話のパネルを閉じた場合も、届いた答えを無視する。空にした記録に入れると、次の会話に関係の無い発言が残るためである。
         if (!chat.on) return;
         chat.log.push({ user: false, text: String(answer) });
         drawChat();
@@ -235,23 +184,15 @@ function answerIntoChat() {
     };
 }
 
-/// The chat's own keys. Everything not claimed here is left to the textarea,
-/// which is what makes typing, selecting and Ctrl+V work without writing any
-/// of it out.
+/// 会話のパネルのキーを処理する。会話のパネルが扱わないキーは入力欄に任せ、入力・選択・Ctrl+V を入力欄の標準の動作で行う。
 function chatKey(e) {
     if (e.key === 'Escape') {
         e.preventDefault();
-        // First Esc stops a running answer and leaves the conversation open;
-        // a second closes it. cian-tui's rule (`cancel_ai_pending`), and the
-        // right way round — an answer that is taking too long is the common
-        // reason to reach for Esc, and losing the transcript as well would
-        // punish the impatience.
+        // 1回目の Esc は答えの待機を中断し、会話は開いたままにする。2回目の Esc で閉じる（端末版の `cancel_ai_pending` と同じ）。
+        // 答えが遅い場合に Esc を押下して、会話まで消さないためである。
         if (chat.pending) {
             chat.pending = false;
-            // What it *cannot* do is stop the python worker: it is a
-            // subprocess the engine already handed the question to, and there
-            // is nothing to interrupt it with. So this stops waiting, and
-            // says that rather than implying the work stopped.
+            // 待機だけを止め、Python のワーカーは止めない。エンジンが質問を渡した後の子プロセスを中断する手段が無いためである。
             aiWaiting = null;
             chat.log.push({ user: false, text: tr('⚠ cancelled', '⚠ 中断しました') });
             drawChat();
@@ -259,40 +200,28 @@ function chatKey(e) {
             return;
         }
         setChatOn(false);
-        // The viewer may be underneath — the chat can be opened from it. It
-        // was never closed, so revealing it is the whole of putting it back.
+        // 会話のパネルはビューアから開く場合がある。ビューアは閉じていないため、会話のパネルを隠せばビューアが表示される。
         if (!viewer.on) refresh();
         return;
     }
-    // Enter sends; Shift+Enter is a newline, as in the terminal build. A
-    // question is usually one line and a pasted stack trace is not, and the
-    // key that ends the sentence must not be the key that ends the paragraph.
+    // Enter で送信し、Shift+Enter で改行する（端末版と同じ）。貼り付けたスタックトレースのような複数行の質問を入力できるようにするためである。
     if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         sendChat();
         return;
     }
-    // The conversations had before. cian-tui's key, so the finger that knows
-    // one build knows the other.
+    // Ctrl+R で過去の会話を開く。キーは端末版と同じにする。
     if (e.key === 'r' && mod(e)) {
         e.preventDefault();
         openChatHistory();
         return;
     }
-    // Anything else types. Grown after the key lands, so the box is the size
-    // of what is in it rather than the size of what was in it.
+    // ほかのキーは入力欄に入力する。入力の後に、入力欄の高さを中身に合わせる。
     queueMicrotask(growChatInput);
 }
 
-/// A screenshot pasted into the conversation.
-///
-/// The `paste` event rather than a key of its own: in a window Ctrl+V means
-/// "put what is on the clipboard here", and what is on it may be a picture.
-/// cian-tui needs Alt+V because a terminal has already claimed Ctrl+V for
-/// text — that is the terminal's constraint, not a rule worth copying into a
-/// place that does not have it.
-///
-/// Text still pastes natively; only an image is intercepted.
+/// 会話のパネルにスクリーンショットを貼り付ける。端末版の Alt+V ではなく `paste` のイベントで受け取る。
+/// ウィンドウでは Ctrl+V でクリップボードの画像も貼り付けるためである。文字の貼り付けは標準の動作のままにする。
 el.cIn.addEventListener('paste', (e) => {
     const items = [...(e.clipboardData?.items || [])];
     const pics = items.filter((i) => i.type.startsWith('image/'));
@@ -303,10 +232,7 @@ el.cIn.addEventListener('paste', (e) => {
         if (!file) continue;
         const reader = new FileReader();
         reader.onload = () => {
-            // `data:image/png;base64,XXXX` — the engine wants the payload, and
-            // it writes it to a temp PNG because the python helper reads
-            // paths. Sending the whole data URI would make it decode a
-            // prefix it never asked for.
+            // `data:image/png;base64,` の後の部分だけをエンジンに送る。エンジンは中身を一時の PNG に書き込み、Python の処理はパスで読む。
             const at = String(reader.result).indexOf(',');
             if (at < 0) return;
             chat.images.push(String(reader.result).slice(at + 1));
@@ -317,30 +243,15 @@ el.cIn.addEventListener('paste', (e) => {
     }
 });
 
-/// Fit the input to its content, up to the cap the CSS sets.
-///
-/// Reset first: a textarea's `scrollHeight` never shrinks below the height it
-/// already has, so measuring without clearing gives a box that only ever
-/// grows — three lines deleted and the room for them stays.
+/// 入力欄の高さを中身に合わせる。上限は CSS が決める。
+/// 先に高さを `auto` に戻す。`scrollHeight` は現在の高さより小さくならず、行を消しても入力欄が縮まないためである。
 function growChatInput() {
     el.cIn.style.height = 'auto';
     el.cIn.style.height = `${el.cIn.scrollHeight}px`;
 }
 
-/// Is this family actually here, in a way that can be believed?
-///
-/// **`document.fonts.check()` cannot answer this.** It reports whether the
-/// *stack* can draw the text, so it says yes to a name no machine has ever
-/// heard of — measured: `check('16px "Nonexistent Nerd Font XYZ"')`
-/// is `true`. Everything built on it was reporting the first name in the list
-/// and calling that the answer, which is the guess it was meant to replace.
-///
-/// So it is measured. The same string is drawn in `"<name>", <generic>` and in
-/// `<generic>` alone; if the family exists it displaces the generic and the
-/// width moves. Three generics, because a face that happens to match one of
-/// them in metrics would look absent against that one — matching all three is
-/// not a thing real faces do. The probe mixes wide Latin, narrow Latin and
-/// 日本語 so a Latin-only face still parts from a CJK-capable generic.
+/// 書体 `name` が実際に入っているかを、文字の幅を測って判定する。`document.fonts.check()` は無い名前にも true を返すためである。
+/// 3つの総称の書体と比べ、どれとも幅が違う場合に、書体があると判定する。試験の文字列には欧文と日本語を混ぜる。
 function faceIsHere(name) {
     if (!name || /^(monospace|serif|sans-serif|ui-monospace|system-ui)$/i.test(name)) return false;
     const c = faceIsHere.ctx || (faceIsHere.ctx = document.createElement('canvas').getContext('2d'));
@@ -354,24 +265,8 @@ function faceIsHere(name) {
     });
 }
 
-/// Put the face `cian.font{ face = "…" }` named at the front of the queue.
-///
-/// **Only the front.** The stacks in index.html stay behind it, bundled face
-/// included, because a chosen face is a preference about the letters cian
-/// mostly draws and not a promise about every codepoint a listing can contain:
-/// a Latin-only Nerd Font asked to draw 日本語 would otherwise fall through to
-/// whatever the machine calls its default, which on Japanese Windows is 明朝 —
-/// proportional, and this is a program that draws in columns.
-///
-/// Silence is the failure mode worth guarding: a face that is not installed
-/// looks exactly like one that is, because the browser walks past it without a
-/// word. So the name asked for is kept, and the opening line below compares it
-/// with the one that actually drew.
-///
-/// **Not said from here.** It was, and it was never seen: the status line is
-/// one slot, and the listing's own "9 件 / 9 件" lands after the config does.
-/// A message that is written and immediately painted over is worse than no
-/// message, because it looks like it was handled.
+/// `cian.font{ face = "…" }` で指定した書体を、書体の候補の先頭に置く。index.html の候補は後ろに残し、欧文だけの書体でも日本語を描けるようにする。
+/// 書体が無い場合もブラウザは警告を出さないため、指定した名前を記録し、起動時に実際の書体と比べる。比べた結果は別の処理が表示する。
 function applyFace(name) {
     const face = typeof name === 'string' ? name.trim() : '';
     if (!face) return;
@@ -379,15 +274,8 @@ function applyFace(name) {
     document.documentElement.style.setProperty('--user-face', `"${face.replace(/"/g, '')}"`);
 }
 
-/// Which face the listing actually got.
-///
-/// Naming a font is a request, not an instruction: the browser walks the list
-/// and takes the first one installed, and if none is, the answer is whatever
-/// the machine calls `sans-serif` — or worse, its default, which on Japanese
-/// Windows is 明朝. That happened, and it took a person at the machine to
-/// notice. A guess about type is not worth having when the answer can be
-/// measured — and measuring is [`faceIsHere`], because the API that looks like
-/// it answers this does not.
+/// 一覧に実際に使われた書体の名前を返す。ブラウザは候補のうち最初に入っている書体を使うため、指定どおりとは限らない。
+/// 書体があるかは、`faceIsHere` で幅を測って判定する。
 function resolvedFace() {
     const asked = getComputedStyle(document.body).fontFamily.split(',');
     for (const raw of asked) {

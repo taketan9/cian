@@ -1,24 +1,5 @@
-//! Replace across the files a grep found — the bulk half of `:s`.
-//!
-//! Sakura Editor's grep-replace is the feature this exists for: grep a tree,
-//! look at what came back, and change it everywhere in one pass. The dangerous
-//! part is not the matching, it is that a bulk write has no undo, so the rules
-//! here are all about being able to look before leaping:
-//!
-//! * [`plan`] only reads. It hands back every line it would change, with the
-//!   before and after text, so the caller can show them and let the user
-//!   uncheck the ones it got wrong. Nothing is written until [`apply`].
-//! * [`apply`] re-reads each file and refuses any line whose text no longer
-//!   matches what the plan showed. Between planning and applying, a log file
-//!   can grow and an editor can save; writing a line number computed against
-//!   an older copy of the file is how bulk tools eat data.
-//! * A file that cannot be round-tripped losslessly is refused rather than
-//!   rewritten. Being told "3 files skipped, here is why" is recoverable;
-//!   discovering later that a binary was mangled is not.
-//!
-//! It also owns its own read and write rather than borrowing the F3 viewer's,
-//! because the viewer expands tabs for display. That is right for looking at a
-//! file and wrong for writing one back.
+//! grep が見つけたファイルをまとめて置換する（`:s` の一括の側）。[`plan`] は読むだけで、[`apply`] が書く。
+//! [`apply`] は各ファイルを読み直し、確認後に変わった行と、元に戻せないファイルを書き換えずに報告する。
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -28,29 +9,24 @@ use anyhow::{Context, Result};
 use crate::substitute::{self, Substitution};
 use crate::viewer::{Eol, TextEncoding};
 
-/// Refuse anything larger than this. It is the same ceiling grep uses, so a
-/// file that could produce hits is always one replace can also write back.
+/// 置換で扱うファイルの大きさの上限である。grep と同じ上限にして、grep が拾ったファイルは置換でも書き戻せるようにする。
 pub const MAX_BYTES: u64 = crate::search::MAX_GREP_BYTES;
 
-/// A text file read for editing, with everything needed to write it back the
-/// way it arrived: its encoding, its byte-order mark, and its line ending.
+/// 編集のために読んだテキストファイルである。
+/// 書き戻すために、文字コード・BOM・改行の種類を一緒に持つ。
 #[derive(Debug, Clone)]
 pub struct TextFile {
     pub lines: Vec<String>,
     pub encoding: TextEncoding,
     pub bom: bool,
     pub eol: Eol,
-    /// The file ended with a line break. Without remembering this, every save
-    /// either adds a trailing newline to files that had none or strips one
-    /// from files that had it — a diff on every file the replace touched.
+    /// ファイルが改行で終わっていたかどうか。
+    /// 記録しないと、保存のたびに末尾の改行が増えるか消え、置換した全ファイルに差分が出るためである。
     pub trailing_eol: bool,
 }
 
-/// Read `path` as text, preserving what a save has to put back.
-///
-/// Tabs stay tabs — unlike the viewer's read, which expands them so columns
-/// line up on screen. A replace that turned every tab in a Makefile into
-/// spaces would be a considerably worse bug than the one being fixed.
+/// `path` をテキストとして読み、保存で戻す情報（文字コード・BOM・改行）を一緒に返す。
+/// ビューアの読み込みと違ってタブを展開しない。Makefile のタブが空白に変わると、動かなくなるためである。
 pub fn read_text(path: &Path) -> Result<TextFile> {
     let meta = std::fs::metadata(path).with_context(|| format!("stat {}", path.display()))?;
     if meta.is_dir() {
@@ -71,8 +47,7 @@ pub fn read_text(path: &Path) -> Result<TextFile> {
         _ if bytes.starts_with(&[0xFF, 0xFE]) => (TextEncoding::Utf16Le, true),
         _ if bytes.starts_with(&[0xFE, 0xFF]) => (TextEncoding::Utf16Be, true),
         _ => {
-            // The same UTF-8-then-Shift_JIS order grep uses, for the same
-            // reason: the logs and batch output this meets are still SJIS.
+            // grep と同じく UTF-8 を先に試し、読めない場合は Shift_JIS で読む。社内のログやバッチの出力が SJIS のためである。
             let (_, _, bad) = encoding_rs::UTF_8.decode(&bytes);
             if bad {
                 let (_, _, sjis_bad) = encoding_rs::SHIFT_JIS.decode(&bytes);
@@ -91,7 +66,7 @@ pub fn read_text(path: &Path) -> Result<TextFile> {
     Ok(TextFile { lines: text.lines().map(str::to_string).collect(), encoding, bom, eol, trailing_eol })
 }
 
-/// Write `file` back to `path` in the encoding, BOM and line ending it had.
+/// `file` を、読んだときの文字コード・BOM・改行の種類のまま `path` に書き戻す。
 pub fn write_text(path: &Path, file: &TextFile) -> Result<()> {
     let sep = file.eol.as_str();
     let mut text = file.lines.join(sep);
@@ -119,29 +94,28 @@ pub fn write_text(path: &Path, file: &TextFile) -> Result<()> {
     std::fs::write(path, bytes).with_context(|| format!("write {}", path.display()))
 }
 
-/// One line a replace would change, as it will be shown for approval.
+/// 置換が変える1行を、利用者の承認のために表示する形で持つ。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
     pub path: PathBuf,
-    /// 0-based index into the file's lines. Displayed as `line + 1`.
+    /// ファイルの中の行の番号（0 始まり）。画面には `line + 1` で表示する。
     pub line: usize,
     pub before: String,
     pub after: String,
-    /// Whether this one is included. Everything starts checked: the common
-    /// case is "yes, all of them", and unchecking the exceptions is less work
-    /// than checking the rest.
+    /// 変更を置換に含めるかどうか。初期値はすべてチェック済みである。
+    /// 全部を置換する場合が多く、例外だけチェックを外す方が手間が少ないためである。
     pub picked: bool,
 }
 
-/// A file the replace will not touch, and why — always reported rather than
-/// dropped, so "0 hits in that one" is never confused with "never looked".
+/// 置換が触らないファイルと理由である。
+/// 「一致が0件」と「読んでいない」を区別できるように、省かずに報告する。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Skipped {
     pub path: PathBuf,
     pub why: String,
 }
 
-/// Work out every change `sub` would make across `paths`, without writing.
+/// `sub` が `paths` に加える変更をすべて求める。ファイルには書かない。
 pub fn plan(paths: &[PathBuf], sub: &Substitution) -> (Vec<Change>, Vec<Skipped>) {
     let mut changes = Vec::new();
     let mut skipped = Vec::new();
@@ -154,9 +128,8 @@ pub fn plan(paths: &[PathBuf], sub: &Substitution) -> (Vec<Change>, Vec<Skipped>
             }
         };
         let hits = substitute::find(sub, &file.lines, None);
-        // `apply` may split lines when the replacement holds a newline, which
-        // would make a line-for-line pairing lie. Group per source line and
-        // rebuild that line's own result instead.
+        // 置換の結果に改行を含むと `apply` が行を分けるため、変更前と変更後を行ごとに対にできない。
+        // 元の行ごとに一致をまとめ、行ごとの置換の結果を作り直す。
         let mut by_line: BTreeMap<usize, Vec<substitute::Hit>> = BTreeMap::new();
         for h in hits {
             by_line.entry(h.line).or_default().push(h);
@@ -181,18 +154,13 @@ pub fn plan(paths: &[PathBuf], sub: &Substitution) -> (Vec<Change>, Vec<Skipped>
 pub struct Report {
     pub files: usize,
     pub lines: usize,
-    /// Lines whose text had changed on disk since the plan was made, so the
-    /// replace declined to touch them.
+    /// 確認の後にディスク上で内容が変わったため、置換が書き換えなかった行の数。
     pub stale: usize,
     pub errors: Vec<String>,
 }
 
-/// Write the picked changes.
-///
-/// Each file is re-read and every line checked against the `before` the user
-/// approved. A file with even one stale line still gets its other lines
-/// written — the alternative, refusing the whole file, punishes the user for
-/// something a log appender did.
+/// チェックした変更を書き込む。各ファイルを読み直し、すべての行を利用者が承認した `before` と比べる。
+/// 内容が変わった行が1つあっても、ファイルのほかの行は書き込む。ログの追記で全体を拒むと利用者の手間が増えるためである。
 pub fn apply(changes: &[Change]) -> Report {
     let mut report = Report::default();
     let mut by_file: BTreeMap<&Path, Vec<&Change>> = BTreeMap::new();
@@ -208,8 +176,7 @@ pub fn apply(changes: &[Change]) -> Report {
             }
         };
         let mut touched = 0usize;
-        // Highest line first, so a replacement holding a newline can grow the
-        // buffer without shifting the lines still to be written.
+        // 後ろの行から書き込む。改行を含む置換で行が増えても、まだ書いていない行の番号がずれないためである。
         let mut group = group;
         group.sort_by_key(|c| std::cmp::Reverse(c.line));
         for c in group {
@@ -238,8 +205,7 @@ pub fn apply(changes: &[Change]) -> Report {
     report
 }
 
-/// The innermost message of an error chain — "read /x/y: permission denied"
-/// says more in a one-line report than the outermost context alone.
+/// エラーの連なりの最も内側のメッセージを返す。1行の報告では「read /x/y: permission denied」の方が多くを伝えるためである。
 fn root_cause(e: &anyhow::Error) -> String {
     e.chain().last().map(|c| c.to_string()).unwrap_or_else(|| e.to_string())
 }
@@ -259,9 +225,7 @@ mod tests {
         p
     }
 
-    /// A replace must hand the file back the way it found it: same encoding,
-    /// same BOM, same line ending, same tabs. Each of those has its own way of
-    /// going silently wrong.
+    /// 置換がファイルを、読んだときと同じ文字コード・BOM・改行・タブのまま書き戻すことを確かめる。
     #[test]
     fn a_file_survives_the_round_trip_it_arrived_in() {
         let cases: Vec<(&str, Vec<u8>)> = vec![
@@ -310,15 +274,14 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "b\na\nb\n");
     }
 
-    /// The whole point of re-reading at apply time: a line that moved on since
-    /// the preview is left alone rather than overwritten from a stale plan.
+    /// 確認の後に内容が変わった行は、古い確認の内容で上書きせずに残すことを確かめる。
     #[test]
     fn a_line_that_changed_since_the_preview_is_refused() {
         let p = write("stale.txt", b"keep\nORA-600\n");
         let sub = substitute::parse("s/ORA-600/fixed/").unwrap();
         let (changes, _) = plan(std::slice::from_ref(&p), &sub);
         assert_eq!(changes.len(), 1);
-        // Someone else edits the file in the meantime.
+        // 置換の確認と書き込みの間に、別の誰かがファイルを編集した状態を作る。
         std::fs::write(&p, b"keep\nsomething else entirely\n").unwrap();
         let r = apply(&changes);
         assert_eq!((r.files, r.lines, r.stale), (0, 0, 1));
@@ -329,8 +292,7 @@ mod tests {
         );
     }
 
-    /// A replacement holding a newline splits one line into several. Applied
-    /// bottom-up, the lines below must still be the ones that were approved.
+    /// 改行を含む置換で1行が複数行に分かれても、下の行は承認したとおりに書き換わることを確かめる。
     #[test]
     fn a_replacement_that_adds_lines_does_not_shift_the_others() {
         let p = write("split.txt", b"a;b\nx\na;b\n");

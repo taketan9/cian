@@ -1,30 +1,17 @@
-//! Search-and-replace over a buffer of lines — the `:s/old/new/` behind the
-//! F3 viewer's replace.
-//!
-//! Deliberately pure: it takes lines and hands back the edited lines plus what
-//! it changed, so the confirm-each-one flow can walk the same list the
-//! replace-all flow applies in one go, and so every rule below is testable
-//! without a screen.
-//!
-//! The pattern language is the one the rest of cian already speaks
-//! ([`crate::search::Matcher`]): a bare needle is a case-insensitive
-//! substring, `/re/` is a regex, `/re/i` an insensitive one. The replacement
-//! understands the escapes people actually reach for — `\n`, `\t`, `\r`,
-//! `\\` — because "turn every `\r\n` into `\n`" is the single most common
-//! reason to open replace at all, and typing a literal CR is not possible.
+//! 行の一覧に対する検索と置換（F3 のビューアの `:s/old/new/`）を行う。行を受け取り、置換後の行と変えた箇所を返すだけで、画面に触れない。
+//! 1件ずつ確かめる置換と一括の置換が同じ一覧を使い、規則を画面なしで試験できるためである。
 
 use crate::search::Matcher;
 
-/// One replacement the caller may accept or skip.
+/// 呼び出し側が受け入れるか飛ばすかを選ぶ、1つの置換を表す。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hit {
-    /// Index into the lines that were handed in.
+    /// 渡された行の一覧での、行の位置である。
     pub line: usize,
-    /// Char range within that line, end-exclusive.
+    /// 行の中の文字の範囲である。終わりの位置は含まない。
     pub start: usize,
     pub end: usize,
-    /// The text being replaced, and what it becomes — so a confirm prompt can
-    /// show both without re-deriving them.
+    /// 置き換える前の文字である。確認の表示が、置換の前後を計算し直さずに表示するために持つ。
     pub from: String,
     pub to: String,
 }
@@ -34,17 +21,14 @@ pub struct Hit {
 pub struct Substitution {
     pub matcher: Matcher,
     pub replacement: String,
-    /// Ask before each replacement (`c`).
+    /// 置換ごとに確認する（`c`）。
     pub confirm: bool,
-    /// Replace every occurrence on a line, not just the first (`g`).
+    /// 行の最初の一致だけでなく、すべての一致を置き換える（`g`）。
     pub global: bool,
 }
 
-/// Parse `s/old/new/flags`, or the bare `/old/new/flags` the prompt shows.
-///
-/// The delimiter is whatever follows `s`, so a pattern full of slashes can use
-/// another one — `s#/usr/local#/opt#` — which is exactly the case where
-/// escaping every slash is unbearable.
+/// `s/old/new/flags` か、入力欄が表示する `/old/new/flags` を読む。区切りの文字は `s` の次の文字である。
+/// `/` を多く含むパターンは、`s#/usr/local#/opt#` のように別の区切りを使えば、`/` を1つずつエスケープせずに済む。
 pub fn parse(input: &str) -> Result<Substitution, String> {
     let body = input.strip_prefix('s').unwrap_or(input);
     let mut chars = body.chars();
@@ -54,13 +38,12 @@ pub fn parse(input: &str) -> Result<Substitution, String> {
     if delim.is_alphanumeric() || delim.is_whitespace() {
         return Err(format!("{delim:?} cannot separate the parts — try s/old/new/"));
     }
-    // Split on unescaped delimiters, keeping `\<delim>` as a literal.
+    // 前に `\` の無い区切りで分ける。`\<区切り>` は文字として残す。
     let mut parts: Vec<String> = vec![String::new()];
     let mut escaped = false;
     for c in chars {
         if escaped {
-            // A backslash before the delimiter escapes it; anything else keeps
-            // the backslash so the replacement's own escapes survive.
+            // 区切りの前の `\` は区切りをエスケープする。ほかの文字の前の `\` は残し、置換の文字のエスケープとして使う。
             if c != delim {
                 parts.last_mut().unwrap().push('\\');
             }
@@ -94,10 +77,8 @@ pub fn parse(input: &str) -> Result<Substitution, String> {
             other => return Err(format!("unknown flag {other:?} — only c, g and i")),
         }
     }
-    // A pattern counts as a regex only when it is wrapped in slashes at *both*
-    // ends — `/ORA-\d+/`, `/x/i`. Without the closing slash it is a literal,
-    // which is what makes `s#/usr/local#/opt#` mean the path it looks like
-    // rather than a malformed regex.
+    // パターンを正規表現とみなすのは、両端を `/` で囲んだ場合（`/ORA-\d+/`・`/x/i`）だけである。
+    // 閉じる `/` が無ければ文字のまま扱い、`s#/usr/local#/opt#` を見たとおりのパスとして読む。
     let looks_regex = pattern.len() > 1
         && pattern.starts_with('/')
         && (pattern.ends_with('/') || pattern.ends_with("/i"));
@@ -109,39 +90,28 @@ pub fn parse(input: &str) -> Result<Substitution, String> {
         };
         Matcher::parse(&pat)?
     } else {
-        // A literal needle carries the same escapes the replacement does —
-        // without this there is no way to name a carriage return, and
-        // `s/\r//` (the reason replace gets opened at all) would search for a
-        // backslash followed by an r.
+        // 文字のパターンでも、置換の文字と同じエスケープを読む。読まないと、`s/\r//` が `\` と `r` の並びを探すためである。
         Matcher::Literal(unescape(&pattern).to_lowercase())
     };
     Ok(Substitution { matcher, replacement: unescape(&replacement), confirm, global })
 }
 
-/// How the pattern half of a replace is read.
-///
-/// Three states rather than a regex on/off switch, because the thing people
-/// actually reach for `*` to say — "anything at all, here" — is neither. In a
-/// regex `*` repeats the character before it; `crm*ne` is a perfectly good
-/// pattern that does not match `crmaine`. Redefining it there would break
-/// every honest `\d*`, `[a-z]*` and `(ab)*` in the same stroke, so the glob
-/// reading gets a mode of its own instead.
+/// 置換のパターンの読み方を表す。正規表現の on/off ではなく3つの状態で持つ。
+/// 正規表現の `*` は直前の文字の繰り返しで、利用者が `*` で言いたい「何でも」とは違うため、ワイルドカードを別に持つ。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Pattern {
-    /// Matched as typed, syntax and all.
+    /// 入力したとおりの文字で照合する。記号も文字として扱う。
     #[default]
     Plain,
-    /// `*` is any run of characters, `?` is any one. Everything else is
-    /// itself — the shell's reading, and the one a `*` in a search box is
-    /// nearly always meant to have.
+    /// `*` は任意の文字の並び、`?` は任意の1文字で、ほかの文字は文字自身として照合する。
+    /// シェルと同じ読み方で、検索欄の `*` が意味するものに合う。
     Wildcard,
-    /// A real regular expression.
+    /// 本当の正規表現である。
     Regex,
 }
 
-/// `a*b?c` → `a.*b.c`, with everything else escaped. `*` and `?` are the only
-/// two: adding `[...]` would be halfway to a regex without being one, and the
-/// mode next door is a regex already.
+/// `a*b?c` を `a.*b.c` に変え、ほかの文字はエスケープする。扱う記号は `*` と `?` の2つだけである。
+/// `[...]` を足すと中途半端な正規表現になり、正規表現のモードは別にあるためである。
 fn wildcard_to_regex(pattern: &str) -> String {
     let mut out = String::with_capacity(pattern.len() * 2);
     for c in pattern.chars() {
@@ -154,15 +124,8 @@ fn wildcard_to_regex(pattern: &str) -> String {
     out
 }
 
-/// The one regex mistake worth naming: `*` repeats the character before it,
-/// and everyone who has typed a shell glob expects it to mean "anything".
-/// `crm*ne` compiles, matches nothing in a file full of `crmaine`, and looks
-/// like it should have worked.
-///
-/// Returns the suggested pattern when the `*` follows a plain character —
-/// not when it follows `.`, a class or a group, where the repeat is what was
-/// meant. Advice, never a silent rewrite: matching something other than what
-/// was typed is worse than finding nothing.
+/// 正規表現の `*` を、シェルのワイルドカードのつもりで書いた場合に、代わりのパターンを返す（`crm*ne` → `crm.*ne`）。
+/// `*` の前が `.`・文字の組・グループの場合は返さない。パターンを書き換えず、提案だけを返す。
 pub fn star_hint(pattern: &str) -> Option<String> {
     let chars: Vec<char> = pattern.chars().collect();
     let mut out = String::new();
@@ -181,8 +144,8 @@ pub fn star_hint(pattern: &str) -> Option<String> {
         }
         if c == '*' && i > 0 {
             let before = chars[i - 1];
-            // `.` is already the wildcard; `]` and `)` close something the
-            // author built on purpose; an escaped character was spelled out.
+            // `.` は既にワイルドカードで、`]` と `)` は利用者が意図して作った組の終わりである。
+            // エスケープした文字は、利用者が文字として書いたものである。
             let deliberate = matches!(before, '.' | ']' | ')' | '?' | '+' | '*')
                 || (i >= 2 && chars[i - 2] == '\\');
             if !deliberate {
@@ -195,17 +158,8 @@ pub fn star_hint(pattern: &str) -> Option<String> {
     found.then_some(out)
 }
 
-/// The same substitution, said with fields instead of with `s/old/new/`.
-///
-/// This is what the replace bar hands in: a pattern, a replacement, and the
-/// three switches every editor's replace dialog has. It always builds a regex,
-/// even for a plain needle, because the switches are exactly the things a
-/// literal cannot express — `Matcher::Literal` is case-insensitive by
-/// definition and knows nothing about word boundaries.
-///
-/// `word` wraps the pattern in `\b…\b`, which is what "whole word only"
-/// means; wrapping a user's own regex is deliberate, since someone who asks
-/// for both wants their pattern matched at word boundaries.
+/// `s/old/new/` ではなく、項目ごとの値（パターン・置換・3つの切り替え）から置換を作る。置換のバーが呼ぶ。
+/// 文字のパターンも正規表現にする。大文字と小文字の区別と単語の境界は、`Matcher::Literal` では表せないためである。
 pub fn from_fields(
     find: &str,
     with: &str,
@@ -216,9 +170,8 @@ pub fn from_fields(
     if find.is_empty() {
         return Err("nothing to search for".to_string());
     }
-    // A plain needle carries the same escapes the replacement does, so `\r`
-    // means a carriage return here too — then it is escaped, so that the
-    // characters a regex would read as syntax are matched as themselves.
+    // 文字のパターンでも置換の文字と同じエスケープを読み、`\r` を復帰の文字にする。
+    // 続けて、正規表現の記号として読まれないようにエスケープする。
     let body = match pattern {
         Pattern::Regex => find.to_string(),
         Pattern::Plain => regex::escape(&unescape(find)),
@@ -233,14 +186,12 @@ pub fn from_fields(
         matcher: Matcher::Regex(re),
         replacement: unescape(with),
         confirm: false,
-        // Every occurrence on a line: a replace dialog that stopped at the
-        // first one per line would be a surprise nobody asked for.
+        // 1行のすべての一致を置き換える。置換の画面が行ごとに最初の1つで止まると、利用者の予想と違うためである。
         global: true,
     })
 }
 
-/// Turn the escapes a replacement may carry into real characters. Without this
-/// there is no way to type a newline or a tab into the prompt at all.
+/// 置換の文字のエスケープを、本当の文字に変える。変えないと、入力欄で改行やタブを入力する手段が無いためである。
 pub fn unescape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars();
@@ -254,8 +205,7 @@ pub fn unescape(s: &str) -> String {
             Some('t') => out.push('\t'),
             Some('r') => out.push('\r'),
             Some('\\') => out.push('\\'),
-            // An unknown escape keeps both characters: better to insert what
-            // was typed than to silently eat a backslash.
+            // 知らないエスケープは、2文字ともそのまま残す。`\` を通知せずに消さないためである。
             Some(other) => {
                 out.push('\\');
                 out.push(other);
@@ -266,11 +216,8 @@ pub fn unescape(s: &str) -> String {
     out
 }
 
-/// Every replacement `sub` would make in `lines`, in order.
-///
-/// `range` limits it to a line range (a visual selection); `None` is the whole
-/// buffer. Without `global`, only the first match on each line counts —
-/// vim's rule, and the one that makes "fix the first column" possible.
+/// `lines` の中で `sub` が行う置換を、順にすべて返す。`range` は行の範囲（ビジュアル選択）で、`None` なら全体である。
+/// `global` が無い場合は、vim と同じく各行の最初の一致だけを数える。
 pub fn find(sub: &Substitution, lines: &[String], range: Option<(usize, usize)>) -> Vec<Hit> {
     let (lo, hi) = range.unwrap_or((0, lines.len().saturating_sub(1)));
     let mut out = Vec::new();
@@ -297,13 +244,8 @@ pub fn find(sub: &Substitution, lines: &[String], range: Option<(usize, usize)>)
     out
 }
 
-/// The replacement text for one match, with regex capture groups (`$1`,
-/// `$name`) filled in. A literal search has no groups, so its replacement is
-/// used as-is.
-///
-/// Note for anyone writing one: a group reference runs to the end of the
-/// word, so `$2_$1` asks for a group *named* `2_`. Brace it — `${2}_${1}` —
-/// whenever a letter, digit or underscore follows the number.
+/// 1つの一致の置換の文字を、正規表現の組（`$1`・`$name`）を埋めて返す。文字の検索には組が無いため、置換をそのまま使う。
+/// 組の参照は単語の終わりまで続くため、`$2_` は `2_` という名前の組になる。後ろに英数字か `_` が続く場合は `${2}_` と書く。
 fn expand(sub: &Substitution, matched: &str) -> String {
     match &sub.matcher {
         Matcher::Literal(_) => sub.replacement.clone(),
@@ -318,12 +260,8 @@ fn expand(sub: &Substitution, matched: &str) -> String {
     }
 }
 
-/// Apply `hits` to `lines`, returning the new lines.
-///
-/// Applied last-first within each line so an earlier replacement never shifts
-/// the offsets of a later one — the classic way this kind of code goes wrong.
-/// A replacement containing a newline splits the line, which is what makes
-/// `s/;/;\n/g` (and its opposite) work.
+/// `hits` を `lines` に当て、新しい行を返す。各行の中で後ろの置換から当て、前の置換が後ろの位置をずらさないようにする。
+/// 改行を含む置換は行を分ける。`s/;/;\n/g` と、行をつなぐ逆の置換が動くためである。
 pub fn apply(lines: &[String], hits: &[Hit]) -> Vec<String> {
     let mut out: Vec<String> = lines.to_vec();
     let mut by_line: std::collections::BTreeMap<usize, Vec<&Hit>> = Default::default();
@@ -345,8 +283,7 @@ pub fn apply(lines: &[String], hits: &[Hit]) -> Vec<String> {
         }
         out[line] = chars.into_iter().collect();
     }
-    // A replacement may have introduced newlines; re-split so the buffer stays
-    // one string per line.
+    // 置換が改行を入れた場合は、行に分け直す。一覧が1行に1つの文字列のまま保たれるためである。
     if out.iter().any(|l| l.contains('\n')) {
         out = out.iter().flat_map(|l| l.split('\n').map(str::to_string)).collect();
     }
@@ -355,9 +292,7 @@ pub fn apply(lines: &[String], hits: &[Hit]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    /// The replace bar's three switches, which are the things `s/old/new/`
-    /// cannot say: a literal is case-insensitive by definition and knows
-    /// nothing about word boundaries.
+    /// 置換のバーの3つの切り替えを確かめる。文字の検索は大文字と小文字を区別せず、単語の境界も扱わないため、`s/old/new/` では表せない。
     #[test]
     fn from_fields_says_what_the_switches_mean() {
         let run = |pat: &str, with: &str, re: Pattern, cs: bool, w: bool, lines: &[&str]| {
@@ -366,28 +301,26 @@ mod tests {
             let hits = find(&sub, &lines, None);
             apply(&lines, &hits)
         };
-        // Case-insensitive unless asked, every occurrence on a line.
+        // 指定が無ければ大文字と小文字を区別せず、行のすべての一致を置き換える。
         assert_eq!(run("cat", "dog", Pattern::Plain, false, false, &["cat CAT"]), vec!["dog dog"]);
         assert_eq!(run("cat", "dog", Pattern::Plain, true, false, &["cat CAT"]), vec!["dog CAT"]);
-        // Whole words only.
+        // 単語全体だけに一致する。
         assert_eq!(run("cat", "dog", Pattern::Plain, false, true, &["cat cattle"]), vec!["dog cattle"]);
-        // A plain needle is matched as itself, syntax and all.
+        // 文字のパターンは、記号も含めて文字として照合する。
         assert_eq!(run("a.c", "x", Pattern::Plain, false, false, &["a.c abc"]), vec!["x abc"]);
         // …and a regex is a regex.
         assert_eq!(run(r"a.c", "x", Pattern::Regex, false, false, &["a.c abc"]), vec!["x x"]);
-        // The escapes, in both halves.
+        // パターンと置換の両方で、エスケープを読む。
         assert_eq!(run(r"\t", " ", Pattern::Plain, false, false, &["a\tb"]), vec!["a b"]);
         assert_eq!(run("b", r"\tb", Pattern::Plain, false, false, &["ab"]), vec!["a\tb"]);
-        // An empty pattern is a mistake, not a match on everything.
+        // 空のパターンは誤りとして断り、すべてに一致させない。
         assert!(from_fields("", "x", Pattern::Plain, false, false).is_err());
-        // A broken regex is reported rather than quietly matched literally.
+        // 壊れた正規表現は、文字として照合せずに誤りとして報告する。
         assert!(from_fields("(", "x", Pattern::Regex, false, false).is_err());
     }
 
-    /// `*` means "the character before it, repeated" — it is not a wildcard.
-    /// `crm*ne` therefore does not match `crmaine`, and reporting that as a
-    /// find is the only honest answer; `crm.*ne` is the pattern that means
-    /// what people reach for `*` to say.
+    /// 正規表現の `*` は直前の文字の繰り返しで、ワイルドカードではない。`crm*ne` は `crmaine` に一致しない。
+    /// 利用者が `*` で言いたい意味のパターンは `crm.*ne` である。
     #[test]
     fn a_star_repeats_the_thing_before_it() {
         let lines = vec!["crmaine".to_string()];
@@ -399,7 +332,7 @@ mod tests {
         assert!(hit("crm.*ne"));
         assert!(hit("crm.+ne"));
         assert!(hit("crmm*aine"), "and the star does what it says on the tin");
-        // The hint that says so, offered only where it would help.
+        // 代わりのパターンの提案は、役に立つ場合だけ出す。
         assert!(star_hint("crm*ne").is_some());
         assert!(star_hint("crm.*ne").is_none(), "already a wildcard");
         assert!(star_hint(r"crm\w*ne").is_none(), "a class, repeated on purpose");
@@ -407,10 +340,8 @@ mod tests {
         assert!(star_hint("plain").is_none());
     }
 
-    /// The wildcard mode is where `*` means what a search box makes people
-    /// expect it to mean. It is a separate mode rather than a change to the
-    /// regex one, because `\d*` and `(ab)*` have to keep meaning what they
-    /// say.
+    /// ワイルドカードのモードでは、`*` が検索欄で期待される意味になる。
+    /// 正規表現のモードを変えずに別のモードにするのは、`\d*` や `(ab)*` の意味を保つためである。
     #[test]
     fn wildcards_mean_what_a_shell_means_by_them() {
         let lines: Vec<String> =
@@ -419,13 +350,13 @@ mod tests {
             let sub = from_fields(pat, "x", mode, false, false).unwrap();
             find(&sub, &lines, None).iter().map(|h| h.line).collect::<Vec<_>>()
         };
-        // `*` is any run, including an empty one.
+        // `*` は空も含めて任意の文字の並びである。
         assert_eq!(hit("crm*ne", Pattern::Wildcard), vec![0, 1, 2, 3]);
-        // `?` is exactly one.
+        // `?` はちょうど1文字である。
         assert_eq!(hit("crm?ne", Pattern::Wildcard), vec![2, 3]);
-        // Regex reads the same text quite differently, and still does.
+        // 正規表現のモードは、同じ文字を違う意味で読む。
         assert_eq!(hit("crm*ne", Pattern::Regex), vec![1]);
-        // Everything else is itself: a dot is a dot here.
+        // ほかの文字は文字自身で、`.` は `.` に一致する。
         let dots: Vec<String> = vec!["a.c".to_string(), "abc".to_string()];
         let sub = from_fields("a.c", "x", Pattern::Wildcard, false, false).unwrap();
         assert_eq!(find(&sub, &dots, None).len(), 1, "the literal a.c only");
@@ -445,10 +376,10 @@ mod tests {
 
     #[test]
     fn literal_replace_honours_the_global_flag() {
-        // Without `g`, the first match on each line — vim's rule.
+        // `g` が無い場合は、vim と同じく各行の最初の一致だけを置き換える。
         assert_eq!(run("s/a/X/", &["banana", "apple"]), lines(&["bXnana", "Xpple"]));
         assert_eq!(run("s/a/X/g", &["banana"]), lines(&["bXnXnX"]));
-        // A bare needle is case-insensitive, like every other search in cian.
+        // 文字のパターンは、cian のほかの検索と同じく大文字と小文字を区別しない。
         assert_eq!(run("s/ABC/x/", &["abcabc"]), lines(&["xabc"]));
     }
 
@@ -458,16 +389,14 @@ mod tests {
             run(r"s#/(\w+)-(\d+)/#${2}_${1}#g", &["/ORA-600/ and /ORA-7445/"]),
             lines(&["/600_ORA/ and /7445_ORA/"]),
         );
-        // Unbraced, a group reference swallows the following word characters
-        // — `$2_` names a group that does not exist, and yields nothing.
+        // 括弧の無い組の参照は、後ろの英数字を名前に含める。`$2_` は存在しない組を指し、空になる。
         assert_eq!(run(r"s#/(a)(b)/#$2$1#", &["ab"]), lines(&["ba"]), "plain refs still work");
-        // `/…/i` for an insensitive regex, or the `i` flag on the command.
+        // 大文字と小文字を区別しない正規表現は、`/…/i` か、コマンドの `i` のフラグで書く。
         assert_eq!(run("s#/error/i#OK#g", &["Error ERROR error"]), lines(&["OK OK OK"]));
         assert_eq!(run("s#/error/#OK#gi", &["Error ERROR"]), lines(&["OK OK"]));
     }
 
-    /// The reason replace exists: normalising line endings. A `\r` is not
-    /// typeable, so the escape has to carry it.
+    /// 改行の文字をそろえる置換を確かめる。`\r` は入力できないため、エスケープで表す。
     #[test]
     fn crlf_becomes_lf() {
         let src = lines(&["one\r", "two\r", "three"]);
@@ -477,19 +406,16 @@ mod tests {
         assert_eq!(apply(&src, &hits), lines(&["one", "two", "three"]));
     }
 
-    /// A replacement holding a newline splits the line — and its opposite,
-    /// joining, is just the same machinery.
+    /// 改行を含む置換は行を分けることを確かめる。行をつなぐ逆の置換も、同じ処理で動く。
     #[test]
     fn a_newline_in_the_replacement_splits_the_line() {
         assert_eq!(run(r"s/;/;\n/g", &["a;b;c"]), lines(&["a;", "b;", "c"]));
     }
 
-    /// Several matches on one line must not shift each other's offsets, and a
-    /// selection limits the damage to the chosen lines.
+    /// 1行の複数の一致が互いの位置をずらさないことと、選択の範囲の外の行を変えないことを確かめる。
     #[test]
     fn overlapping_offsets_and_ranges_stay_correct() {
-        // The replacement is longer than the match, so a left-to-right apply
-        // would corrupt every later offset on the line.
+        // 置換が一致より長いため、左から当てると、同じ行の後ろの位置がすべてずれる。
         assert_eq!(run("s/x/LONGER/g", &["x-x-x"]), lines(&["LONGER-LONGER-LONGER"]));
 
         let src = lines(&["a", "a", "a"]);
@@ -504,7 +430,7 @@ mod tests {
             run("s#/usr/local#/opt#", &["/usr/local/bin"]),
             lines(&["/opt/bin"]),
         );
-        // …and an escaped delimiter still works inside the pattern.
+        // パターンの中でエスケープした区切りも動く。
         assert_eq!(run(r"s/a\/b/X/", &["a/b/c"]), lines(&["X/c"]));
     }
 
@@ -514,10 +440,9 @@ mod tests {
             assert!(parse(bad).is_err(), "{bad:?} should be refused");
         }
         assert!(parse("s#/[unclosed/#x#").is_err(), "a broken regex is refused");
-        // …but the same characters unwrapped are a literal, not an error:
-        // a bracket in a filename should not need escaping.
+        // 一方で、`/` で囲まない同じ文字は、誤りではなく文字として扱う。ファイル名の括弧をエスケープせずに済むためである。
         assert!(parse("s/[unclosed/x/").is_ok(), "an unwrapped pattern is literal");
-        // The flags that do exist all parse.
+        // 存在するフラグは、すべて読める。
         for good in ["s/a/b/", "s/a/b/g", "s/a/b/c", "s/a/b/gci", "s#a#b#g"] {
             assert!(parse(good).is_ok(), "{good:?} should parse");
         }

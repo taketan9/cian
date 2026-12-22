@@ -1,28 +1,10 @@
-//! Pattern-based bulk rename — the offline counterpart to the AI rename.
-//!
-//! Two modes, chosen by the shape of the pattern:
-//!
-//! * **Substitution** `s/regex/replacement/flags` — a regular-expression search
-//!   and replace over the whole filename. `$1` / `${name}` capture references
-//!   work in the replacement; flags are `g` (replace every match, not just the
-//!   first) and `i` (case-insensitive).
-//!
-//! * **Template** (anything else) — the pattern becomes the new name, with
-//!   placeholders filled per file:
-//!     - `{name}` the original stem (filename without its extension)
-//!     - `{ext}`  the original extension (no dot), empty if none
-//!     - `{n}`    a sequence number; `{n3}` zero-pads to width 3
-//!
-//! A template is the *whole* new name, so include `.{ext}` (or a literal
-//! extension) yourself — nothing is appended for you, which keeps it honest.
-//!
-//! The engine only computes strings; the caller shows them for review and does
-//! the actual on-disk renames, so a bad pattern never touches a file.
+//! パターンで名前を一括で変える。`s/正規表現/置換/フラグ` は置換、ほかの形は `{name}`・`{ext}`・`{n}` を埋めるテンプレートである。
+//! `rename` は新しい名前の文字列を作るだけで、ファイルの名前は呼び出し側が確認を経て変える。
 
 use anyhow::{bail, Result};
 use regex::Regex;
 
-/// How the counter in `{n}` / template numbering advances.
+/// `{n}` の連番の始まりと増やし方を持つ。
 #[derive(Debug, Clone, Copy)]
 pub struct Numbering {
     pub start: i64,
@@ -35,17 +17,17 @@ impl Default for Numbering {
     }
 }
 
-/// A parsed pattern, ready to apply to each name.
+/// 読み取ったパターンである。名前ごとに [`apply`] で適用する。
 pub enum Plan {
     Subst { re: Regex, rep: String, all: bool },
     Template(String),
 }
 
-/// Parse a pattern string into a [`Plan`]. Errors on a malformed `s///` or a
-/// bad regex, so the UI can report it before showing anything.
+/// パターンの文字列を [`Plan`] に読み取る。`s///` の書き方や正規表現が誤っている場合はエラーを返す。
+/// 画面が何かを表示する前に、エラーを利用者に伝えるためである。
 pub fn parse(pattern: &str) -> Result<Plan> {
     if let Some(rest) = pattern.strip_prefix("s/") {
-        // Split on unescaped `/`. We keep it simple: `\/` is a literal slash.
+        // 前に `\` の無い `/` で区切る。`\/` は文字の `/` として扱う。
         let parts = split_unescaped(rest, '/');
         if parts.len() < 2 || parts.len() > 3 {
             bail!("置換は s/正規表現/置換後/[フラグ] の形で書きます");
@@ -69,8 +51,7 @@ pub fn parse(pattern: &str) -> Result<Plan> {
     }
 }
 
-/// The new filename for `name` (the current filename, extension included) at
-/// zero-based position `index` in the batch.
+/// 一括の中で `index` 番目（0 始まり）にある `name`（拡張子を含む）の、新しい名前を返す。
 pub fn apply(plan: &Plan, name: &str, index: usize, num: Numbering) -> String {
     match plan {
         Plan::Subst { re, rep, all } => {
@@ -88,15 +69,14 @@ pub fn apply(plan: &Plan, name: &str, index: usize, num: Numbering) -> String {
     }
 }
 
-/// Convenience: parse then map a whole batch. Returns one new name per input,
-/// in order.
+/// パターンを読み取り、名前の一覧すべてに適用する。入力1つに新しい名前を1つ、同じ順で返す。
 pub fn plan_batch(pattern: &str, names: &[String], num: Numbering) -> Result<Vec<String>> {
     let plan = parse(pattern)?;
     Ok(names.iter().enumerate().map(|(i, n)| apply(&plan, n, i, num)).collect())
 }
 
-/// Split a filename into (stem, extension-without-dot). A leading dot (dotfile)
-/// is part of the stem, matching how the rest of cian treats `.bashrc`.
+/// ファイル名を、名前の部分と拡張子（点を除く）に分ける。先頭の点は名前の部分に含める。
+/// `.bashrc` のような名前を、cian のほかの部分と同じく拡張子なしとして扱うためである。
 fn split_ext(name: &str) -> (&str, &str) {
     match name.rfind('.') {
         Some(i) if i > 0 => (&name[..i], &name[i + 1..]),
@@ -120,7 +100,7 @@ fn expand_template(t: &str, stem: &str, ext: &str, counter: i64) -> String {
                 }
             }
         }
-        // Not a recognised placeholder: copy the byte through.
+        // 知らない置き換え文字の場合は、文字をそのまま出力に写す。
         let ch = t[i..].chars().next().unwrap();
         out.push(ch);
         i += ch.len_utf8();
@@ -128,14 +108,14 @@ fn expand_template(t: &str, stem: &str, ext: &str, counter: i64) -> String {
     out
 }
 
-/// A single `{…}` token, or `None` if it is not one we know (left literal).
+/// `{…}` の1つを展開する。知らない置き換え文字の場合は `None` を返し、呼び出し側が文字のまま残す。
 fn expand_token(token: &str, stem: &str, ext: &str, counter: i64) -> Option<String> {
     match token {
         "name" => Some(stem.to_string()),
         "ext" => Some(ext.to_string()),
         "n" => Some(counter.to_string()),
         _ => {
-            // `n<width>` → zero-padded counter.
+            // `n<桁数>` は、連番を桁数まで0で埋めて返す。
             let width = token.strip_prefix('n')?.parse::<usize>().ok()?;
             if counter < 0 {
                 Some(format!("-{:0>width$}", (-counter).to_string(), width = width))
@@ -146,7 +126,7 @@ fn expand_token(token: &str, stem: &str, ext: &str, counter: i64) -> Option<Stri
     }
 }
 
-/// Split `s` on `sep`, treating `\<sep>` as an escaped literal separator.
+/// `s` を `sep` で区切る。`\<sep>` は区切りではなく文字として扱う。
 fn split_unescaped(s: &str, sep: char) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
@@ -207,7 +187,7 @@ mod tests {
 
     #[test]
     fn substitution_captures_and_case_insensitive() {
-        // Capture refs use the braced form so `${2}_` is not read as group "2_".
+        // 置換で番号の参照を `${2}` と括弧つきで書く。`$2_` と書くと、`2_` という名前の組として読まれるためである。
         let out = plan_batch(r"s/(\d+)-(\w+)/${2}_${1}/", &names(&["12-report.pdf"]), Numbering::default()).unwrap();
         assert_eq!(out, vec!["report_12.pdf"]);
         let ci = plan_batch("s/img/photo/i", &names(&["IMG_1.jpg"]), Numbering::default()).unwrap();

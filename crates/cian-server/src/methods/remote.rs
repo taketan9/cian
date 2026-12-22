@@ -33,28 +33,13 @@ impl Session {
         }))
     }
 
-    // Connecting, on a worker. **The handshake is the longest wait
-    // in here that a person starts on purpose**, and the engine
-    // answers one request at a time: a server that accepts the
-    // connection and then says nothing held the whole window for the
-    // full 20 seconds of `cian_scp::HANDSHAKE` (所見 S4). On a
-    // managed network — a sleeping host, a firewall that drops rather
-    // than refuses — that is not a rare case.
-    //
-    // So the call returns an operation number, and the answer arrives
-    // as a `connected` event. The connection itself is *not* adopted
-    // by the worker: the pane and the stored credentials belong to
-    // this thread, so the worker leaves its result in `connects` and
-    // `connectdone` installs it here.
+    // 接続をワーカーで行い、呼び出しには操作の番号を返す。エンジンは要求を1つずつ処理し、接続で最大20秒待つためである。
+    // 結果は `connected` の通知で届く。ワーカーは結果を `connects` に置き、要求を処理するスレッドの `connectdone` が設定する。
     pub(super) fn on_connect(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
-        // Named now, used at `connectdone`: a pane that does not
-        // exist should be said so before twenty seconds of
-        // handshake, not after.
+        // ペインが有るかを、接続の前に確かめる。無いペインは、20秒の待ちの後ではなく前に断るためである。
         self.pane_mut(&which)?;
-        // Either spelled out, or named from the config. The named form
-        // resolves the stored password (or names `password_cmd`) here,
-        // so the secret exists in the engine and nowhere else.
+        // 接続先は、入力した値か、設定の名前で受け取る。名前の場合はパスワードをエンジンが引き、秘密をエンジンの外へ出さない。
         let (base, secret) = if let Some(hi) = req.params["preset_host"].as_u64() {
             let cfg = cian_lua::load();
             let h = cfg
@@ -65,17 +50,8 @@ impl Session {
                 .users
                 .get(req.params["preset_user"].as_u64().unwrap_or(0) as usize)
                 .ok_or_else(|| anyhow::anyhow!("そのユーザはありません"))?;
-            // A key-only login has no password here, and that is not
-            // a hole to be filled by asking: `cian_scp::connect` offers
-            // the key first. Whatever the window did send (a retry
-            // after the key was refused) is used as the fallback.
-            //
-            // **`password_cmd` is not run here.** It is a command
-            // someone else wrote — a password manager that puts up a
-            // prompt, a `vault` that waits on the network — and
-            // running it on this thread is the same freeze as the
-            // handshake, with no limit on it at all. It goes to the
-            // worker, with a deadline.
+            // 鍵だけのログインではパスワードが無い。`cian_scp::connect` が先に鍵を試し、ウィンドウ版が送ったパスワードは鍵が断られた場合に使う。
+            // `password_cmd` は時間の上限を付けてワーカーで実行する。要求を処理するスレッドで実行すると、返らないコマンドでウィンドウが止まるためである。
             let secret = match (&u.password, &u.password_cmd) {
                 (Some(p), _) => Secret::Given(p.clone()),
                 (None, Some(cmd)) => Secret::FromCommand(cmd.clone()),
@@ -101,8 +77,7 @@ impl Session {
                     port: req.params["port"].as_u64().unwrap_or(22) as u16,
                     user: req.params["user"].as_str().unwrap_or("").to_string(),
                     password: String::new(),
-                    // Typed by hand: a key would have to be typed too,
-                    // and the place to keep one is `init.lua`.
+                    // 手で入力した接続では、鍵も入力が要る。鍵の置き場所は `init.lua` である。
                     key: req.params["key"].as_str().map(std::path::PathBuf::from),
                     key_pass: req.params["key_pass"].as_str().map(str::to_string),
                 },
@@ -127,13 +102,8 @@ impl Session {
         Ok(serde_json::json!({ "connecting": true, "op": op, "who": label }))
     }
 
-    // Install a connection the worker finished making.
-    //
-    // Separate because the pane and the stored credentials are this
-    // thread's, and because the window may have given up in the
-    // meantime — a pane that turned into a server's five seconds
-    // after the person pressed Esc is worse than a slow connect.
-    // Nothing is adopted unless the window comes back and asks.
+    // ワーカーが終えた接続を、ウィンドウ版が改めて頼んだ場合だけペインに設定する。
+    // 待つ間に利用者が Esc で中止した場合に、数秒後にペインがサーバへ切り替わらないためである。
     pub(super) fn on_connectdone(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let op = req.params["op"].as_u64().unwrap_or(0);
@@ -164,7 +134,7 @@ impl Session {
             };
             (h.to_string(), p.to_string())
         };
-        // A named path, or the row under the cursor, or one level up.
+        // 指定のパスか、カーソルの行か、1つ上の階層を開く。
         let want = match req.params["path"].as_str() {
             Some(p) => p.to_string(),
             None if req.params["up"].as_bool().unwrap_or(false) => {
@@ -188,12 +158,7 @@ impl Session {
         }))
     }
 
-    // Copy across when one of the two panes is a server.
-    //
-    // `c` is `c` either way: the difference between a copy and an
-    // upload is which pane you are standing in, and making it a
-    // separate command would be asking the person to know something
-    // the program already knows.
+    // 片方のペインがサーバの場合に、反対側へコピーする。コピーと送信の違いはどちらのペインにいるかで決まるため、キーは `c` のままにする。
     pub(super) fn on_transfer(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let from = req.params["pane"].as_str().unwrap_or("left").to_string();
         let to = if from == "left" { "right" } else { "left" };
@@ -219,16 +184,8 @@ impl Session {
         };
         let stop = std::sync::atomic::AtomicBool::new(false);
         let (mut ok, mut errors) = (0usize, Vec::new());
-        // The same progress the local operations report, so a transfer
-        // uses the bar that is already on screen rather than sitting
-        // silent until it finishes. `on_progress` was a `noop` here
-        // from the beginning: cian-scp has always counted the bytes
-        // and nobody was listening to them.
-        //
-        // `op` is 0 — the bar is told about this one by the reply, and
-        // the job queue is untouched: SFTP does not go through it, and
-        // rebuilding the queue around a transfer I cannot test would
-        // put the local copies at risk to move a progress bar.
+        // ローカルの操作と同じ進捗を通知し、転送中も画面の進捗バーを動かす。`op` は 0 にし、ジョブの列には入れない。
+        // SFTP の転送はジョブの列を通らない。列を組み直すと、ローカルのコピーを壊す危険があるためである。
         let out = self.out.clone();
         let total_files = paths.len();
         let op = self.transfer_op;
@@ -259,7 +216,7 @@ impl Session {
                 cian_scp::upload(&target, p, &cian_scp::remote_join(&dest, &name), None, &mut ctl)
                     .map(|_| ())
             } else {
-                // A remote row's `path` is the remote absolute path.
+                // リモートの行の `path` は、リモートの絶対パスである。
                 cian_scp::download(
                     &target,
                     &p.display().to_string(),
@@ -284,7 +241,7 @@ impl Session {
                 Err(e) => errors.push(format!("{name}: {e}")),
             }
         }
-        // Both sides may have changed; re-read whichever is local.
+        // 両側が変わった可能性があるため、ローカルの側を読み直す。
         for which in ["left", "right"] {
             if !self.remotes.contains_key(which) {
                 let _ = self.pane_mut(which).map(|p| p.reload());
@@ -360,12 +317,8 @@ impl Session {
         Ok(self.transfer_done("relay", ok, errors))
     }
 
-    // Making, renaming and removing on the server.
-    //
-    // The same keys as here — `a`, `A`, `r`, `d` — because the rows
-    // look the same and behave the same. The one difference is stated
-    // rather than hidden: a remote delete is a delete, since SFTP has
-    // no trash to put anything in.
+    // サーバの上で作成・名前の変更・削除を行う。キーはローカルと同じ `a`・`A`・`r`・`d` を使う。
+    // SFTP にはゴミ箱が無いため、リモートの削除はゴミ箱を経ずに削除する。
     pub(super) fn on_remoteop(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let Some(target) = self.remotes.get(&which).cloned() else {
@@ -410,9 +363,7 @@ impl Session {
                 let mut gone = 0usize;
                 for p in &paths {
                     let path = p.display().to_string();
-                    // The row knows whether it was a directory; SFTP
-                    // needs telling, because rmdir and unlink are two
-                    // calls and picking the wrong one just fails.
+                    // 行が持つディレクトリかどうかの情報を SFTP に渡す。rmdir と unlink は別の呼び出しで、取り違えると失敗するためである。
                     let is_dir = self
                         .pane_mut(&which)?
                         .entries
@@ -425,10 +376,7 @@ impl Session {
                 }
                 format!("{gone} 件を消しました")
             }
-            // Move *within* the server: SFTP's rename does it, and
-            // it is the same call as a rename — the difference is
-            // only whether the new name has a directory in front of
-            // it. Crossing hosts is the transfer path above, not this.
+            // サーバの中での移動は、SFTP の rename で行う。名前の変更との違いは、新しい名前にディレクトリが付くかだけである。
             "move" => {
                 let to_dir = arg(req, "to");
                 if to_dir.is_empty() {
@@ -463,13 +411,7 @@ impl Session {
         Ok(reply)
     }
 
-    // Read a file that lives on the server: downloaded to a
-    // temporary and opened from there, exactly the archive-member
-    // arrangement — everything downstream works on a path, and the
-    // engine remembers where the copy came from so Ctrl+S can put it
-    // back. A temporary that has forgotten its origin can only be lost.
-    // 比べるために落とした複製を片付ける。**閉じたら消す。** ウィンドウが
-    // 並べた画パネルを閉じるとき、単体のリモート表示を閉じるときに呼ぶ。
+    // 比べるために取得した一時ファイルを削除する。ウィンドウ版が、並べたパネルか単体のリモート表示を閉じた際に呼ぶ。
     pub(super) fn on_dropfetched(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         self.drop_fetched();
         if let Some((_, _, at)) = self.remote_member.take() {
@@ -499,7 +441,7 @@ impl Session {
         Ok(serde_json::json!({ "path": at.display().to_string(), "name": name }))
     }
 
-    // Put the edited copy back where it came from.
+    // 編集したコピーを、取得元のサーバへ書き戻す。
     pub(super) fn on_remotesave(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let Some((target, remote_path, at)) = self.remote_member.clone() else {
             anyhow::bail!("サーバから開いたファイルがありません");
@@ -517,8 +459,7 @@ impl Session {
         Ok(serde_json::json!({ "saved": name }))
     }
 
-    // Local files up to the pane's remote directory — what a paste or
-    // a desktop drop means when the pane is a server.
+    // ローカルのファイルを、ペインのリモートのディレクトリへ送る。ペインがサーバの場合の貼り付けとデスクトップからのドロップである。
     pub(super) fn on_uploadpaths(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let Some(target) = self.remotes.get(&which).cloned() else {
@@ -531,8 +472,7 @@ impl Session {
                 .ok_or_else(|| anyhow::anyhow!("転送先が分かりません"))?
         };
         let paths: Vec<std::path::PathBuf> = if req.method == "uploadclip" {
-            // The window never sees what the register holds; the
-            // register is here.
+            // レジスタの中身はエンジンが持ち、ウィンドウ版には渡していない。
             let held = self.clip.clone()
                 .ok_or_else(|| anyhow::anyhow!("クリップボードは空です"))?;
             if !cian_core::clip::survives(held.op) {
@@ -557,7 +497,7 @@ impl Session {
                 Err(e) => errors.push(format!("{name}: {e}")),
             }
         }
-        // Re-list so the uploads appear where they landed.
+        // 送ったファイルが一覧に出るように、送り先を一覧し直す。
         let (resolved, entries) = cian_scp::list_dir(&target, &dest)?;
         let label = format!("{}@{}", target.user, target.host);
         let rows = remote_rows(&resolved, &entries);

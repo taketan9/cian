@@ -1,26 +1,13 @@
-//! Handing a file to the desktop: reveal it, open it with something else, show
-//! its properties.
-//!
-//! These lived in `cian-tui` and the windowed engine wrote its own. That is one
-//! verb with two implementations, and the copies had already drifted: the
-//! engine's `revealos` built Explorer's argument with `Command::arg`, which
-//! quotes the whole `/select,PATH` token when the path holds a space —
-//! Explorer's own parser rejects that and silently opens Documents instead. A
-//! OneDrive-redirected Desktop (`C:\Users\name\OneDrive - Corp\Desktop`) is
-//! exactly such a path, so "reveal" quietly showed the wrong folder in the
-//! build most likely to be used from one.
-//!
-//! The terminal build had found and fixed that; the window had not, because it
-//! was never the same code. So it is this code now, for both.
+//! ファイルをデスクトップの操作に渡す（ファイルマネージャーで表示する・別のアプリで開く・プロパティを表示する）。
+//! 両方の前端が `os` の関数を呼ぶ。前端ごとに書くと、空白を含むパスの扱いのような細部が食い違うためである。
 
 use std::path::Path;
 use std::process::Stdio;
 
 use anyhow::Result;
 
-/// Reveal `path` in the OS file manager, selecting it where the platform's
-/// manager supports it. Windows Explorer and macOS Finder select the file
-/// itself; Linux has no portable "select", so its parent folder is opened.
+/// `path` を OS のファイルマネージャーで表示する。エクスプローラーと Finder はファイル自体を選択する。
+/// Linux には共通の「選択」が無いため、親のフォルダを開く。
 pub fn reveal(path: &Path) -> Result<()> {
     #[cfg(target_os = "macos")]
     let mut cmd = {
@@ -31,12 +18,8 @@ pub fn reveal(path: &Path) -> Result<()> {
     #[cfg(target_os = "windows")]
     let mut cmd = {
         use std::os::windows::process::CommandExt;
-        // Explorer wants the PATH quoted, and its own (non-standard) parser
-        // rejects the whole `/select,PATH` token being quoted — which is exactly
-        // what `Command::arg` does when the path contains a space. Emit the
-        // command line verbatim with `raw_arg`, quoting only the path (a Windows
-        // path can never contain a `"`, so this is safe). Explorer exits 1 even
-        // on success, so we only spawn — never wait on or check its status.
+        // エクスプローラーは `/select,PATH` の全体を引用符で囲むと受け付けず、ドキュメントを開く。そのため `raw_arg` でパスだけを囲む。
+        // Windows のパスは `"` を含まない。エクスプローラーは成功しても 1 で終わるため、起動だけして終了コードを見ない。
         let mut c = crate::proc::quiet("explorer");
         c.raw_arg(format!("/select,\"{}\"", path.display()));
         c
@@ -52,9 +35,8 @@ pub fn reveal(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Show the OS "Open with…" application picker for `path`. Only Windows has a
-/// portable shell command for this (`OpenAs_RunDLL`); elsewhere it is reported
-/// as unsupported so the menu can degrade gracefully.
+/// `path` について、OS の「プログラムから開く」の選択画面を表示する。共通のコマンドがあるのは Windows（`OpenAs_RunDLL`）だけである。
+/// ほかの OS では未対応のエラーを返し、メニューは項目を出さずに済ませる。
 #[allow(unused_variables)]
 pub fn open_with(path: &Path) -> Result<()> {
     #[cfg(target_os = "windows")]
@@ -74,25 +56,19 @@ pub fn open_with(path: &Path) -> Result<()> {
     }
 }
 
-/// Is "Open with…" reachable on this platform at all?
-///
-/// The menus ask before they draw the row: an entry that can only ever answer
-/// "not on this platform" is worse than no entry, and both front ends were
-/// deciding that separately.
+/// 「プログラムから開く」を実行中の OS で使えるかを返す。メニューは行を描く前に呼ぶ。
+/// 使えない項目を出すと、押下してもエラーしか返らないためである。
 pub const fn open_with_supported() -> bool {
     cfg!(target_os = "windows")
 }
 
-/// Open the OS properties / Get-Info panel for `path`. macOS opens Finder's
-/// information window; Windows invokes the shell "Properties" verb via
-/// PowerShell (best-effort — the verb name can be localized). Linux has no
-/// portable equivalent.
+/// `path` のプロパティ（情報）のパネルを開く。macOS は Finder の情報ウィンドウを開く。
+/// Windows は PowerShell でシェルの「プロパティ」を呼ぶ。動詞の名前は言語で変わるため、開けない場合がある。
 #[allow(unused_variables)]
 pub fn properties(path: &Path) -> Result<()> {
     #[cfg(target_os = "macos")]
     {
-        // The path is passed as an argv item (not spliced into the script) so a
-        // name with quotes or backslashes cannot break the AppleScript.
+        // パスはスクリプトの文に埋め込まず、引数として渡す。名前に引用符や `\` があっても AppleScript が壊れないためである。
         crate::proc::quiet("osascript")
             .args([
                 "-e", "on run argv",
@@ -111,8 +87,7 @@ pub fn properties(path: &Path) -> Result<()> {
     }
     #[cfg(target_os = "windows")]
     {
-        // Shell.Application's Properties verb. The path arrives as $args[0], not
-        // spliced into the script text.
+        // Shell.Application の Properties を呼ぶ。パスはスクリプトの文に埋め込まず、$args[0] で渡す。
         let script = "$p=$args[0]; \
              (New-Object -ComObject Shell.Application)\
              .Namespace((Split-Path $p))\
@@ -129,21 +104,19 @@ pub fn properties(path: &Path) -> Result<()> {
     }
     #[cfg(target_os = "linux")]
     {
-        // **`path` を1度触る。** Linux では上の2つの塊がまるごと消えるので、
-        // 引数はどこからも読まれず `unused_variables` になり、CI の
-        // `-D warnings` で落ちる。**手元（macOS）では絶対に出ない**。
-        // `#[allow]` を関数に貼ると他の未使用まで何も報告しないので、ここで捨てる。
+        // Linux では上の2つの塊がビルドから外れ、`path` が未使用の警告になって CI の `-D warnings` で失敗する。
+        // 関数に `#[allow]` を付けるとほかの未使用も警告されなくなるため、`let _ = path;` で1度だけ読む。
         let _ = path;
         anyhow::bail!("プロパティはこの OS では使えません");
     }
 }
 
-/// Is the properties panel reachable on this platform?
+/// プロパティのパネルを実行中の OS で使えるかを返す。
 pub const fn properties_supported() -> bool {
     cfg!(any(target_os = "macos", target_os = "windows"))
 }
 
-/// What the platform calls its file manager, for a menu label.
+/// メニューの名前に使う、OS のファイルマネージャーの名前を返す。
 pub const fn file_manager_name() -> &'static str {
     if cfg!(target_os = "windows") {
         "エクスプローラー"

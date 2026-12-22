@@ -1,37 +1,8 @@
-//! A SharePoint address, turned into a path Windows can open.
-//!
-//! **cian does not authenticate to SharePoint, and does not need to.** Windows
-//! mounts a library over WebDAV through its WebClient service, so
-//!
-//! ```text
-//! https://jri.sharepoint.com/sites/Team/Shared Documents/勤怠.xlsx
-//! \\jri.sharepoint.com@SSL\DavWWWRoot\sites\Team\Shared Documents\勤怠.xlsx
-//! ```
-//!
-//! are the same place, and the second is *a path* — the panes, the editor,
-//! grep and a notes folder all work on it unchanged. Signing in is the
-//! browser's job, done once per session (see [`hint`]).
-//!
-//! **This is crmaine's, ported rather than reinvented** (`todo_scan.py`:
-//! `sharepoint_to_unc`, `_sp_split`, `_sp_bad_url`, `_sp_hint`). Every branch
-//! below is a shape somebody actually pasted, and the knowledge of which
-//! shapes carry a location and which do not was expensive. Writing it again
-//! from the idea would have reproduced the idea and none of the shapes.
+//! SharePoint のアドレスを、Windows が WebDAV（WebClient サービス）で開ける UNC パスに変える。
+//! cian は SharePoint に認証せず、サインインはブラウザが行う（[`hint`]）。変換の規則は crmaine の `todo_scan.py` から移した。
 
-/// `https://host/rest` → `(host, rest)`. Not a SharePoint URL → `("", "")`.
-///
-/// Four shapes get pasted, and the location lives somewhere different in each:
-///
-/// ```text
-/// /sites/T/Docs/a.xlsx                        the path itself
-/// /:x:/r/sites/T/Docs/a.xlsx?d=w…             prefixed — the `:` must go
-/// /sites/T/Docs/Forms/AllItems.aspx?id=…      the location is the query's id
-/// /sites/T/Docs/Forms/AllItems.aspx           the library's own front door
-/// ```
-///
-/// The third is **what the address bar holds when you open a folder**, which
-/// is what people copy. Miss it and you get `…\Forms\AllItems.aspx`, a place
-/// that does not exist.
+/// `https://host/rest` を `(host, rest)` に分ける。SharePoint の URL でなければ `("", "")` を返す。
+/// 場所は形ごとに、パスそのもの・`/:x:/r/` の後・フォルダを開いたときのクエリの `id`・`Forms/AllItems.aspx` の手前にある。
 fn split(url: &str) -> (String, String) {
     let t = url.trim();
     let Some(rest) = t.strip_prefix("https://").or_else(|| t.strip_prefix("HTTPS://")) else {
@@ -46,8 +17,7 @@ fn split(url: &str) -> (String, String) {
     };
     let body = body.split('#').next().unwrap_or(body);
 
-    // The query wins when it names a place: a folder opened in the browser
-    // puts the real path in `id`, and the visible path is a view page.
+    // クエリが場所を持つ場合は、クエリを使う。ブラウザで開いたフォルダは、`id` に本当のパスを持つためである。
     for (k, v) in query.split('&').filter_map(|kv| kv.split_once('=')) {
         let k = k.to_ascii_lowercase();
         if !matches!(k.as_str(), "id" | "rootfolder" | "viewpath") {
@@ -59,15 +29,12 @@ fn split(url: &str) -> (String, String) {
         }
     }
 
-    // `/:x:/r/…` — the letter is the kind (x=Excel, w=Word, f=folder) and the
-    // `r` is what says a real path follows. **The colons must go**: Windows
-    // cannot have one in a path, so leaving them guarantees a failure that
-    // looks like a permission problem.
+    // `/:x:/r/…` の文字は種類（x=Excel・w=Word・f=フォルダ）で、`r` は本当のパスが続く印である。
+    // `:` は削る。Windows のパスは `:` を含めず、残すと権限の誤りに見える失敗になるためである。
     let body = strip_prefix_marker(body);
     let body = decode(body);
     let parts: Vec<&str> = body.split('/').filter(|x| !x.is_empty()).collect();
-    // `…/Forms/AllItems.aspx` is the library's front door; the library itself
-    // is what was meant.
+    // `…/Forms/AllItems.aspx` はライブラリの入口のページのため、ライブラリそのものを場所とする。
     let parts = if parts.len() >= 2
         && parts[parts.len() - 2].eq_ignore_ascii_case("forms")
         && parts[parts.len() - 1].to_ascii_lowercase().ends_with(".aspx")
@@ -79,7 +46,7 @@ fn split(url: &str) -> (String, String) {
     (host, parts.join("/"))
 }
 
-/// Drop a leading `:x:/r/` (or `:x/r/`, which a bad paste produces).
+/// 先頭の `:x:/r/` を削る（貼り付けで `:` が欠けた `:x/r/` も削る）。
 fn strip_prefix_marker(body: &str) -> &str {
     let Some(b) = body.strip_prefix(':') else { return body };
     let mut it = b.char_indices();
@@ -87,8 +54,7 @@ fn strip_prefix_marker(body: &str) -> &str {
     if !c.is_ascii_alphabetic() {
         return body;
     }
-    // `:x:/r/` — and `:x/r/`, which a paste that lost a colon produces. The
-    // second colon is optional; the slash before the `r` is not.
+    // `:x:/r/` と、`:` が1つ欠けた `:x/r/` を受ける。2つ目の `:` は無くてもよく、`r` の前の `/` は必要である。
     let after = &b[c.len_utf8()..];
     let after = after.strip_prefix(':').unwrap_or(after);
     let Some(after) = after.strip_prefix('/') else { return body };
@@ -98,8 +64,8 @@ fn strip_prefix_marker(body: &str) -> &str {
     }
 }
 
-/// Percent-decoding, bytes then UTF-8 — `%E5%8B%A4` is one character in three
-/// escapes, so decoding per-character would produce mojibake.
+/// パーセントの符号を、バイトに戻してから UTF-8 として読む。
+/// `%E5%8B%A4` は3つの符号で1文字のため、1文字ずつ戻すと文字化けする。
 fn decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(b.len());
@@ -127,8 +93,8 @@ fn hex(c: u8) -> Option<u8> {
     }
 }
 
-/// A SharePoint URL as a WebDAV UNC path. Anything else comes back unchanged,
-/// so a caller can hand this every configured path without asking first.
+/// SharePoint の URL を WebDAV の UNC パスに変える。ほかの値は変えずに返す。
+/// 呼び出し側は、設定したパスを種類を確かめずに渡せる。
 pub fn to_unc(path: &str) -> String {
     let (host, rest) = split(path);
     if host.is_empty() {
@@ -137,11 +103,8 @@ pub fn to_unc(path: &str) -> String {
     format!("\\\\{host}@SSL\\DavWWWRoot\\{}", rest.replace('/', "\\"))
 }
 
-/// Why this URL cannot become a path — empty when it can.
-///
-/// **Said before reading, not after failing.** "could not open it, perhaps
-/// WebDAV" sends somebody down a road with nothing at the end of it; "this
-/// link has no location in it" tells them what to copy instead.
+/// URL がパスに変えられない理由を返す。変えられる場合は `None` を返す。
+/// 読んで失敗した後ではなく読む前に伝え、利用者に何をコピーし直すかを示すためである。
 pub fn refuse(url: &str) -> Option<String> {
     let (host, rest) = split(url);
     if host.is_empty() {
@@ -152,9 +115,8 @@ pub fn refuse(url: &str) -> Option<String> {
         .strip_prefix("https://")
         .and_then(|r| r.find('/').map(|i| &r[i + 1..]))
         .unwrap_or("");
-    // `/:x:/s/…` — a token, not a place. It *starts* with the prefix marker
-    // but `strip_prefix_marker` leaves it alone, because only `/r/` carries a
-    // path. Guessing one from a token could open somebody else's document.
+    // `/:x:/s/…` は場所ではなく、共有のトークンである。`strip_prefix_marker` は `/r/` の場合だけ削るため、`/:x:/s/` は残る。
+    // トークンからパスを推測すると、別の人の文書を開く危険がある。
     let a_token = head.starts_with(':') && strip_prefix_marker(head) == head;
     let what = if a_token {
         "共有リンク（`/:x:/s/…` の形）"
@@ -172,10 +134,8 @@ pub fn refuse(url: &str) -> Option<String> {
     ))
 }
 
-/// What to check when the path is right and it still will not open.
-///
-/// The steps are crmaine's, and the second one is the surprising half: the
-/// page says "Edge で表示してください" and that is what success looks like.
+/// パスは正しいのに開けない場合に確かめる手順を返す。手順は crmaine から移した。
+/// 2つ目の手順で「Edge で表示してください」というページが出れば、サインインは成功している。
 pub fn hint() -> &'static str {
     "（SharePoint に「つないでよい」と Windows がまだ覚えていないようです。\
      **この接続はサインアウトや再起動で切れる。** \
@@ -190,7 +150,7 @@ pub fn hint() -> &'static str {
 mod tests {
     use super::*;
 
-    /// The plain case, and crmaine's own example.
+    /// 普通の形と、crmaine の例を確かめる。
     #[test]
     fn an_address_bar_url_becomes_a_path() {
         assert_eq!(
@@ -199,7 +159,7 @@ mod tests {
         );
     }
 
-    /// Percent escapes and the query that Office Online tacks on.
+    /// パーセントの符号と、Office Online が付けるクエリを確かめる。
     #[test]
     fn the_escapes_and_the_query_come_off() {
         assert_eq!(
@@ -208,9 +168,8 @@ mod tests {
         );
     }
 
-    /// **The shape you get from opening a folder.** The visible path is a view
-    /// page and the real one is in `id` — miss it and the answer is a
-    /// `…\Forms\AllItems.aspx` that does not exist.
+    /// フォルダを開いたときの形を確かめる。見えるパスは表示用のページで、本当のパスは `id` にある。
+    /// `id` を見ないと、存在しない `…\Forms\AllItems.aspx` を返す。
     #[test]
     fn a_folder_url_keeps_its_id_rather_than_the_view_page() {
         assert_eq!(
@@ -219,7 +178,7 @@ mod tests {
         );
     }
 
-    /// …and with no `id`, the front door means the library itself.
+    /// `id` が無い場合は、入口のページをライブラリそのものとして扱うことを確かめる。
     #[test]
     fn the_library_front_door_means_the_library() {
         assert_eq!(
@@ -228,8 +187,7 @@ mod tests {
         );
     }
 
-    /// `/:x:/r/…` carries a real path — **and the colons cannot survive**,
-    /// because Windows has no place for one in a path.
+    /// `/:x:/r/…` が本当のパスを持つことと、`:` を削ることを確かめる。Windows のパスは `:` を含めないためである。
     #[test]
     fn the_prefix_and_its_colons_are_dropped() {
         assert_eq!(
@@ -240,8 +198,7 @@ mod tests {
                 "no colon may reach a Windows path — except the one in @SSL");
     }
 
-    /// Anything that is not one of these comes back untouched, so a caller can
-    /// hand it every configured path without asking what kind it is.
+    /// ほかの形の値を変えずに返すことを確かめる。呼び出し側は、設定したパスを種類を確かめずに渡せる。
     #[test]
     fn a_plain_path_is_left_alone() {
         for p in [r"C:\notes", "/home/me/notes", "~/notes", ""] {
@@ -249,9 +206,8 @@ mod tests {
         }
     }
 
-    /// **A share link has no location in it.** Refused before it is tried,
-    /// with what to copy instead — guessing a path from a token could open
-    /// somebody else's document.
+    /// 共有リンクは場所を持たないため、試す前に断り、何をコピーすればよいかを伝えることを確かめる。
+    /// トークンからパスを推測すると、別の人の文書を開く危険がある。
     #[test]
     fn a_share_link_is_refused_with_a_reason() {
         let said = refuse("https://x.sharepoint.com/:x:/s/Team/EQ1a2b3c").unwrap();

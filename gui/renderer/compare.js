@@ -1,19 +1,14 @@
 'use strict';
 // フォルダとファイルの比較と、比較の結果からの複写と保存を持つ。
 
-/// `=` — one key, and what the two cursors point at decides the answer.
-/// Which encoding the comparison is being read under. cian-tui's `e` on this
-/// screen: two Shift_JIS files read as UTF-8 differ on every line that holds a
-/// Japanese character, which is a comparison that says nothing about the files.
+/// ファイルの比較を読む文字コードの候補である（端末版の比較画面の `e` と同じ）。
+/// Shift_JIS のファイルを UTF-8 で読むと、日本語を含む行がすべて違うと表示されるためである。
 const DIFF_ENCS = [null, 'sjis', 'utf8', 'utf16le', 'utf16be'];
 const ENC_NAME = { sjis: 'Shift_JIS', utf8: 'UTF-8', utf16le: 'UTF-16LE', utf16be: 'UTF-16BE' };
 let diffEnc = null;
 
-/// サーバのファイルを、比べるために落としてよいか。
-///
-/// **エンジンは訊けない**（画面を持たない）ので、`needs_ok` を返してここで訊く。
-/// 20MB を超えたときだけである。頼まれていない転送を確認なしに始めないための一呼吸。
-/// 承知したら同じ操作を `ok` 付きで呼び直す（`cian-scp::ASK_ABOVE_BYTES`）。
+/// サーバーのファイルが 20MB を超える場合、比較のための転送を始めてよいかを利用者に訊く。
+/// エンジンは画面を持たず `needs_ok` を返すため、承知したら `ok` 付きで呼び直す（`cian-scp::ASK_ABOVE_BYTES`）。
 async function okToFetch(r) {
     if (!r || !r.needs_ok) return false;
     return confirm(
@@ -127,25 +122,17 @@ async function cmdCompare() {
     showFileComparisonList(r);
 }
 
-/// Ask for the list rather than the diff editor, once. Set by `L` from the
-/// editor and cleared the moment the list is drawn — a preference nobody set
-/// is not a preference.
+/// 次の比較を一度だけ差分のエディタではなく一覧で表示するかを記録する。エディタの `L` で立て、一覧を描いたら下ろす。
 let compareAsList = false;
 
-/// Whether the identical runs in a file comparison are folded. cian-tui's
-/// `f`, and off by default for the same reason: a diff is read by its
-/// differences, and the sameness between them is noise until it is not.
+/// ファイルの比較で、同じ内容が続く行を畳むかを記録する（端末版の `f` と同じ）。差分は違う行を読むため、初期値は畳む。
 let diffFolded = true;
 
-/// `]` / `[` — make one side match the other, whole.
-///
-/// The per-entry `>` and `<` are for picking; this is for "these two should
-/// be the same". Named and counted before anything happens, because it is
-/// the one action on this screen that can overwrite work in bulk.
+/// `]` / `[` で、片側のフォルダの内容をもう片側へまとめて揃える。
+/// まとめて上書きできる唯一の操作のため、実行の前に対象の名前と件数を示して確認する。
 async function syncTree(roots, from, to) {
     const rows = report.rows.filter((x) => x.status !== 'same');
-    // Only what is missing on `to` or differs — an entry that exists only on
-    // the destination side is not made by copying anything.
+    // コピー元にだけある項目と、内容が違う項目だけを送る。コピー先にだけある項目は、コピーでは作れないため対象外にする。
     const going = rows.filter((x) => x.status === 'differ'
         || x.status === (from === 'left' ? 'left' : 'right'));
     if (!going.length) { say(tr('nothing goes that way', 'その向きに送るものはありません')); return; }
@@ -168,7 +155,7 @@ async function syncTree(roots, from, to) {
     say(tr(`matched ${done}`, `${done} 件を揃えました`));
 }
 
-/// `/` and `n`/`N` on a file comparison — the diff is a list, and a long one.
+/// ファイルの比較で `/` と `n`/`N` を使い、差分の一覧の中を検索する。
 let diffNeedle = '';
 
 async function diffFind() {
@@ -194,17 +181,8 @@ function diffHop(step) {
     say(tr(`${diffNeedle}. not found`, `${diffNeedle} は見つかりません`), true);
 }
 
-/// `>` / `<` in a directory comparison — put this entry on the other side.
-///
-/// The row knows where it is missing from, so the direction is checked rather
-/// than assumed: copying a file that only exists on the right *to* the right
-/// is a no-op that would still ask for a confirmation, and copying the wrong
-/// way over a newer file is the mistake this screen exists to prevent.
-/// Overwrite one side of a file comparison with the other.
-///
-/// cian-tui's `>` / `<` on the diff screen — with its confirmation, because
-/// this is the one key here that destroys something. The name says which file
-/// is about to stop existing as it is.
+/// ファイルの比較で、片側のファイルをもう片側の内容で上書きする（端末版の差分画面の `>` / `<`）。
+/// 上書きされる側のファイルの名前を示して確認する。上書きした内容は元に戻せないためである。
 async function copyOneOver(r, to) {
     const from = to === 'right' ? 'left' : 'right';
     const src = r[`${from}_path`];
@@ -240,11 +218,8 @@ async function copyAcross(roots, from, to) {
     say(tr(`copied ${row.rel}`, `${row.rel} をコピーしました`));
 }
 
-/// `c` / `w` on any report — the list as text, to the clipboard or to a file.
-///
-/// A comparison is something people paste into a ticket. Reading it off the
-/// screen and retyping it is the alternative, and that is where the typos in
-/// change requests come from.
+/// `c` / `w` で、比較などの結果の一覧を文としてクリップボードかファイルへ書き出す。
+/// 利用者が結果を手で入力し直すと、入力の誤りが起きるためである。
 async function copyReport(title) {
     const text = report.rows
         .map((x) => [x.n, x.label, x.sub].filter(Boolean).join('\t'))
@@ -265,12 +240,8 @@ async function saveReport(title) {
     say(tr(`saved to ${r.wrote}`, `${r.wrote} に保存しました`));
 }
 
-/// `=` in the comparison, or `:diffedit` — the two files side by side, both
-/// editable.
-///
-/// The report screen answers "what differs"; this answers "let me fix it".
-/// Same two files, a different question — and fixing a difference by reading
-/// it in one window and typing in another is how the wrong half gets edited.
+/// 比較の `=` か `:diffedit` で、2つのファイルを並べて両方とも編集できる画面を開く。
+/// 比較の結果を見ながら別のウィンドウで直すと、違う側を直す誤りが起きるためである。
 const pair = { on: false, ed: null, vims: null, base: null };
 
 /// 並べた画面に、保存していない編集があるか。版の番号で見る。取り消して
@@ -309,22 +280,14 @@ async function cmdDiffEdit(agreed = false) {
     el.vPic.hidden = true;
     el.vName.textContent = viewer.name;
     el.vAbout.textContent = tr('both sides are editable. Ctrl+S saves both', '左右とも編集できます。Ctrl+S でどちらも保存');
-    // **Esc は1回で閉じる**（下の keydown の註）。ここはずっと「×3」と
-    // 言っていたため、3回押させていた。
+    // Esc は1回で閉じる（下の keydown の註）。案内の文と実際の操作を揃える。
     el.vFoot.textContent = tr('F7 / Shift+F7 next / previous difference   ·   L as a list   ·   Ctrl+S saves   ·   Esc closes', 'F7 / Shift+F7 次 / 前の相違   ·   L 一覧で見る   ·   Ctrl+S 保存   ·   Esc 閉じる');
 
     const lang = MONACO_LANG[r.lang] || 'plaintext';
-    // A fresh diff editor each time: reusing one across different file pairs
-    // means old models hanging on to files nobody has open.
+    // 並べた画面を開くたびに差分のエディタを作り直す。使い回すと、閉じたファイルのモデルが残るためである。
     if (pair.ed) pair.ed.dispose();
-    // **And the plain editor has to let go of this node first.**
-    //
-    // `replaceChildren()` empties the element but tells Monaco nothing, so
-    // the ordinary editor was still holding it — and building the diff editor
-    // on the same node printed `Element already has context attribute:
-    // vbody` into the console every time. It surfaced at the tail of the
-    // standard round, once the round grew far enough to compare two files
-    // after opening one.
+    // ふつうのエディタを先に破棄する。`replaceChildren()` は要素を空にするだけで、エディタは要素を持ち続ける。
+    // 破棄しないと、同じ要素に差分のエディタを作るたびにコンソールへエラーが出るためである。
     if (viewer.ed) { viewer.ed.dispose(); viewer.ed = null; viewer.vim = null; }
     el.vBody.replaceChildren();
     pair.ed = monaco.editor.createDiffEditor(el.vBody, {
@@ -342,21 +305,17 @@ async function cmdDiffEdit(agreed = false) {
     });
     const m = pair.ed.getModel();
     pair.base = [m.original.getAlternativeVersionId(), m.modified.getAlternativeVersionId()];
-    // **左右とも、ふつうのエディタと同じ手で扱う。** これまでは素の Monaco で、
-    // vim の流儀でも vim のキーが無く、焦点もどこにも無かった。開いた直後に
- // 打った `$ b ciw` は後ろへ抜けていた。
+    // 左右のエディタを、ふつうのエディタと同じ設定（vim のキー・保存のキー・フォーカス）で扱う。
     const sides = [pair.ed.getOriginalEditor(), pair.ed.getModifiedEditor()];
     for (const ed of sides) ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveFile());
     if (STYLES[style][0] === 'vim') {
-        // 状態行は左右に1つずつ。monaco-vim は渡された要素に自分の欄を
-        // 足していくので、共有すると2つのモード表示と2つの `:` が混ざる。
-        // 差分送りの案内は上の行へ移す。
+        // vim の状態行は左右に1つずつ作る。monaco-vim は渡された要素に欄を足すため、共有するとモードと `:` の欄が混ざる。
+        // 差分の移動の案内は、上の行へ移す。
         el.vAbout.textContent = tr('both sides are editable. Ctrl+S or :w saves both   ·   F7 / Shift+F7 differences   ·   Esc in normal mode closes',
             '左右とも編集できます。Ctrl+S か :w でどちらも保存   ·   F7 / Shift+F7 相違   ·   ノーマルモードの Esc で閉じる');
         el.vFoot.textContent = '';
-        // 隠されたままになることがある（註は `setStyle` にある）。並べた画面の状態行は
-        // この中に作るので、隠れていると `:` の欄に焦点が渡らず、`:w` が
-        // 打てなかった。一周でだけ落ちて、そこで見つかった。
+        // 状態行は表示されないままになる場合がある（`setStyle` の註）。
+        // 並べた画面の vim の状態行は `el.vFoot` の中に作るため、隠れていると `:` の欄にフォーカスが移らず、`:w` を入力できない。
         el.vFoot.style.display = '';
         armVimGrammar();
         pair.vims = sides.map((ed) => {

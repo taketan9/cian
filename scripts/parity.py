@@ -1,33 +1,7 @@
 #!/usr/bin/env python3
-"""端末版（cian-tui）とウィンドウ版（cian-gui）で、画面に出る言葉が揃っているか。
+"""端末版とウィンドウ版（gui/）が、同じものを同じ言葉で画面に出しているかを調べる。
 
-audit.py は片側ずつしか見ない。requests.py は頼まれたことしか見ない。
-**同じものを二つの前端が別の言葉で呼んでいる**のは、そのどちらにも映らない。
-実際、時点で
-
-  端末版「コピー」          ウィンドウ版「コピー（保持）」
-  端末版「リネーム」        ウィンドウ版「名前を変える」
-  端末版「ゴミファイル検出」 ウィンドウ版「不要さがし」
-  端末版「並び: 日時 ▲」    ウィンドウ版「並び: date ↑」
-
-のように 30 箇所ちかく食い違っていて、どれも一件ずつ発生して気づく形であった。
-
-見ている次元:
-
-  ① メニューの項目名   `MenuItem::label` の日本語（menu_item.rs）
-  ② スイッチの行名     `toggle_rows` の日本語（toggles.rs）
-  ③ 並び替えの語       `sort_label`（render/mod.rs）
-  ④ コマンド名         commands.rs の verb がウィンドウ版の辞書にもあるか
-
-見ているのは「その語がウィンドウ版のメニューを組んでいる場所に出てくるか」までで、
-**行ごとの対応までは見ていない**（`チャット` が別のメニューに残っていれば、
-一つの表から消えても気づかない）。行の並びは drive.js の `list` で読む。
-
-ウィンドウ版に**まだ無い機能**の項目は KNOWN に理由つきで書く。表が減るのが前進で、
-気づかれずに減らせてしまう検査は検査ではないので、ここに書いた分だけが免除である。
-
-    python3 scripts/parity.py           # 揃っているか
-    python3 scripts/parity.py --list    # 何を見ているか
+使い方は python3 scripts/parity.py（--list で調べる語の一覧）。行ごとの対応は調べない。
 """
 import re
 import sys
@@ -40,50 +14,41 @@ GUI = guisrc.renderer_text()
 
 
 def region(start, end):
-    """画面のソース（renderer.js と renderer/*.js）の一区画。ファイル全体を探すと、ヘルプ画面に同じ語が
-    載っているせいでメニューから消えても通ってしまう（実際、最初の版は
-    「リネーム」を「名前を変える」に戻しても何も報告しませんでした）。"""
+    """画面のソースから start と end の間の区画を返す。ファイル全体を探すと、
+    ヘルプ画面に同じ語があるためにメニューから消えた語を見逃す。"""
     i = GUI.index(start)
     return GUI[i: GUI.index(end, i)]
 
 
 def labels_in(text):
-    """その区画がメニュー行として出す文字列。丸ごと一致で見る。
-
-    `label:` の右は三項式のこともある（Mac と Windows で名前が違う行、
-    開始と停止で入れ替わる行）ので、その行に出てくる文字列を全部拾います。"""
+    """区画 text がメニュー行として出す文字列の集合を返す。
+    `label:` の右は三項式の場合があるため、`label:` の行の文字列を全部拾う。"""
     out = set()
     for line in text.splitlines():
         if "label:" in line:
             out |= set(re.findall(r"'((?:[^'\\]|\\.)*)'", line.split("label:", 1)[1]))
-    # `group(` takes a label that may be `tr(en, ja)`, so take every string on
-    # the line rather than only the first argument — the same reason `label:`
-    # is read that way just above.
+    # `group(` の行も文字列を全部拾う。ラベルが `tr(en, ja)` の場合があるためである。
     for line in text.splitlines():
         if "group(" in line:
             out |= set(re.findall(r"'((?:[^'\\]|\\.)*)'", line.split("group(", 1)[1]))
-    # `['key', 'label']` — and the label may now be `tr(en, ja)`, so the
-    # Japanese is the second string rather than the first.
+    # `['key', 'label']` の形では、ラベルが `tr(en, ja)` の場合に日本語が2つ目の文字列になる。
     out |= {p for p in re.findall(
         r"\['[^']*',\s*(?:tr\([^,]*,\s*)?'((?:[^'\\]|\\.)*)'", text)}
     return {re.sub(r"\s+", " ", x).strip() for x in out}
 
 
-# ① メニュー ② スイッチ ③ 並び替え — ウィンドウ版の側も、その画面を組んでいる場所だけである。
+# ウィンドウ版の語は、メニュー・スイッチ・並び替えの画面を組む区画だけから集める。
 MENU_WORDS = labels_in(region("function viewerRows()", "const cfg = {"))
 MENU_WORDS |= labels_in(region("function contextRows()", "/// A row that opens a submenu"))
 MENU_WORDS |= labels_in(region("function aiRows()", "const CONTEXT = {"))
 MENU_WORDS |= labels_in(region("function menuRows()", "function drawMenu()"))
 TOGGLE_WORDS = labels_in(region("const TOGGLES = {", "const SORT_MENU = {"))
-# `function sorts()` — 定数から関数になった（`tr()` を読み込み時に評価すると
-# 言語を切り替えても変わらないため。scripts/i18n.py がその検査を持っている）。
+# 並び替えの語は `function sorts()` が返す。`tr()` を読み込み時に評価すると言語の
+# 切り替えが反映されないため、定数ではなく関数にしてある（検査は scripts/i18n.py）。
 SORT_WORDS = labels_in(region("function sorts()", "async function applySort"))
 
-# 退いた言い方である。**どちらの前端にも、画面に出す文字列としては残らない。**
-#
-# 語を揃えるとき、メニューだけ直してヘルプとコマンド辞書を置き去りにすると、
-# 同じ画面の中で二通りの呼び方が並ぶ（実際、メニューを「ゴミファイル検出」に
-# 直したとき、ヘルプが古いままになる）。値は代わりに使う語。
+# 使わなくなった言い方と、代わりに使う語の表である。どちらの前端の画面の文字列にも残さない。
+# メニューだけ直してヘルプを古いままにすると、同じ画面に二通りの呼び方が並ぶためである。
 RETIRED = {
     "不要さがし": "ゴミファイル検出",
     "不要ファイル検出": "ゴミファイル検出",
@@ -99,7 +64,7 @@ RETIRED = {
     "重複を探す": "重複ファイルを検出",
 }
 
-# 語を数える対象である。コメントは読まない。経緯としてわざと書いてあるので。
+# 使わなくなった言い方を探すファイルの一覧である。コメントの行は speech() が除く。
 TEXTS = [guisrc.rel(f) for f in guisrc.renderer_files()] + ["crates/cian-tui/src/lib.rs", "crates/cian-tui/src/menu_item.rs",
          "crates/cian-tui/src/palette.rs", "crates/cian-tui/src/toggles.rs",
          "crates/cian-tui/src/commands.rs"] + sorted(
@@ -107,7 +72,7 @@ TEXTS = [guisrc.rel(f) for f in guisrc.renderer_files()] + ["crates/cian-tui/src
 
 
 def speech(path):
-    """その版が画面に出す行だけ。行頭が `//` `///` `*` のものは落とす。"""
+    """path の行のうち、行頭が `//`・`*`・`#` ではない行を (行番号, 行) で返す。"""
     out = []
     for n, line in enumerate((ROOT / path).read_text(encoding="utf-8").splitlines(), 1):
         t = line.lstrip()
@@ -117,13 +82,12 @@ def speech(path):
     return out
 
 
-# ウィンドウ版にまだ無いものである。「無い」ことを覚えておく表で、免除の理由が要る。
+# ウィンドウ版にまだ無い機能の項目を、理由つきで免除する表である。
 KNOWN = {
 }
 
-# ウィンドウ版が**エンジンの答えから組み立てる**ラベル。字面はソースに無いので、
-# 組み立てている場所があることを見る。端末版はプラットフォームごとに3通り
-# 書いていて、ウィンドウ版は `cian_core::os::file_manager_name()` の1語を差し込む。
+# ウィンドウ版がエンジンの答えから組み立てるラベルと、組み立てる箇所の正規表現である。
+# 端末版は OS ごとに3通り書き、ウィンドウ版は file_manager_name() の1語を差し込む。
 BUILT = {
     "Finder で表示": r"osCan\.file_manager\} で表示",
     "エクスプローラーで表示": r"osCan\.file_manager\} で表示",
@@ -133,10 +97,8 @@ BUILT = {
 # ①②③ の語を集める。
 def menu_labels():
     lib = (ROOT / "crates/cian-tui/src/menu_item.rs").read_text(encoding="utf-8")
-    # `impl MenuItem` appears twice (is_group, then label); the labels are in
-    # the second. Taking the first one found nothing at all and the check sat
-    # there saying "揃っています" about twelve words instead of a hundred and
-    # nineteen — the failure mode this whole file exists to catch.
+    # ラベルは `fn label` の中にある。`impl MenuItem` は2つあり、最初の方から読むと
+    # 語をほとんど集められないまま「揃っています」と表示するためである。
     blk = lib[lib.index("fn label(self, lang: Lang)"):]
     blk = blk[: blk.index("\n    }\n")]
     out = []
@@ -190,17 +152,8 @@ AI_CRATES = {
 
 
 def ai_prompts():
-    """クレートごとの、行内に直書きされた AI システムプロンプト。
-
-    **これも「同じものを同じ言葉で呼んでいるか」の話である。** 人が読むラベルは
-    この表が監視していたのに、モデルが読む文章は4本とも両前端に別々のコピーが
-    あって、誰も見ていなかった。コピーは必ずずれる。ずれても、どちらが
-    正しいかを言える人がいない。
-
-    見つけ方は「`"You ` で始まる Rust の文字列リテラル」。cian のプロンプトは
-    全部そう始まる（`cian_core::aiprompt` に移したものは定数参照なので、
-    ここには写らない）。
-    """
+    """クレートごとに、`"You ` で始まる文字列リテラル（AI のシステムプロンプト）を集める。
+    両前端が同じプロンプトを別々に持つと、片方だけ直した場合に食い違うためである。"""
     out = {}
     for crate, src in AI_CRATES.items():
         found = set()
@@ -215,7 +168,7 @@ def ai_prompts():
 
 
 def shared_prompts():
-    """2つのクレートに同じ文章が出ていたら、その文章。"""
+    """cian-tui と cian-server の両方に書かれているプロンプトの一覧を返す。"""
     p = ai_prompts()
     return sorted(p["cian-tui"] & p["cian-server"])
 

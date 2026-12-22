@@ -39,8 +39,7 @@ pub(super) const METHODS: &[(&str, super::Handler)] = &[
 ];
 
 impl Session {
-    // Both panes as they stand. What the front end asks for on startup
-    // and after anything that could have changed the world.
+    // 両方のペインの今の状態を返す。前端が起動時と、状態を変える可能性のある操作の後に頼む。
     pub(super) fn on_state(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         Ok(serde_json::json!({
             "left": PaneView::of_side(&self.left),
@@ -52,28 +51,18 @@ impl Session {
     pub(super) fn on_list(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let path = req.params["path"].as_str().map(|raw| {
-            // `~` and relative paths resolve against the *pane*, not
-            // against wherever the engine process happens to have been
-            // started. `is_dir()` on a bare ".." answers for the
-            // process's directory, which is a different place with the
-            // same name.
+            // `~` と相対パスは、エンジンのプロセスの場所ではなくペインの場所から解決する。`..` を素のまま判定すると、プロセスの場所を見るためである。
             let p = std::path::PathBuf::from(shellexpand(raw));
-            // A converted SharePoint address is absolute wherever it
-            // means anything — but only Windows *knows* that
-            // `\\host@SSL\…` is a root, so off Windows it would be
-            // joined onto the pane's directory and the error would
-            // name a path nobody typed.
+            // 変換した SharePoint のアドレスは絶対パスとして扱う。`\\host@SSL\…` を最上位と判断するのは Windows だけである。
+            // ほかの OS ではペインのディレクトリに連結され、エラーが入力していないパスを表示するためである。
             if p.is_absolute() || raw != cian_core::sharepoint::to_unc(raw) {
                 p
             } else {
                 self.pane_cwd(&which).join(p)
             }
         });
-        // A SharePoint link that cannot become a path, said *before*
-        // trying. "not a directory" would be true and useless — the
-        // useful sentence is which kind of link it is and what to copy
-        // instead. And a link that *is* right but will not open needs
-        // the sign-in steps rather than a shrug.
+        // パスにできない SharePoint のリンクは、移る前に断る。リンクの種類と、代わりにコピーするものを表示する。
+        // 正しいのに開けないリンクには、サインインの手順を表示する。
         if let Some(raw) = req.params["path"].as_str() {
             if let Some(why) = cian_core::sharepoint::refuse(raw) {
                 anyhow::bail!("{why}");
@@ -95,10 +84,7 @@ impl Session {
                 }
                 anyhow::bail!("{} はディレクトリではありません", p.display());
             }
-            // `go_to`, not `Pane::new` — see its doc comment. Building
-            // a fresh pane here discarded the history, the marks, the
-            // sort and the hidden-file setting on every `:cd`, `z`,
-            // `o`, `O`, and on every F5.
+            // `Pane::new` ではなく `go_to` で移る。新しいペインを作ると、履歴・マーク・並び順・隠しファイルの設定が消えるためである。
             pane.go_to(p)?;
         } else {
             pane.reload()?;
@@ -106,7 +92,7 @@ impl Session {
         self.view(&which)
     }
 
-    // Step into whatever the cursor is on, or out to the parent.
+    // カーソルの行の中へ入るか、親のディレクトリへ出る。
     pub(super) fn on_enter(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let at = req.params["cursor"].as_u64().map(|n| n as usize);
@@ -114,10 +100,7 @@ impl Session {
         if let Some(n) = at {
             pane.cursor = n.min(pane.entries.len().saturating_sub(1));
         }
-        // Inside an archive the rows are synthetic: their paths do
-        // not exist on the disk, so the ordinary descent would look
-        // for a directory that is not there. A directory row means
-        // "list this prefix instead".
+        // 書庫の中の行のパスはディスクに無いため、通常の移動ではディレクトリが見つからない。ディレクトリの行は、接頭辞の一覧を表示する。
         if let Some((archive, sub)) = pane.archive_view() {
             let (archive, sub) = (archive.to_path_buf(), sub.to_string());
             let Some(row) = pane.entries.get(pane.cursor) else {
@@ -127,9 +110,8 @@ impl Session {
                 return self.archive_up(&which, &archive, &sub);
             }
             if !row.is_dir {
-                // The window reads members itself (Enter and F3 both route to the
-                // extract-and-open path); reaching this line means an old front
-                // end, so the message says what to do rather than "not yet".
+                // ウィンドウ版は書庫のメンバーを自分で読む（Enter と F3 は展開して開く経路を通る）。
+                // 次の `bail!` に来るのは古い前端のため、メッセージで操作を案内する。
                 anyhow::bail!("アーカイブ内のファイルは F3 で開いてください");
             }
             let deeper = format!("{sub}{}/", row.name);
@@ -156,15 +138,14 @@ impl Session {
         self.view(&which)
     }
 
-    // Marking. `at` is a row; without it the cursor's row is meant.
+    // マークを切り替える。`at` は行の番号で、無い場合はカーソルの行を対象にする。
     pub(super) fn on_mark(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let at = req.params["at"].as_u64().map(|n| n as usize);
         let pane = self.pane_mut(&which)?;
         let row = at.unwrap_or(pane.cursor);
         pane.toggle_mark_at(row);
-        // Marking walks down the list, the way it does everywhere else:
-        // one keystroke marks and moves on.
+        // マークした後にカーソルを1行下へ動かす。1回の押下でマークして次の行へ進むためである。
         if at.is_none() && pane.cursor + 1 < pane.entries.len() {
             pane.cursor += 1;
         }
@@ -186,12 +167,7 @@ impl Session {
         self.view(&which)
     }
 
-    // Exactly these, and nothing else, marked.
-    //
-    // Visual selection re-marks from its anchor on every move, so it
-    // needs to *state* the set rather than toggle towards it —
-    // toggling would make an overshoot permanent instead of something
-    // you correct by moving back.
+    // 指定した行だけをマークし、ほかは外す。範囲選択は動くたびに起点からマークし直すため、切り替えではなく集合を指定する。
     pub(super) fn on_setmarks(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let want: std::collections::HashSet<String> = req.params["paths"]
@@ -215,12 +191,7 @@ impl Session {
         self.view(&which)
     }
 
-    // ---- Tabs ----
-    //
-    // Each side keeps a list, and the active one *is* the pane
-    // everywhere else. A new tab opens where you are standing, which
-    // is what makes it useful: the reason to open one is almost always
-    // "keep this, and go somewhere else for a moment".
+    // 左右がそれぞれタブの一覧を持ち、有効なタブがペインになる。新しいタブは今の場所で開く。
     pub(super) fn on_tabnew(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let here = self.pane_mut(&which)?.cwd.clone();
@@ -256,14 +227,12 @@ impl Session {
         Ok(serde_json::to_value(PaneView::of_side(side))?)
     }
 
-    // What is running, and a way to stop one of them.
+    // 実行中のジョブの一覧を返す。止める処理は別の方法が持つ。
     pub(super) fn on_queue(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         Ok(serde_json::json!({ "jobs": self.jobs.listing() }))
     }
 
-    // Mark by pattern. `*.rs` is what a person types; it becomes a
-    // glob rather than a regex, because that is what the asterisk
-    // means to everyone who is not writing one.
+    // パターンでマークする。`*.rs` は正規表現ではなく glob として読む。利用者は `*` を glob の意味で入力するためである。
     pub(super) fn on_markglob(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let pattern = req.params["glob"].as_str().unwrap_or("*").to_string();
@@ -290,11 +259,7 @@ impl Session {
         Ok(reply)
     }
 
-    // A directory's entries, read without walking into it.
-    //
-    // For `:preview`, which shows what the cursor is on — and the
-    // cursor passes over folders. Every other listing method *moves* a
-    // pane, which is exactly what a preview must not do.
+    // ディレクトリの中身を、中へ移らずに読む。`:preview` がカーソルの下のフォルダを表示するためで、ほかの一覧の方法はペインを移す。
     pub(super) fn on_peekdir(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let path = std::path::PathBuf::from(arg(req, "path"));
         if !path.is_dir() {
@@ -306,9 +271,7 @@ impl Session {
                 let name = e.file_name().into_string().ok()?;
                 Some((e.file_type().ok()?.is_dir(), name))
             })
-            // A glance, not a browser. cian-tui caps this at 500 for
-            // the same reason (preview.rs `LIST_CAP`), and walking in
-            // is one keypress away.
+            // プレビューは一覧を見せるだけのため、1000件で打ち切る。端末版も `LIST_CAP` で打ち切り、中へは1回の押下で入れる。
             .take(1000)
             .collect();
         rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
@@ -320,7 +283,7 @@ impl Session {
         }))
     }
 
-    // The first or last lines of the selection, without opening it.
+    // 選択したファイルを開かずに、先頭か末尾の行を返す。
     pub(super) fn on_peek(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let (path, name, is_dir) = self.selected(&which)?;
@@ -333,8 +296,7 @@ impl Session {
         } else {
             cian_core::inspect::End::Head
         };
-        // 先頭だけ読む経路でも、**開くところで止まる。** 名前付き
-        // パイプでは `File::open` が書く側を待つ（所見 S12）。
+        // 先頭だけ読む経路でも、特殊なファイルは開く前に止める。名前付きパイプでは `File::open` が書く側を待つためである（所見 S12）。
         if let Some(what) = cian_core::attrs::special(&path) {
             return Err(special_refusal(&path, what));
         }
@@ -342,8 +304,7 @@ impl Session {
         Ok(serde_json::json!({ "name": name, "rows": rows }))
     }
 
-    // The transfer speed ceiling. `:limit 2m`, `:limit 500k`,
-    // `:limit off`; bare `:limit` says what it is.
+    // 転送の速さの上限を設定する（`:limit 2m`・`:limit 500k`・`:limit off`）。引数が無い場合は今の値を返す。
     pub(super) fn on_limit(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let spec = arg(req, "spec");
         if !spec.is_empty() {
@@ -363,22 +324,14 @@ impl Session {
         Ok(serde_json::json!({ "bps": self.limit_bps }))
     }
 
-    // The eighteen named palettes, from the same table the terminal
-    // build reads. The window turns a spec into CSS properties; the
-    // terminal turns it into ratatui colours; neither owns it.
-    // The switches cian-tui keeps in its `T` menu and nowhere else.
-    // Runtime-only in both builds: they are answers about *this
-    // session*, and a verify that silently stayed on from last month
-    // would be a surprise on the first big upload.
+    // 端末版が `T` のメニューに持つ切り替えを返し、設定する。どちらの前端でも保存しない。
+    // セッションごとの判断であり、前回の検証の設定が残ると、大きな送信の際に予期せず動作するためである。
     pub(super) fn on_switches(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         if let Some(v) = req.params["verify"].as_bool() {
             self.verify_transfers = v;
         }
         if let Some(v) = req.params["cloud"].as_bool() {
-            // Process-wide in cian-core, because every bulk reader
-            // asks it — the search, the checksum sweep, the duplicate
-            // finder. One flag rather than a parameter threaded
-            // through all of them.
+            // cian-core のプロセス全体の設定にする。検索・チェックサム・重複の検索がどれも参照するため、引数で渡さない。
             cian_core::cloud::set_include(v);
         }
         Ok(serde_json::json!({
@@ -387,7 +340,7 @@ impl Session {
         }))
     }
 
-    // Leave a flat listing and go back to the directory it came from.
+    // フラットな一覧を抜けて、元のディレクトリへ戻る。
     pub(super) fn on_leaveflat(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let pane = self.pane_mut(&which)?;
@@ -398,8 +351,7 @@ impl Session {
         self.view(&which)
     }
 
-    // Where this pane has been. Its own history, not a shared one —
-    // the two panes are two places at once, which is the point of two.
+    // ペインの履歴を戻る。2つのペインは別の場所を表示するため、履歴はペインごとに持つ。
     pub(super) fn on_back(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let pane = self.pane_mut(&which)?;
@@ -425,9 +377,7 @@ impl Session {
         }))
     }
 
-    // Tab on the window's `:` line. The same walk the terminal build
-    // does (cian-core `path_completions`), so one Tab does not mean
-    // two different things depending on which front end is open.
+    // ウィンドウ版の `:` の行で Tab を押下した際の補完である。端末版と同じ `path_completions` を使い、前端で動作を揃える。
     pub(super) fn on_complete(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let word = req.params["word"].as_str().unwrap_or("").to_string();
@@ -437,10 +387,7 @@ impl Session {
         }))
     }
 
-    // Narrow the listing to names containing this. Case-insensitive,
-    // and it scopes everything downstream — marks, operations, the
-    // count on the status line — because they all work off what is
-    // shown rather than off what is there.
+    // 一覧を、語を含む名前に絞る。大文字と小文字を区別しない。マーク・操作・状態行の件数は、表示している行を対象にする。
     pub(super) fn on_filter(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let text = req.params["text"].as_str().unwrap_or("").to_string();
@@ -453,9 +400,7 @@ impl Session {
         self.view(&which)
     }
 
-    // The standing mask (`:mask *.log`), which `filter` above is not:
-    // that one is cleared by every `go_to`, and this one is the point
-    // precisely because it is not.
+    // 常設のマスク（`:mask *.log`）を設定する。`filter` は `go_to` のたびに消えるが、マスクは消えない。
     pub(super) fn on_mask(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let spec = req.params["text"].as_str().unwrap_or("").trim().to_string();
@@ -495,11 +440,8 @@ impl Session {
             _ => SortKey::Name,
         };
         let pane = self.pane_mut(&which)?;
-        // The same key twice turns it round, which is what a column
-        // heading does everywhere and what the hand expects — but a
-        // caller that wants a *particular* order says so instead. The
-        // cian view opens newest-first, and a toggle would have given
-        // it oldest-first every second time you entered it.
+        // 同じキーを2回押下すると並びを逆にし、呼び出し側が順序を指定した場合は指定に従う。
+        // cian の表示は新しい順で開く。切り替えだけでは、2回に1回は古い順になるためである。
         let reverse = match req.params["reverse"].as_bool() {
             Some(want) => want,
             None => pane.sort.key == key && !pane.sort.reverse,
@@ -512,8 +454,7 @@ impl Session {
         }))
     }
 
-    // Everything under the pane's directory, walked on a worker.
-    // The picker opens on nothing and fills in; it never waits.
+    // ペインのディレクトリより下を、ワーカーで辿る。ピッカーは空で開いて結果を順に足し、辿り終えるのを待たない。
     pub(super) fn on_find(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let root = match which.as_str() {
@@ -524,8 +465,7 @@ impl Session {
         Ok(serde_json::json!({ "root": root.display().to_string() }))
     }
 
-    // The best of what has been found so far, for what has been typed
-    // so far. Ranked here so there is one fuzzy matcher and not two.
+    // 入力した語に対して、見つかった中の上位を返す。あいまい検索の照合をエンジンの1か所に置くためである。
     pub(super) fn on_rank(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let query = req.params["query"].as_str().unwrap_or("");
         let limit = req.params["limit"].as_u64().unwrap_or(200) as usize;
@@ -544,8 +484,7 @@ impl Session {
         Ok(serde_json::json!({ "rows": rows, "of": self.find.found() }))
     }
 
-    // Take a pane to a found path — into it if it is a directory, to
-    // its folder with the cursor on it if it is a file.
+    // 見つかったパスへペインを移す。ディレクトリならディレクトリの中へ、ファイルならファイルのフォルダへ移り、カーソルを置く。
     pub(super) fn on_reveal(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let path = PathBuf::from(req.params["path"].as_str().unwrap_or(""));

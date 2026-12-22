@@ -1,39 +1,22 @@
 'use strict';
 // シェルのコマンド・描画・選択とコピー・キーを持つ。
 
-/// `Ctrl+Shift+Enter` — the commands init.lua keeps, sent to the shell.
-///
-/// `enter: false` types the line and stops, which is for the commands worth
-/// reading before running — the terminal build's distinction, kept.
-/// `:shellname` — what this shell tab is for.
-///
-/// The terminal build wants this too: a tab strip is only worth having if the
-/// labels tell the tabs apart, and `shell 2` never does. Empty puts the
-/// number back.
+/// `:shellname` で、今のシェルのタブに名前を付ける。名前を空にすると、番号の表示に戻る。
 async function cmdShellName(name) {
     if (!needShell()) return;
     const now = (term.names || [])[term.tab] || '';
-    // An optional argument arrives as `''`, not `undefined` — so testing for
-    // undefined renamed the tab to nothing the moment `:shellname` was typed
-    // on its own, which is the one spelling that should ask.
+    // 引数を省いた場合は `''` が届くため、空文字なら名前を入力させる。
     const want = name ? name : await askFor(tr('a name for this shell', 'このシェルの名前'), now);
     if (want === null) return;
     const r = await ask('shellrename', { name: want.trim() });
     if (!r) return;
-    // takeShell lays the panes out again, and the strip is drawn from there.
-    // Calling drawShell() by hand meant calling it with no screen at all.
+    // タブの列は takeShell がペインを配置し直すときに描く。drawShell() を直接呼ぶと、画面の無い状態で描くためである。
     takeShell(r);
     say(want.trim() ? tr(`shell ${term.tab + 1}: ${want.trim()}`, `シェル ${term.tab + 1}: ${want.trim()}`) : tr('the name is gone', '名前を外しました'));
 }
 
-/// `:sessionlog` — everything this pane shows, teed to a file. On again to
-/// stop. The frame turns carmine while it runs, which is the terminal
-/// build's signal: a recorded shell should not look like an unrecorded one.
-/// Put this shell pane in the sync group, or take it out.
-///
-/// With nobody chosen the group is every pane, so the first pane picked is the
-/// one that *narrows* it — which is worth saying, because "1 pane in the
-/// group" reads like less than "all of them" until you have done it once.
+/// 今のシェルのペインを、同時入力の対象に加える、または外す。
+/// 誰も選んでいない場合は全ペインが対象のため、最初に選んだペインで対象が1つに絞られることを伝える。
 async function cmdSyncMember() {
     if (!needShell()) return;
     const r = await ask('shellsyncmember', {});
@@ -73,9 +56,7 @@ async function cmdSnippets() {
         foot: tr('type to narrow   Enter sends it to the shell   Esc close', 'フィルタ   Enter シェルへ送る   Esc 閉じる'),
         pick: async (row) => {
             closeReport();
-            // `confirm = true` in init.lua means "ask me before you send
-            // this one" — it is put there for the snippets that do something.
-            // The flag was being ignored, which made it a lie in the config.
+            // init.lua で `confirm = true` を指定したコマンドは、シェルへ送る前に確認を出す。
             if (row.confirm && !await confirm(tr(`ran ${row.label}`, `${row.label} を実行`), row.cmd)) {
                 say(tr('stopped', 'やめました'));
                 return;
@@ -103,12 +84,8 @@ async function splitShell(down) {
     say(down ? tr('split top / bottom', '上下に分割') : tr('split left / right', '左右に分割'));
 }
 
-/// Close one shell pane — the focused one, or the named one when a shell
-/// has ended on its own.
-///
-/// Asked for first when it is a deliberate close, as the terminal build asks:
-/// a split pane may be holding a program that is still running, and Shift+F10
-/// is one key away from Shift+F9.
+/// シェルのペインを1つ閉じる。引数が無い場合はフォーカスのあるペイン、ある場合は終わったシェルのペインである。
+/// 利用者が閉じる場合は確認を出す（端末版と同じ）。ペインで動いているプログラムを誤って止めないためである。
 async function closePane(id) {
     const byHand = id === undefined;
     if (byHand && !await confirm(tr('Close this split pane', 'この分割パネルを閉じます'),
@@ -142,11 +119,7 @@ async function shellGo(how) {
     sayShellTab();
 }
 
-/// Close the whole shell tab — every split pane in it.
-///
-/// Asked for, as the terminal build asks: F10 sits one key from F9, and the
-/// difference between them is a tab appearing and a tab with four panes in it
-/// disappearing.
+/// シェルのタブを、分割したペインごと閉じる。F10 は F9 の隣のため、閉じる前に確認を出す（端末版と同じ）。
 async function shellCloseTab() {
     if (!await confirm(tr('Close this shell tab (splits and all)', 'このシェルタブを閉じます（分割ごと）'),
         tr('anything running in it ends', '動いているプログラムがあれば終わります'))) { say(tr('stopped', 'やめました')); return; }
@@ -158,38 +131,30 @@ async function shellCloseTab() {
 }
 
 function drawShell(screen, into) {
-    // A pane that is not on screen keeps running — that is the point of tabs —
-    // and keeps sending screens. Without its own box to go in, drawing it
-    // would let a build scrolling in another tab stamp itself over this one.
+    // 表示していないタブのペインも動き続け、画面を送ってくる。描く先の枠が無い場合は描かない。
+    // 描くと、別のタブの出力が表示中のタブに重なるためである。
     const node = into || el.sPanes.querySelector(`.sgrid[data-id="${screen.id}"]`);
     if (!node) return;
     if (screen.id === term.showing) {
         term.rows = screen.rows;
         term.cols = screen.cols;
-        // エンジンが言った最後のカーソルの**桁を覚える。** 画面に出ている位置と
-        // 突き合わせられるように残す。桁と字数の取り違えは目では言えず、
-        // `drive.js` が「`.cur` の手前の桁数がこれと同じか」で見る。
+        // エンジンが送った最後のカーソルの桁を `term.at` に記録する。
+        // `drive.js` が、`.cur` の手前の桁数と `term.at` を比べ、桁と字数の取り違えを検出する。
         term.at = { row: screen.cursor.row, col: screen.cursor.col };
-        // The tab strip, spelled the way the terminal build spells it, and
-        // drawn even for one tab — the strip is where you learn that F9 makes
-        // another, which a heading reading "シェル" never told anybody.
+        // タブの列を、端末版と同じ表記で、タブが1つの場合も描く。F9 でタブを増やせることを利用者が知るためである。
         el.sTabs.replaceChildren(...Array.from({ length: Math.max(1, term.tabs) }, (_, i) => {
             const t = document.createElement('span');
-            // Its name where it has one. Four tabs called `shell 1..4` are
-            // four tabs you have to open to tell apart, and the reason for
-            // the second one is always that the first is busy with something
-            // in particular.
+            // 名前があるタブは名前で表示する。`shell 1..4` のままでは、タブを開かないと区別できないためである。
             const name = (term.names || [])[i];
             t.textContent = name || `shell ${i + 1}`;
             t.title = name ? `${name}（shell ${i + 1}）` : `shell ${i + 1}`;
             if (i === term.tab) t.className = 'on';
             t.addEventListener('mousedown', () => goTabOfShell(i));
-            // Double-click to rename, the way every tab strip renames.
+            // タブをダブルクリックすると、名前を変更する。
             t.addEventListener('dblclick', () => { goTabOfShell(i); cmdShellName(); });
             return t;
         }));
-        // What the shell itself says it is: `user@host: cwd`, which is the
-        // only part of this bar carrying information.
+        // シェル自身が名乗るタイトル（`user@host: cwd`）を表示する。
         el.sTitle.textContent = screen.title || '';
         el.sAbout.textContent = `${screen.cols}×${screen.rows}`
             + (screen.scrollback ? tr(`   ↑ ${screen.scrollback} lines back`, `   ↑ ${screen.scrollback} 行戻っています`) : '');
@@ -197,15 +162,8 @@ function drawShell(screen, into) {
     const frag = document.createDocumentFragment();
     screen.lines.forEach((runs, row) => {
         const div = document.createElement('div');
-        // The cursor is drawn by splitting the run it lands in, because a cell
-        // is not an element here — runs are, and a run is however many cells
-        // looked the same.
-        // **桁で数える、字数ではなく。** エンジンは端末の桁で数えていて
-        // （全角は2桁、続きのセルは飛ばす）、カーソルの位置も桁で来る。ここが
-        // `text.length`（UTF-16 の単位）で歩いていたので、行に全角があると
-        // その字数ぶんカーソルが右へずれた。日本語を含むパスを貼り付けると
- // 目に見えてずれる。`cellWidth` は端末版の
-        // `unicode-width` に当たるもので、ウィンドウ版ではもう1か所で使っている。
+        // カーソルは、カーソルの位置の連なり（同じ見た目のセルの並び）を分けて描く。
+        // 位置は `text.length` ではなく、`cellWidth` で端末の桁（全角は2桁）として数える。エンジンが桁で数えるためである。
         let col = 0;
         for (const run of runs) {
             const text = run.t;
@@ -217,8 +175,7 @@ function drawShell(screen, into) {
                 col += wide;
                 continue;
             }
-            // カーソルの桁に当たる**字**を探す。`[...text]` は符号点ごとに
-            // 回すので、代用対（絵文字など）も1字として扱える。
+            // カーソルの桁にある字を探す。`[...text]` は符号点ごとに回すため、代用対（絵文字など）も1字として扱う。
             const chars = [...text];
             let seen = 0;
             let i = 0;
@@ -234,9 +191,7 @@ function drawShell(screen, into) {
             col += wide;
         }
         if (!div.childNodes.length) div.append(document.createTextNode(' '));
-        // **この行は折り返しの続きか。** 画面の行は桁で切った升目で、長い1行は
-        // 何行にもなって並ぶ。印が無いと、ここから拾った文字列は画面の桁で
-        // 切られた形になる（`shellSelectionText` が読む）。
+        // 折り返しの続きの行に印を付ける。`shellSelectionText` が印を読み、コピーした文から折り返しの改行を除く。
         if (screen.wrapped && screen.wrapped[row]) div.dataset.wrap = '1';
         frag.append(div);
     });
@@ -255,29 +210,11 @@ function styled(run, text) {
     return span;
 }
 
-/// What a key means to a shell.
-///
-/// Not a lookup table of everything — the printable characters are themselves,
-/// and only the ones that are not a character need naming. Ctrl+letter is the
-/// arithmetic it has always been: the letter's position in the alphabet.
+/// キーを、シェルへ送るバイト列にする。印字できる文字はそのまま送り、Ctrl+英字はアルファベットの順番の制御文字にする。
 function shellBytes(e) {
     const k = e.key;
-    // The input method's own keys are the input method's.
-    //
-    // On a Japanese Windows keyboard **Alt+` is how you turn 全角/半角 on and
-    // off**, and `半角/全角` is the same switch under its own key. Both were
-    // taken here — Alt+backtick became the two bytes `ESC` `` ` `` and went
-    // to the shell, so the IME never saw it and the switch appeared dead.
-    //
-    // `null` rather than an encoding: the caller leaves the browser default
-    // alone for an unencodable key, which is exactly what handing a key back
-    // to Windows means.
-    // **`e.key` では当たらない。** 日本語キーボードの `半角/全角` は
-    // `Backquote` の位置にあり、`key` は環境によって `Zenkaku` だったり
-    // `Process` だったり `Unidentified` だったりする。Alt+` も、JIS では
-    // バッククォート自体が別の位置にあるので `key === '`'` で待っていても
-    // 来ない。**物理位置で見る。** ただし修飾なしの `Backquote` は US 配列で
-    // ただのバッククォートなので、決して飲み込まない。
+    // IME の切り替えのキー（`半角/全角`・Alt+`）は null を返し、ブラウザーの既定の動作に任せる。シェルへ送ると IME が切り替わらないためである。
+    // `e.key` は環境で値が変わるため、物理位置（`Backquote`）で調べる。修飾キーの無い `Backquote` は US 配列の文字のため対象外である。
     const imeNamed = ['Zenkaku', 'Hankaku', 'ZenkakuHankaku', 'KanjiMode',
                       'Convert', 'NonConvert', 'Eisu', 'Kana', 'KanaMode'];
     if (imeNamed.includes(k)) return null;
@@ -286,9 +223,7 @@ function shellBytes(e) {
         return null;
     }
     if (e.altKey && k === '@') return null;
-    // **ここだけは Ctrl のままである。** シェルの Ctrl は端末の制御文字で、
-    // Ctrl+C は SIGINT。Mac の ⌘C は「コピー」で、名前が同じでも別のもの
-    // なので、`mod()` で一緒にしてはいけない。
+    // シェルの Ctrl は `mod()` で ⌘ と同じに扱わない。Ctrl+C は SIGINT で、Mac の ⌘C はコピーのため、別のキーである。
     if (e.ctrlKey && k.length === 1) {
         const up = k.toUpperCase();
         if (up >= 'A' && up <= 'Z') return String.fromCharCode(up.charCodeAt(0) - 64);
@@ -304,9 +239,7 @@ function shellBytes(e) {
     return null;
 }
 
-/// Select text in the shell with the mouse; it is on the clipboard the
-/// moment the button comes up. The terminal build's gesture — a terminal
-/// where selecting is copying is a terminal you never reach for Cmd+C in.
+/// シェルの文字をマウスで選び、ボタンを離した時点でクリップボードへコピーする（端末版と同じ）。
 document.addEventListener('mouseup', () => {
     if (!term.on) return;
     const sel = window.getSelection();
@@ -318,21 +251,8 @@ document.addEventListener('mouseup', () => {
     say(tr(`${text.length} characters copied`, `${text.length} 文字をコピー`));
 });
 
-/// シェルで選んだところを、**画面の形ではなく元の文**にして返す。
-///
-/// 端末の画面は桁で区切った升目なので、`selection.toString()` は見たままを
-/// 返す。長い1行は画面の桁で切られ、改行が挿し込まれ、短い行は右端まで
-/// 空白で埋まっている。測ると、600 字の1行が `[149,149,149,149,4]` の
-/// 5つに割れて戻った。字は1つも失われていないが、拾った経路や
-/// SQL を他所へ貼ると切れた形で届く。「コピーすると文字がロストする」の
-/// 正体はこれだった。
-///
-/// 直し方は端末が昔からやっていることと同じ: **折り返しの続きは改行なしで
-/// つなぎ、折り返していない行の行末の空白は落とす**。続きかどうかはエンジンが
-/// `vt100` から持ってきて（`row_wrapped`）、行に印として付けてある。
-///
-/// 行ごとに選択範囲と重ねて取るのは、途中から途中までを選んだときのためである。
-/// 行まるごとで読むと、選んでいない前後まで付いてくる。
+/// シェルで選んだ範囲を、画面の行ではなく元の文として返す。折り返しの続きは改行なしでつなぎ、折り返していない行は行末の空白を除く。
+/// `selection.toString()` は画面の桁で切った形を返し、他所へ貼ると長い1行が切れるためである。
 function shellSelectionText() {
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return '';
@@ -362,17 +282,14 @@ function shellSelectionText() {
     return out.map((r, i) => (i === out.length - 1 || r.wrap ? r.text : `${r.text}\n`)).join('');
 }
 
-/// Is there a selection standing inside the shell panel?
+/// シェルのパネルの中に選択範囲があるかを返す。
 function shellHasSelection() {
     const sel = window.getSelection();
     return !!(sel && !sel.isCollapsed && el.sPanes.contains(sel.anchorNode));
 }
 
-/// Grow the shell's selection by one character (`Shift+←` / `Shift+→`).
-///
-/// Starts collapsed at the **end** of the focused pane when there is nothing
-/// to grow — that is where the prompt is, so `Shift+←` walks back into the
-/// output rather than into empty space below it.
+/// `Shift+←` / `Shift+→` で、シェルの選択範囲を1字ずつ広げる。
+/// 選択が無い場合は、フォーカスのあるペインの末尾（プロンプトの位置）から始める。
 function extendShellSelection(forward) {
     const sel = window.getSelection();
     if (!sel) return;
@@ -385,14 +302,12 @@ function extendShellSelection(forward) {
         sel.removeAllRanges();
         sel.addRange(r);
     }
-    // `modify` is what a browser runs for Shift+Arrow in editable text; the
-    // panel is not editable, so it has to be asked for by name. It handles the
-    // line wrapping itself.
+    // パネルは編集できる要素ではないため、`Selection.modify` で選択範囲を広げる。行の折り返しは `modify` が扱う。
     sel.modify('extend', forward ? 'forward' : 'backward', 'character');
     say(tr('selecting. Ctrl+C copies, Esc clears', '選択中。Ctrl+C でコピー、Esc で解除'));
 }
 
-/// The selection in the shell, onto the clipboard.
+/// シェルの選択範囲をクリップボードへコピーする。
 function shellCopy() {
     const text = shellSelectionText();
     if (!text) {
@@ -404,7 +319,7 @@ function shellCopy() {
     say(tr(`${text.length} characters copied`, `${text.length} 文字をコピー`));
 }
 
-/// The clipboard, into the shell.
+/// クリップボードの文字をシェルへ貼り付ける。
 async function shellPaste() {
     const text = await navigator.clipboard.readText().catch(() => '');
     if (!text) {
@@ -417,20 +332,8 @@ async function shellPaste() {
 document.addEventListener('keydown', (e) => {
     if (!el.ask.hidden) return;
     if (!term.on || !term.focused) return;
-    // **Ctrl+C / X / V are the clipboard here, not control characters.**
-    //
- // 「Shell パネルで Ctrl+c/x/v などの Ctrl シリーズを許可して
-    // ほしい。デフォルトの Ctrl+C のキャンセルは右クリックおよび Shift+Enter
-    // で表示できる中に含めて」. So the interrupt moved to the menu and these
-    // three do what they do everywhere else in the window.
-    //
-    // **Only these three.** Ctrl+A is the start of the line, Ctrl+R is the
-    // history, Ctrl+U throws the line away — a shell without them is not a
-    // shell, and none of them is what anybody means by 「Ctrl シリーズ」.
-    //
-    // Nothing can be cut out of what has already scrolled past, so Ctrl+X
-    // copies. Silently doing nothing would be worse; pretending to cut and
-    // leaving the text there would be worse still.
+    // Ctrl+C / X / V は制御文字ではなくクリップボードの操作にする（利用者の依頼）。中断は右クリックと Shift+Enter のメニューに置く。
+    // 対象は C・X・V の3つだけである。流れた出力は切り取れないため、Ctrl+X はコピーとして扱う。
     if (e.ctrlKey && !e.altKey && !e.metaKey && /^[cxvCXV]$/.test(e.key)) {
         e.stopPropagation();
         e.preventDefault();
@@ -438,20 +341,7 @@ document.addEventListener('keydown', (e) => {
         else shellCopy();
         return;
     }
-    // **Shift+← / Shift+→ select, from the keyboard.**
-    //
-    // The shell could only be selected by dragging, which is fine when the
-    // hand is already on the mouse and useless when it is not — and what gets
-    // selected out of a shell is usually a path or an error message, which is
-    // to say something you have just been reading with your hands on the keys.
-    //
-    // Here the panel is HTML rather than a grid of cells, so this is the
-    // browser's own selection: `Selection.modify` extends it a character at a
-    // time, and wraps across lines by itself. With nothing selected yet it
-    // starts collapsed at the end of the focused pane — where the prompt is,
-    // and where the eye is — so `Shift+←` walks back through the output, the
-    // same as in the terminal build. `Ctrl+C` copies it, through the same
-    // `shellCopy` a drag uses.
+    // `Shift+←` / `Shift+→` で、キーボードからシェルの文字を選ぶ（端末版と同じ）。コピーは `Ctrl+C` で、マウスと同じ `shellCopy` を使う。
     if (e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
         && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         e.stopPropagation();
@@ -459,10 +349,7 @@ document.addEventListener('keydown', (e) => {
         extendShellSelection(e.key === 'ArrowRight');
         return;
     }
-    // Esc drops a standing selection first and stays here. Everywhere else in
-    // cian Esc cancels the innermost thing, and leaving the shell *and*
-    // clearing the highlight on one press would leave no way to abandon a
-    // selection except by going somewhere.
+    // 選択範囲がある場合の Esc は、選択を解除するだけで、シェルのパネルに留まる。
     if (e.key === 'Escape' && shellHasSelection()) {
         e.stopPropagation();
         e.preventDefault();
@@ -470,24 +357,15 @@ document.addEventListener('keydown', (e) => {
         say(tr('selection cleared', '選択を解除しました'));
         return;
     }
-    // Esc hands the keys back to the files. A shell wants Esc too — vi lives
-    // in one — so it is the one key that has to be pressed twice to reach it,
-    // the same bargain the terminal build makes.
+    // Esc でキー入力をファイルの一覧へ戻す。シェルへ Esc を送るには2回続けて押下する（端末版と同じ）。vi などが Esc を使うためである。
     if (e.key === 'Escape' && !escTwice()) {
         e.stopPropagation();
         e.preventDefault();
         blurShell();
         return;
     }
-    // The panel's own keys, before the shell's. F-keys are cian's here for
-    // the same reason they are in the terminal build: a shell almost never
-    // wants them, and a panel with no way to open a second tab is a panel you
-    // leave to run one thing.
-    // The menu. In a shell `:` is a character, so this is the only way to
-    // cian's command line from here — which is exactly why cian-tui puts
-    // `コマンド入力` at the top of the shell menu and advertises `S-Enter` on
-    // the shell's hint row. The window advertised it too, on the *file* row,
-    // and had it nowhere: from the shell the menu was right-click only.
+    // パネルのキーを、シェルより先に扱う。Shift+Enter でメニューを開く（端末版と同じ）。
+    // シェルでは `:` が文字のため、シェルから cian のコマンド入力へ移る手段は Shift+Enter のメニューだけである。
     if (e.key === 'Enter' && e.shiftKey) {
         e.stopPropagation();
         e.preventDefault();
@@ -511,10 +389,7 @@ document.addEventListener('keydown', (e) => {
         zoomFocused();
         return;
     }
-    // **F11 もウィンドウの話である。** F12 はここに書いてあったのに F11 は無く、シェルに
-    // キーがあるあいだ全画面にできなかった。そのまま子プロセスへ流れて
- // いた。ウィンドウそのものを動かすキーは、どちらのペインに
-    // キーがあっても同じように動くのが筋である。
+    // F11 は、シェルにキー入力がある場合もウィンドウを全画面にする。ウィンドウを動かすキーは、どの画面にフォーカスがあっても同じに動作させる。
     if (e.key === 'F11') {
         e.stopPropagation();
         e.preventDefault();
@@ -522,7 +397,7 @@ document.addEventListener('keydown', (e) => {
         return;
     }
     if (e.key === 'F10' && !e.shiftKey) { e.stopPropagation(); e.preventDefault(); shellCloseTab(); return; }
-    // The terminal build's three: split, split the other way, close the pane.
+    // 端末版と同じ3つのキー（分割・逆向きの分割・ペインを閉じる）を扱う。
     if (e.shiftKey && (e.key === 'F8' || e.key === 'F9' || e.key === 'F10')) {
         e.stopPropagation();
         e.preventDefault();
@@ -530,14 +405,8 @@ document.addEventListener('keydown', (e) => {
         else splitShell(e.key === 'F9');
         return;
     }
-    // **Ctrl+Q は中断。** `Ctrl+C` をコピーに割り当てた人は、走っているものを
- // 止める手が右クリックのメニューしか無くなる。
-    // 送るのは `Ctrl+C` と同じ `\x03`：シェルにとっては同じ1バイトで、
-    // 端末が持つ「止めろ」はこれひとつ。
-    //
-    // 端末の流れ制御（XOFF/XON）の `Ctrl+Q` は、ここで止めるので届かない。
-    // `Ctrl+S` を送って画面を止める手段がそもそも無い（下で同時入力に使って
-    // いる）ので、対になる `Ctrl+Q` も要らない。
+    // Ctrl+Q で、シェルに中断（`\x03`、Ctrl+C と同じ1バイト）を送る。Ctrl+C をコピーに割り当てたためである。
+    // 端末の流れ制御（XON）の Ctrl+Q は送らない。対になる Ctrl+S を同時入力に使っており、画面を止める手段が無いためである。
     if (e.key === 'q' && mod(e) && !e.shiftKey) {
         e.stopPropagation();
         e.preventDefault();
@@ -545,8 +414,7 @@ document.addEventListener('keydown', (e) => {
         say(tr('interrupt sent (Ctrl+C)', '中断を送りました（Ctrl+C）'));
         return;
     }
-    // Ctrl+S here is not save — there is nothing to save in a shell — it is
-    // "say this to all of them", which is what splits are for.
+    // シェルの Ctrl+S は保存ではなく、分割したすべてのペインへ同時に入力するかを切り替える。
     if (e.key === 's' && mod(e)) {
         e.stopPropagation();
         e.preventDefault();
@@ -557,20 +425,15 @@ document.addEventListener('keydown', (e) => {
         });
         return;
     }
-    // Ctrl+Shift+arrow drags the border the focused pane sits against.
-    //
-    // **Through `resizeSplit`, not past it.** This handler is on `document`
-    // in the *capture* phase, so its `stopPropagation` keeps the event from
-    // ever reaching the listing's bubble handler — where the same key lives.
-    // Written out again here, it was the half of the rule without the
-    // fallback, and in a shell with no inner split the key did nothing at all.
+    // Ctrl+Shift+矢印で、フォーカスのあるペインの境目を動かす。`resizeSplit` を通し、内側の分割が無い場合の処理も共通にする。
+    // シェルのキーのハンドラはキャプチャで登録しており、止めたイベントは一覧の側の同じキーの処理へ届かない。
     if (mod(e) && e.shiftKey && e.key.startsWith('Arrow')) {
         e.stopPropagation();
         e.preventDefault();
         resizeSplit(e.key);
         return;
     }
-    // F1-F8 go straight to a tab; the pane keys are the Shift ones.
+    // F1〜F8 で、押下した番号のタブへ移る。ペインの操作は Shift 付きのキーである。
     if (/^F[1-8]$/.test(e.key) && !e.shiftKey && !mod(e)) {
         e.stopPropagation();
         e.preventDefault();
@@ -589,25 +452,17 @@ document.addEventListener('keydown', (e) => {
         shellGo({ step: e.key === 'F1' ? -1 : 1 });
         return;
     }
-    // Scrolling back through what has gone past, rather than into the shell.
+    // Shift+PageUp / PageDown で、シェルへ送らずに流れた出力を遡る。
     if (e.shiftKey && (e.key === 'PageUp' || e.key === 'PageDown')) {
         e.stopPropagation();
         e.preventDefault();
-        // Positive goes *back* through the history (cian-pty `scroll_back`,
-        // and cian-tui passes `page` for PageUp). This had the sign the other
-        // way round, so Shift+PageUp asked to go forward from the live end —
-        // clamped at zero, a no-op. The panel's scrollback has never been
-        // reachable from this window.
+        // 正の値で履歴を遡る（cian-pty の `scroll_back` と同じ向き）。
         scrollShell(e.key === 'PageUp' ? term.rows : -term.rows);
         return;
     }
     const bytes = shellBytes(e);
     if (bytes === null) {
-        // A key the shell cannot encode still must not fall through to the
-        // listing — F3 used to open the viewer over a shell being typed in.
-        // Propagation stops; **the browser default is left alone**, which is
-        // how the input method's own switch (Alt+` and 半角/全角) reaches
-        // Windows rather than being typed into the shell.
+        // シェルが変換できないキーも、一覧へは渡さない。ブラウザーの既定の動作は止めず、IME の切り替えのキーを OS へ届ける。
         e.stopPropagation();
         return;
     }
@@ -616,8 +471,7 @@ document.addEventListener('keydown', (e) => {
     ask('shellinput', { text: bytes });
 }, true);
 
-/// Two Escs in quick succession go through to the shell; one comes back to the
-/// files. Anything else in between resets it.
+/// Esc を短い間に2回押下すると、シェルへ Esc を送る。1回なら、キー入力をファイルの一覧へ戻す。間に別のキーを押下すると数え直す。
 let lastEsc = 0;
 function escTwice() {
     const now = performance.now();
@@ -630,9 +484,7 @@ async function scrollShell(lines) {
     const r = await ask('shellscroll', { lines });
     if (!r) return;
     takeShell(r);
-    // Where you are in the history, said as cian-tui says it — a panel
-    // showing old output with no sign that it is old is a panel you think
-    // has stopped.
+    // 履歴を遡っている位置を、端末版と同じ表記で表示する。古い出力を見ていることを利用者が分かるようにするためである。
     const back = r.panes && r.panes.find((p) => p.focused);
     const at = back && back.screen ? back.screen.scrollback : 0;
     say(at ? tr(`${at} lines back. typing returns to the end`, `${at} 行さかのぼり中。何か入力すると戻ります`) : tr('at the newest output', '最新の出力'));

@@ -1,11 +1,5 @@
-//! Comparing two directory trees and listing what differs.
-//!
-//! The question this answers is "which files and folders are not the same
-//! between these two trees" — not *how* their contents differ. Two files are
-//! the same when their sizes match and, if they do, their bytes match: an
-//! accurate compare that never depends on timestamps. Reading same-sized files
-//! makes it heavier than a stat-only scan, so it reports progress and can be
-//! cancelled.
+//! 2つのディレクトリのツリーを比べ、違うファイルとフォルダを一覧にする。中身の違い方は扱わない。
+//! 大きさが同じファイルはバイトを比べ、日時には頼らない。読む量が多いため、進み具合を伝え、取り消しを受け付ける。
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -16,34 +10,34 @@ use std::time::SystemTime;
 
 use crate::progress::Progress;
 
-/// Why an entry is listed.
+/// 項目を一覧に載せた理由を表す。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
-    /// Present on the left only.
+    /// 左だけにある。
     OnlyLeft,
-    /// Present on the right only.
+    /// 右だけにある。
     OnlyRight,
-    /// Present on both, but they differ (size/mtime, or file-vs-directory).
+    /// 両方にあるが違う（大きさか中身が違う、またはファイルとディレクトリが違う）。
     Differ,
 }
 
-/// One differing path, relative to the two roots.
+/// 違う1つのパスを、2つの最上位からの相対パスで表す。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub rel: PathBuf,
     pub status: Status,
-    /// True when the entry is a directory on the side(s) it exists.
+    /// 項目が、存在する側でディレクトリの場合に true である。
     pub is_dir: bool,
 }
 
-/// The comparison of two trees.
+/// 2つのツリーを比べた結果を持つ。
 #[derive(Debug, Clone, Default)]
 pub struct DirDiff {
-    /// Differing entries, sorted by path.
+    /// 違う項目を、パスの順に並べて持つ。
     pub entries: Vec<Entry>,
-    /// True if the walk hit [`MAX_ENTRIES`] and stopped early.
+    /// 走査が [`MAX_ENTRIES`] に達して途中で止まった場合に true である。
     pub truncated: bool,
-    /// True if it was cancelled before finishing.
+    /// 終わる前に取り消された場合に true である。
     pub cancelled: bool,
 }
 
@@ -53,14 +47,11 @@ impl DirDiff {
     }
 }
 
-/// Stop before the result list becomes useless to scroll.
+/// 結果の一覧の件数の上限である。上限を超える一覧は、スクロールして読めないためである。
 pub const MAX_ENTRIES: usize = 5000;
 
-/// Compare `left` and `right` recursively, reporting every path that differs.
-///
-/// `on_progress` is called as the walk advances, with `files_done`/`files_total`
-/// counting entries examined — a first stat-only pass counts the total so the
-/// bar can show a real percentage.
+/// `left` と `right` を再帰的に比べ、違うパスをすべて返す。`on_progress` は走査の進みに合わせて呼ぶ。
+/// 最初に `stat` だけで全体の件数を数え、進捗バーが本当の割合を表示できるようにする。
 pub fn compare(
     left: &Path,
     right: &Path,
@@ -76,7 +67,7 @@ pub fn compare(
     out
 }
 
-/// Stat-only first pass: how many union entries the comparison will examine.
+/// `stat` だけで数える最初の走査である。比べる項目（両側の和）の件数を返す。
 fn count_entries(left: &Path, right: &Path, rel: &Path, cancel: &AtomicBool) -> usize {
     if cancel.load(Ordering::Relaxed) {
         return 0;
@@ -118,8 +109,7 @@ fn walk(
         return;
     }
 
-    // Names present on each side. An unreadable directory is treated as empty
-    // rather than aborting the whole comparison.
+    // 両側の名前を集める。読めないディレクトリは空として扱い、比較全体を止めない。
     let ln = names(&left.join(rel));
     let rn = names(&right.join(rel));
     let all: BTreeSet<&String> = ln.iter().chain(rn.iter()).collect();
@@ -140,7 +130,7 @@ fn walk(
         let rm = fs::symlink_metadata(&rp).ok();
 
         *done += 1;
-        // Report at most every 16 entries so the channel is not flooded.
+        // 進みは16件ごとに伝える。チャネルを通知であふれさせないためである。
         if *done - *last_report >= 16 {
             *last_report = *done;
             let p = Progress {
@@ -162,11 +152,10 @@ fn walk(
             (Some(l), Some(r)) => {
                 let both_dirs = l.is_dir() && r.is_dir();
                 if both_dirs {
-                    // Recurse; the directory itself is "the same" — only its
-                    // differing contents get listed.
+                    // 両方がディレクトリの場合は中へ進む。ディレクトリ自体は同じとみなし、違う中身だけを一覧に載せる。
                     walk(left, right, &child, cancel, total, done, last_report, on_progress, out);
                 } else if l.is_dir() != r.is_dir() {
-                    // One a directory, the other a file: a real difference.
+                    // 片方がディレクトリで、もう片方がファイルの場合は、違いとして載せる。
                     out.entries.push(Entry { rel: child, status: Status::Differ, is_dir: false });
                 } else if files_differ(&lp, &rp, &l, &r, cancel) {
                     out.entries.push(Entry { rel: child, status: Status::Differ, is_dir: false });
@@ -177,25 +166,23 @@ fn walk(
     }
 }
 
-/// The entry names directly inside `dir`, or empty if it cannot be read.
+/// `dir` の直下の名前を返す。読めない場合は空の一覧を返す。
 fn names(dir: &Path) -> Vec<String> {
     let Ok(rd) = fs::read_dir(dir) else { return Vec::new() };
     rd.flatten().filter_map(|e| e.file_name().into_string().ok()).collect()
 }
 
-/// Two files differ when their sizes differ, or — at equal size — when their
-/// bytes do. A file that cannot be read is treated as differing rather than
-/// silently reported as identical.
+/// 2つのファイルが違うかを返す。大きさが違えば違い、同じ大きさならバイトを比べる。
+/// 読めないファイルは、同じと報告せずに違いとして扱う。
 fn files_differ(lp: &Path, rp: &Path, l: &fs::Metadata, r: &fs::Metadata, cancel: &AtomicBool) -> bool {
     if l.len() != r.len() {
         return true;
     }
-    // An unreadable file is treated as differing rather than silently "same".
+    // 読めないファイルは、同じと報告せずに違いとして扱う。
     contents_differ(lp, rp, cancel).unwrap_or(true)
 }
 
-/// Compare two same-sized files byte for byte, short-circuiting on the first
-/// mismatch and checking the cancel flag between chunks.
+/// 同じ大きさの2つのファイルをバイトごとに比べる。最初の違いで止め、塊ごとに取り消しの値を確かめる。
 fn contents_differ(lp: &Path, rp: &Path, cancel: &AtomicBool) -> std::io::Result<bool> {
     let mut lf = fs::File::open(lp)?;
     let mut rf = fs::File::open(rp)?;
@@ -203,7 +190,7 @@ fn contents_differ(lp: &Path, rp: &Path, cancel: &AtomicBool) -> std::io::Result
     let mut rb = vec![0u8; 64 * 1024];
     loop {
         if cancel.load(Ordering::Relaxed) {
-            return Ok(false); // caller will notice the cancel and discard
+            return Ok(false); // 呼び出し側が取り消しに気付いて結果を使わない
         }
         let ln = read_full(&mut lf, &mut lb)?;
         let rn = read_full(&mut rf, &mut rb)?;
@@ -211,7 +198,7 @@ fn contents_differ(lp: &Path, rp: &Path, cancel: &AtomicBool) -> std::io::Result
             return Ok(true);
         }
         if ln == 0 {
-            return Ok(false); // both reached EOF together, all bytes equal
+            return Ok(false); // 両方が同時に終わりに達し、すべてのバイトが同じである
         }
         if lb[..ln] != rb[..rn] {
             return Ok(true);
@@ -219,8 +206,8 @@ fn contents_differ(lp: &Path, rp: &Path, cancel: &AtomicBool) -> std::io::Result
     }
 }
 
-/// Fill `buf` as far as possible, returning how many bytes were read (0 at EOF).
-/// A short read from one file must not be mistaken for a difference.
+/// `buf` をできるだけ埋め、読んだバイト数を返す（終わりでは 0）。
+/// 片方のファイルが短く読めただけの場合を、違いと取り違えないためである。
 fn read_full(f: &mut fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
     let mut n = 0;
     while n < buf.len() {
@@ -234,13 +221,13 @@ fn read_full(f: &mut fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
     Ok(n)
 }
 
-/// Set a path's modification time (test helper, and handy for callers).
+/// パスの更新日時を設定する。試験で使い、呼び出し側でも使える。
 #[doc(hidden)]
 pub fn set_mtime(path: &Path, t: SystemTime) -> std::io::Result<()> {
     fs::OpenOptions::new().write(true).open(path)?.set_modified(t)
 }
 
-// Exporting a folder comparison to a readable report
+// フォルダの比較の結果を、読める報告に書き出す
 
 fn counts(entries: &[Entry]) -> (usize, usize, usize) {
     let (mut m, mut a, mut d) = (0, 0, 0);
@@ -262,9 +249,7 @@ fn rel_name(e: &Entry) -> String {
     n
 }
 
-/// Render the folder comparison as a self-contained HTML page: a left column
-/// and a right column, so it is obvious which side each path is on — present on
-/// the left only, the right only, or on both but differing.
+/// フォルダの比較の結果を、単体で開ける HTML に書き出す。左右の列に分け、パスがどちらの側にあるかを見て分かるようにする。
 pub fn to_html(entries: &[Entry], left: &str, right: &str, truncated: bool) -> String {
     use crate::diff::{html_escape, REPORT_STYLE};
     let (m, a, d) = counts(entries);
@@ -306,8 +291,7 @@ pub fn to_html(entries: &[Entry], left: &str, right: &str, truncated: bool) -> S
     s
 }
 
-/// Render the folder comparison as a Markdown table: a left column and a right
-/// column, the middle marking `-` left-only, `+` right-only, `~` differ.
+/// フォルダの比較の結果を Markdown の表に書き出す。左右の列の間に、`-` 左だけ・`+` 右だけ・`~` 違う、の印を置く。
 pub fn to_markdown(entries: &[Entry], left: &str, right: &str, truncated: bool) -> String {
     use crate::diff::md_code;
     let (m, a, d) = counts(entries);
@@ -357,9 +341,7 @@ mod tests {
         let html = to_html(&sample_entries(), "LEFT", "RIGHT", false);
         assert!(html.contains("<table"));
         assert!(html.contains("only_left.txt") && html.contains("only_right.txt"));
-        // A left-only row is styled as a deletion, a right-only as an addition,
-        // a differing one as a change — and the changed path appears twice
-        // (once per side).
+        // 左だけの行は削除、右だけの行は追加、違う行は変更の見た目にする。違う行のパスは左右に1回ずつ出る。
         assert!(html.contains("class=\"del\"") && html.contains("class=\"add\"") && html.contains("class=\"chg\""));
         assert_eq!(html.matches("changed.txt").count(), 2, "differing path on both sides");
     }
@@ -381,8 +363,7 @@ mod tests {
             fs::write(d.join("a.txt"), b"hello").unwrap();
             fs::write(d.join("sub/b.txt"), b"world").unwrap();
         }
-        // Deliberately give one side a different mtime: content compare ignores
-        // timestamps, so the trees are still identical.
+        // 片方の更新日時をわざと変える。中身の比較は日時を見ないため、2つのツリーは同じと判定する。
         set_mtime(&l.path().join("a.txt"), SystemTime::UNIX_EPOCH + Duration::from_secs(5)).unwrap();
         let cancel = AtomicBool::new(false);
         assert!(compare(l.path(), r.path(), &cancel, &mut |_| {}).is_identical());
@@ -393,7 +374,7 @@ mod tests {
         let l = tempfile::tempdir().unwrap();
         let r = tempfile::tempdir().unwrap();
         fs::write(l.path().join("f.txt"), b"aaaaa").unwrap();
-        fs::write(r.path().join("f.txt"), b"aaaab").unwrap(); // same length, last byte differs
+        fs::write(r.path().join("f.txt"), b"aaaab").unwrap(); // 長さは同じで、最後のバイトだけが違う
         assert_eq!(run(l.path(), r.path()), vec![("f.txt".to_string(), Status::Differ)]);
     }
 
@@ -415,16 +396,16 @@ mod tests {
     fn only_on_one_side_is_reported_without_descending() {
         let l = tempfile::tempdir().unwrap();
         let r = tempfile::tempdir().unwrap();
-        // A whole directory only on the left, with contents.
+        // 中身を持つディレクトリを、左だけに置く。
         fs::create_dir_all(l.path().join("onlyL/deep")).unwrap();
         fs::write(l.path().join("onlyL/deep/x.txt"), b"x").unwrap();
-        // A file only on the right.
+        // ファイルを、右だけに置く。
         fs::write(r.path().join("onlyR.txt"), b"r").unwrap();
 
         let hits = run(l.path(), r.path());
         assert!(hits.contains(&("onlyL".to_string(), Status::OnlyLeft)), "{:?}", hits);
         assert!(hits.contains(&("onlyR.txt".to_string(), Status::OnlyRight)), "{:?}", hits);
-        // The only-on-left directory is named, but its contents are not.
+        // 左だけのディレクトリは名前を載せ、中身は載せない。
         assert!(!hits.iter().any(|(p, _)| p.contains("deep")), "should not descend: {:?}", hits);
     }
 

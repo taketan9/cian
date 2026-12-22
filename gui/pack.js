@@ -1,30 +1,6 @@
 /*
- * 配布物を組み立てる。Electron 本体を同梱して、**exe をダブルクリックで
- * 起動する形**にする。
- *
- *   node gui/pack.js --out /tmp/dist                     … フル（初回配布用）
- *   node gui/pack.js --out /tmp/dist --platform win32    … Windows 版を組む
- *   node gui/pack.js --out /tmp/dist --app-only          … アプリだけ（更新用・数十MB）
- *   node gui/pack.js --out /tmp/dist --rcedit rcedit.exe … exe のアイコンを焼く
- *   node gui/pack.js --where                             … 何を入れるかだけ言う
- *
- * **なぜ electron-builder を使わないか。** crmaine が同じ判断をしていて、
- * 理由がそちらの `gui/pack.js` に書いてある。取得を伴うツールは途中で
- * 落ちたときに中途半端な生成物を残し、**それが正常に見える**。ここは
- * コピーとリネームだけで作り、そのかわり**出口で必ず検証する**。
- *
- * 出来上がり（Windows）:
- *   cian/
- *     cian.exe               ← electron.exe をリネームしたもの
- *     resources/app/         ← gui/ 一式（node_modules は除く）と cian-server.exe
- *     GUI.txt CHECK.ja.txt DEPLOY.ja.txt README LICENSE
- *     examples/init.lua
- *
- * **exe の隣に .lua を置かない。** cian は exe の隣の設定を読み書き両方で
- * 優先する（`config_write_path`）。同梱版では exe の隣は `resources/app/`
- * なので、そこに init.lua が1つ紛れると全員のしおりがそこへ保存されに行く。
- * 出口の検証がこれを見る。説明ではなく、機械で止める。
- * 設定は `~/.config/cian` に置かせる（crmaine が config.json でそうしている）。
+ * 配布物を、Electron 本体の同梱とコピーとリネームで組み立て、最後に中身を検査する。
+ * exe の隣に .lua を置くと全員の設定が `resources/app` へ保存されるため、checkOut が .lua を見つけたら止める。
  */
 const fs = require('fs');
 const path = require('path');
@@ -48,12 +24,7 @@ const version = (() => {
     return m ? m[1] : '0.0.0';
 })();
 
-/// `gui/` から**持っていかない**ものである。
-///
-/// `node_modules` は 508MB あり、その中で実際に要るものは `vendor.js` が
-/// `gui/vendor/` にコピーし終えている。残りはツールと読み物で、動くのに要らない
-/// ものをアプリの中に入れると、次に中を開けた人が「これは何のために
-/// 要るのか」を考えることになる。
+/// `gui/` からコピーしないものである。`node_modules` で実行に要るものは、`vendor.js` が `gui/vendor/` にコピーしている。
 const SKIP_IN_GUI = new Set([
     'node_modules', 'package-lock.json',
     'drive.js', 'pack.js', 'vendor.js',       // ツール（開発のときだけ）
@@ -71,10 +42,8 @@ function topFiles(platform) {
         ['examples/init.lua', 'examples/init.lua'],
     ];
     if (win) {
-        // **同梱版は読む順が違う。** `START.ja.txt` が「cian.exe を叩く」の
-        // 一枚で、`GUI.txt` は Electron を自分で用意する方法（前面だけの zip）
-        // の説明である。両方入れておくと、社内で Electron を共用したくなった日に
-        // 読むものが手元にある。
+        // 同梱版の手順は `START.ja.txt`、Electron を自分で用意する方法は `GUI.txt` に書いてある。
+        // 社内で Electron を共用する場合に備え、両方を入れる。
         rows.push(['packaging/windows/START.ja.txt', 'START.ja.txt']);
         rows.push(['packaging/windows/GUI.txt', 'GUI.txt']);
         rows.push(['packaging/windows/CHECK.ja.txt', 'CHECK.ja.txt']);
@@ -93,9 +62,7 @@ function copyDir(src, dst, skip = new Set()) {
         const d = path.join(dst, name);
         const st = fs.lstatSync(s);
         if (st.isSymbolicLink()) {
-            // Electron の中は symlink だらけ（Frameworks の Versions/Current）。
-            // 辿って写すと**中身が二重になって 2 倍の大きさになる**ので、
-            // link のまま写す。
+            // Electron の中の symlink は link のままコピーする。辿ってコピーすると中身が二重になり、大きさが2倍になるためである。
             const to = fs.readlinkSync(s);
             fs.rmSync(d, { force: true, recursive: true });
             fs.symlinkSync(to, d);
@@ -119,8 +86,7 @@ function dirSize(dir) {
 }
 const mb = (n) => `${(n / 1048576).toFixed(0)} MB`;
 
-/// Electron の展開先を探す。**run.bat / run.sh と同じ順**にする。探す順が
-/// ツールごとに違うと、「どの Electron で動いたのか」が答えられなくなる。
+/// Electron の展開先を、run.bat・run.sh と同じ順で探す。順がツールごとに違うと、どの Electron で動いたかが分からなくなるためである。
 function findElectron(platform) {
     const given = arg('electron');
     const cand = [];
@@ -141,8 +107,7 @@ function findElectron(platform) {
     return null;
 }
 
-/// エンジン。同梱版は**リポジトリの target を見に行けない**ので、ここで
-/// 入れておかないと開いた瞬間に「cian-server not found」になる。
+/// 同梱するエンジンのパスを返す。同梱版はリポジトリの target を探せないため、入れないと起動時に「cian-server not found」になる。
 function engineFile(platform) {
     const exe = platform === 'win32' ? 'cian-server.exe' : 'cian-server';
     const given = arg('engine');
@@ -154,34 +119,23 @@ function engineFile(platform) {
     return null;
 }
 
-/// 渡されたエンジンが**本当にそこに在るか**、組み立てを始める前に見る。
-///
-/// **順番の話である。** コピーするのは `layApp`、つまり出力先をまるごと消したあとである。
-/// パスが1文字違うと「前のビルドは消えた、新しいものは出来ていない」で終わる。
-/// Electron の在り処はここで見ているが、エンジンは見ていなかった。
-///
-/// 出す言葉は `state.toml` のときと同じ作法にする。**解決した絶対パスを見せ、
-/// ありがちな原因を名指しする**。node の生のスタックは、読んだ人を
-/// 「何が無いのか」に辿り着かせない。
+/// 指定されたエンジンが在るかを、出力先を消す前に確かめる。パスを間違えると、前のビルドが消えて新しいものも作られないためである。
+/// 無い場合は解決した絶対パスと、よくある原因を表示する。
 function checkEngine(platform) {
     const given = arg('engine');
     if (!given || given === true) return;
     const at = path.resolve(given);
     if (fs.existsSync(at)) return;
     console.error(`NG: エンジンが見つかりません: ${at}`);
-    // **在るものを言う。** 落とした
-    // ものが `cian-server-win-x64.exe.zip` のままで、`.exe` はまだ中に居た。
-    // 「無い」とだけ言われた人はパスを疑うが、答えは「隣に在る」だった。
-    // 機械が知っていることを報告しないのがいちばん高くつく。
+    // `.zip` が隣に在る場合は、展開していないことを伝える。パスだけを疑わせないためである。
     if (fs.existsSync(`${at}.zip`)) {
         console.error(`  ${path.basename(at)}.zip は在ります。まだ展開していませんか`);
         console.error('  展開してできた .exe を渡してください。');
         process.exit(1);
     }
     console.error('  --engine に渡したパスを確かめてください。よくある原因:');
-    // 日本語 Windows ＋ OneDrive では、エクスプローラが「デスクトップ」と
-    // 見せていても実体が `Desktop` のことがある（desktop.ini が表示名を
-    // 差し替える）。アドレスバーからコピーしたパスは、その表示名のほうだ。
+    // 日本語 Windows と OneDrive では、エクスプローラが「デスクトップ」と表示しても実体が `Desktop` の場合がある。
+    // アドレスバーからコピーしたパスは表示名のため、エンジンが見つからない。
     console.error('  ・エクスプローラの表示名と実体名が違う（デスクトップ / Desktop）');
     console.error('  ・OneDrive の「オンラインのみ」で、実体がまだ降りていない');
     console.error('  ・zip の中のパスをそのまま渡している（先に展開してください）');
@@ -189,17 +143,14 @@ function checkEngine(platform) {
     process.exit(1);
 }
 
-/// アプリ（`resources/app` の中身）を置く。フルでも `--app-only` でもここを通る。
+/// アプリ（`resources/app` の中身）を置く。フルの組み立てと `--app-only` の両方が layApp を呼ぶ。
 function layApp(appDir, platform) {
     fs.rmSync(appDir, { recursive: true, force: true });
     copyDir(__dirname, appDir, SKIP_IN_GUI);
     const engine = engineFile(platform);
     if (engine) {
-        // **名前は中で決める。** `engine.js` が探すのは `cian-server[.exe]` の
-        // 一つだけなので、リリースの資材をそのまま渡せるようにする。
-        // 落としたものは `cian-server-win-x64.exe` という名前で、素直に写すと
-        // 「エンジンが無い」で組み立てが止まる。ビルドしないで済ませたい人
-        // （エンジンは焼くのに Rust が要る）、いちばん通るのがこの経路である。
+        // エンジンを `cian-server[.exe]` の名前でコピーする。`engine.js` は `cian-server[.exe]` だけを探し、
+        // リリースの資材は名前が違うためである。
         const want = platform === 'win32' ? 'cian-server.exe' : 'cian-server';
         const to = path.join(appDir, want);
         fs.copyFileSync(engine, to);
@@ -208,7 +159,7 @@ function layApp(appDir, platform) {
         const renamed = from === want ? '' : `  ← ${from}`;
         console.log(`  + ${want}（${mb(fs.statSync(engine).size)}）${renamed}`);
     }
-    // ウィンドウのアイコン。`main.js` は**自分の隣**を先に見るので、同梱版ではここに要る。
+    // ウィンドウのアイコンを入れる。`main.js` は自分の隣を先に探すため、同梱版では `resources/app` に要る。
     for (const n of ['cian.ico', 'cian.png']) {
         const from = path.join(ROOT, n);
         if (fs.existsSync(from)) fs.copyFileSync(from, path.join(appDir, n));
@@ -223,9 +174,7 @@ function layApp(appDir, platform) {
     fs.writeFileSync(path.join(appDir, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
 }
 
-/// **出口の検証。** 欠けたまま配ると、気づくのは向こうの机の上になる。
-/// `vendor.js` は写せなくても続けるので、フォントが抜けた 6MB 軽い zip が
-/// 一度そのまま出ている。だから「無ければ落とす」をここに置く。
+/// 組み立てた配布物の中身を検査し、欠けたものがあれば止める。`vendor.js` はフォントが無くても続けるため、検査しないとフォントの無い zip が出る。
 function checkOut(target, appDir, platform) {
     const bad = [];
     const need = ['main.js', 'renderer.js', 'index.html', 'engine.js', 'preload.js',
@@ -243,23 +192,12 @@ function checkOut(target, appDir, platform) {
     const launcher = platform === 'win32' ? path.join(target, `${NAME}.exe`)
                                           : path.join(target, `${NAME}.app`);
     if (!fs.existsSync(launcher)) bad.push(`${path.basename(launcher)} が無い`);
-    // **Windows は vim も検証する。** 一式（`cian-src-win.zip`）には必ず
-    // 入っている。入っていなければ、`:vim` が使えない cian ができて、
-    // それは気づかれないまま出る。無い理由は「一式ではなく git の作業ツリーから
-    // 叩いた」がほとんどなので、取り方をそのまま言う。
+    // Windows では vim/ が在るかを検査する。無いと `:vim` が使えない cian が配られる。多くは git の作業ツリーから組み立てた場合である。
     if (platform === 'win32' && !fs.existsSync(path.join(target, 'vim'))) {
         bad.push('vim/ が無い。python3 scripts/fetch-vim.py で落とすか、cian-src-win.zip から組み立てる');
     }
-    // **エンジンが vim まで届く階にいること。**
-    //
-    // エンジンは隣から**上へ3階まで**しか探さない（`editor::beside`）。
-    // いまの Electron では `resources/app/` にいて `cian.exe` の隣がちょうど
-    // 3階目である。**余裕がゼロである。** 階が1つ増えると `:vim` が通知なしに使えなく
-    // なり、しかも zip は今までどおり出る。
-    //
-    // 数え方を Rust と揃えて書き写すと、片方を直したときに割れる。ここでは
-    // **構造のほう**を見る。vim は `cian.exe` の隣にあり、エンジンはその2階下にある。
-    // どちらかが動いたらここが失敗するので、そのとき Rust の上限を見直せばいい。
+    // vim とエンジンの階層の差を検査する。エンジンは隣から上へ3階層までしか vim を探さない（`editor::beside`）。
+    // 数え方を Rust から書き写さず、vim が `cian.exe` の隣、エンジンが vim の2階層下にあることを確かめる。
     if (platform === 'win32' && fs.existsSync(path.join(target, 'vim'))) {
         const rel = path.relative(target, appDir).split(path.sep).length;
         if (rel !== 2) {
@@ -270,7 +208,7 @@ function checkOut(target, appDir, platform) {
     if (fs.existsSync(path.join(appDir, '..', 'default_app.asar'))) {
         bad.push('resources/default_app.asar が残っている（Electron の既定画面が開く）');
     }
-    // **exe の隣の .lua**。これがあると、しおりの保存先がこのフォルダになる。
+    // exe の隣の .lua を検査する。.lua があると、しおりの保存先が `resources/app` になるためである。
     for (const n of fs.readdirSync(appDir)) {
         if (n.endsWith('.lua')) bad.push(`resources/app/${n}：設定を exe の隣に置かない`);
     }
@@ -285,8 +223,7 @@ function packWindows(target, dist) {
     fs.mkdirSync(target, { recursive: true });
     for (const name of fs.readdirSync(dist)) {
         if (name === 'resources') {
-            // 既定の app（default_app.asar）は入れない。残すと、こちらの
-            // resources/app より先に読まれて Electron の案内画面が開く。
+            // 既定の app（default_app.asar）は入れない。入れると cian の resources/app より先に読まれ、Electron の案内画面が開くためである。
             for (const r of fs.readdirSync(path.join(dist, 'resources'))) {
                 if (r === 'app' || r === 'default_app.asar') continue;
                 const s = path.join(dist, 'resources', r);
@@ -306,15 +243,8 @@ function packWindows(target, dist) {
         fs.renameSync(from, path.join(target, `${NAME}.exe`));
         console.log(`  + ${NAME}.exe`);
     }
-    // **同梱の vim を cian.exe の隣へ。** 会社の Windows には vim が無く、
-    // 入れることもできない。`:vim` がそこで止まっていた。cian は隣に
-    // 置いたものを使えるので（`editor::beside_exe`）、ここに写せば届く。
-    //
-    // `resources/app/` ではなく**いちばん上**に置く。人が自分で入れ替える
-    // ときに見える場所であること、そして cian.exe の隣が portable-first の
-    // 置き場所だからだ（エンジンは2階下にいるが、そこから上へ探している）。
-    //
-    // Mac には要らない。`/usr/bin/vim` が必ずある。
+    // 同梱の vim を、利用者が入れ替えられる最上位（`cian.exe` の隣）にコピーする。macOS は `/usr/bin/vim` を使う。
+    // 会社の Windows には vim が無く、cian は隣の vim を使える（`editor::beside_exe`）ためである。
     const vim = path.join(ROOT, 'vim');
     if (fs.existsSync(vim)) {
         copyDir(vim, path.join(target, 'vim'));
@@ -333,11 +263,8 @@ function dirSize(dir) {
     return n;
 }
 
-/// exe のアイコンは PE リソースなので、差し替えに `rcedit` が要る（GitHub の
-/// electron/rcedit のリリース資産、1MB ほどの単体 exe）。crmaine も同じツールで
-/// 焼いている。**無くても配布はできる。** ウィンドウとタスクバーは `main.js` の
-/// `BrowserWindow` の icon で cian になり、エクスプローラ上の exe の絵だけが
-/// Electron のままになる。
+/// `rcedit` で exe のアイコンを差し替える。PE リソースのため、Electron の機能では変えられない。
+/// `rcedit` が無い場合も配布はでき、エクスプローラ上の exe の絵だけが Electron のままになる。
 function burnIcon(target) {
     const rcedit = arg('rcedit');
     const ico = path.join(ROOT, 'cian.ico');
@@ -387,8 +314,7 @@ function packMac(target, dist) {
     set('CFBundleName', NAME);
     set('CFBundleDisplayName', NAME);
     set('CFBundleExecutable', NAME);
-    // **バンドル ID は bundle-gui.sh と同じものにする。** 別の ID を名乗ると
-    // 設定も権限も別のアプリとして扱われる。
+    // バンドル ID は bundle-gui.sh と同じにする。違う ID では、設定も権限も別のアプリとして扱われるためである。
     set('CFBundleIdentifier', 'com.taketan.cian');
     set('CFBundleShortVersionString', version);
     const icns = path.join(ROOT, 'packaging', 'macos', 'icns.py');
@@ -401,10 +327,8 @@ function packMac(target, dist) {
     return path.join(res, 'app');
 }
 
-/// その場で作った .app が「壊れている」と言われないための署名。配布用でも
-/// 公証でもない。それには Apple の証明書が要る。**中身を全部置いたあとで
-/// 掛ける**（署名してから差し替えると、別のものを指す署名が残り、macOS は
-/// それを破損と読む）。`packaging/macos/bundle-gui.sh` が同じことをしている。
+/// 組み立てた .app に、その場で作る署名（ad-hoc）を付ける。署名が無いと、macOS が .app を「壊れている」と表示するためである。
+/// 中身をすべて置いた後に署名する。Windows の exe には署名しない（`packaging/macos/bundle-gui.sh` と同じ手順）。
 function signMac(target) {
     const app = path.join(target, `${NAME}.app`);
     try {
@@ -415,11 +339,8 @@ function signMac(target) {
     }
 }
 
-/// 組み立てたものを `/Applications` に置いて、Dock にも並べる（`--install`）。
-///
-/// **ここに置く .app は「その日の cian」になる。** 中身を持たずリポジトリを
-/// 読む薄い .app が欲しいときは `packaging/macos/bundle-gui.sh --dock` を使う。
-/// 二つは同じ場所を取り合うので、後から掛けた方が残る。
+/// 組み立てた .app を `/Applications` に置き、Dock に並べる（`--install`）。
+/// 薄い .app は `bundle-gui.sh --dock` が作る。どちらも同じ場所を使うため、後から置いた方が残る。
 function installMac(target, to) {
     const app = path.join(target, `${NAME}.app`);
     if (fs.existsSync(to)) {
@@ -435,9 +356,8 @@ function installMac(target, to) {
     }
     console.log(`  + ${to}`);
     if (!has('dock')) return;
-    // **`killall Dock` は Dock がまだ書いていない分を捨てる。** 書くのは
-    // `defaults`、読むのは起動時の Dock で、間に cfprefsd のキャッシュが挟まる。
- // だから入れたあとに読み直して、入っているかを確かめる。
+    // Dock に入ったかを、`killall Dock` の後に読み直して確かめる。
+    // `defaults` の書き込みは cfprefsd のキャッシュを経て Dock に届くためである。
     const inDock = () => {
         try {
             const out = execFileSync('/bin/sh', ['-c',
@@ -479,14 +399,13 @@ function main() {
     const target = path.join(out, NAME);
     const appOnly = has('app-only');
 
-    // **消す前に確かめる。両方の経路で。** `--app-only` も `resources/app` を
-    // まるごと消してから写すので、パスが違えば同じことが起きる。
+    // 出力先を消す前にエンジンのパスを確かめる。`--app-only` も `resources/app` を消してからコピーするためである。
     checkEngine(platform);
 
     console.log(`cian ${version} を ${platform} 向けに組み立てます → ${target}`);
 
     if (appOnly) {
-        // 更新用。**Electron には触らない。** 触らないから数十MB で済む。
+        // 更新用の組み立てでは Electron を変えない。そのため、大きさは数十MB になる。
         const appDir = platform === 'darwin'
             ? path.join(target, `${NAME}.app`, 'Contents', 'Resources', 'app')
             : path.join(target, 'resources', 'app');
@@ -507,11 +426,8 @@ function main() {
         process.exit(1);
     }
     console.log(`Electron: ${dist}`);
-    // `force` は「無いときに怒らない」だけで、掴まれているものには適用されない。
-    // Windows では前に組んだ `cian.exe` が走っていると、その実体ファイルが
-        // ロックされていて消せない（EBUSY）。
-    // 数回待てば解けることが多いので待ち、それでも駄目なら**誰が掴んで
-    // いそうか**を言う。node の生のスタックには、それが書いていない。
+    // Windows では、前に組んだ `cian.exe` が動いていると実体がロックされ、消せない（EBUSY）。
+    // 数回待ってから再試行し、失敗した場合は使っていそうなプロセスを表示する。
     try {
         fs.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     } catch (e) {
@@ -530,8 +446,7 @@ function main() {
         fs.mkdirSync(path.dirname(d), { recursive: true });
         fs.copyFileSync(path.join(ROOT, from), d);
     }
-    // 共有マシン用の置き場。**空で入れる。** ここに .lua を入れて配ると、
-    // 初回だけ各人の ~/.config/cian に写される（写すのは main.js）。
+    // 共有マシン用のフォルダ `default-config` を空で作る。入れた .lua は、初回だけ各人の ~/.config/cian に main.js がコピーする。
     fs.mkdirSync(path.join(target, 'default-config'), { recursive: true });
     checkOut(target, appDir, platform);
     if (platform === 'darwin') signMac(target);

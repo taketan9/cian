@@ -1,24 +1,21 @@
-//! Counting files and lines under a tree — cian's built-in "kazoechao": how
-//! many files, how many lines, and how many *steps* (source lines, i.e. not
-//! blank and not comment). What counts as a step is configurable, because the
-//! answer people want depends on the project — see [`Options`], driven from
-//! `count.lua`.
+//! 指定したディレクトリの下のファイル数・行数・ステップ数（空行とコメントを除いた行数）を数える。
+//! 何をステップに数えるかはプロジェクトで違うため、`count.lua` から [`Options`] で設定できる。
 
 use std::path::{Path, PathBuf};
 
-/// What to count and how. Loaded from `count.lua`; sensible defaults otherwise.
+/// 数える対象と数え方を持つ。`count.lua` から読み込み、無い場合は既定値を使う。
 #[derive(Debug, Clone)]
 pub struct Options {
-    /// Extensions to include (lower-case, no dot). Empty = every text file.
+    /// 数える拡張子（小文字、ドット無し）の一覧で、空の場合はすべてのテキストファイルを数える。
     pub extensions: Vec<String>,
-    /// Count blank lines as steps too (off = kazoechao-style SLOC).
+    /// 空行もステップに数えるかを持つ。オフの場合は「かぞえちゃお」と同じ SLOC になる。
     pub count_blank: bool,
-    /// Count comment lines as steps too.
+    /// コメントの行もステップに数えるかを持つ。
     pub count_comments: bool,
-    /// Line-comment markers; a line whose first non-space run starts with one
-    /// is a comment. Block comments are not tracked (a deliberate simplification).
+    /// 行コメントの記号の一覧で、空白を除いた行の頭が記号で始まる行をコメントとする。
+    /// 複数行のコメント（`/* */` など）は判定を単純にするため数えない。
     pub comment_prefixes: Vec<String>,
-    /// Safety cap on how many files are visited.
+    /// たどるファイルの件数の上限である。
     pub max_files: usize,
 }
 
@@ -37,7 +34,7 @@ impl Default for Options {
     }
 }
 
-/// Line tallies for a file or a group of files.
+/// 1つのファイルか、ファイルの集まりの行数を持つ。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Counts {
     pub files: usize,
@@ -45,7 +42,7 @@ pub struct Counts {
     pub total: usize,
     pub blank: usize,
     pub comment: usize,
-    /// Lines that are neither blank nor comment.
+    /// 空行でもコメントでもない行の数である。
     pub code: usize,
 }
 
@@ -58,8 +55,7 @@ impl Counts {
         self.code += other.code;
     }
 
-    /// The headline "steps" number under `o`: code lines, plus blanks and/or
-    /// comments if the options fold them in.
+    /// `o` の設定でのステップ数を返す。コードの行に、設定に応じて空行とコメントの行を足す。
     pub fn steps(&self, o: &Options) -> usize {
         self.code
             + if o.count_blank { self.blank } else { 0 }
@@ -67,25 +63,24 @@ impl Counts {
     }
 }
 
-/// A full count: the grand total plus a per-extension breakdown.
+/// 数えた結果を持つ。全体の合計と、拡張子ごとの内訳を持つ。
 #[derive(Debug, Clone, Default)]
 pub struct Report {
     pub total: Counts,
-    /// `(extension, counts)`, sorted by step count descending. `""` is used for
-    /// files with no extension.
+    /// `(拡張子, 行数)` の一覧で、ステップ数の多い順に並べる。拡張子の無いファイルは `""` にまとめる。
     pub by_ext: Vec<(String, Counts)>,
-    /// True if the file cap was hit and counting stopped early.
+    /// ファイルの件数の上限に達し、途中で数えるのをやめた場合に true になる。
     pub truncated: bool,
 }
 
-/// Directory names never worth counting (VCS metadata — never source).
+/// バージョン管理の管理用ディレクトリの名前で、ソースを含まないため数えずに飛ばす。
 const SKIP_DIRS: [&str; 3] = [".git", ".svn", ".hg"];
-/// How much of each file to read (matches the viewer's feel; huge generated
-/// files should not dominate a step count anyway).
+/// 1つのファイルから読む大きさの上限である。
+/// 生成された巨大なファイルがステップ数の大半を占めないように、先頭だけを数える。
 const READ_LIMIT: u64 = 8 * 1024 * 1024;
 
-/// Count every matching file under `paths` (files counted directly, directories
-/// walked). Order-independent; the breakdown is sorted for display.
+/// `paths` の下で条件に合うファイルをすべて数える。ファイルはそのまま数え、ディレクトリはたどる。
+/// 結果は渡した順に関係なく同じになり、内訳は表示のために並べ替える。
 pub fn count(paths: &[PathBuf], o: &Options) -> Report {
     use std::collections::HashMap;
     let mut by_ext: HashMap<String, Counts> = HashMap::new();
@@ -114,7 +109,7 @@ pub fn count(paths: &[PathBuf], o: &Options) -> Report {
             continue;
         }
         if !meta.is_file() {
-            continue; // symlink, socket, etc.
+            continue; // シンボリックリンクやソケットなどは数えない
         }
         if !ext_matches(&p, o) {
             continue;
@@ -142,7 +137,7 @@ fn ext_matches(p: &Path, o: &Options) -> bool {
     o.extensions.iter().any(|e| e.trim_start_matches('.').to_lowercase() == ext)
 }
 
-/// Count one file's lines. `None` if it can't be read or looks binary.
+/// 1つのファイルの行を数える。読めない場合とバイナリに見える場合は `None` を返す。
 fn count_file(p: &Path, o: &Options) -> Option<Counts> {
     use std::io::Read;
     if crate::cloud::skip_read(p) {
@@ -151,7 +146,7 @@ fn count_file(p: &Path, o: &Options) -> Option<Counts> {
     let f = std::fs::File::open(p).ok()?;
     let mut buf = Vec::new();
     f.take(READ_LIMIT).read_to_end(&mut buf).ok()?;
-    // A NUL byte in the head means binary — don't count it as source.
+    // 先頭に NUL のバイトがあるファイルはバイナリとみなし、ソースとして数えない。
     if buf.iter().take(8000).any(|&b| b == 0) {
         return None;
     }
@@ -174,7 +169,7 @@ fn count_file(p: &Path, o: &Options) -> Option<Counts> {
 fn is_comment(trimmed: &str, o: &Options) -> bool {
     let lower = trimmed.to_lowercase();
     o.comment_prefixes.iter().any(|pfx| {
-        // `rem ` (batch) is word-ish; others are punctuation prefixes.
+        // `rem `（バッチファイル）は単語のため、空白まで含めて大文字と小文字を区別せずに比べる。ほかの記号はそのまま比べる。
         if pfx.ends_with(' ') {
             lower.starts_with(pfx)
         } else {
@@ -229,7 +224,7 @@ mod tests {
         let r = count(&[d.path().to_path_buf()], &o);
         assert_eq!(r.total.files, 2, "txt excluded");
         assert_eq!(r.total.code, 3);
-        // rs (2 steps) sorts before py (1 step).
+        // rs（2ステップ）が py（1ステップ）より先に並ぶ。
         assert_eq!(r.by_ext[0].0, "rs");
         assert_eq!(r.by_ext[0].1.code, 2);
         assert_eq!(r.by_ext[1].0, "py");

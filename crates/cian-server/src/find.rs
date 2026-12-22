@@ -1,16 +1,5 @@
-//! The file finder: everything under here, ranked as you type.
-//!
-//! **The walk starts before the picker has anything in it.** The terminal
-//! build got this wrong once — it read the whole tree on the main loop before
-//! drawing a single row, so opening the finder on a deep tree or a network
-//! drive was a freeze with nothing on screen to say why. That is a mistake
-//! worth not making twice, so this is a worker from the first line.
-//!
-//! Ranking stays here rather than in the front end. A fuzzy matcher is a pile
-//! of small judgements — a run of letters beats scattered ones, a match at a
-//! word boundary beats one in the middle — and two implementations of it drift
-//! apart within a week. One, in Rust, answered over the pipe: it is a local
-//! pipe, and a keystroke's round trip costs less than the ranking itself.
+//! ファイルの検索で、現在の場所より下を打鍵ごとに順位を付けて返す。辿る処理はピッカーより先にワーカーで始める。
+//! 主ループで全体を読むと、深い階層やネットワークのドライブで画面が止まるためである。順位付けは前端に重複させずエンジンで行う。
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,27 +7,22 @@ use std::sync::{Arc, Mutex};
 
 use crate::wire::Out;
 
-/// Where the walk gives up.
-///
-/// Not there to keep anything responsive — the walk is off the main loop — but
-/// ranking every row against every keystroke does cost something, and a tree
-/// this size is one to narrow rather than to scroll.
+/// 辿る件数の上限である。全行を打鍵ごとに順位付けする手間があり、5万件を超える階層は絞って探すものだからである。
 const CAP: usize = 50_000;
 
-/// How many are sent back at a time. Small enough that the first batch lands
-/// while the picker is still opening.
+/// 一度に送り返す件数である。最初のまとまりが、ピッカーが開く間に届く大きさにする。
 const BATCH: usize = 512;
 
-/// One row of the finder.
+/// ファイルの検索の1行である。
 #[derive(Clone)]
 pub struct Hit {
-    /// Shown and matched against: the path relative to where the walk began.
+    /// 表示と照合に使う、辿り始めた場所からの相対パスである。
     pub rel: String,
     pub full: PathBuf,
     pub is_dir: bool,
 }
 
-/// A walk, and what it has found so far.
+/// 辿る処理と、それまでに見つかったものを持つ。
 #[derive(Clone, Default)]
 pub struct Find {
     hits: Arc<Mutex<Vec<Hit>>>,
@@ -46,8 +30,7 @@ pub struct Find {
 }
 
 impl Find {
-    /// Begin again under `root`. Any walk already running is called off — a
-    /// second `//` means the first one's answers are not wanted.
+    /// `root` の下で辿り直す。走っている辿りは中止する。新しく `//` を打った場合は、前の結果が要らないためである。
     pub fn start(&mut self, root: PathBuf, out: Out) {
         self.cancel.store(true, Ordering::Relaxed);
         *self = Find {
@@ -91,12 +74,7 @@ impl Find {
         });
     }
 
-    /// The best `limit` of what has been found, for this query.
-    ///
-    /// Answered against whatever the walk has reached, so an early keystroke
-    /// ranks a partial tree and the next one ranks more of it. That is the
-    /// right behaviour: the alternative is a picker that will not answer until
-    /// the disk has.
+    /// 見つかった中から、検索の語に合う上位 `limit` 件を返す。辿り終える前でも、辿った範囲で順位を付けて返す。
     pub fn rank(&self, query: &str, limit: usize) -> Vec<Hit> {
         let hits = self.hits.lock().unwrap();
         if query.is_empty() {
@@ -111,18 +89,8 @@ impl Find {
     }
 }
 
-/// Walk from `root` outwards, handing each entry to `cb`, until `cb` says stop.
-///
-/// **Breadth first, not depth first.** The cap has to fall somewhere, and the
-/// depth-first version spent all fifty thousand of it inside `target/` before
-/// it ever reached `gui/` — so searching a source tree for "renderer" returned
-/// build fingerprints and not the file. Nothing was wrong with the ranking;
-/// the file simply had not been looked at yet.
-///
-/// Going outwards in rings fixes it without a list of directories to ignore,
-/// which would have to be guessed per project and would be wrong for the next
-/// one. What is near is found first, what is deep is what gets cut, and near
-/// is a good guess at what was meant.
+/// `root` から外側へ幅優先で辿り、`cb` が止めるまで各項目を `cb` に渡す。上限は深い所で切れ、近い所から見つかる。
+/// 深さ優先では上限を `target/` の中で使い切り、`gui/` のファイルが結果に出ないためである。
 fn walk(root: &Path, cb: &mut dyn FnMut(Hit) -> bool) {
     let mut ring: Vec<PathBuf> = vec![root.to_path_buf()];
     while !ring.is_empty() {
@@ -132,8 +100,7 @@ fn walk(root: &Path, cb: &mut dyn FnMut(Hit) -> bool) {
             for entry in rd.flatten() {
                 let path = entry.path();
                 let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
-                // Nobody is looking for a file inside `.git`, and under a
-                // repository it is most of what there is.
+                // `.git`・`.svn`・`.hg` の中は探さない。ファイルを探す人が求めておらず、リポジトリでは中身の大半を占めるためである。
                 if is_dir && matches!(entry.file_name().to_str(), Some(".git" | ".svn" | ".hg")) {
                     continue;
                 }

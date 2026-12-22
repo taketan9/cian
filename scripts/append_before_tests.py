@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
-"""Append Rust source *before* the test module, which is where it belongs.
-
-Appending to the end of a file that ends in `#[cfg(test)] mod tests` puts the
-new item after it, which Rust's own lint rejects — and it happened three times
-in one session before this existed.
+"""Rust のファイルの末尾ではなく、`#[cfg(test)]` のテストモジュールの前に、別のファイルの中身を足す。
+テストモジュールの後ろに足した項目は、Rust の lint が警告として拒否するためである。
 """
 import sys
 path, block_file = sys.argv[1], sys.argv[2]

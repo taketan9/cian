@@ -1,29 +1,15 @@
-//! What a search box means.
-//!
-//! One place, because the terminal's `/` and the window's filter are two
-//! front ends of one program: three boxes deciding separately is three boxes
-//! that agree until somebody types two words.
-//!
-//! This module says *what to match*. The matching itself stays where the list
-//! is — the pane filter in `lib.rs`, and whatever else grows a query later.
+//! 検索欄に入れた語を、照合する条件に読み替える。端末版の `/` とウィンドウ版の絞り込みが同じ読み方をするよう、1か所に置く。
+//! 照合そのものは、一覧を持つ側（`lib.rs` のペインの絞り込みなど）が行う。
 
-/// A query, read as an OR of ANDs.
-///
-/// `仕事 週報` wants both. `仕事 OR 家` wants either. Written together —
-/// `仕事 週報 OR 家` — the OR is the weaker join, so that reads as
-/// (仕事 AND 週報) OR (家), which is how everybody writes it and nobody
-/// explains it.
-///
-/// `OR`, `or`, `|` and `｜` all mean the same thing: nobody remembers which
-/// one an app wanted, and the full-width bar is what a Japanese keyboard
-/// gives you without switching.
+/// 検索語を「AND の組を OR でつないだもの」として読む。`仕事 週報 OR 家` は (仕事 AND 週報) OR (家) になる。
+/// `OR`・`or`・`|`・`｜` は同じ意味である。全角の縦棒は、日本語キーボードで入力を切り替えずに打てるためである。
 pub fn terms(query: &str) -> Vec<Vec<String>> {
     let mut out: Vec<Vec<String>> = Vec::new();
     let mut group: Vec<String> = Vec::new();
     for word in query.split_whitespace() {
         if matches!(word, "OR" | "or" | "|" | "｜") {
-            // A bare `OR` at the start, or two in a row, is somebody still
-            // typing — not an empty group that matches everything.
+            // 先頭の `OR` や連続した `OR` は入力の途中とみなし、空の組を作らない。
+            // 空の組を作ると、すべての行に一致してしまうためである。
             if !group.is_empty() {
                 out.push(std::mem::take(&mut group));
             }
@@ -37,7 +23,7 @@ pub fn terms(query: &str) -> Vec<Vec<String>> {
     out
 }
 
-/// Whether `hay` answers the query. An empty query matches everything.
+/// `hay` が検索語に一致するかを返す。検索語が空の場合は、すべてに一致する。
 pub fn hits(hay: &str, query: &str) -> bool {
     let groups = terms(query);
     if groups.is_empty() {
@@ -47,10 +33,8 @@ pub fn hits(hay: &str, query: &str) -> bool {
     groups.iter().any(|g| g.iter().all(|w| hay.contains(w)))
 }
 
-/// [`hits`] with the query already read by [`terms`], over a `hay`
-/// that is already lowercase. The listing filter asks this once per entry;
-/// reading the query and lowercasing the (pre-lowercased) name again for each
-/// of a hundred thousand rows was most of the cost of a keystroke.
+/// [`terms`] で読んだ検索語を、小文字にした `hay` に照合する。一覧の絞り込みは、項目ごとに `hits_lower` を呼ぶ。
+/// 行ごとに検索語を読み直して名前を小文字にすると、1回のキー入力が10万行で遅くなるためである。
 pub fn hits_lower(hay_lower: &str, groups: &[Vec<String>]) -> bool {
     groups.is_empty() || groups.iter().any(|g| g.iter().all(|w| hay_lower.contains(w.as_str())))
 }
@@ -74,7 +58,7 @@ mod tests {
         // 打ちかけの OR は、何にでも当たる空の組にしない。
         assert_eq!(terms("OR"), Vec::<Vec<String>>::new());
         assert_eq!(terms("仕事 OR OR 家").len(), 2);
-        // 全角の縦棒も同じである。日本語キーボードで切り替えずに出るのはこちら。
+        // 全角の縦棒も同じである。日本語キーボードで切り替えずに打てるのは全角の縦棒である。
         assert_eq!(terms("あ ｜ い").len(), 2);
 
         assert!(hits("週報 仕事 定型", "仕事 週報"));

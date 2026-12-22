@@ -1,25 +1,6 @@
 #!/usr/bin/env python3
-"""Which keys does the window promise, and which has anyone ever pressed?
-
-The recurring failure in this front end is not a key that is missing. It is a
-key that is written, listed in `?`, and never arrives — `Ctrl+E` sat in the
-help for days while Monaco quietly took the chord for "go to end of line", and
-`Ctrl+C` / `Ctrl+X` / `Ctrl+V` did nothing at all in vim style. Both were found
-by a person on another continent pressing them.
-
-`scripts/audit.py` cannot see this: it checks that the *name* on the other side
-of a binding exists, which is true in both of those cases. The thing that was
-false is that the keystroke reaches the code. Only pressing it can tell you.
-
-So this counts one gap: keys the help names, against keys `gui/drive.js` sends.
-It does not prove a key works — a press whose effect nobody checks is still
-worth little — but a key that has never once been sent is a key nobody has any
-evidence about, and that set should be small and deliberate rather than most of
-the keyboard.
-
-    python3 scripts/keycover.py          # the gap
-    python3 scripts/keycover.py --list   # every unpressed key
-"""
+"""ウィンドウ版のヘルプが名前を挙げるキーのうち、`gui/drive.js` が一度も押していないキーを数える。
+使い方は `python3 scripts/keycover.py [--list]` である。--list を付けると、押されていないキーを全部表示する。"""
 
 from __future__ import annotations
 
@@ -32,24 +13,22 @@ import guisrc
 ROOT = Path(__file__).resolve().parent.parent
 DRIVER = ROOT / "gui" / "drive.js"
 
-# Keys that are the platform's or the terminal's, not this window's, and are
-# not going to be sent by a driver. Listed rather than pattern-matched, so
-# adding one is a decision somebody made on purpose.
+# OS や端末が持ち、drive.js が押さないキーである。足すには名前を1つずつ書く。
+# パターンで除外しないのは、除外を意図して決めたものだけにするためである。
 NOT_DRIVEN = {
-    # Chords the OS or the browser owns; pressing them through CDP tests
-    # nothing about cian.
-    "Ctrl+Shift+矢印",  # macOS Mission Control eats it; verified on Windows only
+    # OS かブラウザーが受け取るキーである。CDP で押しても cian の動作を確かめられない。
+    "Ctrl+Shift+矢印",  # macOS では Mission Control が受け取り、Windows では cian に届く
     "ドラッグで選択",
     "ドラッグ選択",
     "右クリック",
     "Ctrl+クリック",
-    # Ranges and prose that name a family rather than one keystroke.
+    # 1つの打鍵ではなく、キーの範囲や種類を言っているものである。
     "F1〜F8",
     "F1-F8",
     "j/k",
     "gg/G",
-    # 一つの打鍵ではなく回数や向きを言っているものである。押すことはできるが、
-    # 「押した」で満たされる主張ではない。
+    # 1つの打鍵ではなく、回数や向きを言っているものである。
+    # 1回押しても、ヘルプの説明が正しいことは確かめられない。
     "Esc×3",
     "Backspace×3",
     "←→",
@@ -58,30 +37,23 @@ NOT_DRIVEN = {
 }
 
 
-# ヘルプの行が何行くらいあるはずか、の下限である。
-#
-# **この検査は一度何も報告しなかった。** 下の正規表現は説明が素の文字列であることを
-# 前提にすると（`['Ctrl+S', '保存']`）、`tr(en, ja)` を通した行
-# （`['Ctrl+S', tr("save", '保存')]`）を拾えず、拾える行が 72 → 2 種に
-# 落ちる。それでも百分率は出るので、緑に見えたまま動いて
-# 数が崩れたら**落ちる**ようにしておけば、次に形が変わったとき取りこぼしを報告する。
+# ヘルプから拾うキーの種類の下限である。ヘルプ行の書き方が変わって正規表現が
+# 取りこぼした場合に、百分率を出したまま合格せず、検査を失敗させるためである。
 FLOOR = 40
 
 
 def documented() -> set[str]:
-    """Every key the help's first column names."""
+    """ウィンドウ版のヘルプの1列目が名前を挙げるキーを、全部返す。"""
     src = guisrc.renderer_text()
     keys: set[str] = set()
     # 説明は素の文字列でも `tr(...)` でもよい。
     pattern = r"\['([^']*(?:Ctrl|Shift|Alt|F\d|Enter|Esc|Space)[^']*)',\s*(?:'|\"|`|tr\()"
     for m in re.finditer(pattern, src):
-        # `/` と `、` の両方で割る。ヘルプは「C 、Ctrl+Shift+P 、Ctrl+,」の
-        # ように読点で三つ並べる書き方をしていて、そこを割らないと
-        # **その三つはどう押しても一致しない。** 押していないのではなく、
-        # 数え方のせいで永久に未達だった。上限が誤っていると、割合も誤りになる。
+        # `/` と `、` の両方で分ける。ヘルプは「C 、Ctrl+Shift+P 、Ctrl+,」のように
+        # 読点でキーを並べるため、分けないと並べたキーは押しても一致しない。
         for part in re.split(r"\s*/\s*|\s*、\s*", m.group(1)):
             part = part.strip()
-            # `:theme` and friends are commands, tested by name elsewhere.
+            # `:theme` などはコマンドで、名前は別の検査が確かめる。
             if part and not part.startswith(":"):
                 keys.add(part)
     if len(keys) < FLOOR:
@@ -94,11 +66,11 @@ def documented() -> set[str]:
 
 
 def driven() -> set[str]:
-    """Every key gui/drive.js sends, in the spelling the help uses."""
+    """gui/drive.js が押すキーを、ヘルプと同じ綴りにして全部返す。"""
     src = DRIVER.read_text(encoding="utf-8")
     sent: set[str] = set()
-    # 記号も拾う。`Ctrl+]` や `Ctrl+,` は押しているのに、この正規表現が
-    # 英字とF数字しか見ていなかったので「押していない」と数えられていた。
+    # 英字とF数字に加えて記号も拾う。拾わないと、押している `Ctrl+]` や `Ctrl+,` を
+    # 「押していない」と数えるためである。
     token = (
         r"'((?:Ctrl\+|Shift\+|Alt\+|Mod\+)*"
         r"(?:F\d{1,2}|Enter|Escape|Esc|Tab|Space|Arrow\w+|Left|Right|Up|Down"
@@ -107,14 +79,14 @@ def driven() -> set[str]:
     )
     for k in re.findall(token, src):
         sent.add(k)
-        # The help writes Esc, the driver writes Escape; and the driver's
-        # `Mod` is Ctrl on Windows, which is the spelling the help uses.
+        # ヘルプの綴りに揃える。ヘルプは Esc、drive.js は Escape と書く。
+        # drive.js の `Mod` は Windows の Ctrl で、ヘルプは Ctrl と書く。
         sent.add(k.replace("Escape", "Esc").replace("Mod+", "Ctrl+"))
     return sent
 
 
-# 同じキーの別の書き方である。ヘルパーが押しているのに数えられない、を無くす。
-# **上限も床も、綴りのせいで動いてはいけない。**
+# 同じキーの別の綴りを1つに揃える表である。綴りの違いで、押したキーを
+# 押していないと数えないためである。
 ALIAS = {
     "←": "ArrowLeft", "→": "ArrowRight", "↑": "ArrowUp", "↓": "ArrowDown",
     "+Left": "+ArrowLeft", "+Right": "+ArrowRight", "+Up": "+ArrowUp", "+Down": "+ArrowDown",
@@ -131,13 +103,12 @@ def normalise(k: str) -> str:
 
 
 def main() -> int:
-    # 除外も綴りを揃えてから当てる。`Esc ×3` と `Esc×3` が別物として
-    # 扱われて、除外したはずのものが未達に残っていた。
+    # 除外の表も綴りを揃えてから当てる。揃えないと `Esc ×3` と `Esc×3` が別物になり、
+    # 除外したキーが未達に残るためである。
     skip = {normalise(k) for k in NOT_DRIVEN}
     want = {k for k in documented() if normalise(k) not in skip}
     have = {normalise(k) for k in driven()}
-    # A chord counts as driven if the driver sends it in any spelling; the
-    # help writes `Ctrl+E`, the driver `Ctrl+e`.
+    # 大文字と小文字を区別せずに比べる。ヘルプは `Ctrl+E`、drive.js は `Ctrl+e` と書くためである。
     missing = sorted(k for k in want if normalise(k).lower() not in {h.lower() for h in have})
 
     covered = len(want) - len(missing)

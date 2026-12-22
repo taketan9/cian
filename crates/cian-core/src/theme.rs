@@ -1,15 +1,7 @@
-//! The named colour palettes, as data.
-//!
-//! Both front ends need these and neither should own them: the terminal build
-//! turns a spec into ratatui colours, the window turns the same spec into CSS
-//! custom properties, and a palette that existed twice would be two palettes
-//! wearing one name the first time somebody adjusted one of them.
-//!
-//! A spec is the handful of colours a well-known theme actually publishes;
-//! everything else each front end needs is derived from these. Named after the
-//! ANSI-ish roles most palettes use, so a theme reads at a glance.
+//! 名前の付いた配色を、両前端が共用するデータとして持つ。
+//! 端末版は ratatui の色に、ウィンドウ版は CSS の変数に同じ配色から変換するため、配色を2か所に置かない。
 
-/// One palette. Every field is `0xrrggbb`.
+/// 1つの配色を表す。どの項目も `0xrrggbb` の形で色を持つ。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Spec {
     pub bg: u32,
@@ -20,13 +12,11 @@ pub struct Spec {
     pub sel: u32,
     pub visual: u32,
     pub mark: u32,
-    /// The surface dialogs and menus are drawn on. A shade off `bg`, in the
-    /// same direction the theme itself goes: a light theme's dialogs are
-    /// light. (They were all dark once, whatever the theme, which made every
-    /// popup look like a different program had opened it.)
+    /// ダイアログとメニューを描く背景の色である。
+    /// 明るい配色では明るく、暗い配色では暗くし、`bg` から少しだけずらす。
     pub popup: u32,
     pub status: u32,
-    // File-type accents.
+    // ファイルの種類ごとに付ける色を持つ。
     pub blue: u32,
     pub yellow: u32,
     pub cyan: u32,
@@ -37,11 +27,11 @@ pub struct Spec {
 }
 
 impl Spec {
-    /// Is this a light palette? Measured off the background's luminance, not
-    /// declared per theme — a name can lie and a number cannot.
+    /// 配色が明るいかを、名前ではなく背景 `bg` の輝度で判定する。
+    /// 名前は配色の実態と合わない場合があり、輝度は配色の実態をそのまま表すためである。
     pub fn is_light(&self) -> bool {
         let (r, g, b) = ((self.bg >> 16) & 0xff, (self.bg >> 8) & 0xff, self.bg & 0xff);
-        // Rec. 601, which is close enough for "which way round is this".
+        // Rec. 601 の重みで輝度を求める。明暗のどちらかを判定するだけなので、Rec. 601 の精度で足りる。
         (299 * r + 587 * g + 114 * b) / 1000 > 128
     }
 }
@@ -173,8 +163,8 @@ pub const BEARDED: Spec = Spec {
         red: 0xff5f87, green: 0x7ddb8a, doc: 0xb9bacb,
     };
 
-/// Every preset, in gallery order — the order the terminal build's `:theme`
-/// picker walks, so the two builds offer the same list in the same sequence.
+/// すべての既定の配色を、一覧に並べる順に持つ。
+/// 端末版の `:theme` の一覧と同じ順に並べ、両前端が同じ一覧を同じ順で表示するためである。
 pub const PRESETS: &[(&str, Spec)] = &[
     ("solarized-light", SOLARIZED_LIGHT),
     ("solarized-dark", SOLARIZED_DARK),
@@ -196,12 +186,12 @@ pub const PRESETS: &[(&str, Spec)] = &[
     ("finder", FINDER),
 ];
 
-/// The palette by name.
+/// 名前から配色を返す。名前が一覧に無い場合は `None` を返す。
 pub fn by_name(name: &str) -> Option<Spec> {
     PRESETS.iter().find(|(n, _)| *n == name).map(|(_, s)| *s)
 }
 
-/// The relative luminance of `0xrrggbb`, the way WCAG defines it.
+/// `0xrrggbb` の相対輝度を、WCAG の定義どおりに求める。
 fn luminance(c: u32) -> f32 {
     let chan = |v: u32| {
         let v = v as f32 / 255.0;
@@ -210,21 +200,15 @@ fn luminance(c: u32) -> f32 {
     0.2126 * chan((c >> 16) & 0xff) + 0.7152 * chan((c >> 8) & 0xff) + 0.0722 * chan(c & 0xff)
 }
 
-/// The contrast between two colours, 1.0 to 21.0.
+/// 2つの色のコントラスト比を、1.0 から 21.0 の値で返す。
 pub fn contrast(a: u32, b: u32) -> f32 {
     let (x, y) = (luminance(a), luminance(b));
     let (hi, lo) = if x > y { (x, y) } else { (y, x) };
     (hi + 0.05) / (lo + 0.05)
 }
 
-/// Text that reads on `bg`.
-///
-/// The terminal build's rule, moved here so the window follows it too: prefer
-/// the soft pair the rest of the interface is drawn in, and only reach for
-/// pure black or white when a mid-tone ground — Catppuccin Latte's blue,
-/// Dracula's selection — is too far from both for either to clear 4.5:1. The
-/// eye notices the difference in tone long before it notices the extra
-/// contrast.
+/// 背景 `bg` の上で読める文字の色を返す。端末版と同じ規則で、ウィンドウ版も従う。
+/// 画面全体で使う柔らかい2色を優先し、どちらも 4.5:1 に届かない中間の色の背景でだけ黒か白を使う。
 pub fn readable_on(bg: u32) -> u32 {
     const DARK: u32 = 0x1e2028;
     const LIGHT: u32 = 0xe4e4f0;
@@ -236,8 +220,8 @@ pub fn readable_on(bg: u32) -> u32 {
     if contrast(hard, bg) > contrast(soft, bg) { hard } else { soft }
 }
 
-/// A colour moved toward `bg` until it is a background rather than a mark —
-/// what a highlight band or a soft accent panel is made of.
+/// 色 `c` を `bg` の側へ `amount` の割合だけ寄せた色を返す。
+/// 強調の背景や、淡い色のパネルの背景を作るために使う。
 pub fn toward(c: u32, bg: u32, amount: f32) -> u32 {
     let mix = |sh: u32| {
         let (a, b) = (((c >> sh) & 0xff) as f32, ((bg >> sh) & 0xff) as f32);
@@ -246,17 +230,8 @@ pub fn toward(c: u32, bg: u32, amount: f32) -> u32 {
     (mix(16) << 16) | (mix(8) << 8) | mix(0)
 }
 
-/// The colours a *pane* can be given as its ground, on top of whatever theme
-/// is on.
-///
-/// A ground per pane is how you tell two panes apart at a glance when both are
-/// showing directories with the same name — which at work is most of the time.
-/// `None` means "whatever the theme says", and is deliberately first: the way
-/// back is the same list as the way in.
-///
-/// Here rather than in a front end because both of them offer this list, and a
-/// window whose "navy" was a different navy would be two programs wearing one
-/// name — the same reason [`PRESETS`] moved.
+/// ペインごとに設定できる背景の色の一覧で、配色の上に重ねて表示する。
+/// `None`（配色どおり）を先頭に置き、両前端が同じ一覧を表示するため theme.rs に置く。
 pub const PANE_BG_PRESETS: [(&str, Option<u32>); 14] = [
     ("default", None),
     ("navy", Some(0x0a288c)),
@@ -268,15 +243,15 @@ pub const PANE_BG_PRESETS: [(&str, Option<u32>); 14] = [
     ("mocha", Some(0x5f3c23)),
     ("rust", Some(0x96320f)),
     ("crimson", Some(0xa0192d)),
-    // Named for Taketan's own project, crmaine — the emoticon marks it as a nod.
+    // 利用者のプロジェクト crmaine の名前を付けた色で、顔文字は crmaine への目配せの印である。
     ("crmaine (^_-)", Some(0x8c0f55)),
     ("plum", Some(0x551496)),
     ("steel", Some(0x283c5a)),
     ("slate", Some(0x465578)),
 ];
 
-/// A pane ground by name, matched on its first word so `"crmaine"` finds
-/// `"crmaine (^_-)"`. `None` for an unknown name or for `"default"`.
+/// ペインの背景の色を名前で探す。先頭の単語で比べるため `"crmaine"` で `"crmaine (^_-)"` が見つかる。
+/// 名前が一覧に無い場合と `"default"` の場合は `None` を返す。
 pub fn pane_bg(name: &str) -> Option<u32> {
     let key = name.trim().to_lowercase();
     PANE_BG_PRESETS.iter().find_map(|(n, c)| {
@@ -298,9 +273,7 @@ mod tests {
 
     #[test]
     fn every_preset_can_be_written_on() {
-        // The one thing a palette must not do is put text nobody can read on
-        // its own accent — which is exactly where a name goes when a row is
-        // selected.
+        // 選択した行では名前が accent・sel・status の背景に載るため、どの配色でも読めることを確かめる。
         for (name, s) in PRESETS {
             for (what, ground) in [("accent", s.accent), ("sel", s.sel), ("status", s.status)] {
                 let ink = readable_on(ground);
@@ -315,8 +288,8 @@ mod tests {
 
     #[test]
     fn light_and_dark_are_told_apart_by_the_number() {
-        // The names say which way round these are; the luminance has to agree,
-        // or the window will paint dark text on a dark ground.
+        // 名前が明るい配色と言う配色は、輝度でも明るいと判定されなければならない。
+        // 判定が食い違うと、ウィンドウ版が暗い背景に暗い文字を描くためである。
         assert!(by_name("solarized-light").unwrap().is_light());
         assert!(by_name("github-light").unwrap().is_light());
         assert!(!by_name("dracula").unwrap().is_light());

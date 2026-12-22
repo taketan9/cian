@@ -1,8 +1,5 @@
-//! The small "tell me about this" commands: `df`, `wc`, `file`, `head`, `tail`.
-//!
-//! Each answers in one line or one popup what you would otherwise drop to a
-//! shell for. They read boundedly and never block on a whole huge file: the
-//! point is a quick answer, not a faithful reimplementation of the coreutils.
+//! ファイルの様子を1行かパネルで答える小さなコマンド（`df`・`wc`・`file`・`head`・`tail`）を持つ。
+//! すぐ答えるためにどれも読む量に上限を置き、巨大なファイルを丸ごと読まない。
 
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
@@ -10,11 +7,11 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-/// Free and total space on the filesystem that holds a path.
+/// パスを含むファイルシステムの空き容量と全体の容量を持つ。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiskSpace {
     pub total: u64,
-    /// Space actually available to this user (excludes root-reserved blocks).
+    /// いまの利用者が実際に使える容量（root 用に予約された領域を除く）。
     pub available: u64,
 }
 
@@ -23,8 +20,7 @@ impl DiskSpace {
         self.total.saturating_sub(self.available)
     }
 
-    /// Percentage used, as `df` prints it, rounding up so a nearly-full disk
-    /// never reads as a reassuring 99%.
+    /// 使用率を `df` と同じ百分率で返す。ほぼ満杯のディスクが 99% と表示されないように切り上げる。
     pub fn percent_used(&self) -> u64 {
         if self.total == 0 {
             return 0;
@@ -33,10 +29,10 @@ impl DiskSpace {
     }
 }
 
-/// How `df` should print its sizes.
+/// `df` が大きさを表示する単位である。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unit {
-    /// `-h`: the largest unit that keeps the number small.
+    /// `-h`: 数字が小さくなる最大の単位で表示する。
     Human,
     /// `-k`, `-m`, `-g`: fixed unit.
     Kib,
@@ -47,7 +43,7 @@ pub enum Unit {
 }
 
 impl Unit {
-    /// Parse the flag `df` was given. `-h` is the default when bare.
+    /// `df` に渡されたオプションを読む。オプションが無い場合は `-h` として扱う。
     pub fn parse(flag: &str) -> Option<Self> {
         match flag.trim().trim_start_matches('-') {
             "h" | "" => Some(Unit::Human),
@@ -70,7 +66,7 @@ impl Unit {
     }
 }
 
-/// Space on the filesystem holding `path`.
+/// `path` を含むファイルシステムの容量を返す。
 pub fn disk_space(path: &Path) -> Result<DiskSpace> {
     let total = fs4::total_space(path).with_context(|| format!("df {}", path.display()))?;
     let available =
@@ -78,7 +74,7 @@ pub fn disk_space(path: &Path) -> Result<DiskSpace> {
     Ok(DiskSpace { total, available })
 }
 
-/// Line, word and byte counts, as `wc` reports them.
+/// `wc` と同じ行数・単語数・バイト数を持つ。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Counts {
     pub lines: usize,
@@ -86,11 +82,8 @@ pub struct Counts {
     pub bytes: u64,
 }
 
-/// Count lines, words and bytes in a file.
-///
-/// "Lines" is the number of newlines, matching `wc -l` — a file whose last
-/// line has no trailing newline counts one fewer than it visually has, which
-/// is exactly what `wc` does and what a script comparing to it expects.
+/// ファイルの行数・単語数・バイト数を数える。行数は `wc -l` と同じく改行の数で数える。
+/// 末尾に改行の無いファイルは見た目より1行少なくなるが、`wc` と比べるスクリプトと結果を揃えるためである。
 pub fn count(path: &Path) -> Result<Counts> {
     let meta = fs::metadata(path).with_context(|| format!("stat {}", path.display()))?;
     if meta.is_dir() {
@@ -99,14 +92,13 @@ pub fn count(path: &Path) -> Result<Counts> {
     let bytes = meta.len();
     let data = fs::read(path).with_context(|| format!("read {}", path.display()))?;
     let lines = data.iter().filter(|&&b| b == b'\n').count();
-    // Words are runs of non-whitespace, counted over the text as UTF-8 with
-    // invalid bytes replaced — a binary file gives a meaningless but harmless
-    // number rather than an error.
+    // 単語は空白以外の文字の並びとして、不正なバイトを置き換えた UTF-8 で数える。
+    // バイナリのファイルでも、失敗にせず意味の無い数を返すためである。
     let words = String::from_utf8_lossy(&data).split_whitespace().count();
     Ok(Counts { lines, words, bytes })
 }
 
-/// A short human description of what a file is, in the spirit of `file(1)`.
+/// ファイルが何かを、`file(1)` のように短い文で返す。
 pub fn classify(path: &Path) -> Result<String> {
     let meta =
         fs::symlink_metadata(path).with_context(|| format!("stat {}", path.display()))?;
@@ -124,7 +116,7 @@ pub fn classify(path: &Path) -> Result<String> {
         return Ok("empty".to_string());
     }
 
-    // Sniff a prefix: enough to see a magic number and to judge text vs binary.
+    // 先頭の 512 バイトを読み、マジックナンバーとテキストかバイナリかを見分ける。
     let mut f = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
     let mut head = [0u8; 512];
     let n = f.read(&mut head).with_context(|| format!("read {}", path.display()))?;
@@ -136,8 +128,8 @@ pub fn classify(path: &Path) -> Result<String> {
     if head.contains(&0) {
         return Ok("binary data".to_string());
     }
-    // No NUL and valid-ish UTF-8: call it text, and note the executable bit on
-    // Unix since that is the distinction that matters for a script.
+    // NUL を含まないため、テキストとして扱う。Unix では実行権限も書き添える。
+    // スクリプトかどうかを見分けるには、実行権限の有無が要るためである。
     let ascii = std::str::from_utf8(head).is_ok();
     let kind = if head.starts_with(b"#!") {
         "script text"
@@ -156,7 +148,7 @@ pub fn classify(path: &Path) -> Result<String> {
     Ok(kind.to_string())
 }
 
-/// Recognise a handful of common formats by their leading bytes.
+/// よく使う形式のいくつかを、先頭のバイトで見分ける。
 fn magic(head: &[u8]) -> Option<&'static str> {
     let starts = |sig: &[u8]| head.starts_with(sig);
     Some(match head {
@@ -181,29 +173,21 @@ fn magic(head: &[u8]) -> Option<&'static str> {
     })
 }
 
-/// Which end of a file to take.
+/// ファイルのどちらの端を読むかを表す。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum End {
     Head,
     Tail,
 }
 
-/// The most any `head`/`tail` will read from the tail end, so the operation
-/// stays instant on a multi-gigabyte log. Generous enough for any sane `-n`.
+/// `head`/`tail` が末尾から読む量の上限である。数 GB のログでもすぐ答え、普通の `-n` には足りる大きさにしている。
 const TAIL_WINDOW: u64 = 1024 * 1024;
 
-/// The first or last `n` lines of a file.
-///
-/// `tail` seeks near the end rather than reading the whole file, so it is cheap
-/// on a huge log; if the last `n` lines do not fit in the window it returns as
-/// many as do, with a note.
+/// ファイルの先頭か末尾の `n` 行を返す。`tail` はファイルの末尾近くへ移動して読むため、巨大なログでも速い。
+/// 末尾の `n` 行が読む範囲に収まらない場合は、収まった分だけを返す。
 pub fn peek(path: &Path, end: End, n: usize) -> Result<Vec<String>> {
-    // **Refuses anything that is not an ordinary file.** Reading only the
-    // first lines is no protection: `File::open` on a named pipe waits for a
-    // writer before a single byte is asked for, and the tail end reads to the
-    // end of something that has none. The callers say so in the reader's own
- // language before getting here; this is the backstop (所見
-    // S12), the same one `hash_file` carries.
+    // 通常のファイル以外は読まずに断る（所見 S12）。名前付きパイプでは、`File::open` が書く側を待って返らないためである。
+    // 呼ぶ側も先に断るが、`hash_file` と同じく `peek` でも最後に断る。
     if let Some(what) = crate::attrs::special(path) {
         anyhow::bail!("通常ファイルではありません（{what:?}）: {}", path.display());
     }
@@ -214,7 +198,7 @@ pub fn peek(path: &Path, end: End, n: usize) -> Result<Vec<String>> {
     match end {
         End::Head => {
             let mut f = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
-            // A bounded read is enough for the first n lines of anything.
+            // 先頭の n 行には、上限までの1回の読み込みで足りる。
             let mut buf = vec![0u8; TAIL_WINDOW as usize];
             let read = f.read(&mut buf).with_context(|| format!("read {}", path.display()))?;
             let text = String::from_utf8_lossy(&buf[..read]);
@@ -229,8 +213,7 @@ pub fn peek(path: &Path, end: End, n: usize) -> Result<Vec<String>> {
             f.read_to_end(&mut buf).with_context(|| format!("read {}", path.display()))?;
             let text = String::from_utf8_lossy(&buf);
             let mut lines: Vec<&str> = text.lines().collect();
-            // If the window started mid-file, its first (partial) line is not a
-            // real line boundary and would be a fragment; drop it.
+            // 読む範囲がファイルの途中から始まった場合は、最初の行が行の途中から始まるため削除する。
             if from > 0 && lines.len() > 1 {
                 lines.remove(0);
             }
@@ -265,7 +248,7 @@ mod tests {
         assert_eq!(Unit::Bytes.format(500), "500");
     }
 
-    /// A full disk must not round down to a comfortable-looking number.
+    /// 満杯に近いディスクの使用率が、切り捨てで少なく表示されないことを確かめる。
     #[test]
     fn percent_used_rounds_up() {
         let s = DiskSpace { total: 1000, available: 1 };
@@ -279,7 +262,7 @@ mod tests {
     fn wc_matches_the_coreutil_convention() {
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("a.txt");
-        // Three newlines, so wc -l says 3 even though there are 4 visual lines.
+        // 改行は3つのため、見た目は4行でも wc -l と同じく 3 になることを確かめる。
         fs::write(&f, "one two\nthree\n\nfour and five\n").unwrap();
         let c = count(&f).unwrap();
         assert_eq!(c.lines, 4);
@@ -363,8 +346,7 @@ mod tests {
         assert_eq!(peek(&f, End::Tail, 10).unwrap(), vec!["only", "two"]);
     }
 
-    /// Tail of a file bigger than the seek window must still return real
-    /// last lines, not a fragment of one.
+    /// 読む範囲より大きなファイルの末尾でも、行の切れ端ではなく本当の最後の行を返すことを確かめる。
     #[test]
     fn tail_of_a_large_file_reads_only_the_end() {
         let d = tempfile::tempdir().unwrap();
@@ -381,7 +363,7 @@ mod tests {
         let t = peek(&f, End::Tail, 2).unwrap();
         assert_eq!(t.len(), 2);
         assert_eq!(t[1], last, "the actual final line");
-        // And no leading fragment sneaks in.
+        // 先頭に行の切れ端が混ざらないことを確かめる。
         assert!(t[0].contains(&line), "a whole line, not a fragment");
     }
 }
@@ -390,11 +372,8 @@ mod tests {
 mod peek_refuses {
     use super::*;
 
-    /// The failure this pins: `head` on a named pipe never came back. It is
-    /// not the reading that blocks — it is `File::open`, before a byte has
-    /// been asked for — so "only the first few lines" was no protection at
- /// all (所見 S12). The test would hang rather than fail if
-    /// the guard went, which is the honest shape for this one.
+    /// 名前付きパイプの `head` が、`File::open` で待ち続けずに断ることを確かめる（所見 S12）。
+    /// 通常のファイルかどうかの判定を外すと、`peeking_refuses_what_never_opens` は失敗せずに止まる。
     #[test]
     fn peeking_refuses_what_never_opens() {
         if cfg!(windows) {

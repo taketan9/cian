@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
-# Break one thing, watch the ledger notice, put it back.
-#
-# Every check added to `gui/REQUESTS.ja.md` has to be shown to *fail* on a
-# broken version before it is trusted — five times now a check has gone quiet
-# rather than gone green, and a quiet check is worse than no check.
-#
-# **Every occurrence, not the first.** A retyped `perl -0pi -e s///` without
-# the `/g` changed one of four `data-line=` and the check still matched, which
-# looked exactly like a check that does not work. That is the reason this is a
-# script and not something typed out each time.
-#
+# 文字列を全件置き換え、requests.py が失敗を検知するかを確かめて戻す。1件だけでは動作しない検査と区別できないためである。
 #   scripts/mutate.sh crates/cian-core/src/note.rs 'pub fn spans(' 'pub fn colours('
 set -euo pipefail
 cd "$(dirname "$0")/.."

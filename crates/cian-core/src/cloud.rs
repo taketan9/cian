@@ -1,26 +1,5 @@
-//! Cloud placeholder files — the ones a sync client shows but has not
-//! downloaded (OneDrive's "Files On-Demand", iCloud Drive, Google Drive).
-//!
-//! They look like ordinary files: they have a name, a size, a date. Opening
-//! one is what costs — the sync client hydrates it on the spot, over the
-//! network. That is fine for a deliberate act (F3, a copy) and ruinous for a
-//! sweep: a `Ctrl+F` across a synced team library would pull the whole thing
-//! down, slowly, with no way to tell it was going to happen.
-//!
-//! So cian learns to see them. [`is_placeholder`] is the one primitive; the
-//! bulk readers ask [`skip_read`] before opening anything, and the file panes
-//! badge them.
-//!
-//! Detection is per-platform but costs nothing extra either way — both read a
-//! field of the `stat` the listing already performed:
-//!
-//! * **Windows** — the file attributes carry `RECALL_ON_DATA_ACCESS` (the
-//!   Files On-Demand marker) or `RECALL_ON_OPEN` / `OFFLINE` (older HSM).
-//! * **macOS** — the File Provider API marks dataless files with `SF_DATALESS`
-//!   in `st_flags`, and because that API is shared, this catches iCloud and
-//!   Google Drive as well as OneDrive.
-//! * **Linux** — no equivalent convention; everything reads as local, which
-//!   leaves behaviour exactly as it was.
+//! 同期ツール（OneDrive・iCloud Drive・Google Drive）が表示だけしてダウンロードしていないファイルを見分ける。
+//! 中身を開くとネットワークからダウンロードされるため、一括で読む処理（`Ctrl+F` など）は読む前に [`skip_read`] で確かめる。
 
 use std::fs::Metadata;
 use std::path::Path;
@@ -36,11 +15,11 @@ const RECALL_ON_OPEN: u32 = 0x0004_0000;
 #[cfg(windows)]
 const RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
 
-/// `SF_DATALESS` — "file is a dataless placeholder" (macOS File Provider).
+/// `SF_DATALESS` は、中身の無いプレースホルダーの印である（macOS の File Provider が付ける。Windows は属性で見分ける）。
 #[cfg(target_os = "macos")]
 const SF_DATALESS: u32 = 0x4000_0000;
 
-/// Would reading this file pull it down from a sync service?
+/// ファイルを読むと、同期ツールがダウンロードを始めるかを返す。
 #[cfg(windows)]
 pub fn is_placeholder(meta: &Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
@@ -59,24 +38,18 @@ pub fn is_placeholder(_meta: &Metadata) -> bool {
     false
 }
 
-/// [`is_placeholder`] for a path, when no `Metadata` is already at hand.
-/// Uses `symlink_metadata`, which reads the placeholder's own attributes
-/// rather than following it into a hydration.
+/// パスについて [`is_placeholder`] を返す。`Metadata` を持っていない呼び出し側が使う。
+/// `symlink_metadata` で読むため、プレースホルダー自身の属性を読み、ダウンロードを起こさない。
 pub fn placeholder_at(path: &Path) -> bool {
     std::fs::symlink_metadata(path).map(|m| is_placeholder(&m)).unwrap_or(false)
 }
 
-/// Whether sweeps are allowed to hydrate placeholders. Off by default.
-///
-/// A process-wide switch rather than a parameter on every reader: this is a
-/// property of the machine and the user's intent for the session, not of any
-/// one call, and threading it through grep, count, hash and dedup — each with
-/// its own options type — would put the same bool in four places and every
-/// test that builds them.
+/// 一括で読む処理がプレースホルダーを読んでよいかを持つ。初期設定では読まない。
+/// 機械と利用者の意図で決まる値のため、各処理の引数ではなく、プロセス全体の値として持つ。
 static INCLUDE: AtomicBool = AtomicBool::new(false);
 
-/// Let sweeps read placeholders (and so download them). The toggle menu and
-/// `cian.set_option("read_cloud_files", true)` drive this.
+/// 一括で読む処理に、プレースホルダーを読ませる（つまりダウンロードさせる）かを設定する。
+/// トグルのメニューと `cian.set_option("read_cloud_files", true)` が呼ぶ。
 pub fn set_include(on: bool) {
     INCLUDE.store(on, Ordering::Relaxed);
 }
@@ -85,18 +58,13 @@ pub fn include() -> bool {
     INCLUDE.load(Ordering::Relaxed)
 }
 
-/// The question every bulk reader asks before opening a file: skip it?
-///
-/// True only for a placeholder while sweeps are set to leave them alone.
-/// Deliberate single-file actions (F3, a copy, a hash of one file the user
-/// pointed at) do not call this — hydrating because you asked for that file
-/// is the sync client working as intended.
+/// 一括で読む処理が、ファイルを開く前に呼び、読み飛ばすかを返す。プレースホルダーで、読まない設定の場合だけ true である。
+/// 利用者が1つのファイルを指した操作（F3・コピーなど）は呼ばない。指したファイルのダウンロードは、利用者の意図どおりのためである。
 pub fn skip_read(path: &Path) -> bool {
     !include() && placeholder_at(path)
 }
 
-/// [`skip_read`] for a reader that already holds the `Metadata`, so the
-/// decision costs no second `stat`.
+/// `Metadata` を持っている呼び出し側のための [`skip_read`] である。`stat` を2回呼ばずに判断する。
 pub fn skip_meta(meta: &Metadata) -> bool {
     !include() && is_placeholder(meta)
 }
@@ -105,10 +73,8 @@ pub fn skip_meta(meta: &Metadata) -> bool {
 mod tests {
     use super::*;
 
-    /// An ordinary file is never a placeholder, on any platform. (The positive
-    /// case needs a real sync client, so it is verified by hand — on macOS,
-    /// against iCloud and Google Drive folders, where `SF_DATALESS` shows up
-    /// as `flags=0x40000060`.)
+    /// 普通のファイルは、どの OS でもプレースホルダーと判定しないことを確かめる。
+    /// プレースホルダーの判定は同期ツールが要るため、手で確かめる（macOS では `flags=0x40000060`、Windows では属性で見分ける）。
     #[test]
     fn a_local_file_is_not_a_placeholder() {
         let d = tempfile::tempdir().unwrap();
@@ -118,8 +84,8 @@ mod tests {
         assert!(!skip_read(&p), "a local file is never skipped");
     }
 
-    /// The switch gates the skip, and a missing file is not a placeholder
-    /// (it is simply gone — the reader's own error path handles that).
+    /// 設定の値が読み飛ばしを切り替えることと、存在しないファイルをプレースホルダーと判定しないことを確かめる。
+    /// 存在しないファイルは、読む側のエラーの処理が扱う。
     #[test]
     fn include_switch_gates_skipping() {
         let d = tempfile::tempdir().unwrap();

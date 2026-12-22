@@ -1,7 +1,7 @@
 'use strict';
 // 名前の一括変更・書庫・バージョン管理・重複の検出・移動のコマンドを持つ。
 
-/// The plan first, always — the hundred new names before any of them exists.
+/// 名前を一括で変える前に、新しい名前の一覧を表示する。利用者が、変更の前に全件の名前を確かめられるようにするためである。
 async function cmdRenamePattern(pattern) {
     const r = await ask('renameplan', { pane: state.focus, pattern });
     if (!r) return;
@@ -76,9 +76,8 @@ async function cmdArchiveList() {
             is_dir: m.is_dir,
         })),
         {
-            // cian-tui's Archive popup extracts from here: Enter for the one
-            // under the cursor, `a` for all of it. Reading the list and then
-            // having to know `:unzip` is two screens for one intention.
+            // 書庫の一覧から、Enter で選択中の1件を、`a` で全件を展開する（端末版の書庫のパネルと同じ）。
+            // 一覧を読んだ後に `:unzip` を入力させないためである。
             foot: tr('Enter extract this one   a extract all   Esc close', 'Enter この1件を展開   a 全部展開   Esc 閉じる'),
             pick: async (row) => {
                 if (row.is_dir) return;
@@ -100,7 +99,7 @@ async function cmdArchiveList() {
         });
 }
 
-// ---- Version control, duplicates, redo ----
+// ---- バージョン管理・重複の検出・やり直し ----
 
 async function cmdLog(justThisFile) {
     const r = await ask('log', { pane: state.focus, file: justThisFile });
@@ -114,8 +113,7 @@ async function cmdLog(justThisFile) {
         });
 }
 
-/// A diff, shown the way a diff reads: the sign in its own column, so `+` and
-/// `-` line up down the page instead of hiding at the start of the text.
+/// 差分を、符号（`+`・`-`）を独立した列に置いて表示する。符号が行頭の文字に混ざると、追加と削除の行を見分けにくいためである。
 async function cmdVcsDiff(hash) {
     const r = await ask('vcsdiff', { pane: state.focus, ...(hash ? { hash } : {}) });
     if (!r) return;
@@ -128,8 +126,7 @@ async function cmdVcsDiff(hash) {
 }
 
 async function cmdVcs(what) {
-    // Discarding is the one of the three that loses work, and it was the one
-    // that did not ask. cian-tui raises ConfirmDiscard for it.
+    // 変更の破棄は、3つの操作のうち作業を失う唯一の操作のため、実行の前に確認する（端末版の ConfirmDiscard と同じ）。
     if (what === 'discard') {
         const pane = state[state.focus];
         const rows = pane.entries.filter((x) => !x.parent && x.marked);
@@ -155,9 +152,7 @@ async function cmdDedup() {
     const r = await ask('dedup', { pane: state.focus });
     if (!r) return;
     if (!r.groups.length) { say(tr('no two files have the same contents', '同じ中身のファイルはありません')); return; }
-    // The first of each group starts unticked: a duplicate set with every
-    // copy ticked is a set with nothing left. cian-tui's DupeReview is for
-    // choosing which copies to lose, and one of them has to stay.
+    // 各組の先頭のファイルはチェックしない状態で表示する。全部をチェックすると、組のファイルが1つも残らないためである。
     const rows = [];
     r.groups.forEach((g, i) => {
         g.forEach((p, j) => rows.push({
@@ -182,14 +177,11 @@ async function cmdDedup() {
     });
 }
 
-/// `:view`, and the terminal build's aliases for it — `:icons` on its own
-/// means `:view icons`, which is how fingers actually type it.
+/// `:view` と、端末版と同じ別名を処理する。`:icons` だけを入力した場合は `:view icons` として扱う。
 async function cmdView(arg, invokedAs) {
     const mode = (arg || invokedAs || '').trim();
-    // `grid` と `icons` はアイコンモードのこと。**引退させたのは彼の判断**
- // クラシックが基本、Explorer/Finder ふうが要るなら詳細
- // 一覧で足りる。描く側も 消したので、もう戻せる分岐は無い。
-    // それでも打った人を「そんなモードは無い」で突き放さず、詳細一覧へ案内する。
+    // `grid`・`icons`・`finder` のアイコンモードは廃止したため、詳細一覧へ切り替える。
+    // 廃止したモードを入力した利用者に、エラーではなく詳細一覧を表示するためである。
     const map = { grid: 'details', icons: 'details', finder: 'details' };
     if (!mode || mode === 'view') {
         setView(VIEWS[(VIEWS.indexOf(viewMode) + 1) % VIEWS.length]);
@@ -209,15 +201,9 @@ async function redo() {
     say(r.said);
 }
 
-/// `Z` — the places this session has been, newest first.
-///
-/// The terminal build's jump list is history plus bookmarks; bookmarks need
-/// somewhere to live, which is the same open question as the look and the
-/// editor style, so this is the half that needs nothing written down.
+/// `Z` で、最近開いた場所とショートカットの一覧を表示し、選択した場所へ移動する（端末版の `Z` と同じ）。
 async function cmdJump() {
-    // Recents and bookmarks together, which is what the terminal build's `Z`
-    // is: "fuzzy-jump to a recent / bookmarked directory". Bookmarks first —
-    // a place worth naming outranks a place merely visited.
+    // ショートカットを先に、最近開いた場所を後に並べる。名前を付けた場所の方が、通っただけの場所より使われるためである。
     const rows = [];
     const seen = new Set();
     const marks = await ask('shortcuts', {});
@@ -241,8 +227,7 @@ async function cmdJump() {
     }
     if (!rows.length) { say(tr('you have not been anywhere yet', 'まだどこにも行っていません')); return; }
     show(tr('where to', '行き先'), tr(`${rows.length} (★ = bookmarked)`, `${rows.length} 件（★ = 登録済み）`), rows, {
-        // The terminal build calls `Z` a *fuzzy* jump, and a list of paths is
-        // exactly the list where typing three letters beats arrowing.
+        // 一覧を入力した文字で絞り込めるようにする。パスの一覧は、数文字を入力する方が矢印キーより速いためである。
         filter: true,
         hint: tr('type to narrow (part of a path)', 'フィルタ（パスの一部）'),
         foot: tr('type to narrow   Enter go there   Esc close', 'フィルタ   Enter そこへ   Esc 閉じる'),

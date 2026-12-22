@@ -1,34 +1,17 @@
-// Press keys at the real window, and read back what happened.
-//
-// **The keys had never been tried.** Every check up to now went to the engine
-// over the pipe, which is the half that was already right; the half that broke
-// was the renderer, and it only breaks once a key is pressed. Two faults —
-// a call to a function that did not exist, and a second `refresh()` quietly
-// replacing the first — got through `node --check`, `cargo test` and the audit
-// and landed on Taketan instead.
-//
-//     node gui/drive.js            # the standard round
-//     node gui/drive.js , T ? Esc  # or whatever keys you want to see
-//
-// Electron is started with a debugging port and driven over CDP. No package:
-// Node has had a WebSocket of its own since 22, and adding a dependency to a
-// project whose whole point is that it builds offline would be a poor trade.
+// 本物のウィンドウ版にキーを送り、画面に起きたことを読み返す（`node gui/drive.js [キー…]`）。
+// Electron をデバッグ用のポートつきで起動し、パッケージを足さず Node の WebSocket と CDP で操作する。
 
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-/// A port of this run's own.
-///
-/// It was fixed, and a window left over from the run before answered on it —
-/// so the keys went to a dead sandbox and the report described someone else's
-/// files. The pid is enough to keep two runs apart, and `whose()` below checks
-/// that the window it reached is in fact this one's.
+/// 走行ごとに pid から別のポートを決める。固定すると、前の走行で残ったウィンドウが応答するためである。
+/// `whose()` は、接続したウィンドウが自分の走行のものかを確かめる。
 const PORT = 9200 + (process.pid % 300);
 const ROOT = path.join(__dirname, '..');
 
-/// Keys as you would say them out loud, turned into what CDP wants.
+/// 人が呼ぶキーの名前を、CDP が受け取る形に変える表である。
 const NAMED = {
     Esc: 'Escape', Enter: 'Enter', Tab: 'Tab', Space: ' ',
     Down: 'ArrowDown', Up: 'ArrowUp', Left: 'ArrowLeft', Right: 'ArrowRight',
@@ -40,15 +23,10 @@ const NAMED = {
 };
 
 function parseKey(spec) {
-    // `Mod` is the platform's own: Cmd on macOS, Ctrl everywhere else. Monaco
-    // binds Ctrl+S that way and is right to — but the driver was sending Ctrl
-    // on a Mac, where it reaches nothing, and reporting the save key as dead.
+    // `Mod` は OS ごとの修飾キーで、macOS では Cmd、Windows では Ctrl に変える。
+    // Monaco も同じ規則で Ctrl+S を割り当てるため、macOS で Ctrl を送ると保存のキーが動作しない。
     spec = spec.replace(/^Mod\+/, process.platform === 'darwin' ? 'Meta+' : 'Ctrl+');
-    // `+` is both a key and the separator between modifiers, so splitting on
-    // it left the spec `"+"` with no key at all and the page was handed an
-    // empty string. A step pressing `+` therefore looked like a key the app
-    // ignored, and the app had never been given anything to ignore. Stand the
-    // final `+` aside before splitting.
+    // `+` はキーでもあり、修飾キーの区切りでもある。そのまま `+` で分けると `"+"` のキーが空になるため、最後の `+` を除けてから分ける。
     let plus = false;
     if (spec.endsWith('+') && spec.length > 1 ? spec[spec.length - 2] === '+' : spec === '+') {
         plus = true;
@@ -75,13 +53,8 @@ function parseKey(spec) {
     };
 }
 
-/// The key's number and its physical code.
-///
-/// **Without these, CDP sends keyCode 0.** A page reading `e.key` — everything
-/// cian's own handlers do — never notices. Monaco does not read `e.key`: it
-/// resolves its keybindings from the number, so Ctrl+S arrived as a keystroke
-/// with no identity and the save silently never ran. The driver had reported
-/// the key as dead, which was true and not the reason.
+/// キーの番号と物理的な位置（code）の表である。CDP は番号を省くと keyCode 0 を送る。
+/// Monaco は番号でキーの割り当てを引くため、番号が無いと Ctrl+S などが通知なしに動作しない。
 const VKEY = {
     Escape: 27, Enter: 13, Tab: 9, Backspace: 8, ' ': 32,
     ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40,
@@ -108,26 +81,19 @@ function virtual(key) {
             return { code: `Digit${up}`, windowsVirtualKeyCode: up.charCodeAt(0) };
         }
     }
-    // Punctuation. cian's own handlers read `e.key` and would not care, but
-    // Monaco resolves its bindings from the number — so a chord on `]` or `,`
-    // was untestable until these were here.
+    // 記号の番号である。cian のハンドラは `e.key` を読むが、Monaco は番号を読むため、`]` や `,` を含む組み合わせの検査に要る。
     const PUNCT = {
         ';': ['Semicolon', 186], '=': ['Equal', 187], ',': ['Comma', 188],
         '-': ['Minus', 189], '.': ['Period', 190], '/': ['Slash', 191],
         '`': ['Backquote', 192], '[': ['BracketLeft', 219], '\\': ['Backslash', 220],
         ']': ['BracketRight', 221], "'": ['Quote', 222],
-        // The shifted ones. Without a virtual key code the page is handed an
-        // empty `key`, so a step pressing `+` looked like a key the app
-        // ignored — and the app was never given anything to ignore.
+        // Shift と一緒に打つ記号である。番号が無いと、ページに空の `key` が届く。
         '+': ['Equal', 187, true], ':': ['Semicolon', 186, true], '?': ['Slash', 191, true],
         '<': ['Comma', 188, true], '>': ['Period', 190, true], '~': ['Backquote', 192, true],
         '_': ['Minus', 189, true], '"': ['Quote', 222, true], '|': ['Backslash', 220, true],
     };
     const p = PUNCT[key];
-    // The third element says "this character *is* the shifted one", and the
-    // shift has to be in the modifiers or Chromium works the key back out
-    // from the physical position and hands the page `=` where `+` was meant —
-    // or, with no code at all, an empty string.
+    // 3つ目の要素は、記号が Shift つきの文字であることを示す。修飾キーに Shift を入れないと、Chromium が `+` の代わりに `=` を届けるためである。
     if (p) return { code: p[0], windowsVirtualKeyCode: p[1], needsShift: !!p[2] };
     return {};
 }
@@ -136,10 +102,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const argText = (a) => a.value ?? a.description ?? a.unserializableValue ?? JSON.stringify(a.preview ?? '');
 
-/// Shift_JIS bytes. Node cannot encode it, and pulling in iconv for a test
-/// fixture would be a dependency for the sake of three lines — but every
-/// character used here is in JIS X 0208, so the table is one `Intl`-free map
-/// built from what the platform *can* decode.
+/// 文字列を Shift_JIS のバイト列にする。Node は Shift_JIS に変換できず、試験のために iconv を足さないため、表を引いて変換する。
 function sjis(text) {
     const out = [];
     for (const ch of text) {
@@ -152,9 +115,7 @@ function sjis(text) {
     return Buffer.from(out);
 }
 
-/// Built by asking the platform to decode every two-byte pair once. The
-/// decoder is the authority on the mapping, so the table cannot disagree with
-/// what the engine will read back.
+/// 2バイトの組をすべて復号させて、Shift_JIS の表を作る。エンジンと同じ復号器から作るため、表と読み返しの結果が食い違わない。
 const SJIS_TABLE = (() => {
     const dec = new TextDecoder('shift_jis', { fatal: false });
     const map = new Map();
@@ -169,7 +130,7 @@ const SJIS_TABLE = (() => {
 })();
 
 async function target() {
-    // Electron takes a moment to open the port; the page target appears after.
+    // Electron がポートを開くまで少し待ち、ページの target が現れるのを待つ。
     for (let i = 0; i < 60; i++) {
         try {
             const res = await fetch(`http://127.0.0.1:${PORT}/json`);
@@ -181,16 +142,11 @@ async function target() {
     throw new Error('the window never appeared on the debugging port');
 }
 
-/// Wait until the window is showing this run's sandbox, and say so if it never
-/// does. Attaching to the wrong window is silent otherwise: the keys land, the
-/// status line answers, and every line of the report is about another
-/// directory.
+/// ウィンドウが自分の走行の作業用ディレクトリを表示するまで待ち、表示しない場合は報告する。
+/// 別のウィンドウに接続すると、報告がすべて別のディレクトリの内容になるためである。
 async function settle(cdp, sand) {
     for (let i = 0; i < 40; i++) {
-        // Before renderer/core.js has been evaluated, `state` is not defined and
-        // the read throws — which is "not ready yet", the exact thing this
-        // loop exists to wait out. It killed the whole run instead, every
-        // run, once mermaid's 3.4MB slowed the page past the first poll.
+        // renderer/core.js を評価する前は `state` が未定義で、読むと例外になる。例外は「まだ準備中」と扱い、走行を止めずに待ち続ける。
         let cwd = null;
         try {
             cwd = await cdp.read('state?.left?.cwd ?? null');
@@ -210,10 +166,7 @@ class Cdp {
         const cdp = new Cdp(ws);
         ws.onmessage = (e) => {
             const msg = JSON.parse(e.data);
-            // Everything the page says, not only what it prints to stderr.
-            // The first Monaco run opened nothing and reported nothing, and
-            // the reason — a plain exception — was sitting in a console this
-            // was not reading.
+            // ページが出す警告とエラーをすべて集める。stderr だけを見ると、Monaco の例外のような画面の中の失敗を取りこぼすためである。
             if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type !== 'log') {
                 cdp.said.push(`${msg.params.type}: ${msg.params.args.map(argText).join(' ')}`);
             }
@@ -222,8 +175,7 @@ class Cdp {
                     || msg.params.exceptionDetails.text}`);
             }
             if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') {
-                // The URL too: "failed to load resource" without saying which
-                // resource is the least useful true sentence a browser says.
+                // URL も一緒に出す。「failed to load resource」だけでは、どのファイルが読めなかったかが分からないためである。
                 const e = msg.params.entry;
                 cdp.said.push(`${e.source}: ${e.text}${e.url ? '  ← ' + e.url : ''}`);
             }
@@ -235,11 +187,8 @@ class Cdp {
         return cdp;
     }
 
-    /// **返事に上限を付ける。** ここには何も無かったので、返ってこない呼び
- /// 出しが1つあると走行全体がそこで止まる。2回、
-    /// `Page.captureScreenshot` が返らないまま18分立ち往生した（この機械の
-    /// 画面側の癖で、cian は生きていた）。**ツールが何も報告しないと、観測が止まる。**
-    /// 落ちるのではなく、そこだけ諦めて先へ進めるように、投げる。
+    /// CDP の呼び出しに時間の上限を付け、超えたら例外を投げる。返事の無い呼び出しで走行全体が止まるためである。
+    /// 例外を投げると、走行は失敗した段だけを記録して先へ進む。
     send(method, params = {}, ms = 30000) {
         const id = ++this.id;
         this.ws.send(JSON.stringify({ id, method, params }));
@@ -256,11 +205,8 @@ class Cdp {
     }
 
     async press(spec) {
-        // `type:…` puts a string in, one character at a time, so a prompt can
-        // be answered. Everything else is one key.
-        // `wait:1200` gives something slow a moment. The editor's runtime
-        // takes about a second to load the first time, and reading the window
-        // 120 ms after F3 said the key had done nothing.
+        // `type:…` は入力欄に文字列を1字ずつ打つ。それ以外の段は1つのキーを押す。
+        // `wait:1200` は指定したミリ秒だけ待つ。エディタは初回の読み込みに約1秒かかるためである。
         if (spec.startsWith('wait:')) {
             await sleep(Number(spec.slice(5)));
             return;
@@ -269,11 +215,8 @@ class Cdp {
             for (const ch of spec.slice(5)) await this.press(ch);
             return;
         }
-        // `raw:{"key":"(","code":"Key(","vk":40,"text":"("}`：送るものを
-        // そのまま指定する。**ほかのツールが cian に何を送っているか**を再現する
-        // ための段である。録画のツールは `(` を番号 40（＝↓）で送ることがあり、
- // `ci(` が「c i ↓」になっていた。人の手では起きない形を、
-        // 手元で起こして確かめるのに使う。
+        // `raw:{"key":"(","code":"Key(","vk":40,"text":"("}` は、送るキーの値をそのまま指定する。
+        // 録画ツールが `(` を番号 40（↓）で送る場合のように、他のツールが送る形を再現して確かめるために使う。
         if (spec.startsWith('raw:')) {
             const k = JSON.parse(spec.slice(4));
             for (const type of ['keyDown', 'keyUp']) {
@@ -286,12 +229,8 @@ class Cdp {
             await sleep(120);
             return;
         }
-        // `jis:(`：JIS の鍵盤が実際に送るものを打つ。
-        //
-        // **この Mac の鍵盤は JIS だ**（CountryCode 15）。上の `press` は US の
-        // 位置で打つので、`(` は Shift+Digit9 として届く。JIS では Shift+Digit8
- // で、**`e.code` で対応づけているハンドラはそこで食い違う**（
-        // 半角と全角の違いで発生した）。記号の位置が違うものだけを表に持つ。
+        // `jis:(` は、JIS キーボードが送る code で記号を打つ。`press` は US 配列の位置で打つため、`e.code` で判定するハンドラの違いが出ない。
+        // JIS の表には、US と位置が違う記号だけを置く。
         if (spec.startsWith('jis:')) {
             const JIS = {
                 '"': ['Digit2', 50], '&': ['Digit6', 54], "'": ['Digit7', 55],
@@ -334,9 +273,7 @@ class Cdp {
             expression: expr, returnByValue: true, awaitPromise: true,
         });
         if (r.exceptionDetails) {
-            // `.text` on its own is the word "Uncaught" and nothing else,
-            // which is worse than no message at all — it names the category
-            // and hides the fault.
+            // `.text` だけでは「Uncaught」としか出ず、原因が分からないため、例外の中身を取り出して出す。
             const d = r.exceptionDetails;
             throw new Error(d.exception?.description || d.exception?.value || d.text);
         }
@@ -344,13 +281,11 @@ class Cdp {
     }
 }
 
-/// What the window says about itself: the status line, and whichever sheet is
-/// up. Enough to tell a key that worked from a key that did nothing.
+/// ウィンドウの状態（状態行と、開いているダイアログ）を読む式である。キーが動作したか、何も起きなかったかを見分けるために使う。
 const LOOK = `({
     status: document.querySelector('#status')?.textContent?.trim() ?? '',
     sheet: document.querySelector('#find:not([hidden])') ? 'sheet' : null,
-    // Not just present — actually on top. The confirmation opened behind the
-    // editor for a while, and merely being un-hidden said it was up all along.
+    // 確認のダイアログが最前面にあるかを見る。hidden が外れているだけでは、エディタの後ろに隠れていても「開いている」と読むためである。
     asking: (() => {
         const head = document.querySelector('#ask:not([hidden]) .head');
         if (!head) return null;
@@ -370,8 +305,7 @@ const LOOK = `({
         if (!i) return null;
         const b = i.getBoundingClientRect();
         const f = document.querySelector('.vfoot').getBoundingClientRect();
-        // No template literal here: LOOK is one, and a backtick inside it
-        // ends it. Twice now.
+        // LOOK はテンプレートリテラルのため、中ではバッククォートを使わず、文字列を + でつなぐ。
         return '左端から ' + Math.round(b.left - f.left) + 'px  幅 ' + Math.round(b.width) + 'px';
     })(),
     cursor: state?.[state.focus]?.cursor,
@@ -383,9 +317,7 @@ const LOOK = `({
                 .map((n) => n.style.left + '+' + n.style.width
                     + (n.classList.contains('on') ? '◀' : '')).join(' '),
             text: [...document.querySelectorAll('#s-panes .sgrid.on > div')]
-                // Doubled on purpose: LOOK is a template literal, and inside
-                // one a lone \\s is just an s. The regex reaching the page was
-                // /s+$/ — it trimmed trailing letters and left the spaces.
+                // LOOK の中では \\s と二重に書く必要がある。テンプレートリテラルの中の \s は s になるため、空白を [ ] で書く。
                 .map((d) => d.textContent.replace(/[ ]+$/, ''))
                 .filter(Boolean).slice(-3).join(' ⏎ ') }
         : null,
@@ -403,10 +335,8 @@ const LOOK = `({
             first: document.querySelector('.view-line')?.textContent,
             lines: document.querySelectorAll('.view-line').length }
         : null,
-    // The viewer's own idea of itself, not just its DOM. "F3 did nothing" has
-    // two very different causes — never asked, or asked and stuck half-open —
-    // and the sheet's hidden attribute cannot tell them apart.
-    // No backtick in here: LOOK is one template literal, and one inside ends it.
+    // ビューアの状態（開いているか・開く途中か）を、DOM ではなく viewer の値で読む。「F3 で何も起きない」の原因を2つに分けるためである。
+    // LOOK はテンプレートリテラルのため、中でバッククォートを使わない。
     vstate: (() => { try { return (viewer.on ? 'on' : 'off') + (viewer.opening ? '+opening' : ''); } catch { return null; } })(),
     marks: state?.[state.focus]?.entries?.filter((x) => x.marked).map((x) => x.name) ?? [],
     scroll: document.querySelector('#find:not([hidden]) .hits')?.scrollTop ?? 0,
@@ -434,34 +364,28 @@ async function centreOf(cdp, sel) {
 
 // 作業用ディレクトリを作り、一周で開くファイル（Shift_JIS・Markdown・差分の組・画像）を置く。作業用ディレクトリのパスを返す。
 function makeSandbox() {
-    // Its own sandbox, always. The round presses keys that copy, move and
-    // delete; pointed at a home directory it would do all three there. The
-    // left pane opens on it, and `z` reaches `to`.
+    // 走行ごとに作業用ディレクトリを作る。一巡はコピー・移動・削除のキーを押し、ホームで動かすとホームのファイルを変える。
     const sand = fs.mkdtempSync(path.join(os.tmpdir(), 'cian-drive-'));
-    // `from` holds files only, so `Space` always marks a file. It marked the
-    // `to` directory once, the engine correctly refused to put it inside
-    // itself, and the round read as a paste that had quietly done nothing.
+    // `from` にはファイルだけを置き、`Space` が常にファイルをマークするようにする。フォルダをマークすると貼り付けが断られ、何も起きなかったように見えるためである。
     fs.mkdirSync(path.join(sand, 'from'));
     fs.mkdirSync(path.join(sand, 'to'));
-    // A diagram, for the mermaid preview.
+    // mermaid のプレビューで開く図のファイルを作る。
     fs.writeFileSync(path.join(sand, 'from', 'zu.md'),
         '# 図\n\n```mermaid\ngraph LR\n  A[開始] --> B{判定}\n  B -->|yes| C[実行]\n  B -->|no| D[終了]\n```\n\nおわり\n');
     // Brackets, for `%`.
     fs.writeFileSync(path.join(sand, 'from', 'k.rs'),
         'fn main() {\n    let x = (1 + 2);\n    println!("hi");\n}\n');
-    // A binary, for the hex editor.
+    // 16進エディタで開くバイナリのファイルを作る。
     fs.writeFileSync(path.join(sand, 'from', 'z.bin'), Buffer.from('HELLO WORLD\u0000\u0001', 'latin1'));
-    // 大きな疎ファイル。**既定では作らない。** 一巡やコマンドの全件検査が
-    // これに当たると、チェックサムや容量で何十秒も計算することになる。
-    // 進捗バーの画像を撮るときだけ `CIAN_DRIVE_BIG=2048`（MB）で作る。
+    // 大きな疎ファイルは、`CIAN_DRIVE_BIG=2048`（MB）を指定した場合だけ作る。進捗バーの画像を撮るためのファイルである。
+    // 一巡やコマンドの全件検査がチェックサムや容量の計算に何十秒も使わないよう、既定では作らない。
     if (process.env.CIAN_DRIVE_BIG) {
         const fd = fs.openSync(path.join(sand, 'from', 'big.bin'), 'w');
         fs.ftruncateSync(fd, (Number(process.env.CIAN_DRIVE_BIG) || 0) * 1024 * 1024);
         fs.closeSync(fd);
     }
-    // 差分送り（F7）のための一対を作る。**離れた場所に三つだけ違いを置く。**
-    // まるごと違う二つを比べると差分は一塊になり、「次へ」が動いたのか
-    // 動いていないのか区別がつかない。
+    // 差分送り（F7）で比べる2つのファイルを作り、離れた場所に3か所だけ違いを置く。
+    // 全体が違うと差分が1つにまとまり、「次へ」が動いたかを見分けられないためである。
     {
         const base = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`);
         fs.writeFileSync(path.join(sand, 'from', 'd1.txt'), `${base.join('\n')}\n`);
@@ -469,19 +393,16 @@ function makeSandbox() {
         other[1] = 'line 2 CHANGED';
         other[5] = 'line 6 CHANGED';
         other[9] = 'line 10 CHANGED';
-        // `to/` 側は **`d2.txt`**：一周の前半が `from/` を丸ごと `to/` へ
-        // 写すので、同じ名前だと上書きされて「2つは同一です」になる。
+        // `to/` 側の名前は `d2.txt` にする。一巡の前半が `from/` を `to/` へコピーするため、同じ名前では上書きされて同一になる。
         fs.writeFileSync(path.join(sand, 'to', 'd2.txt'), `${other.join('\n')}\n`);
     }
-    // A picture, for F3 on something the window draws rather than reads.
+    // F3 でウィンドウ版が描く画像のファイルを作る。
     fs.writeFileSync(path.join(sand, 'from', 'p.png'), Buffer.from(
         'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAHElEQVQoz2NgGAWjYBSMglEwCkbB'
         + 'KBgFo2AUjAIAB9wAAeEjBaEAAAAASUVORK5CYII=', 'base64'));
     for (const name of ['あ.txt', 'b.md', 'c.rs']) {
-        // Long enough that G and gg have somewhere to go, and one of them in
-        // Shift_JIS — the encoding the viewer exists to get right, and the one
-        // a machine in Tokyo meets in every log it did not write.
-        // The markdown one gets headings, so :outline has something to find.
+        // G と gg で移動できる長さのファイルを作り、1つは Shift_JIS にする。ビューアは Shift_JIS のログを正しく読む必要があるためである。
+        // Markdown のファイルには見出しを入れ、`:outline` に読ませる。
         const body = name === 'b.md'
             ? ['# 見出し一', '本文', '## 小見出し A', '本文', '## 小見出し B', '本文',
                '# 見出し二', ...Array.from({ length: 33 }, (_, i) => `${i + 1} 行目`)].join('\n')
@@ -496,23 +417,8 @@ function makeSandbox() {
     return sand;
 }
 
-// `--values`：**欄に意地の悪い値を入れて、往復させる。**
-//
-// 鍵を押す全件検査（`--commands`）は「押したら何か起きるか」を見る。こちらは
-// **書いたものが同じもので戻るか**を見る。スニペットに複数行を入れると
-// 保存が壊れていたのがこの型で、押す全件検査では永久に出ない。
-//
-// 意地の悪さは、`init.lua` が Lua だからこその形を選ぶ:
-//
-//   `"` `\` … 文字列の終わりに見える
-//   改行      … Lua の "…" は行をまたげない（これで実際に壊れた）
-//   `--`      … Lua のコメント。引用符の外に出た瞬間、以降が消える
-//   `}` `,`   … 表の区切りに見える
-//   `[[` `]]` … Lua の長い文字列
-//   前後の空白 … 落とされると別の値になる
-//
-// 見るのは「保存が通ったか」ではなく、**読み直して同じか**。通ったのに
-// 中身が変わっているのが、いちばん質の悪い壊れ方である。
+// `--values` は、設定の欄に Lua で壊れやすい値を入れて保存し、読み直して同じかを確かめる。
+// 中身が変わる壊れ方は、キーを押す全件検査（`--commands`）では見つからないためである。
 const NASTY = [
     ['引用符', 'a"b'],
     ['バックスラッシュ', 'C:\\Users\\you\\x'],
@@ -521,26 +427,15 @@ const NASTY = [
     ['閉じ括弧', 'echo } , {'],
     ['長い文字列', 'echo [[x]]'],
     ['複数行', 'cd /var/log\ntail -f messages'],
-    // **前後の空白は、わざと落としている。** `to_lua` が trim するので
-    // `editor` や AI のエンドポイントでは `  x  ` が `x` になる。
-    // コマンド行やアドレスに前後の空白を要る場面が無く、打ち間違いの
-    // ほうがずっと多い。**落ちるのが正しい**ので、値の往復では見ない
-    // （見ると、正しい動きが毎回 ✗ で並ぶ）。
+    // 前後の空白は試さない。`to_lua` が trim して `x` にするのは正しい動作で、試すと毎回 ✗ が並ぶためである。
     // ['前後の空白', '  x  '],
     ['日本語と絵文字', '日本語 🙂 と混ぜる'],
     ['とても長い', 'x'.repeat(400)],
     ['タブ', 'a\tb'],
 ];
 
-// `--commands`：**辞書にある名前を、一つずつ全部打つ。**
-//
-// 端末版には `scripts/sweep.py` があって verb を全部叩く。ウィンドウ版には
-// 何も無く、`drive.js` の一周が触るのはひと握りだった。**配布はウィンドウ版
-// 一本**なので、触ったことのない経路がそのまま人の手元へ行く。
-//
-// 見るのは `例外 0 件` だけでいい。中身の良し悪しは端末版の全件検査と
-// `parity.py` が見ているので、ここで重ねない。**同じことを二つのツールに
-// 見させると、片方を直したときもう片方が何も報告しない。**
+// `--commands` は、辞書にあるコマンドを1つずつすべて打ち、`例外 0 件` だけを確かめる。端末版の `scripts/sweep.py` に当たる検査である。
+// 動作の良し悪しは端末版の全件検査と `parity.py` が見る。2つのツールで同じことを見ると、片方を直したときに他方が報告しなくなるためである。
 const commandRound = () => {
     const src = screenSource();
     const names = new Set();
@@ -549,8 +444,7 @@ const commandRound = () => {
         const al = /alias:\s*\[([^\]]*)\]/.exec(m[2]);
         if (al) for (const a of al[1].matchAll(/'([^']+)'/g)) names.add(a[1]);
     }
-    // このツールでは見られないものである。**「危ないから」ではなく「見られない
-    // から」。** 別の見方があるものは、そちらで見る。
+    // drive.js では確かめられないコマンドである。危険だからではなく、別のツールで確かめるために外す。
     const skip = new Set([
         'q', 'quit',                                  // ウィンドウを閉じる
         'vi', 'vim', 'nvim', 'e', 'edit',             // 外部エディタ
@@ -568,11 +462,8 @@ const commandRound = () => {
     }
     return out;
 };
-/// 設定画面の欄に、意地の悪い値を一つずつ入れて往復させる。
-///
-/// 一つの値につき: 欄に入れる → 保存 → **読み直して比べる**。
-/// 保存が断られたらそれも1件として数える（断るのは正しいこともあるが、
-/// **書ける値を断っている**なら壊れている）。
+/// 設定画面の欄に壊れやすい値を1つずつ入れ、保存し、読み直して比べる。
+/// 保存が断られた場合も1件と数える。書ける値を断っている場合は誤りのためである。
 const valueRound = () => {
     const out = [[':', ''], ['type:settings', ''], ['Enter', ''], ['wait:1200', '']];
     for (const [name, value] of NASTY) {
@@ -607,10 +498,7 @@ const valueRound = () => {
             const host = (settings.ssh.hosts.find(h => h.name === '検') || {}).notes;
             const opt = settings.fields.find(f => f.name === 'editor').written;
             const ai = settings.ai.endpoint;
-            // **正規表現を使わない。** 逃がした字を戻すだけなので、
-            // 素直に一字ずつ見るほうが、書くほうも読むほうも間違えない
-            // （最初ここの正規表現がエスケープで潰れて、11 回とも同じ
-            // 例外を返していた。検査が何も報告しないのではなく、検査自身が失敗する形）。
+            // 逃がした字を、正規表現を使わず1字ずつ戻す。正規表現はエスケープを間違えやすく、検査自身が失敗するためである。
             const un = (s) => {
                 if (s == null) { return null; }
                 let v = String(s);
@@ -626,12 +514,8 @@ const valueRound = () => {
                 }
                 return o;
             };
-            // **エンジンが返す形が2つある。** スニペットと SSH は
-            // **もう解いた値**であり、設定の欄と AI は**書いてある字面のまま**である
-            // （引用符つき）。
-            // 同じ扱いにすると、前者を二度ほどいて Windows のパスから
-            // 区切りが消えて見える。一度それで、直っているものを壊れて
-            // いると読み取れてしまう。
+            // エンジンが返す値は2つの形がある。スニペットと SSH は解いた値、設定の欄と AI は書いてある字面（引用符つき）である。
+            // 同じ扱いにすると、解いた値をもう一度解き、Windows のパスから区切りが消えたように見えるためである。
             const plain = (got) => got == null ? null : String(got);
             const cmp = (label, got, raw) => {
                 const v = raw ? un(got) : plain(got);
@@ -648,16 +532,8 @@ const valueRound = () => {
     return out;
 };
 
-// `--ai`：**AI のコマンド生成を、答えが返るところまで通す。**
-//
-// 普段の一巡では「訊くダイアログが開くか」しか見ていない（AI が設定されていない
-// ため）。`CIAN_CONFIG_DIR` に `auth_mode = "mock"` を書いた設定を渡すと、
-// ネットワークも SSH 鍵も要らずに**答えが返る側まで**測れる:
-//
-//   CIAN_CONFIG_DIR=<mock の設定> node gui/drive.js --ai
-//
-// 依頼 702 で直したのは「訊かずに空で呼んでいた」ところだが、壊れうるのは
-// その後ろ（要求・確認のパネル・プロンプトに置く）も同じだけある。
+// `--ai` は AI のコマンド生成を、mock の設定（`auth_mode = "mock"`）で答えが返るまで通す。
+// 実行は `CIAN_CONFIG_DIR=<mock の設定> node gui/drive.js --ai` である。
 const aiRound = () => [
     ['J', 'シェルへ'], ['wait:1200', ''],
     ['read:(()=>{const r=aiRows().find((x)=>x.value===":aicmd");if(!r)return "行が無い";r.run();return "ダイアログ="+(!el.ask.hidden)})()', 'やりたいことを訊くダイアログ'],
@@ -670,18 +546,8 @@ const aiRound = () => [
     ['want:/[Mm]ock/.test((document.querySelector("#s-panes .sgrid.on")||document.querySelector("#s-panes .sgrid")).textContent)', '答えがシェルのプロンプトに載った'],
 ];
 
-// `--ai-real` は、**本物のモデルに訊いて、答えが返るところまでを見る。**
-//
-// `--ai` の mock は質問をそのまま返すので、経路は測れても**答えは測れない**。
-// 手元で本物の答えを得る方法は2つある。どちらも鍵も社内の経路も要らない:
-//
-//   CIAN_CONFIG_DIR=~/.cache/cian-cli    node gui/drive.js --ai-real   Claude CLI
-//   CIAN_CONFIG_DIR=~/.cache/cian-ollama node gui/drive.js --ai-real   Ollama
-//
-// **特定の語を期待しない。** モデルが何と答えるかは選べないので、見るのは
-// 「答えが返り、それが打った説明の echo ではないこと」である。mock はまさに
-// echo を返すので、mock の設定でこの走行を回すと落ちる（それが変異テスト
-// になっている）。モデルは遅いので待ちは長い。
+// `--ai-real` は本物のモデルに問い合わせる。設定は `~/.cache/cian-cli` か `~/.cache/cian-ollama` を渡す。
+// 答えが説明の echo でないことを確かめるため、mock の設定で回すと失敗する（変異テストになる）。
 const prompt = () => '(document.querySelector("#s-panes .sgrid.on")'
     + ' || document.querySelector("#s-panes .sgrid")).textContent';
 const aiRealRound = () => [
@@ -697,18 +563,11 @@ const aiRealRound = () => [
     [`want:(()=>{const t=${prompt()};return /[A-Za-z]/.test(t) && !/mock/i.test(t) && !t.includes('ファイルの一覧を出す')})()`, '本物の答えが載っている（echo ではない）'],
 ];
 
-// `--hash` は、**チェックサムが裏の仕事から返ってくるところまでを見る。**
-//
-// 2GB のファイルの sha256 は要求の処理の中で数十秒かかり、その間
-// エンジンは次の要求を読まないのでウィンドウ全体が止まっていた（所見 S3）。
-// 裏に回したので結果は返事ではなく `hash` の通知で届く。つまり
-// **ハンドラが無ければパネルは空のまま開く**ので、この走行はその経路を測る。
-// 本物の桁を見るのは、何もせずに番号だけ返す実装に ok を出さないため。
+// `--hash` は、チェックサムが `hash` の通知で届き、パネルに本物の桁が表示されるまでを確かめる。
+// エンジンは大きなファイルの計算を裏で行う。通知のハンドラが無いと、パネルが空のまま開く。
 const sheet = () => '(report.rows[0] || {})';
 const hashRound = () => [
-    // **置いた場所を確かめてから頼む。** 最初に書いたときは作業用ディレクトリに無い
-    // 名前（`Cargo.lock`）を探していて、カーソルは動かないまま偶然
-    // 乗っていた実ファイルが測られていた。走行は緑だった。
+    // カーソルが `z.bin` に乗ったことを確かめてから、チェックサムを頼む。乗っていないと、別のファイルを測って通るためである。
     [`read:(()=>{const p=state[state.focus];const i=p.entries.findIndex((e)=>e.name==="z.bin");`
         + `if(i<0)return "z.bin が一覧にありません";jumpTo(i);`
         + `return "カーソル="+p.entries[p.cursor].name;})()`, 'カーソルを実ファイルへ'],
@@ -731,26 +590,17 @@ const hashRound = () => [
 function roundMenusAndToggles(sand) {
     return [
         [',', 'ソート'], [',', 'ソートもう一度'],
-        // The first row is 隠しファイル in both builds now (cian-tui's
-        // `toggle_rows` order). It said 配色を送る and pressed whatever was
-        // second, which turned input-sync on and left it on for the rest of
-        // the round — a label that had drifted from what the key does.
+        // トグルの1行目は、両前端とも「隠しファイル」である（端末版の `toggle_rows` の順）。
         ['T', 'トグルを開く'], ['Enter', '隠しファイルを切り替える'], ['Esc', '閉じる'],
-        // **止まっているマウスの下でメニューを開く。** 開いた瞬間、マウスの下に
-        // 現れた行が `mouseenter` でカーソルを奪い、`T` → Enter がマウスの
-        // 乗っている行を切り替えていた。一周の上の段がそれで「言語」を押し、
- // 画面が英語になった（renderer/menus.js の `openMenu` の註）。
-        // 8番目の行の上にマウスを止めてから開き直し、カーソルが1番目にいる
-        // ことを見る。
+        // マウスを8番目の行に止めてからメニューを開き直し、カーソルが1番目にあることを確かめる。
+        // 開いた瞬間に `mouseenter` がカーソルを動かすと、Enter が別の行を切り替える（renderer/menus.js の `openMenu`）。
         ['T', ''], ['wait:300', ''], ['hover:#find-hits > :nth-child(8)', 'マウスを8番目の行へ'],
         ['Esc', ''], ['wait:300', ''], ['T', 'マウスの下で開き直す'], ['wait:300', ''],
         ['want:menu.at === 0', '開いたときのカーソルはマウスの下ではなく1番目'],
         ['Esc', ''], ['wait:300', ''],
-        // 配色を暗くしたら、**ウィンドウの縁も**暗くなること。タイトルバーは OS が
-        // 描くので CSS では届かない。暗い配色に白い枠が乗っていた。
+        // 配色を暗くしたら、ウィンドウの枠も暗くなることを確かめる。タイトルバーは OS が描き、CSS では変えられないためである。
         ['read:\'frame の口: \' + (window.cian && typeof window.cian.frame === \'function\')', ''],
-        // init.lua が届いているか。「設定を直したのに適用されない」はこの
-        // プロジェクトで一番よく出るバグなので、毎回1つは読み返す。
+        // init.lua の値が画面に届いているかを、毎回1つ読み返す。「設定を直したのに適用されない」が最も多いバグのためである。
         ['read:\'init.lua の notify_min_secs: \' + (notifyAfterMs / 1000)', ''],
         ['read:(()=>{setLook(1, false);return \'陰翳に\';})()', ''], ['wait:500', ''],
         ['read:\'陰翳の ground=\' + getComputedStyle(document.documentElement).getPropertyValue(\'--bg\').trim()', ''],
@@ -760,58 +610,27 @@ function roundMenusAndToggles(sand) {
         ['read:(()=>{setLook(0, false);return \'白磁に戻す\';})()', ''], ['wait:400', ''],
         ['read:\'戻した ground=\' + getComputedStyle(document.documentElement).getPropertyValue(\'--bg\').trim()', ''],
         ['read:(async()=>\'OS に伝えた: \' + await tellFrame())()', ''],
-        // With an input method holding the character. A terminal never sees
-        // this event, which is why both builds shipped a helper to switch the
-        // IME off; the window reads the physical key instead and leaves the
-        // person's input method alone.
+        // IME が文字を保持していても、移動のキーが動作することを確かめる。ウィンドウ版は物理キーを読み、IME を切り替えない。
         ['ime:j', 'IME 中でも下へ'], ['ime:k', 'IME 中でも上へ'],
         // 一覧のキー表を見る。行が読めているかは絵でしか分からない。
         // インデントが崩れているのを一度そのまま出している（`?` の表）。
         ['?', 'ヘルプを開く'], ['wait:500', ''], ['shot:help-list@#find', '一覧のキー表'],
         ['Esc', '閉じる'],
 
-        // **サーバを見ているペインの枠は、焦点があってもカーマインである。**
-        // 焦点枠（3px）がリモートの枠（2px）を完全に覆っていて、リモートペインは
-        // 「いま操作しているペイン」であることがほとんどなので、実質いつも
- // シアンに見える。端末版は
-        // 焦点に関わらずカーマインを描く。
+        // サーバーを表示しているペインの枠は、フォーカスがあってもカーマインで描くことを確かめる。端末版と同じ描き方である。
         ['read:(()=>{document.querySelector(".pane.active").classList.add("remote");return "remote を付けた"})()', ''],
         ['want:getComputedStyle(document.querySelector(".pane.active"),"::after").borderTopColor.replace(/\\s/g,"") === getComputedStyle(document.documentElement).getPropertyValue("--m-remote").replace(/\\s/g,"")', 'サーバの枠はカーマイン'],
         ['read:(()=>{document.querySelector(".pane.active").classList.remove("remote");return "戻した"})()', ''],
-        // **焦点枠の内側に描く outline は、焦点枠を避けていること。**
-        //
-        // カーマインが消えていたのは、詰まるところ `outline-offset` が `-2px`
-        // で、焦点枠の 3px の枠線と重なっていたからだった（`.dropping` は
-        // `-3px` で、ちょうど外している）。**1文字の違いで、読んでも分からない。**
-        // だから読まずに測る: 内側 outline の食い込みが焦点枠の太さ以上なら、
-        // 覆われようがない。
-        // **リモートの枠は、焦点にかかわらず 3px である。** リモートかどうかは
- // 「いまどちらのペインにいるか」と無関係な事実だ。
-        // アクティブは焦点の枠がカーマインに染まり、非アクティブは内側の線が
-        // 出る。どちらも 3px で、重ねない（重ねると 6px になる）。
+        // フォーカスの枠の内側に描く outline が、フォーカスの枠（3px）と重ならないことを、`outline-offset` を測って確かめる。
+        // リモートの枠はフォーカスに関わらず 3px で、アクティブはフォーカスの枠、非アクティブは内側の線で描く。
         ['want:(()=>{const band=(n)=>{n.classList.add("remote");const cs=getComputedStyle(n),af=getComputedStyle(n,"::after");const o=cs.outlineStyle==="none"?0:parseFloat(cs.outlineWidth)||0;const f=parseFloat(af.borderTopWidth)||0;n.classList.remove("remote");return Math.max(o,f);};return band(document.querySelector(".pane.active"))===3&&band(document.querySelector(".pane:not(.active)"))===3;})()', 'サーバの枠は焦点にかかわらず 3px'],
         ['want:["remote","dropping"].every((c)=>{const p=document.querySelector(".pane.active");p.classList.add(c);const cs=getComputedStyle(p),af=getComputedStyle(p,"::after");const off=Math.abs(parseFloat(cs.outlineOffset)||0),w=parseFloat(af.borderTopWidth)||0;const ok=cs.outlineStyle==="none"||off>=w;p.classList.remove(c);return ok;})', '内側の outline が焦点枠を避けている'],
-        // **サーバを見ているペインの上部は、サーバのパスを言う。**
-        //
-        // `pane.cwd` は繋ぐ前に立っていたローカルのパスのままなので、上部に
-        // それを出すと、行と状態行がサーバを指しているのに**いちばん読まれる
- // 行だけがローカル**を指す（
-        // 「リモートのパスが下側に表示されていてわかりにくい」）。
-        // 繋がなくても測れる: 状態を偽のサーバにして描き直し、上部の字を読む。
-        // **壊して確かめるには** renderer/core.js の `where` を `pane.cwd` に戻す。
+        // サーバーを表示しているペインの上部が、`pane.cwd` ではなくサーバーのパスを表示することを確かめる。
+        // 壊して確かめるには、renderer/core.js の `where` を `pane.cwd` に戻す。
         ['want:(()=>{const p=state[state.focus];const keep=[p.remote,p.remote_path];p.remote="tak@sakura";p.remote_path="/var/opt/todoke";draw(state.focus);const t=document.querySelector(".pane.active .crumb .path").textContent;p.remote=keep[0];p.remote_path=keep[1];draw(state.focus);return t.includes("tak@sakura:/var/opt/todoke")&&!t.includes(p.cwd);})()', 'サーバのペインの上部はサーバのパス'],
 
-        // **右クリック ▸ AI の「説明からコマンド生成」は、やりたいことを訊く。**
-        //
-        // 行が `cmdAiCmd('')` を呼んでいて、エンジンの「やりたいことを書いて
-        // すること」が状態行に出るだけだった。ダイアログが開かないので、選んでも何も
- // 起きないように見える。端末版は同じ項目で
-        // 入力ダイアログを開く。**壊して確かめるには** renderer/menus.js のその行を
-        // `run: () => cmdAiCmd('')` に戻す。
-        // **閉じるのは本物の Esc で行う。** `el.ask.hidden` を直に立てると
-        // `askFor` の `keydown`（capture・残りを全部 stopPropagation）が
-        // 付いたままになり、以降の打鍵を全部食う。それで後ろの3歩が
-        // 落ちた。経路は1つ、閉じ方も1つ。
+        // 右クリック ▸ AI の「説明からコマンド生成」が入力ダイアログを開くことを確かめ、本物の Esc で閉じる。
+        // 壊して確かめるには、renderer/menus.js の該当行を `run: () => cmdAiCmd('')` に戻す。
         ['want:(()=>{const keep=[term.on,term.focused];term.on=true;term.focused=true;const r=aiRows().find((x)=>x.value===":aicmd");term.on=keep[0];term.focused=keep[1];if(!r)return "その行が無い";r.run();const head=el.ask.querySelector(".head").textContent;return !el.ask.hidden&&head.length>0&&!head.includes(":aicmd")})()', 'AI のコマンド生成は、やりたいことを訊く'],
         ['Esc', '訊くウィンドウを閉じる'],
     ];
@@ -821,61 +640,32 @@ function roundMenusAndToggles(sand) {
 function roundShellAndPanels(sand) {
     return [
 
-        // シェルの状態（記録中・シンクロ）は**自分の border** で言うので、
-        // 焦点枠（padding box の内側）とは枠が別である。覆われない。太さが 0 に
-        // なったらその前提が崩れる。
+        // シェルの状態（記録中・シンクロ）は自分の border で描き、フォーカスの枠と重ならない。border の太さが 0 でないことを確かめる。
         ['want:(()=>{el.shell.classList.add("logging");const w=parseFloat(getComputedStyle(el.shell).borderTopWidth)||0;el.shell.classList.remove("logging");return w>0;})()', '記録中の上辺が焦点枠の外にある'],
 
-        // **キーの無いパネルは退く。一覧もシェルも、同じ数で。**
-        //
- // 「アクティブパネルがどこか誤ってしまう」。
-        // 一覧は前から退いていたが、シェルは焦点のあるなしで色が変わらず、
-        // 3つのパネルのうち一つだけ「いつも手前」に見えていた。
-        //
-        // 数で見る。計算後の opacity は打鍵では動かないので、「動かなかった
-        // キー」には出ない。目で見て「薄いと思う」と言うのがいちばん危ない
-        // （型④）。`--off-tone` の1か所から来ていることも併せて見るので、
-        // パネルごとに別の数を書いた日に失敗する。
+        // キーの無いパネル（一覧とシェル）が、同じ `--off-tone` の値で薄くなることを数で確かめる。
+        // 計算後の opacity は打鍵では変わらず、目で見た判断は誤りやすいためである。
         ['want:(()=>{const t=getComputedStyle(document.documentElement).getPropertyValue("--off-tone").trim();const off=parseFloat(t);return off>0 && off<0.7;})()', '退いたパネルの濃さが1か所で決まっている'],
         ['want:(()=>{const off=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--off-tone"));const rows=(p)=>parseFloat(getComputedStyle(p.querySelector(".rows")).opacity);return rows(document.querySelector(".pane:not(.active)"))===off && rows(document.querySelector(".pane.active"))===1;})()', '非アクティブの一覧だけが退く'],
-        // シェルは**開いていて、キーが無い**状態で測る（起動直後がそれ）。
+        // シェルは、開いていてキーが無い状態（起動直後）で測る。
         ['want:(()=>{const off=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--off-tone"));return !el.shell.classList.contains("on") && parseFloat(getComputedStyle(document.getElementById("s-panes")).opacity)===off;})()', 'キーの無いシェルも同じだけ退く'],
-        // **カーソル追従の表示は退かせない。** 一覧にキーがあるあいだ中身を
-        // 表示のためのパネルで、そこを薄くすると、表示のために作ったパネルがいちばん
-        // 読みにくくなる。キーがシェルに無いいまの状態のまま測る。検査の
-        // ために状態をいじると、測っているものが本物でなくなる。
+        // カーソル追従の表示パネルは、キーが無くても薄くしないことを確かめる。表示のためのパネルを薄くすると読めなくなるためである。
         ['want:(()=>{const v=document.getElementById("s-preview");const was=v.hidden;v.hidden=false;const o=parseFloat(getComputedStyle(v).opacity);v.hidden=was;return o===1;})()', '追従表示は退かない'],
         ['Shift+J', 'シェルへ'], ['wait:700', ''],
         ['want:parseFloat(getComputedStyle(document.getElementById("s-panes")).opacity) === 1', 'キーが来たシェルは元の大きさに戻る'],
-        // **元の大きさに戻るのはキーのあるパネルだけである。** `.active` は「2つのうちどちらの一覧か」
-        // の答えで、「キーがそこにあるか」の答えではない。シェルへ移った
- // あとも直前の一覧が元の大きさで残っていた。
+        // 元の大きさに戻るのは、キーのあるパネルだけであることを確かめる。`.active` は2つの一覧のどちらかを示すだけである。
         ['want:(()=>{const off=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--off-tone"));return [el.left,el.right].every((p)=>parseFloat(getComputedStyle(p.querySelector(".rows")).opacity)===off);})()', 'シェルにキーがあるときは一覧が両方とも退く'],
 
-        // シェルから拾った長い1行が、元の形で戻るか
-        //
-        // 端末の画面は桁で区切った升目なので、見たまま拾うと**画面の桁で
-        // 切られて改行が挿し込まれる**。測ると 600 字の1行が
-        // `[149,149,149,149,4]` の5つに割れ、行末は空白で埋まっていた
- // （「コピーすると文字がロストする」の正体）。
-        //
-        // ここで見るのは**連なりの長さ**だ。字数の合計は壊れていても合う
-        // ので、「600 字あるから無事」は誤った判定になる（型②: 同じ見方で測り直す
-        // 検査は、その誤りに永久に ok を返す）。
+        // シェルからコピーした 600 字の1行が、画面の桁で改行されずに1行で戻ることを、連なりの長さで確かめる。
+        // 字数の合計は分割されても合うため、合計では誤りを検知できない。
         ['type:python3 -c "print(\'A\'*600)"', '長い1行を出す'], ['Enter', ''], ['wait:2500', ''],
         ['read:(async()=>{const g=document.querySelector("#s-panes .sgrid.on")||document.querySelector("#s-panes .sgrid");const sel=window.getSelection();const r=document.createRange();r.selectNodeContents(g);sel.removeAllRanges();sel.addRange(r);shellCopy();await new Promise(x=>setTimeout(x,400));window.__COPIED=await navigator.clipboard.readText();sel.removeAllRanges();return "拾った "+window.__COPIED.length+" 字";})()', ''],
         ['want:Math.max(...(window.__COPIED.match(/A+/g)||[0]).map((s)=>s.length)) === 600', '折り返した1行が1つながりで戻る'],
         ['want:window.__COPIED.split(String.fromCharCode(10)).every((l)=>{const c=l.charCodeAt(l.length-1);return c!==32&&c!==9;})', '行末の空白が付いてこない'],
         ['Esc', 'ファイルへ戻る'], ['wait:500', ''],
 
-        // AI の会話パネル。**AI が設定されていなくても開く。** パネルとキーと重なりは
-        // モデルと無関係で、それがここで見たいものである。実際に答えが返るところは
-        // `CIAN_CONFIG_DIR` に mock を書いた別走行で見る（`[mock +2]` が
-        // 会話を運べている証拠になる）。
-        //
-        // `elementFromPoint` で前後を見るのは、状態を見て「出た」と判断すると
-        // 見落とすためである。`report.on === true` を根拠にすると、シートが
-        // エディタの裏に開いていても「出た」と読める。
+        // AI の会話パネルが、AI を設定していなくても開き、最前面にあることを `elementFromPoint` で確かめる。
+        // `report.on` だけを見ると、エディタの裏に開いた場合も開いたと読むためである。
         [':', 'コマンド'], ['type:ai', ''], ['Enter', '会話を開く'], ['wait:500', ''],
         ['read:\'会話のパネル: \' + chat.on + \' / 見えている: \' + !document.getElementById(\'chat\').hidden', ''],
         ['top:#chat', '一番手前にあるか'],
@@ -897,53 +687,23 @@ function roundAfterCopy(sand) {
         ['Tab', '反対ペインへ'],
         ['z', 'パスで移動'], ['wait:600', ''], [`type:${sand}/to`, ''], ['Enter', 'to へ'],
         ['Ctrl+v', '貼り付け'],
-        // Back to the left, marks cleared by the copy that just finished, and
-        // onto `c.rs` by name rather than by counting rows.
-        //
-        // It used to be `Down` and hope. That worked only because the pane
-        // was silently rebuilt on every refresh — which cleared the marks as
-        // a side effect, so `Ctrl+c` had carried one file and the cursor
-        // landed where the round assumed. With the rebuild gone (it was
-        // taking the history and the sort with it) the marks survive, six
-        // files are copied, and `Down` lands on a `.png` — so the whole
-        // second half of the round, the editor and the save, stopped being
-        // tested and said nothing about it.
-        // **Enter を挟まずに F3 を押し、カーソルの同期が生きているかを見る。**
-        //
-        // ウィンドウ版はカーソルを `ask()` の `cursors` に毎回載せている（renderer/core.js の
-        // その行のコメントに、`j` を3回押したあとの `r` が3行上を改名した、と
-        // 書いてある）。それが外れると、この一周のほとんどは Enter で入るので
-        // 気づかない。だから Enter を挟まない経路を1本だけ通す。
-        //
-        // 測り方でここは2回間違えた。`viewer.name` は前に開いたファイルの
-        // ものが残るし、`openFiles.list` はマーク中なら「マークした全部」に
-        // なる（F3 の仕様）。**どちらも「違うものが開いた」と読める。**
-        // だからマークを外してから、`viewer.on` と一緒に読む。
+        // 左へ戻り、`c.rs` に名前で移ってから、Enter を挟まずに F3 を押す。カーソルの位置が `ask()` でエンジンに届くかを確かめるためである。
         ['Tab', '左へ'],
-        // マークを外してからである。F3 はマーク中なら「マークした全部」を開くので、
-        // 残ったマークを見ていると「カーソルと違うものが開いた」と読める。
-        // 一度そう読んで、無いバグを追いかけた。
+        // マークを外してから F3 を押す。F3 はマーク中ならマークしたファイルをすべて開き、カーソルと違うものが開いたように見えるためである。
         ['read:(async()=>{const p=await ask(\'unmarkall\',{pane:state.focus});if(p){state[state.focus]=p;draw(state.focus);}return \'マークを外した\';})()', ''],
         ['read:\'マーク: \' + (state[state.focus].marked||0)', ''],
         ['land:d1.txt', 'd1.txt の行へ'],
         ['F3', 'Enter を挟まず開く'], ['wait:2500', ''],
         ['read:\'F3: on=\' + viewer.on + \' name=\' + (viewer.name||\'?\')', ''],
         ['Esc', ''], ['Esc', ''], ['Esc', ''], ['wait:600', ''],
-        // **`Enter` だけで開く。** ここには `F3` も並べてあったが、**ビューアの
-        // 中の F3 は1回で閉じる**（ヘルプにそう書いてある）。だから下の二つの
-        // `top:` は、エディタが無い画面を見て毎回「ない」と答えていた。
-        // 監視が止まっていたことに気づけたのは、`top:` を例外に数えるように
-        // した日だった。ペインから F3 で開く経路は上の `land:d1.txt` が見ている。
+        // ファイルは `Enter` だけで開く。ビューアの中の F3 は1回で閉じるためで、ペインから F3 で開く経路は `land:d1.txt` の段が確かめる。
         ['land:c.rs', 'c.rs の行へ'], ['Enter', 'ファイルを読む'], ['wait:3000', ''],
         ['top:#view', 'エディタが最前面'],
-        // `?` のキー一覧は、エディタの**上**に出なければ出ていないのと同じである。
+        // `?` のキー一覧が、エディタの上に表示されることを確かめる。
         ['?', 'キー一覧'], ['wait:600', ''], ['top:#report', '一覧が最前面'],
         ['shot:help-editor@#report', 'エディタのキー表'],
         ['Esc', 'ファイルへ戻る'], ['wait:400', ''],
-        // vim style is the default in both builds now, so the round asks for
-        // insert mode before typing. It typed `XX` into normal mode instead —
-        // two motions — and then "saved" a file it had not changed, which is a
-        // write test that cannot fail.
+        // 両前端とも vim 流が既定のため、挿入モードに入ってから打つ。ノーマルモードで打つと、ファイルを変えずに保存を確かめることになる。
         ['i', '挿入モードへ'], ['type:XX', '打つ'], ['Esc', 'ノーマルへ'],
         ['Mod+s', '保存'], ['wait:900', ''],
         ['Esc', ''], ['Esc', ''], ['Esc', '3回で閉じる'],
@@ -954,22 +714,8 @@ function roundAfterCopy(sand) {
 function roundDockedPanels(sand) {
     return [
 
-        // 嵌まったパネル：開いた場所に収まり、キーは行き来する
-        //
-        // **端末版はずっとこうだった**（`viewer_dock`）。ウィンドウ版だけが txt を開くと
-        // ウィンドウ全部を本文にしていて、一覧にもシェルにも戻れなかった。
-        //
-        // ここで見るのは**打鍵では動かないこと**ばかりだ。どちらのパネルが
-        // 画面にあるか、どちらがキーを持っているか、そして
-        // **一覧で押した `j` が本文に届いていないか**。状態を見るだけでは
-        // 足りない（型⑧）ので、計算後の display と、本文のカーソル位置を見る。
-        //
-        // 出発点を自分で決める: 左に焦点を置いてから開けば、嵌まる側も、
-        // 渡る先も決まる。周回のどこから来ても同じ結果になる。
-        // 表示モードも決める。**覚えさせない**（第2引数は false）。検査が人の
-        // 設定を書き換えると、次にウィンドウを開いた人が別の画面を見ることになる。
-        // 詳細一覧は一画面で、右の一覧がそもそも出ない。ここを決めずに
-        // 書いた最初の版は、前の設定が残っているだけで3つ落ちた。
+        // エディタを開いた場所のパネルに収め、キーが一覧とエディタを行き来することを確かめる（端末版の `viewer_dock`）。
+        // 表示モードは保存せずに二画面にし、左から開く。前の設定が残ると結果が変わるためである。
         ['read:(() => { setView("classic", false); focusPane("left"); return "二画面・左から開く"; })()', ''],
         ['land:c.rs', 'c.rs の行へ'], ['Enter', '読む'], ['wait:3000', ''],
         ['want:el.view.parentElement.id === "panes"', 'ペインの中に嵌まっている'],
@@ -989,9 +735,7 @@ function roundDockedPanels(sand) {
         ['want:state.focus === "right" && viewerHasKeys() === false', 'キーは一覧のもの'],
         ['want:!el.view.contains(document.activeElement)', 'エディタは焦点を手放す'],
         ['want:getComputedStyle(el.view).display !== "none"', 'パネルは出たまま'],
-        // **「次は c.rs」とは書かない。** 右の一覧がどのディレクトリを見ているかは
-        // 周回の前半が決めるので、並びは回ごとに違う（最初の版は `to/` の中で
-        // `d1.txt` に当たって落ちた）。見たいのは「一覧が動いたか」だけだ。
+        // 右の一覧で、次の行の名前は決めず、一覧が動いたかだけを見る。並びは周回の前半で変わるためである。
         ['land:b.md', '右の一覧で b.md へ'], ['j', '一覧を下へ'],
         ['want:state.right.entries[state.right.cursor].name !== "b.md"', '一覧の j は一覧を動かす'],
         ['Tab', 'パネルへ渡る'], ['wait:500', ''],
@@ -1000,16 +744,8 @@ function roundDockedPanels(sand) {
         ['Shift+j', 'シェルへ'], ['wait:700', ''],
         ['want:term.focused === true && viewerHasKeys() === false', 'シェルへ渡る'],
         ['Esc', 'ファイルへ'], ['wait:500', ''],
-        // **これがこの塊の本題。** 隣に出ているエディタに DOM の焦点が
-        // 残っていると、こちらが拾わなかった1文字がそのまま本文に入る。
-        //
-        // **挿入の途中でマウスで一覧へ移る。** これが本当に起きる形だ。
-        // キーで渡る経路は挿入中には開かない（`vimTyping()` を見ている）ので、
-        // 焦点を手放す仕掛けを外しても `j` では失敗しない。一覧が
-        // `stopPropagation` して、もともと届かないからだ。**何も検知しない検査は
-        // 無いのと同じである。** 外して確かめたら `AA;;1 行目` になった。
-        // 挿入に入った直後に打たない。一度だけ、Monaco が隠し textarea を
-        // 握るのを待つ。待たずに打って、一周の中で1回だけ字が入らなかった。
+        // 挿入の途中でマウスで一覧へ移り、一覧で押した `j` がエディタに入らないことを確かめる。
+        // 挿入に入った直後は Monaco が入力欄を持つまで待ってから打つ。待たないと字が入らない場合がある。
         ['i', '挿入へ'], ['wait:400', ''], ['type:AA', '打つ'], ['wait:300', ''],
         ['click:[data-pane="right"] .rows .row', '一覧をクリック'], ['wait:500', ''],
         ['want:state.focus === "right" && viewerHasKeys() === false', 'クリックでキーが移る'],
@@ -1029,16 +765,8 @@ function roundDockedPanels(sand) {
 function roundKeysMoveAndFind(sand) {
     return [
 
-        // ここから下は「押したことがある」を増やすための一周 ───────────
-        //
-        // keycover が 70 種中 13 種と言っていた。押していないキーは
-        // **動く証拠が無いキー**で、実際 Ctrl+E も vim 流の Ctrl+C/X/V も
-        // この集合にいて壊れているものが見つかる。1周が長くなるのは
-        // 承知の上である。「プッシュ前の最後に実施するから構わない」。
-        //
-        // 順序はパネルごとに決める。壊すものは押さない（削除は既存の一周が扱う）。
-        // `Ctrl+Enter` はファイルの上では**外部アプリが起動する**ので、
-        // ディレクトリの上でだけ押す。
+        // 以降の段は、押したことの無いキーを押す一周である（keycover.py の対象）。壊すキーは押さない。
+        // `Ctrl+Enter` はファイルの上では外部アプリを起動するため、ディレクトリの上でだけ押す。
 
         // 移動
         ['Shift+D', '10行下'], ['Shift+U', '10行上'],
@@ -1046,18 +774,8 @@ function roundKeysMoveAndFind(sand) {
         ['y', 'やり直し（別名）'], ['wait:400', ''],
         ['Shift+S', 'SSH ピッカー'], ['wait:900', ''], ['Esc', ''], ['wait:400', ''],
         ['Ctrl+n', '次の行'], ['Ctrl+p', '前の行'],
-        // **この塊は自分の出発点を自分で決める。**
-        //
-        // ここが「作業用ディレクトリのどこか」から始まる前提で書くと、上の半分が
-        // ペインをどこへ置いたかで結果が変わった。単独で試すと通り、周回の
-        // 中では通らない、といういちばん質の悪い形になる。作業用ディレクトリの最上位へ降りて
-        // から歩けば、履歴の中身まで決まる。
-        // **前半が残した画パネルを閉じてから始める。**
-        //
-        // ここに足した塊は、上の一周が何も開いていない前提で書いてあった。
-        // 実際にはフィルタのプロンプトが開いたままで、`Backspace` は一覧では
-        // なく入力欄へ行っていた。単独では通り、周回では通らない。周回に足す
-        // ものは、自分の出発点を自分で作る。
+        // 前半が開いたままのパネルを閉じ、作業用ディレクトリの最上位から始める。
+        // 出発点を決めないと、単独では通るのに周回では失敗するためである。
         ['Esc', '前半の残りを閉じる'], ['wait:500', ''],
         ['Bksp', '親へ'], ['wait:900', ''],
         ['read:\'親 → \' + state[state.focus].cwd.split(/[\\\\/]/).pop()', ''],
@@ -1079,29 +797,21 @@ function roundKeysMoveAndFind(sand) {
         ['F12', 'ズーム'], ['wait:400', ''], ['F12', '戻す'], ['wait:400', ''],
         ['F11', '全画面'], ['wait:800', ''], ['F11', '戻す'], ['wait:800', ''],
 
-        // 探す
-        // `.rs` は作業用ディレクトリに必ずある。0件だとシートが開かず、その `top:` は
-        // 「隠れている」ではなく「ない」と報告して、意味が変わる。
+        // 名前で探す。`.rs` は作業用ディレクトリにあり、0件ではシートが開かず `top:` の意味が変わるためである。
         ['Shift+F', '名前で探す'], ['wait:600', ''],
         ['type:.rs'], ['Enter', ''], ['wait:4000', ''],
         ['read:\'名前で探す → \' + (report.rows||[]).length + \' 件\'', ''],
         ['top:#report', '結果が最前面'], ['Esc', '閉じる'], ['wait:400', ''],
         ['Ctrl+g', 'grep（別名）'], ['wait:500', ''], ['Esc', ''], ['wait:300', ''],
-        // 見出しは `:grep` ではなく「何をするか」。横幅も見る。入力欄が
-        // 見切れていたのはここ。
+        // grep の見出しが `:grep` ではなく「何をするか」であることと、入力欄が見切れないことを確かめる。
         ['Ctrl+f', 'grep'], ['wait:500', ''],
         ['read:\'見出し: \' + document.querySelector(\'#ask .head\').textContent', ''],
         ['read:\'欄の幅: \' + Math.round(document.querySelector(\'#ask .field\').getBoundingClientRect().width) + \'px\'', ''],
         ['shot:ask-grep@#ask .sheet', '入力シート'],
         ['type:行目'], ['Enter', ''], ['wait:1800', ''],
         ['top:#report', '結果が最前面'], ['Esc', '閉じる'], ['wait:400', ''],
-        // **繋がらない相手に、ウィンドウが止まらないこと。**
-        //
-        // 握手はエンジンの worker で進み、結果は `connected` の通知で届く
-        // （所見 S4）。ここで見るのはウィンドウ版のハンドラである。断られた理由が状態行に
-        // 出ること、待っていた印（`connectWaiting`）が残らないこと。相手は
-        // ポート 1 なので即座に断られる。本物のサーバ相手は
-        // `scripts/remote.py` が通す。
+        // 接続できない相手（ポート 1）でウィンドウが止まらず、断られた理由が状態行に表示され、`connectWaiting` が残らないことを確かめる。
+        // 本物のサーバーへの接続は `scripts/remote.py` が確かめる。
         ['read:(async()=>{const r=await connectThrough(state.focus,"x@127.0.0.1",'
             + '{pane:state.focus,user:"x",host:"127.0.0.1",port:1,path:".",password:"x"});'
             + 'return "繋がらない相手 → "+JSON.stringify(r);})()', '繋がらない相手へ'],
@@ -1129,9 +839,7 @@ function roundKeysTabsShellEditor(sand) {
 
         // シェル
         ['Shift+J', 'シェルへ'], ['wait:1200', ''],
- // **分割が無い状態で、四方向とも動くこと。**依頼 152。
-        // ここに分割を作る前でなければ試せない。分割があると内側の境界が
-        // 動いてしまい、外側の境界へ落ちる経路が確かめられない。
+ // 分割が無い状態で、境界が四方向とも動くことを確かめる（依頼 152）。分割があると内側の境界が動き、外側の経路を確かめられない。
         ['read:"境界の前: main="+layout.main+" panes="+layout.panes', ''],
         ['Ctrl+Shift+ArrowUp', 'シェルを広げる'], ['wait:500', ''],
         ['Ctrl+Shift+ArrowRight', '左ペインを広げる'], ['wait:500', ''],
@@ -1152,13 +860,7 @@ function roundKeysTabsShellEditor(sand) {
         ['F10', 'シェルタブを閉じる'], ['wait:500', ''], ['Enter', '確認'], ['wait:800', ''],
         ['Esc', 'ファイルへ'], ['Esc', ''], ['wait:500', ''],
 
-        // エディタ
-        // 中へ戻る。上で親へ上がったままなので、`b.md` はここには無い。
-        // 「その行が無い」と「そのキーで動かない」は別のことで、`land:` は
-        // 前者を「なし」と言って落ちるが、区別は書いた側の仕事である。
-        // 素の `l` は「入る」ではない。ヘルプが `Enter/l` と書くのは
-        // アーカイブの中の行だけで、普通の一覧では割り当てが無い。
-        // 押して何も起きないのを「動かない」と読むところだった。
+        // エディタを確かめるため `from` に入る。素の `l` は普通の一覧では割り当てが無く、`Enter/l` はアーカイブの中だけである。
         ['land:from', 'from へ'], ['Enter', '入る'], ['wait:900', ''],
         // 見出しの多いほうを開く。`zu.md` は見出しが一つで、`Mod+]` が
         // 「動かない」のか「行き先が無い」のか区別がつかない。
@@ -1166,31 +868,17 @@ function roundKeysTabsShellEditor(sand) {
         ['top:#view', 'エディタが最前面'],
         ['Ctrl+e', 'プレビュー'], ['wait:1200', ''],
         ['Ctrl+e', 'ソースへ'], ['wait:800', ''],
-        // **横から書き換えられたファイルに保存しない。**
-        //
-        // 共有ディレクトリで2人が同じノートを開いて両方保存すると、後の人が
-        // 前の人を通知なしに消していた。保存は断り、選ばせる。
-        // **cian 自身の保存では再現しない。** エンジンから見れば「自分が
-        // 書いた」ので、当然ぶつからない。一度それで「書けてしまった」を
-        // 出して、再現の作り方を間違えていた。外から書く必要がある。
-        //
-        // `date` にしてあるのは引用符を避けるため。中身は何でもよく、
-        // 「長さと時刻が変わる」ことだけが要る。
+        // 外から書き換えられたファイルには保存せず、利用者に選ばせることを確かめる。cian 自身の保存では衝突しないため、シェルから `date` で書き換える。
         ['read:(async()=>{await window.cian.call("shellinput",{text:"date > "+viewer.path+"\\n"});return "シェルから書いた";})()', ''],
         ['wait:1800', ''],
         ['read:(async()=>{const r=await window.cian.call(\'save\',{lines:[\'こちらの編集\']});return \'保存 → \'+(r.conflict?\'断られた: \'+r.conflict:\'書けてしまった\');})()', ''],
-        // 対ディスク差分ガターを見る。1行足して、脇に印が出るか。
-        // **「dirty」はファイル1つに1ビットしかなく、どこを直したかは
-        // 覚えているしかなかった。**
+        // ディスクとの差分のガターを確かめる。1行足して、行の脇に印が表示されるかを見る。
         ['read:(()=>{const p=viewer.ed.getPosition();viewer.ed.executeEdits(\'t\',[{range:new monaco.Range(1,1,1,1),text:\'GUTTER TEST\\n\'}]);return \'1行入れた\';})()', ''],
         ['wait:1200', ''],
         ['read:\'ガターの印: \' + document.querySelectorAll(\'.gut-new, .gut-changed\').length + \' 本\'', ''],
         ['shot:gutter@#view', '差分ガター'],
         ['read:(()=>{viewer.ed.trigger(\'t\',\'undo\');return \'戻した\';})()', ''], ['wait:900', ''],
-        // **`Mod+`、`Ctrl+` ではない。** これらは Monaco の `KeyMod.CtrlCmd` で
-        // まとめてあり、それは Windows では Ctrl、Mac では ⌘。`Ctrl+]` で
-        // 押していたときは三つとも「何も起きない」と出て、危うく壊れて
-        // いると報告するところだった。押し方が違うだけだった。
+        // 見出しの移動は `Mod+` で押す。Monaco の `KeyMod.CtrlCmd` は Windows では Ctrl、macOS では Cmd のためである。
         ['Mod+]', '次の見出し'], ['wait:400', ''],
         ['read:\'見出し送り → 行 \' + viewer.ed.getPosition().lineNumber', ''],
         ['Mod+[', '前の見出し'], ['wait:400', ''],
@@ -1208,23 +896,8 @@ function roundKeysTabsShellEditor(sand) {
 function roundEditorFilter(sand) {
     return [
 
-        // `:%!cmd`：vi の filter
-        //
-        // **この経路は一度も機械で通っていなかった。** 端末版には split_filter
-        // のテストがあるが、ウィンドウ版はそこを通らない。monaco-vim の ex が範囲を
-        // 解釈して `defineEx('!')` に渡す、その繋ぎ目にしか無い。
-        // 2つ（`sort` が `sortsort` になる argString の二重と、範囲が `line1`
-        // ではなく `line`/`lineEnd` に来る取り違え）はどちらもそこにあった。
-        // **打ってみるまで、ソースのどこにも矛盾が無い。**
-        //
-        // 測定方法は**中身に依らないもの**にしてある。`sort` の結果を JS の
-        // sort と比べると、比べる相手が自分の照合順を持ってしまう。作業用ディレクトリの
-        // 中身が変わった日に、何も報告しないか誤った失敗を報告するかのどちらかになる。`wc -l`
-        // の答えは「元の行数」ひとつで、中身が何であれ決まる。
-        //
-        // 状態行は**日本語の文面では見ない**。ウィンドウ版は両方の言葉で喋るので、
-        // 文面で当てると英語で回した日に何も報告しない。コマンド名が出ているか、綴りの
-        // `%!` が出ているか。どちらの言葉でも変わらないものだけを見る。
+        // `:%!cmd`（vi の filter）を確かめる。monaco-vim の ex が範囲を `defineEx('!')` に渡す部分は、打たないと確かめられない。
+        // 結果は中身に依らない `wc -l` で見て、状態行は言語に依らないコマンド名と `%!` で見る。
         ['land:d1.txt', 'd1.txt の行へ'], ['Enter', '開く'], ['wait:3000', ''],
         ['read:(()=>{window.__f=viewer.ed.getValue();return "元 "+window.__f.split("\\n").length+" 行を控えた";})()', ''],
         ['Esc', 'ノーマルへ'],
@@ -1233,43 +906,25 @@ function roundEditorFilter(sand) {
         ['type:u', '一手で取り消す'], ['wait:900', ''],
         ['want:viewer.ed.getValue() === window.__f', 'u が filter を丸ごと戻した'],
 
-        // `.` は**カーソル行だけ**。ここが `%` と同じ範囲になっていたのが、
-        // `:.!tr a-z A-Z` がファイル全体を大文字にする形である。
-        // 「2行目だけが大文字で、他の行は1バイトも動いていない」を見る。
+        // `.` はカーソル行だけを対象にする。2行目だけが大文字になり、他の行が変わらないことを確かめる。
         ['read:(()=>{viewer.ed.setPosition({lineNumber:2,column:1});return "カーソルを2行目へ";})()', ''],
         ['type::.!tr a-z A-Z', ':.!tr a-z A-Z'], ['Enter', '流す'], ['wait:2500', ''],
         ['want:(()=>{const a=window.__f.split("\\n"),b=viewer.ed.getValue().split("\\n");return a.length===b.length&&b.every((l,i)=>i===1?l===a[1].toUpperCase():l===a[i]);})()', '. はカーソル行だけを渡した'],
         ['type:u', '取り消す'], ['wait:900', ''],
 
-        // 失敗したらバッファを変えない。**filter の仕事を失う唯一の形**が
-        // 「失敗した stdout（たいてい空）で上書きする」で、しかもそれは成功と
-        // 見分けがつかない。中身が残ることと、理由が画面に出ることの両方。
+        // filter が失敗した場合は、バッファを変えずに理由を画面に表示することを確かめる。空の stdout で上書きすると成功と見分けられないためである。
         ['type::%!cian-no-such-command', '無いコマンドに流す'], ['Enter', ''], ['wait:2500', ''],
         ['want:viewer.ed.getValue() === window.__f', '失敗してもバッファは元のまま'],
         ['want:(document.getElementById("status")||{textContent:""}).textContent.includes("cian-no-such-command")', '断った理由が画面に出ている'],
 
-        // 範囲の無い `:!cmd` は vi では「走らせて見せる」で filter ではない。
-        // cian は一覧側の `:!` にその意味を渡してあるので、ここでは断って
-        // 綴りを言う。通知なしに何もしないと「動かない」と読まれる。
+        // 範囲の無い `:!cmd` はエディタでは断り、正しい書き方を表示する。一覧の `:!` が同じ名前で別の動作をするためである。
         ['type::!date', '範囲なしの :!'], ['Enter', ''], ['wait:1500', ''],
         ['want:viewer.ed.getValue() === window.__f', '範囲なしは何も変えない'],
         ['want:(document.getElementById("status")||{textContent:""}).textContent.includes("%!")', '綴りを教えている'],
         ['Esc', ''], ['Esc', ''], ['Esc', '閉じる'], ['wait:600', ''],
 
-        // `cit` / `cat`：タグの中身
-        //
-        // **monaco-vim は `t` を持っているのに動かなかった**（renderer/vimtext.js
-        // `tagObject` の註）。探すのを CodeMirror の xml-fold に任せていて、
-        // Monaco の上にはそれが無い。長さ0の範囲が返り、`cit` は打った字を
-        // カーソルの位置に入れるだけになる。
- // 見つかった。
-        //
-        // 兄弟の2つ目の中で打つ。最初に見つかった要素ではなく、**カーソルを
-        // 含む**要素を選べているかがここで分かる。
-        //
-        // `u` は3回押す。1手目で `cit` が、2手目で仕込みが戻る（3手目は余り）。
-        // **回数では当てず、最後に元の中身に戻ったことを見る。** 取り消しの
-        // 単位そのものは下の塊が見ている。
+        // `cit`・`cat` がカーソルを含むタグの中身を対象にすることを、兄弟の2つ目で確かめる（`tagObject`）。
+        // `u` を3回押し、回数ではなく最後に元の中身に戻ったことを見る。
         ['land:d1.txt', 'd1.txt の行へ'], ['Enter', '開く'], ['wait:3000', ''],
         ["read:(()=>{window.__t=viewer.ed.getValue();const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'<a><b>x</b><c>yy</c></a>'}]);viewer.ed.pushUndoStop();viewer.ed.setPosition({lineNumber:1,column:16});return 'タグを仕込んだ';})()", ''],
         ['Esc', 'ノーマルへ'],
@@ -1284,12 +939,8 @@ function roundEditorFilter(sand) {
 function roundEditorObjects(sand) {
     return [
 
-        // 行をまたぐ括弧の内側：括弧を元の行に残す
-        //
-        // monaco-vim は `ci{` で `{` と `}` を1行につないでいた（renderer/vimtext.js
-        // `innerBlock` の註）。答えは**本物の vim 9.1（autoindent あり）で取った
-        // もの**で、記憶ではない。`di{` は間の行を消して括弧だけを残し、`(` も
-        // `{` と同じ規則に従う。
+        // 行をまたぐ括弧で `ci{` が括弧を元の行に残すことを確かめる（renderer/vimtext.js の `innerBlock`）。
+        // 期待する結果は、vim 9.1（autoindent あり）で実行して取ったものである。
         ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'String joined() {\\n    return joinedCache;\\n}'}]);viewer.ed.pushUndoStop();window.__b=viewer.ed.getValue();viewer.ed.setPosition({lineNumber:2,column:8});return '括弧を仕込んだ';})()", ''],
         ['Esc', ''], ['type:ci{', 'ci{'], ['type:X', ''], ['Esc', ''], ['wait:400', ''],
         ["want:viewer.ed.getValue() === 'String joined() {\\n    X\\n}'", '複数行の ci{ は括弧を元の行に残す'],
@@ -1304,14 +955,7 @@ function roundEditorObjects(sand) {
         ["want:viewer.ed.getValue() === 'foo(\\n    X\\n);'", '複数行の ci( も同じ規則'],
         ['type:u', ''], ['type:u', ''], ['type:u', ''], ['wait:500', ''],
 
-        // 矩形のあとのマクロ
-        //
-        // monaco-vim は「複数カーソルの編集は、カーソルの数だけ変更が届く」と
-        // 思っていて、最初の1つを記録したら残りを読み飛ばす。**Monaco は1つ
-        // しか届けない**ので数が減らず、残った数だけ**その後の打鍵が記録から
-        // 消える。** 矩形で6行に足した後にマクロを録ると ` // NOT NULL` が
- // `OT NULL` になった。
-        // renderer/vimtext.js の `neutraliseIgnoreCount` の註である。
+        // 矩形の編集の後に録ったマクロが、打鍵を取りこぼさないことを確かめる（`neutraliseIgnoreCount`）。
         ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'aa\\nbb\\ncc\\ndd\\nee\\nff'}]);viewer.ed.pushUndoStop();window.__m=viewer.ed.getValue();viewer.ed.setPosition({lineNumber:1,column:1});return '6行を仕込んだ';})()", ''],
         ['Esc', ''], ['Ctrl+q', '矩形'], ['type:jjjjj', ''], ['type:$', ''],
         ['type:A', '右端に足す'], ['type:,', ''], ['Esc', ''], ['wait:600', ''],
@@ -1324,15 +968,8 @@ function roundEditorObjects(sand) {
         ['type:u', ''], ['type:u', ''], ['type:u', ''], ['type:u', ''], ['type:u', ''],
         ['type:u', ''], ['type:u', ''], ['wait:800', ''],
 
-        // 取り消しの単位：挿入1回ぶんが1手
-        //
-        // vim では `ciwX<Esc>` の後の `u` は1回で元に戻る。monaco-vim は「消す」
-        // と「打つ」を2手に割っていた（renderer/vimtext.js の `vimUndo` の註）。
-        //
-        // **2つ重ねてから戻す。** 1つだけだと、手が混ざって行き過ぎる壊れ方
-        // （仕込みより前まで戻った）が出ない。実際に最初の版はそれを
-        // 通していて、2つ重ねた形で初めて見えた。戻した後に `x` を押すのは、
-        // カーソルが行末の外に残って行ごと消えた形を見るため。
+        // 挿入1回分が `u` の1回で戻ることを、2回の挿入を重ねて確かめる（renderer/vimtext.js の `vimUndo`）。
+        // 戻した後に `x` を押し、カーソルが行末の外に残っていないことも確かめる。
         ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'aa bb'}]);viewer.ed.pushUndoStop();window.__u=viewer.ed.getValue();viewer.ed.setPosition({lineNumber:1,column:1});return '仕込んだ';})()", ''],
         ['Esc', ''], ['type:ciw', ''], ['type:X', ''], ['Esc', ''], ['wait:300', ''],
         ['type:w', ''], ['type:ciw', ''], ['type:Y', ''], ['Esc', ''], ['wait:300', ''],
@@ -1347,9 +984,8 @@ function roundEditorObjects(sand) {
         ["want:viewer.ed.getValue() === 'a bb'", 'u の後のカーソルは行の中にいる'],
         ['type:u', ''], ['type:u', ''], ['wait:500', ''],
 
-        // ヘルプに書いた3つ（Ctrl+Q・Ctrl+A・Ctrl+X）を、**書いたとおりか**で
-        // 縛る。Ctrl+X が「引かない」ことも見る。いつか引くようになったら、
-        // ヘルプの「引くキーはありません」が実態と合わなくなるので、そのときに失敗してほしい。
+        // ヘルプに書いた Ctrl+Q・Ctrl+A・Ctrl+X が書いたとおりに動くことを確かめる。
+        // Ctrl+X が引かないことも確かめ、引くようになったらヘルプの記述と合わなくなるため失敗させる。
         ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'n = 10'}]);viewer.ed.pushUndoStop();viewer.ed.setPosition({lineNumber:1,column:1});return '数を仕込んだ';})()", ''],
         ['Esc', ''], ['Ctrl+a', 'vim の足す'], ['wait:400', ''],
         ["want:viewer.ed.getValue() === 'n = 11'", 'Ctrl+A が数に1を足した'],
@@ -1368,11 +1004,7 @@ function roundEditorObjects(sand) {
 function roundGrepAndDiff(sand) {
     return [
 
-        // 残りの四つ。**どれも「状態を作らないと届かない」キー**
-        //
-        // 押していないキーが4つ残っていた理由は同じで、grep の結果／差分／
-        // アーカイブという、開いていないと存在しない場所のキーだから。
-        // 押すためには先に開く。ここまでの塊と同じで、出発点は自分で作る。
+        // grep の結果・差分・アーカイブを開かないと押せない残りの4つのキーを、先に開いてから押す。
 
         // grep の結果を渡り歩く（Ctrl+N / Ctrl+Shift+N）
         ['Esc', '画パネルを閉じる'], ['wait:500', ''],
@@ -1387,23 +1019,14 @@ function roundGrepAndDiff(sand) {
         ['read:\'Ctrl+Shift+N → \' + (hits.at + 1) + \' / \' + hits.list.length', ''],
         ['Esc', ''], ['Esc', ''], ['Esc', '閉じる'], ['wait:700', ''],
 
-        // 差分の中を歩く（F7 / Shift+F7）
-        // 三箇所だけ違う一対を比べる。まるごと違う二つでは差分が一塊に
-        // なり、「次の差分」が動いたかどうかを言えない。
+        // 差分の中を F7・Shift+F7 で移動する。3か所だけ違う2つのファイルを比べ、「次の差分」が動いたかを見分ける。
         ['land:d1.txt', '左'], ['Tab', '右へ'], ['wait:400', ''],
-        // **右ペインは `from` を向いている。** ずっと上の `Ctrl+Enter`
-        // （反対ペインで開く）がそうした。`d2.txt` は `to` にしか無いので、
-        // この `land:` は毎回空振りし、比較は「d1.txt と、たまたまカーソルに
-        // あったもの」で走っていた。差分は1箇所、F7 は1行目から動かず、
-        // それが「動かなかったキー」の2件として 40 件台に埋もれていた
- // （`land:` の空振りを例外に数えて初めて見えた）。
+        // `to` に移ってから `d2.txt` に乗る。右ペインは前の `Ctrl+Enter` で `from` を表示しており、`d2.txt` は `to` にしか無いためである。
         ['z', 'パスで移動'], ['wait:600', ''], [`type:${sand}/to`, ''], ['Enter', 'to へ'], ['wait:900', ''],
         ['land:d2.txt', '右'], ['Tab', '左へ'], ['wait:400', ''],
         ['=', '比較'], ['wait:3500', ''],
         ['read:\'比較: pair=\' + pair.on', ''],
-        // 差分送りはカーソルを動かすだけで、下端の一行は変わらない。
-        // 「動かなかったキー」に数えられても、それは動かなかった証拠では
-        // ない。動いたかどうかは差分エディタに訊く。
+        // 差分送りはカーソルを動かすだけで、下端の行は変わらない。動いたかは差分エディタに問い合わせて確かめる。
         ['read:\'差分 \' + pair.ed.getLineChanges().length + \' 箇所\'', ''],
         ['F7', '次の差分'], ['wait:700', ''],
         ['read:\'F7 → \' + (pair.ed.getModifiedEditor().getPosition()||{}).lineNumber + \' 行目\'', ''],
@@ -1413,16 +1036,7 @@ function roundGrepAndDiff(sand) {
         ['read:\'Shift+F7 → \' + (pair.ed.getModifiedEditor().getPosition()||{}).lineNumber + \' 行目\'', ''],
         ['Esc', '比較を閉じる'], ['wait:800', ''],
 
-        // 並べた画面で、書いて保存する
-        //
-        // **並べた画面は `viewer.ed` を捨てて作る**（同じ要素に Monaco は2つ
-        // 立たない）。`saveFile` がそれを先に見て戻っていたので、Ctrl+S も
-        // `:w` も、保存も言い訳もせずに終わっていた。左右のエディタには vim も
-        // 焦点も無く、開いた直後の打鍵はどこにも入らなかった
-        //
- // **Esc は1回で閉じる**。ただし vim が
-        // 何かの途中なら vim のものである。そこを分けないと、挿入を抜ける Esc で
-        // 比較ごと閉じる。
+        // 並べた画面で書いて保存できることと、Esc が vim の途中では vim に渡り、それ以外では1回で閉じることを確かめる。
         ['=', '比較をもう一度'], ['wait:3500', ''],
         ['want:pair.on && pair.ed.getModifiedEditor().hasTextFocus()', '開いた直後の焦点は右のエディタ'],
         ["read:(()=>{const e=pair.ed.getModifiedEditor();window.__p=e.getValue();e.setPosition({lineNumber:1,column:1});return '控えた';})()", ''],
@@ -1433,18 +1047,14 @@ function roundGrepAndDiff(sand) {
         ['want:!el.ask.hidden && pair.on', '未保存なら訊く'],
         ['Esc', 'いいえ'], ['wait:500', ''],
         ['want:pair.on && pair.ed.getModifiedEditor().hasTextFocus()', '断ったら開いたまま、焦点も戻る'],
-        // **足元が隠れていると `:` の欄に焦点が渡らない**（renderer/viewer.js
-        // `setStyle` の註）。vim のエディタを閉じた後はずっと隠れたままで、
-        // 一周の前半がそれをやっている。手元で単体で試すと通るのに、
-        // 一周でだけ `:w` が動かなかった。
+        // 並べた画面の足元が表示されていることを確かめる。隠れていると `:` の欄にフォーカスが移らない（renderer/viewer.js の `setStyle`）。
         ['want:getComputedStyle(el.vFoot).display !== "none"', '並べた画面の足元が見えている'],
         ['type::w', ':w で保存'],
         ['Enter', ''], ['wait:1800', ''],
         ['want:!pairDirty()', ':w が両方を保存した'],
         ['Esc', '閉じる'], ['wait:800', ''],
         ['want:!pair.on', '保存した後は Esc 1回で閉じる'],
-        // 書き戻したものを読み直す。保存が本当に届いたか。**書いた先は右
-        // （modified）＝ `to/d2.txt`** で、閉じた直後にいるのは左のペインだ。
+        // 保存した先の右（modified）の `to/d2.txt` を読み直し、保存が届いたかを確かめる。
         ['Tab', '右のペインへ'], ['wait:400', ''],
         ['land:d2.txt', 'd2.txt へ'], ['Enter', '開く'], ['wait:2500', ''],
         ['want:viewer.ed.getModel().getLineContent(1).endsWith("ZZ")', '書いたものがファイルに残っている'],
@@ -1464,18 +1074,12 @@ function roundArchiveAndWidth(sand) {
         ['wait:1200', ''], ['F5', '読み直し'], ['wait:800', ''],
         ['land:bag.zip', 'zip へ'], ['Enter', '中へ'], ['wait:1500', ''],
         ['read:\'アーカイブ: \' + (state[state.focus].archive || \'入れていない\').split(/[\\\\/]/).pop()', ''],
-        // 中のディレクトリの行に乗ってからである。アーカイブに入った直後の
-        // カーソルは `..` の上で、そこで `l` を押すと「入る」ではなく
-        // 「出る」になる。行を選ばずに押して、結果を数えても意味がない。
+        // アーカイブの中のディレクトリの行に乗ってから `l` を押す。入った直後のカーソルは `..` の上で、`l` が「出る」になるためである。
         ['read:\'中身: \' + (state[state.focus].entries||[]).map(e=>e.name).join(\' \')', ''],
         ['land:from', '中のディレクトリへ'],
         ['l', '中へ'], ['wait:900', ''],
         ['read:\'l のあと: \' + (state[state.focus].entries||[]).length + \' 行\'', ''],
-        // zip の中へコピーする。**横に落ちていないこと**を確かめる。
-        //
-        // アーカイブの表示は作り物で、ペインは入る前のディレクトリを `cwd` に
-        // 覚えたままなので、素のコピーは zip の *隣* にファイルを落として
-        // 「コピーしました」と言っていた。合っているのは言葉だけだった。
+        // zip の中へコピーし、zip の隣に落ちていないことを確かめる。ペインの `cwd` は入る前のディレクトリのままのためである。
         ['Bksp', 'zip の最上位へ'], ['wait:800', ''],
         ['Tab', '反対ペインへ'],
         ['land:k.rs', 'k.rs の行へ'],
@@ -1486,19 +1090,10 @@ function roundArchiveAndWidth(sand) {
         ['Bksp', 'ひとつ戻る'], ['wait:700', ''],
         ['Bksp', 'アーカイブを出る'], ['wait:800', ''],
 
-        // コピーの取り消しを見る。押せた証拠ではなく、**消えた証拠**を取る。
-        //
-        // **行き先は新しく作る。** 一周の前半が `to/` に何本か置いている
-        // ので、同じ名前がすでにあると `copy_creates` は「このコピーが
-        // 作ったものは無い」と正しく答え、取り消しは何もしない。通った
-        // のに何も確かめていない一周になる。空の `to/undo` を作って、
-        // そこへ一本だけ写す。
-        // **シェルの範囲選択（Shift+←）を見る。** 画面の文字は一字も変わらないので、
-        // 「動かなかったキー」の測定方法では永久に変化が無いように見える。選択の
-        // 長さを直接読む。ウィンドウ版の選択はブラウザのもの（`Selection.modify`）。
+        // コピーの取り消しで、コピーしたファイルが消えたことを確かめる。空の `to/undo` を作り、1つだけコピーする。
+        // 同じ名前が既にあると `copy_creates` が空になり、取り消しが何もしないためである。
         ['Shift+J', 'シェルへ'], ['wait:1200', ''],
-        // **大文字の J で。** 小文字だとシェルに入らず、選択が 0 文字のまま
-        // 「ウィンドウ版では動かない」と読んだ。入れたことを先に確かめる。
+        // 大文字の J でシェルに入り、入ったことを先に確かめてから、シェルの範囲選択（Shift+←）の長さを `Selection` から読む。
         ['read:\'シェルに居る: \' + term.focused', ''],
         ['Enter', 'プロンプトを一行進める'], ['wait:900', ''],
         ['Shift+ArrowLeft', '一文字えらぶ'], ['wait:400', ''],
@@ -1509,26 +1104,8 @@ function roundArchiveAndWidth(sand) {
         ['Escape', '解除。シェルには留まる'], ['wait:500', ''],
         ['read:\'Esc のあと: \' + (window.getSelection().toString().length) + \' 文字 / シェルに居る=\' + term.focused', ''],
 
-        // **全角のあとのカーソルは、桁で置く。**
-        //
-        // エンジンは端末の桁で数える（全角は2桁）のに、ウィンドウ版は字数で歩いて
-        // いたので、日本語を含むパスを貼ると**その字数ぶん右へずれた**
- // 。画面の見た目では言えないので、`.cur` の
-        // 手前にある字の**桁数**とエンジンの言う桁が合うかを直接訊く。
-        //
-        // **色を付けて出させる。** ここは最初 `echo にほんご` だった。
-        // それでは**壊した版でも通った**。エンジンは同じ見た目の連なりを
-        // 1つの run にして送るので、素のプロンプトだと行が1本の run になり、
-        // 字数で歩いても同じ場所に落ちてしまう。ずれるのは**カーソルより
-        // 前で run が切れているとき**だけである（PowerShell は色付きの
-        // プロンプトで、そこで切れていた）。だから色で run を割ってから測る。
-        // `read` で行を止めておく。`printf` だけだと、出したあとに
-        // プロンプトが**次の行に**描き直されて、カーソルの居る行から全角が
-        // 消える。実際にそれで2回、壊した版が素通りした。
-        // **ESC そのものを打たない。** `\u001b` を送ると zsh の行編集が食って
-        // しまい、色が付かないまま「mにほんごm」という1本の run になる。
-        // 1本の run では**壊した版でも通る**（実際に2回素通りした）。
-        // バックスラッシュを字として送り、`printf` に解釈させる。
+        // 全角のあとのカーソルが、エンジンの桁（全角は2桁）の位置に置かれることを確かめる。
+        // 色で run を分け、`read` で行を止めて測る。ESC は zsh が取るため、`printf` にバックスラッシュを解釈させる。
         ['read:(async()=>{const q=String.fromCharCode(39);const bs=String.fromCharCode(92);'
             + 'await window.cian.call(\'shellinput\',{text:\'printf \'+q+bs+\'033[31mにほんご\'+bs+\'033[0m\'+q'
             + '+\'; read x\'+String.fromCharCode(13)});'
@@ -1547,24 +1124,8 @@ function roundArchiveAndWidth(sand) {
 function roundWideAndZoom(sand) {
     return [
 
-        // **全角と半角が混ざった行で、カーソルが打った字の後ろに居るか。**
-        //
-        // 上の `must` は `.cur` の手前を `cellWidth` で数え直してエンジンの
-        // 桁と比べている。**同じやり方で測り直しているので、`cellWidth`
-        // 自身が間違っていても必ず ok になる**。実際そうなっていた:
-        // 手書きの表がエンジンの `unicode-width` と 11350 個の符号点で
- // 食い違っていたのに、上は5通りとも通った。
-        //
-        // だから**別のやり方**で測る。`printf` の直後で `read` が行を
-        // 止めているので、カーソルは必ず「打った字のすぐ後ろ」＝最初の
-        // 空白に居る。手前の字が打った字とそのまま同じか、を見る。
-        // 表そのものは `cell_width_matches_unicode_width`（cian-core）が
-        // 全符号点で確かめる。こちらは**画面に出た結果**を見る。
-        //
-        // 混ぜてあるものである。半角カナ（`ｱ`）/ 半角カナの濁点（`ｶﾞ` は2符号点
-        // で1桁）/ 絵文字（`✅` は1符号点で2桁）/ 全角（`あ` `Ａ`）/ 半角英数である。
-        // **この5つが同じ行に居ることが要点**で、どれか1つだけの行は
-        // 壊れた版でも通ってしまう。
+        // 全角・半角カナ・濁点・絵文字・英数を混ぜた行で、カーソルが打った字の直後にあることを確かめる。
+        // 上の `must` は `cellWidth` で測り直し、`cellWidth` 自身の誤りを検知できないため、`cellWidth` を使わずに測る。
         ['read:(async()=>{const q=String.fromCharCode(39);const bs=String.fromCharCode(92);'
             + 'await window.cian.call("shellinput",{text:"printf "+q+bs+"033[31mｱｲｳ ｶﾞｷﾞ ✅ あaＡ1"+bs+"033[0m"+q'
             + '+"; read x"+String.fromCharCode(13)});'
@@ -1582,23 +1143,12 @@ function roundWideAndZoom(sand) {
             + ' + "  エンジンの桁=" + term.at.col + "  ウィンドウ版の桁=" + cellWidth(before);})()', ''],
         ['read:(async()=>{await window.cian.call("shellinput",{text:String.fromCharCode(13)});return "read を終わらせた";})()', ''],
         ['wait:600', ''],
-        // 状態行に表示した `Ctrl+Q`（中断）も、一度は押しておく。`keycover.py`
-        // は「ヘルプが名前を挙げたキー」を数えていて、押していないキーは
-        // 「動く証拠が無いキー」として並ぶ。
+        // 状態行に表示した `Ctrl+Q`（中断）も一度押す。`keycover.py` は押していないキーを「動く証拠が無いキー」と数えるためである。
         ['Ctrl+q', '中断を送る'], ['wait:600', ''],
         ['Escape', 'ファイルへ戻る'], ['wait:600', ''],
 
-        // **F12 で広げたパネルは、キーと一緒に動く。**
-        //
-        // 広げるのは「どのパネルか」ではなく「いまキーのあるパネル」である。端末版の
-        // `draw_zoomed` が毎フレーム `focused` を見るのと同じ規則である。ウィンドウ版は
-        // F12 を押した押した時点のパネルを固定していたので、一覧を広げてから Shift+J
-        // すると **キーはシェルに入るのに画面は一覧のまま**だった。
-        // `display:none` のパネルに打ち込んでいる状態で、状態行にも出ない。
-        //
-        // 見えるかどうかは計算後の style でしか言えない。`hidden` でも
-        // クラスでもなく CSS の `display` で消しているので、状態を読んでも
-        // 「出ている」と答えてしまう（記憶の 8 番の型）。
+        // F12 で広げたパネルが、キーと一緒に移ることを計算後の `display` で確かめる（端末版の `draw_zoomed` と同じ規則）。
+        // `display` で隠すため、状態の値を読むだけでは表示されていると誤って判定する。
         ['F12', '一覧を広げる'], ['wait:700', ''],
         ['must:el.work.dataset.zoom === \'files\' && getComputedStyle(el.shell).display === \'none\'', '広げた直後は一覧だけ'],
         ['Shift+J', '★ 広げたままシェルへ'], ['wait:900', ''],
@@ -1608,11 +1158,7 @@ function roundWideAndZoom(sand) {
         ['F12', 'ズームを解く'], ['wait:700', ''],
         ['must:!el.work.dataset.zoom && getComputedStyle(el.shell).display !== \'none\' && getComputedStyle(el.panes).display !== \'none\'', 'F12 で解けば両方戻る'],
 
-        // 上書き確認は「うち何件が既に向こうにあるか」を言う。`to/` には
-        // `from/` と同じ名前が幾つも入れてあるので、マークしてコピーを出せば
-        // 必ず衝突する。**数だけでなく ↑ 印まで見る。** 数を出しておいて
-        // どれが当たるのか言わないなら、y と a のどちらを押すかは結局
-        // 決められない。
+        // 上書き確認が、既にある件数と ↑ 印の両方を表示することを確かめる。`to/` には `from/` と同じ名前を置いてあり、コピーすると衝突する。
         ['Tab', '右へ'],
         ['z', 'パスで移動'], ['wait:600', ''], [`type:${sand}/to`, ''], ['Enter', 'to へ'], ['wait:800', ''],
         ['Tab', '左へ'], ['z', 'パスで移動'], ['wait:600', ''], [`type:${sand}/from`, ''], ['Enter', 'from へ'], ['wait:800', ''],
@@ -1621,10 +1167,8 @@ function roundWideAndZoom(sand) {
         ['must:(() => { const t = document.querySelector(\'#ask .body\').textContent; const n = (t.match(/^うち (\\d+) 件は既に/) || [])[1]; const marks = t.split(\'\\n\').filter(l => l.startsWith(\'↑ \')).length; return Number(n) > 0 && Number(n) === marks; })()', '衝突の件数と ↑ 印の行数が一致'],
         ['Esc', 'やめる'], ['wait:500', ''],
         ['Esc', 'マークを外す'], ['wait:400', ''],
-        // **左ペインを作業用ディレクトリの最上位に戻してから次へ渡す。** 下の一連は「左は最上位に
-        // いて、land:from で from の行を選ぶ」前提で書かれている。ここで
-        // from の中に立ったまま渡すと land が外れ、Enter が別のものを開いて、
-        // コピーの検査が通知なしに 0 行を数える。実際に一度そうした。
+        // 左ペインを作業用ディレクトリの最上位に戻してから次の段へ移る。
+        // 次の段は `land:from` で from の行を選ぶため、from の中にいると別のものを開き、0 行を数える。
         ['z', 'パスで移動'], ['wait:600', ''], [`type:${sand}`, ''], ['Enter', '最上位へ戻る'], ['wait:800', ''],
     ];
 }
@@ -1642,28 +1186,20 @@ function roundRedoCopy(sand) {
         ['read:\'コピー後の行き先 → \' + (state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length + \' 行\'', ''],
         ['Mod+z', 'コピーを取り消す'], ['wait:2000', ''],
         ['read:\'Ctrl+z のあと → \' + (state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length + \' 行\'', ''],
-        // **コピーはやり直せる。** 元は動いていないので、もう一度写すだけである。
-        // 「元の場所を覚えていない」を理由に断る必要はない。覚えて
-        // いないのは作った側の話で、元は最初からそこに在る。
+        // コピーはやり直せることを確かめる。元のファイルは動いていないため、もう一度コピーするだけである。
         ['Mod+Shift+z', 'コピーをやり直す'], ['wait:2000', ''],
         ['must:(state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length === 1', 'やり直しでコピーが戻る'],
-        // そしてもう一度取り消せる。やり直しが「この回が作ったもの」の
-        // 一覧を置き直していなければ、ここで 1 行のまま残る。
+        // やり直した後に、もう一度取り消せることを確かめる。やり直しが作ったものの一覧を置き直さないと、1 行のまま残る。
         ['Mod+z', 'もう一度取り消す'], ['wait:2000', ''],
         ['must:(state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length === 0', 'やり直した分もまた取り消せる'],
 
-        // やり直しはもう一つの鍵にも乗っている（vi の Ctrl+R）。同じ経路に
-        // 着くことを押して確かめる。keycover.py は「押されていない鍵は
-        // 動く証拠が無い」と数える。
+        // やり直しを vi の Ctrl+R でも押し、同じ処理に着くことを確かめる（keycover.py の対象）。
         ['Mod+Shift+z', 'もう一度やり直す'], ['wait:1500', ''],
         ['Ctrl+r', 'Ctrl+R も同じやり直し'], ['wait:1500', ''],
         ['read:\'Ctrl+R のあと → \' + (state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length + \' 行\'', ''],
         ['Mod+z', '片付け'], ['wait:1500', ''],
 
-        // **点で始まる行は数えない。** ゴミ箱へ送ると Finder がその
-        // ディレクトリに `.DS_Store` を落とす。cian は既定で隠しファイルも
-        // 出すので、素で数えると「取り消したのに 1 行ある」と読める。
-        // 実際にそう読んで、自分の直したところを疑いに行った。
+        // 点で始まる行は数えない。ゴミ箱へ送ると Finder がディレクトリに `.DS_Store` を作り、cian は隠しファイルも表示するためである。
     ];
 }
 
@@ -1688,36 +1224,19 @@ function chooseRound(sand) {
 // 設定のディレクトリを用意し、エンジンを建て、ウィンドウ版を起動する。ウィンドウ版が出した例外は crashes に集める。
 function launchElectron(sand) {
 
-    // Its own config directory, inside the sandbox.
-    //
-    // Without this the driver ran against the real ~/.config/cian, and every
-    // `:editstyle vim` or `:view icons` it typed while testing was written
-    // into somebody's actual settings — quietly, and the next run then
-    // started from whatever the last test had left. A test that changes what
-    // it is testing is not a test. An explicit CIAN_CONFIG_DIR still wins, so
-    // a keymap.lua can be handed in on purpose.
+    // 設定のディレクトリを作業用ディレクトリの中に作る。本物の ~/.config/cian で走らせると、検査が利用者の設定を書き換えるためである。
+    // CIAN_CONFIG_DIR を指定した場合は、指定を優先する（keymap.lua を渡すため）。
     const conf = process.env.CIAN_CONFIG_DIR || path.join(sand, 'config');
     fs.mkdirSync(conf, { recursive: true });
 
-    // A real init.lua, because "the setting did not take" is this project's
-    // most repeated bug and the only way to catch it is to write the file and
-    // read it back out of the running window. Seeding the value from the
-    // console would prove the reader and nothing about the config.
-    //
-    // **Something inert.** Whatever is written here is in force for the whole
-    // round, so it has to be a setting the rest of the script does not care
-    // about: `notify_min_secs` is a number the window keeps and never acts on
-    // during a run of this length.
+    // 本物の init.lua を書き、走行中のウィンドウから値を読み返す。「設定が適用されない」を検知するためである。
+    // 書く設定は、一巡の他の段に影響しない `notify_min_secs` にする。
     if (!process.env.CIAN_CONFIG_DIR) {
         fs.writeFileSync(path.join(conf, 'init.lua'),
             'cian.set_option("notify_min_secs", 7)\n', 'utf8');
     }
 
-    // **エンジンを建ててから起こす。**
-    // `gui/engine.js` は「いちばん新しい実行ファイル」を選ぶ。製品の
-    // 起こし方としては正しいのであるが、検査がそれに乗ると、直した直後のコードで
-    // はなく前のビルドを測る。`scripts/inject.py` では「2.9 秒」
-    // と緑で答え続けた。変わっていなければ cargo は何もしない。
+    // エンジンをビルドしてから起動する。`gui/engine.js` は最も新しい実行ファイルを選ぶため、ビルドしないと前のビルドを測る。
     const built = require('node:child_process').spawnSync(
         'cargo', ['build', '-q', '-p', 'cian-server'], { cwd: ROOT, stdio: 'inherit' });
     if (built.status !== 0) {
@@ -1742,10 +1261,7 @@ function launchElectron(sand) {
     return { el, crashes };
 }
 
-// What a state looks like in one line. Written once: the `click:` and
-// `ime:` steps printed only the status, so a menu that opened was
-// invisible in the report — which is the fault that once made a
-// working F3 read as dead.
+// 状態を1行で表す式である。`click:` と `ime:` の段も、状態行と開いているメニューを報告する。
 function marksOf(after) {
     const asking = after.prompt ? `  ｜: ${after.prompt}  枠 ${after.frame}`
         : (after.asking ? `  ⟨${after.asking}⟩ 焦点=${after.focused}` : null);
@@ -1768,48 +1284,22 @@ function marksOf(after) {
         ?? (after.marks.length ? `  [${after.marks.join(' ')}]` : ''));
 }
 
-// **打った字が、開くはずだった欄に入ったか。**
-//
-// `z` の入力欄は非同期に開く（`goToPath` から `askFor` を呼ぶ）。開く前に打つと、
-// パスの字が**ウィンドウそのものへの打鍵**になる。そして作業用ディレクトリのパスは
-// mac では `/var/folders/…/T/cian-drive-XXXXXX` で、**`/T/` の `T` が
-// トグルを開く**。あとの字はメニューの中を歩き（`j` が下、`k` が上）、
-// 次の `Enter` がそこの行を実行する。実際に「言語」の行に当たって
-// 表示が英語になり、**40 手あとの衝突シートの件数が合わない**という
-// 顔で出た。日本語の正規表現が当たらないだけで、
-// 衝突の数え方はどこも壊れていなかった。
-//
-// **作業用ディレクトリの名前は毎回違うので、当たる行も毎回違う。** だから「たまに
-// 落ちる検査」に見える。打ち終わった時点でメニューが開いていないかを
-// 見る。開いていたら、その字は欄ではなくダイアログが食べている。
-//
-// `:` の入力欄は `menu.spec` を使わない（`openPrompt`）ので、
-// コマンドを打つ手はここに掛からない。
+// 打った字が、開くはずの入力欄に入ったかを確かめる。`z` の入力欄は非同期に開き、先に打つと字がウィンドウへのキーになるためである。
+// 打ち終えた時点でメニューが開いていれば失敗とする。`:` の入力欄は `menu.spec` を使わないため対象外である。
 async function typedIntoAMenu(ctx, spec) {
     const open = await ctx.cdp.read('menu.spec ? (menuRows()[0]?.label ?? "(名前なし)") : null');
     if (!open) return false;
-    // **`例外` に数える。** `bad`（動かなかったキー）は普段から 44 件
-    // あるので、そこへ混ぜると見えない。基準は `例外 0 件` のほう。
+    // `例外` に数える。`bad`（動かなかったキー）は普段から数十件あり、混ぜると見えないためである。
     ctx.crashes.push(`打った字がメニューに入った: ${JSON.stringify(spec.slice(5, 40))} → 「${open}」が開いている`);
     return true;
 }
 
-// `list` reads instead of pressing: every row of whatever sheet is
-// open, with its right-hand column. The menus were compared with
-// cian-tui's by reading source on both sides, which is how six
-// labels drifted without anything noticing — a menu nobody ever
-// reads back is a menu that says whatever it last said.
-// `shot:name` writes a PNG next to the sandbox. Reading rows back
-// says what a menu *says*; only a picture says whether it fits.
+// `list` は、開いているシートのすべての行を右の列と一緒に読む。メニューの文言を端末版と読み比べるためである。
+// `shot:name` は作業用ディレクトリの隣に PNG を書く。メニューが枠に収まっているかは画像で確かめる。
 async function stepShot(ctx, key, what) {
     const { cdp } = ctx;
-        // `shot:name@<css>` — その要素だけを3倍で撮る。
-        //
-        // **CSS の後勝ちは全景では見えない。** 2pxの枠が消えている、
-        // 線が二本ある、列がずれている。どれも1200px幅に縮めた絵の
-        // 中では1画素の話になる。毎回 sips でオフセットを当てて
-        // いたが、当て損なうと真っ黒な絵を見て「問題ない」と言う
-        // ことになるので、位置は要素に訊く。
+        // `shot:name@<css>` は、指定した要素だけを3倍で撮る。位置は要素から取る。
+        // 全景では、枠の消失や線の重なりが1画素の違いになり、見分けられないためである。
         const [name, sel] = key.slice(5).split('@');
         let clip = null;
         if (sel) {
@@ -1827,9 +1317,7 @@ async function stepShot(ctx, key, what) {
             }
             clip = { ...box, scale: 3 };
         }
-        // 撮れなくても走行は続ける。**写真は証拠であって、検査では
-        // ない。** 撮れないことと cian が壊れていることは別の話で、
-        // 混ぜると「今日は画面が撮れないから全部赤」になる。
+        // 撮影に失敗しても走行は続ける。画像は記録であり、検査ではないためである。
         let png;
         try {
             png = await cdp.send('Page.captureScreenshot',
@@ -1840,8 +1328,7 @@ async function stepShot(ctx, key, what) {
             ctx.unshot++;
             return;
         }
-        // Not in the sandbox: that is deleted when the run ends, and
-        // a picture you cannot open afterwards is not evidence.
+        // 画像は作業用ディレクトリの外に書く。作業用ディレクトリは走行の終わりに消えるためである。
         const dir = path.join(os.tmpdir(), 'cian-shots');
         fs.mkdirSync(dir, { recursive: true });
         const at = path.join(dir, `${name}.png`);
@@ -1850,19 +1337,8 @@ async function stepShot(ctx, key, what) {
         return;
 }
 
-// `click:<css>` — press the mouse on the first match. The whole
-// mouse surface was untestable: every check up to now sent keys,
-// and the differences that kept surviving (the ◀ ▶ arrows, the
-// breadcrumb segments, the dividers) are all things you can only
-// reach with a pointer.
-// `edit:copy` / `edit:paste` / `edit:selectAll`：**本物の編集命令**。
-//
-// 合成した Cmd+C は、ブラウザから見れば「信用できない入力」なので
-// 本物のコピーを起こさない。選択が 74,000 字あっても、
-// クリップボードは一文字も変わらない。`Input.dispatchKeyEvent` の
-// `commands` は、macOS の編集命令をキーに添えて送る経路で、これが
-// 人が押したときと同じ経路を通す唯一の手だ。
-// **コピーと貼り付けは、これが無いと一度も試せない。**
+// `click:<css>` は、最初に一致した要素をマウスで押す。矢印・パンくず・区切りはマウスでしか操作できないためである。
+// `edit:copy`・`edit:paste`・`edit:selectAll` は、CDP の `commands` で本物の編集命令を送る。
 async function stepEdit(ctx, key, what) {
     const { cdp } = ctx;
         const cmd = key.slice(5);
@@ -1909,11 +1385,7 @@ async function stepClick(ctx, key, what) {
         return;
 }
 
-// `hover:<css>`：マウスを要素の真ん中へ動かすだけで、押さない。
-// **止まっているマウスの下に何かが現れる**形を作るための段である。
-// メニューを開いた瞬間、マウスの下に現れた行がカーソルを奪い、
-// `T` → Enter が「マウスの乗っている行」を切り替えていた
-// 押す段しか無いと、この形は作れない。
+// `hover:<css>` は、マウスを要素の中央へ動かし、押さない。止まったマウスの下にメニューの行が現れる場合を作るためである。
 async function stepHover(ctx, key, what) {
     const { cdp } = ctx;
         const sel = key.slice(6);
@@ -1929,11 +1401,8 @@ async function stepHover(ctx, key, what) {
         return;
 }
 
-// `ime:j` — the keydown a browser reports while an input method
-// holds the character: `Process`, virtual key 229, and the
-// physical key still named. It is the only way to test the IME
-// road without a Japanese IME on this machine, and the road exists
-// precisely because a terminal never sees this event at all.
+// `ime:j` は、IME が文字を保持しているときの keydown（`Process`・番号 229・物理キー）を送る。
+// 日本語の IME が無い環境で、IME 中のキーの処理を確かめるためである。
 async function stepIme(ctx, key, what) {
     const { cdp } = ctx;
         const ch = key.slice(4);
@@ -1956,10 +1425,7 @@ async function stepIme(ctx, key, what) {
         return;
 }
 
-// `drag:<css>:dx,dy` — press on the first match, move by that
-// many pixels, release. The dividers and the file rows are the
-// two things in this window that only a held pointer can work,
-// and neither could be reached from here.
+// `drag:<css>:dx,dy` は、最初に一致した要素を押し、指定した画素だけ動かして離す。区切りとファイルの行を確かめるためである。
 async function stepDrag(ctx, key, what) {
     const { cdp } = ctx;
         const cut = key.lastIndexOf(':');
@@ -1974,8 +1440,7 @@ async function stepDrag(ctx, key, what) {
         const before = await cdp.read(LOOK);
         const at = { x: box.x, y: box.y };
         await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
-        // In steps: a drag handler that follows the pointer needs
-        // moves to follow, and one jump is not a drag.
+        // マウスを少しずつ動かす。ポインタを追うハンドラは、1回の移動ではドラッグと判定しないためである。
         for (let i = 1; i <= 5; i++) {
             await cdp.send('Input.dispatchMouseEvent', {
                 type: 'mouseMoved',
@@ -1996,9 +1461,7 @@ async function stepDrag(ctx, key, what) {
         return;
 }
 
-// `read:<expr>` — evaluate something in the page and print it.
-// Added the third time a state was diagnosed by reasoning about
-// which listener ran first, which is a way of being wrong slowly.
+// `read:<expr>` は、ページで式を評価して結果を表示する。状態を推論せずに読むためである。
 async function stepRead(ctx, key, what) {
     const { cdp } = ctx;
         let out;
@@ -2011,16 +1474,8 @@ async function stepRead(ctx, key, what) {
         return;
 }
 
-// `must:<式>` — **真でなければ落ちる。**
-//
-// `read:` は値を印刷するだけで、間違った値でも `例外 0 件` のまま
-// 通る。それは記録であって検査ではない。一覧を広げたまま
-// Shift+J したときにシェルが `display:none` のままだったのを
-// `read:` で見ていて、値は毎回画面に出ていたのに緑だった。
-//
-// `bad`（動かなかったキー）には混ぜない。あれは「押しても何も
-// 起きないことがある」を承知の上の報告であり、落とさないと決めて
-// あるものだからである。ここは落ちるべきものなので `crashes` に入れる。
+// `must:<式>` は、式が真でなければ `crashes` に入れて失敗させる。
+// `read:` は値を表示するだけで、誤った値でも `例外 0 件` のまま通るためである。
 async function stepMust(ctx, key, what) {
     const { cdp } = ctx;
         const expr = key.slice(5);
@@ -2037,22 +1492,8 @@ async function stepMust(ctx, key, what) {
         return;
 }
 
-// `top:<css>` — そのパネルが**本当にいちばん上に見えているか**。
-//
-// 二度やった: 状態（`report.on === true`、タイトルも正しい）だけ見て
-// 「出た」と判断し、実際には `#view` の**裏**に開いていた。
-// 同じ z-index の兄弟は文書順で重なるので、後に書いたほうが勝つ
-// index.html のコメントがその形を書いている場所であり、また
-// 起きた。**状態ではなく画素を見る**。
-// `want:<式>`：式が `true` を返すこと。返さなければ**例外に数える**。
-//
-// `top:` と同じ理由でここにある: 画面の*見え方*についての約束は、
-// 打鍵では動かないので「動かなかったキー」には出ず、絵を見るまで
-// 誰も気づかない。計算後のスタイルは数えられるので、数える。
-//
-// **壊して確かめるには** `gui/index.html` の
-// `.pane.active.remote::after` の行を消す。焦点のあるリモートペインが
-// シアンに戻り、この一歩が例外1件で落ちる。
+// `top:<css>` はパネルが最前面に見えているかを画素で、`want:<式>` は式が `true` を返すかを確かめる。
+// 壊して確かめるには `gui/index.html` の `.pane.active.remote::after` の行を消し、例外が1件になることを見る。
 async function stepWant(ctx, key, what) {
     const { cdp } = ctx;
         const expr = key.slice(5);
@@ -2078,23 +1519,13 @@ async function stepTop(ctx, key, what) {
                    : ('隠れている ← ' + (at.closest('[id]') || at).id); })()`,
         );
         console.log(`  top     ${sel} → ${out}`);
-        // **`例外` に数える。** ここはパネルの重なりを見る唯一のツールで、
-        // 失敗を `bad`（動かなかったキー）に混ぜていたせいで、その
-        // 註が「混ぜると見えない」と書いているとおりに見えなくなって
-        // いた。エディタの上にキー一覧が出るかを見る一歩は、しばらく
-        // 前から毎回「ない」と言い、毎回 44 件の中に埋もれていた
-        //
-        // **壊して確かめる:**
-        //   node gui/drive.js land:c.rs Enter wait:2500 ? wait:800 \
-        //     'read:(()=>{el.report.style.zIndex="0";return "裏へ"})()' top:#report
-        // → `隠れている ← v-body`、例外 1 件、終了コード 1。
+        // `例外` に数える。パネルの重なりを確かめるのは `top:` だけで、`bad` に混ぜると数十件に埋もれるためである。
+        // 壊して確かめる手順: `node gui/drive.js land:c.rs Enter wait:2500 ? wait:800 'read:(()=>{el.report.style.zIndex="0";return "裏へ"})()' top:#report`（例外 1 件・終了コード 1）
         if (out !== 'ok') ctx.crashes.push(`パネルの重なり: ${sel} が最前面にない（${out}）`);
         return;
 }
 
-// `land:<name>` — put the cursor on a named row. A step that
-// depends on *which* file is under the cursor should say which
-// file, not a number of Downs.
+// `land:<name>` は、名前で指定した行にカーソルを置く。どのファイルの上かに依る段は、Down の回数ではなく名前で指定する。
 async function stepLand(ctx, key, what) {
     const { cdp } = ctx;
         const want = key.slice(5);
@@ -2105,10 +1536,7 @@ async function stepLand(ctx, key, what) {
                p.cursor = i; draw(state.focus); return String(i); })()`,
         );
         console.log(`  land    ${want} → 行 ${at}`);
-        // これも例外。**その行に居ないまま次の手が走る**ので、あとの
-        // 一歩がぜんぶ別のファイルの話になる。全件検査が自分の誤りで誤判定した
-        // 三つのうちの一つがこの形だった。`bad` に入れると 40 件台の
-        // 中に埋もれる。
+        // 指定した行が無い場合も例外に数える。行に乗らないまま次の段が走ると、以降の段がすべて別のファイルを対象にするためである。
         if (at === 'なし') ctx.crashes.push(`${want} がその一覧にない（land が空振り）`);
         return;
 }
@@ -2131,18 +1559,11 @@ async function stepPress(ctx, key, what) {
     // 打ち終わった直後に見る。あとで見ると、次の手が閉じてしまう。
     if (key.startsWith('type:')) await typedIntoAMenu(ctx, key);
     const after = await cdp.read(LOOK);
-    // **A wait is not a key.** It was counted with them, so the
-    // number at the bottom grew by one for every `wait:` in the round
-    // — and when the round doubled, so did the noise. The count is
-    // meant to say "this many keys did nothing"; a pause doing
-    // nothing is what a pause is for.
+    // `wait:` はキーとして数えない。「何も起きなかったキー」の件数に、待つだけの段を混ぜないためである。
     const isWait = key.startsWith('wait:');
     const moved = isWait || JSON.stringify(before) !== JSON.stringify(after);
     const note = what ? `  ${what}` : '';
-    // The viewer before the shell. The shell panel is open from
-    // startup now, so a report that prefers it can never show the
-    // viewer — which read as "F3 did nothing" for a whole afternoon
-    // while F3 was working fine.
+    // 報告ではビューアをシェルより先に見る。シェルは起動時から開いており、先に見るとビューアを報告できないためである。
     console.log(`${moved ? '  ' : '× '}${key.padEnd(8)}${note.padEnd(16)} ${after.status}${marksOf(after)}`);
     if (!moved) ctx.bad++;
 }
@@ -2163,17 +1584,8 @@ async function runStep(ctx, key, what) {
 
 // 一周の後に、遅かった要求と、作業用ディレクトリに残ったファイルを表示する。5秒を超えた要求は例外に数える。
 async function reportEnd(ctx) {
-    // **5秒の締切は、エンジン自身の記録で見る。**
-    //
-    // `ask` を包んで測ると、`window.cian.call` は contextBridge の
-    // 読み取り専用の入口で代入ができず、`ask` を包むと**一部の要求しか
-    // 通らなかった**（`T`＋Enter で記録は1件だけ）。エンジンは要求を
-    // 1本ずつ処理し、`note_slow` がその1本の所要時間を必ず測るので、
-    // そこが唯一の正しい測り場所になる。
-    //
-// 上限は5秒である。重い操作でも5秒は待てるという判断で、5秒を超えた
-    // ものは例外に数え、1秒から5秒のものは情報として出す（遅くなっていく
-    // 過程は、超える前に見えていたほうがよい）。
+    // 5秒の上限を、エンジン自身の記録（`note_slow`）で確かめる。`window.cian.call` は読み取り専用で、包んで測れないためである。
+    // 5秒を超えたものは例外に数え、1秒から5秒のものは情報として表示する。
     const diag = await ctx.cdp.read('(async()=>{const r=await ask("diag",{});return r&&r.slow?r.slow:[]})()');
     if (Array.isArray(diag) && diag.length) {
         const over = diag.filter((x) => x.ms > 5000);
@@ -2186,8 +1598,7 @@ async function reportEnd(ctx) {
         }
     }
 
-    // Let the last job finish before looking. A copy started by the
-    // final key is still running when the loop ends.
+    // 最後のキーで始まったコピーが終わるまで待ってから確かめる。
     await sleep(600);
     console.log(`\n最後の状態: ${(await ctx.cdp.read(LOOK)).status}`);
     console.log('作業用ディレクトリ:');
@@ -2197,8 +1608,7 @@ async function reportEnd(ctx) {
             console.log(`  ${extra}/  ${fs.readdirSync(at).sort().join('  ') || '(空)'}`);
         }
     }
-    // Bytes, not just names: the editor's whole promise is that a file
-    // goes back the way it came, and a name tells you nothing about that.
+    // 名前だけでなくバイト列を比べる。エディタは、開いたファイルを同じバイト列で書き戻す必要があるためである。
     const edited = path.join(ctx.sand, 'from', 'あ.txt');
     const raw = fs.readFileSync(edited);
     const head = [...raw.subarray(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join(' ');
@@ -2222,19 +1632,8 @@ async function main() {
         said = cdp.said;
         await cdp.send('Runtime.enable');
         await cdp.send('Log.enable');
-        // **ウィンドウに焦点を持たせる。**
-        //
-        // 人が使っているウィンドウは前に出ていて焦点がある。このツールが起こすウィンドウは
-        // 後ろに居るので、ブラウザから見ると「焦点の無い文書」だ。そこで
-        // 断られるものがある: `navigator.clipboard.writeText` は
-        // `NotAllowedError: Document is not focused` で落ち、**コピーと
-    // 貼り付けの検証がそもそも始められない**ためである。
-        // 打鍵が通らなくなる回があったのも、同じ理由を疑っている。
-        //
-        // `setFocusEmulationEnabled` は「この頁はいつも焦点がある」と頁に
-        // 言わせる CDP の設定で、人が前に出している状態に近づける。
-        // 本物より緩くするのではなく、**本物に合わせる**ための1行だ。
-        // 無い CDP でも落ちないように、失敗は報告せずに見送る。
+        // CDP の `setFocusEmulationEnabled` で、ページにフォーカスがある状態にする。drive.js が起動するウィンドウは後ろにあるためである。
+        // フォーカスが無いと `navigator.clipboard.writeText` が失敗する。設定できない CDP では報告せずに続ける。
         await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
         await cdp.send('Page.bringToFront').catch(() => {});
         await settle(cdp, sand);
@@ -2254,8 +1653,7 @@ async function main() {
         console.log('\nページが言ったこと:');
         said.forEach((c) => console.log('  ' + c));
     }
-    // A key that changed nothing is not always wrong — pressing `,` twice only
-    // reverses — so this reports rather than fails. The crashes are the failure.
+    // 何も変えなかったキーは報告だけで、失敗にはしない。`,` を2回押すと元に戻るように、正しい動作の場合があるためである。
     console.log(`\n動かなかったキー ${ctx.bad} 件、例外 ${crashes.length} 件`
         + (ctx.unshot ? `、撮れなかった写真 ${ctx.unshot} 件` : ''));
     process.exit(crashes.length ? 1 : 0);

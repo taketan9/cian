@@ -1,27 +1,6 @@
 #!/usr/bin/env python3
-"""同じ機能を、両前端が同じ名前で呼んでいるか。
-
-`parity.py` は**画面に出る言葉**を見る。これは**打つ名前**を見る。
-二つ検知したので足した:
-
-  * `:history` が端末版ではコミットログ、ウィンドウ版ではペインの移動履歴だった。
-    同じ語、別の機能。画面の言葉は同じなので `parity.py` には映らない
-  * 重複検出の本名がウィンドウ版で `dup`、端末で `duplicate`。`:dupli` まで打って
-    Tab を押すと、前端によって当たったり外れたりする
-
-数えるもの:
-
-  ① 本名の食い違い   同じ機能を、両前端が別の名前で「正」としている
-  ② 片方にしか無い名前  打てば動くものが、もう片方では unknown command
-  ③ 別名の落差       別名がどちらかにしか無い（手が覚えた綴りが片方で死ぬ）
-
-**①は 0 が上限である。** ②と③は「ウィンドウ版にしか無い機能」「端末版にしか無い
-機能」があるぶん 0 にはならないので、いまの数を上限として書き、増えたら
-落とす（`i18n.py` と同じ作法）。
-
-    python3 scripts/names.py          # 数える
-    python3 scripts/names.py --list   # 一つずつ出す
-"""
+"""両前端が同じ機能を同じ名前で打たせるかを、本名の食い違い・片方だけの名前・別名の落差の3つで数える。
+使い方は `python3 scripts/names.py [--list]` である。--list を付けると、名前を1つずつ表示する。"""
 
 from __future__ import annotations
 
@@ -36,34 +15,28 @@ TUI = ROOT / "crates" / "cian-tui" / "src" / "commands.rs"
 PALETTE = ROOT / "crates" / "cian-tui" / "src" / "palette.rs"
 VIEWER = ROOT / "crates" / "cian-tui" / "src" / "viewer" / "mod.rs"
 
-# ②③の上限である。** 0 になった**（依頼221）：ウィンドウ版で打てる43語が
-# 端末版で打てなかったのを、一覧の `:` からビューアへ回す・機能はあるのに名前が
-# 無かったものに名前を付ける・本当にウィンドウ版だけのものは理由を言う、の3つで潰した。
-# 0 を割るには、どちらかにしか無い名前を足すことになる。
+# ②と③の件数の上限である。片方の前端にしか無い名前を足すと、検査が失敗する。
 ONLY_ONE_SIDE_CEILING = 0
 ALIAS_GAP_CEILING = 0
 
-# 同じ機能の、意図した別名。ここに書いたものは③に数えない（理由つき）。
+# 同じ機能の、意図した別名と理由である。ALIAS_OK に書いた別名は③に数えない。
 ALIAS_OK = {
     "chat": "`:ai` の別名。ウィンドウ版だけが持つが、端末版の `:ai` と同じ機能",
 }
 
 
 def tui_commands() -> list[list[str]]:
-    """`run_command` の match の分岐。各分岐の名前を、書かれた順に。"""
+    """`run_command` の match の分岐から、各分岐の名前を書かれた順に返す。"""
     text = TUI.read_text(encoding="utf-8")
     start = text.index("match verb {")
-    # **文言ではなく「分岐そのもの」で終わりを見つける。** 文言で探すと、
-    # `other => self.message = Some(format!("unknown command` という1行に
-    # 合わせていたので、そのメッセージを日本語でも言えるように直した日に、
- # この検査が例外で止まった。メッセージの書き方は変わる。
-    # 変わらないのは「`other =>` の分岐がここで終わる」ことである。
+    # match の終わりは、メッセージの文言ではなく `other =>` の分岐で見つける。
+    # 文言で探すと、メッセージを書き換えただけで検査が例外で止まるためである。
     end = text.index("other =>", start)
     body = text[start:end]
     out = []
     for line in body.splitlines():
-        # 分岐は12桁の字下げ。入れ子の match（`:readonly` の on/off など）は
-        # もっと深いので、ここで落ちる。
+        # 分岐は12桁の字下げである。入れ子の match（`:readonly` の on/off など）は
+        # 字下げが深いため、12桁でない行として読み飛ばす。
         if not line.startswith(" " * 12) or line.startswith(" " * 13):
             continue
         stripped = line.strip()
@@ -77,12 +50,8 @@ def tui_commands() -> list[list[str]]:
 
 
 def viewer_verbs() -> list[list[str]]:
-    """ビューアの `:` が答える語。
-
- 端末版はこれらを**一覧の `:` からも**受ける（依頼221）ので、
-    「打てる名前」として数える。`commands.rs` の分岐は `VIEWER_VERBS` を
-    見るガードで、名前が直接書いていないため、表のほうを読む。
-    """
+    """ビューアの `:` が答える語を `VIEWER_VERBS` の表から返す。端末版は一覧の `:` でも同じ語を受けるため、打てる名前に数える。
+    `commands.rs` の分岐は `VIEWER_VERBS` を見るガードで、名前を直接書いていないためである。"""
     text = VIEWER.read_text(encoding="utf-8")
     m = re.search(r"pub\(crate\) const VIEWER_VERBS: &\[&\[&str\]\] = &\[(.*?)\n\];", text, re.DOTALL)
     if not m:
@@ -118,12 +87,12 @@ def main() -> int:
 
     tui_all = {n for arm in tui for n in arm}
     gui_all = {n for arm in gui for n in arm}
-    # 名前 → その機能の全別名
+    # 名前から、名前を含む機能の全別名を引く辞書である。
     tui_of = {n: arm for arm in tui for n in arm}
     gui_of = {n: arm for arm in gui for n in arm}
 
     # ① 本名の食い違いである。両前端が知っている名前を手がかりに機能を突き合わせ、
-    #    その機能の「先頭の名前」が違うものを出す。
+    #    突き合わせた機能の「先頭の名前」が違うものを出す。
     primary_clash = []
     seen = set()
     for name in sorted(tui_all & gui_all):

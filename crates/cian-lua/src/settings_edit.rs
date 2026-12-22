@@ -1,38 +1,5 @@
-//! 設定画面が `init.lua` を書き換えるための、**外科的な**編集を行う。
-//!
-//! 設定画面は「読んで、表を描いて、保存する」ものだが、**保存で丸ごと書き
-//! 直してはいけない**。`init.lua` は素の Lua で、その大半は人が読むための
-//! 注釈だ（同梱の見本は 406 行のうち設定行は 60 行ほどで、残りは全部説明）。
-//! 値から組み直せば、その説明も、`if` も、書き手が付けた並び順も消える。
-//!
-//! 画面が知っている項目だけで設定ファイルを組み直すと、3つのものが失われる。
-//! 人が手で書き足した項目、**書いてある既定値**（`useDb = false` は「設定が
-//! あっても使わない」という明示であり、既定と同じ値でも消してはいけない）、
-//! そして読めなかったファイルの中身である。**土台は元のファイルとし、
-//! 設定画面が触る行だけを差し替える。**
-//!
-//! ## 見本ファイルの形が、そのまま編集の方針になる
-//!
-//! 同梱の `examples/init.lua` は**全部コメントアウトされている**。
-//! 「設定する」とは、多くの場合「行頭の `-- ` を外して値を書く」ことだ。
-//! だからこの編集は4通りしか持たない:
-//!
-//! 1. **有効な行がある** → 値だけ差し替える（行末の注釈は残す）
-//! 2. **コメントアウトされた同名の行がある** → それを有効にして値を入れる
-//! 3. **どちらも無い** → 末尾の「設定画面が書いた」セクションに足す
-//! 4. **消す** → 行を削らず、**コメントに戻す**（説明が消えるから）
-//!
-//! ## 同じ名前が何度も出てきたら
-//!
-//! Lua は上から実行するので、**最後に有効な行が勝つ**。見本にも
-//! `cian.set_option("shell", …)` が3行並んでいる（Windows / pwsh / zsh）。
-//! だから書き換えるのは**最後の有効な行**で、ほかは触らない。触ると、
-//! 書き手が「こっちの機械ではこう」と並べておいた列が崩れる。
-//!
-//! ## 改行は元のまま
-//!
-//! `\r\n` のファイルを `\n` で書き戻すと、git が全行を変更として出す。
-//! 会社の Windows で使うものなので、ここは通知なしに揃えない。
+//! 設定画面の保存で、`init.lua` の設定画面が触る行だけを書き換える。ファイル全体は組み直さない。
+//! 組み直すと、利用者が書いた説明・`if`・並び順・設定画面の知らない項目が失われるためである。
 
 use crate::config_read_path;
 
@@ -49,13 +16,8 @@ struct Seen {
     tail: String,
 }
 
-/// その行が `cian.set_option("name", …)` なら、見立てを返す。
-///
-/// **賢くしない。** Lua の構文解析はしない。ここが当てにならない大きさに
-/// 育つと、設定ファイルを壊すツールになる。見るのは「行頭（`--` を除く）が
-/// `cian.set_option("name"` で始まるか」だけで、それ以外の書き方
-/// （変数に入れてから呼ぶ、`for` で回す）は**見つからないほうが正しい**。
-/// 見つからなければ末尾に足すので、書き手の書いた行は無傷で残る。
+/// 1行が `cian.set_option("name", …)` なら、行の見立てを返す。Lua の構文解析はしない。
+/// 変数や `for` を使う書き方は見つけず、末尾に新しい行を足すため、利用者の行は変わらない。
 fn look(line: &str, at: usize, name: &str) -> Option<Seen> {
     let indent_len = line.len() - line.trim_start().len();
     let indent = line[..indent_len].to_string();
@@ -103,31 +65,18 @@ fn look(line: &str, at: usize, name: &str) -> Option<Seen> {
     Some(Seen { at, off, indent, tail: bytes[end..].iter().collect() })
 }
 
-/// 末尾に足した行の見出しを返す。**どこから来た行かが分かるようにするためである。**
-///
-/// 手で書いた行と機械が書いた行が混ざると、次に人がこのファイルを読むとき
-/// 「自分が書いたのか」が分からなくなる。cian では、頼まれて足した行を
-/// 出どころが書いていないと、あとで読んだ人が自分の判断で消せる。
-/// **1行書いておけば、消す前に確かめられる。**
+/// 設定画面が末尾に足した行の見出しを返す。見出しは、どこから来た行かを利用者に示すためにある。
 pub const ADDED_HEAD: &str = "-- ここから下は設定画面が書きます（手で直しても構いません）";
 
-/// `text` の `cian.set_option("name", …)` を `value` にする。
-///
-/// `value` が `None` なら**コメントに戻す**（行は消さない）。`value` は
-/// **Lua の字面**をそのまま渡す。`"8"`、`"true"`、`"\"nvim\""`、
-/// `"{ \"bak\", \"dmp\" }"`。引用符を付けるのは呼び出し側の仕事で、
-/// ここで型を推し量ると `"true"` という文字列が真偽値になる。
-/// ファイルを行に分け、**戻すときの改行を一緒に覚える**。
-///
-/// 5か所が同じ2行を書いていた（`audit.py` の「同じ行が4回」）。別々に書くと、
-/// 片方だけ直したときにそこだけ改行が変わる。`\r\n` のファイルを `\n` で
-/// 書き戻すと git が全行を変更として出すので、**この2つは一緒でなければ
-/// 意味が無い**。だから1つの関数が両方を返す。
+/// ファイルを行に分け、書き戻すときの改行（`\r\n` か `\n`）と一緒に返す。
+/// 改行を別の関数で決めると、片方だけ直したときに `\r\n` のファイルが `\n` で書き戻されるためである。
 pub(crate) fn split_lines(text: &str) -> (&'static str, Vec<String>) {
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
     (nl, text.split('\n').map(|l| l.trim_end_matches('\r').to_string()).collect())
 }
 
+/// `text` の `cian.set_option("name", …)` を `value` にする。`value` が `None` なら行をコメントに戻す。
+/// `value` は Lua の字面で受け取る。型を推し量ると、文字列の `"true"` が真偽値になるためである。
 pub fn set_option_in(text: &str, name: &str, value: Option<&str>) -> String {
     let (nl, mut lines) = split_lines(text);
     // 末尾の改行で割れた空行は、書き戻すときに復元する。
@@ -161,7 +110,7 @@ pub fn set_option_in(text: &str, name: &str, value: Option<&str>) -> String {
                 lines.push(format!("cian.set_option(\"{name}\", {v})"));
             }
         },
-        // ④ 消す = コメントに戻す。**行は削らない**
+        // ④ 消す場合はコメントに戻す。行は削らない
         (None, Some(s)) => lines[s.at] = format!("{}-- {}", s.indent, lines[s.at].trim_start()),
         (None, None) => {}
     }
@@ -173,11 +122,8 @@ pub fn set_option_in(text: &str, name: &str, value: Option<&str>) -> String {
     out
 }
 
-/// `init.lua` に**実際に書いてある**値を返す（Lua の字面のまま）。無ければ `None` を返す。
-///
-/// 設定画面が「設定済み」を数えるときは、この関数を使う。読み込んだ**あと**の
-/// 値を数えると、計算で埋めた既定が混じり、何も書いていないのに「1件設定済み」と
-/// 出る。数が実態と合わないと、利用者は何を設定したのかを判断できない。
+/// `init.lua` に実際に書いてある値を、Lua の字面のまま返す。無ければ `None` を返す。
+/// 設定画面は「設定済み」の数を `get_option_in` で数える。読み込んだ後の値には、計算で埋めた既定が混じるためである。
 pub fn get_option_in(text: &str, name: &str) -> Option<String> {
     let lines: Vec<&str> = text.lines().collect();
     let seen: Vec<Seen> = lines
@@ -195,7 +141,7 @@ pub fn get_option_in(text: &str, name: &str) -> Option<String> {
     Some(value.trim().to_string())
 }
 
-/// ブロックの中に**実際に書いてある**値である。無ければ `None`。
+/// ブロックの中に実際に書いてある値を返す。無ければ `None` を返す。
 pub fn get_field_in(text: &str, call: &str, key: &str) -> Option<String> {
     let lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
     let (from, to) = live_block(&lines, call)?;
@@ -225,23 +171,8 @@ pub fn get_field_in(text: &str, call: &str, key: &str) -> Option<String> {
     None
 }
 
-/// `cian.ai { … }` のような**平たい表**の、1項目を書き換える。
-///
-/// `set_option_in` との違いは、値が行ではなく**表の中**にあること。
-/// `cian.ai`・`cian.font`・`cian.ime` がこの形で、`cian.ssh` は中に
-/// `hosts = { {…}, {…} }` を抱えるので別の方法が要る（まだ無い）。
-///
-/// ## コメントアウトされたブロックは、有効にしない
-///
-/// 1行の設定なら「行頭の `-- ` を外す」で正しいが、ブロックは違う。見本には
-/// `cian.ai {` が**2つ**コメントアウトされていて（Azure の例と OpenAI 互換の
-/// 例）、中にはさらにコメントアウトされた行が混じっている。どちらをどう外すか
-/// を機械が決めると、**書き手が読むつもりだった説明が設定になる**。
-///
-/// だから有効なブロックが無いときは、末尾のセクションに**新しく書く**。見本はそのまま
-/// 説明として残り、実際の設定は一か所に集まる。
-///
-/// `value` が `None` ならその項目をコメントに戻す（行は消さない）。
+/// `cian.ai { … }` のような平たい表の、1項目を書き換える。`value` が `None` なら項目をコメントに戻す。
+/// 有効なブロックが無い場合は、コメントアウトされた見本を有効にせず、末尾のセクションに新しく書く。
 pub fn set_field_in(text: &str, call: &str, key: &str, value: Option<&str>) -> String {
     let (nl, mut lines) = split_lines(text);
     let trailing = lines.last().map(|l| l.is_empty()).unwrap_or(false);
@@ -269,10 +200,8 @@ pub fn set_field_in(text: &str, call: &str, key: &str, value: Option<&str>) -> S
     s
 }
 
-/// 有効な（コメントアウトされていない）`cian.<call> {` の行範囲である。
-///
-/// 同じ呼び出しが何度も有効なら**最後のものを返す。** Lua は上から実行するので、
-/// あとの呼び出しが前のものを上書きする。
+/// 有効な（コメントアウトされていない）`cian.<call> {` の行範囲を返す。
+/// 同じ呼び出しが複数あれば、最後のものを返す。Lua は上から実行し、後の呼び出しが前を上書きするためである。
 pub(crate) fn live_block(lines: &[String], call: &str) -> Option<(usize, usize)> {
     let head = format!("cian.{call}");
     let mut found = None;
@@ -299,7 +228,7 @@ pub(crate) fn live_block(lines: &[String], call: &str) -> Option<(usize, usize)>
     found
 }
 
-/// その行の `{` と `}` の差。文字列の中とコメントは数えない。
+/// 1行の中の `{` と `}` の数の差を返す。文字列の中とコメントは数えない。
 pub(crate) fn braces(line: &str) -> i32 {
     let mut depth = 0i32;
     let chars: Vec<char> = line.chars().collect();
@@ -326,9 +255,9 @@ pub(crate) fn braces(line: &str) -> i32 {
     depth
 }
 
-/// ブロックの中の `key = …` を書き換える。1行に畳んであるブロックも同じ扱い。
+/// ブロックの中の `key = …` を書き換える。1行に畳んであるブロックも同じように扱う。
 fn edit_block(lines: &mut Vec<String>, from: usize, to: usize, key: &str, value: Option<&str>) {
-    // 1行に畳んであるなら、その行の中で差し替える。
+    // 1行に畳んであるブロックは、ブロックの行の中で差し替える。
     if from == to {
         if let Some(v) = value {
             lines[from] = replace_inline(&lines[from], key, v);
@@ -439,12 +368,8 @@ fn append_block(lines: &mut Vec<String>, call: &str, key: &str, value: &str) {
 
 // ファイルとして読み書きする
 
-/// `init.lua` を読む。返すのは、場所と中身と、Lua として読めなかった理由の3つである。
-///
-/// **Lua として読めなかった場合、設定画面に保存させてはいけない。** 読めない
-/// ファイルを既定値で埋めて保存すると、書いてあった設定がすべて失われるためで
-/// ある。この関数は読めなかった場合も中身を必ず返すので、設定画面は「読めません」
-/// と表示したうえで、元の中身をそのまま見せられる。
+/// `init.lua` を読み、場所と中身と、Lua として読めなかった理由の3つを返す。
+/// 読めなかった場合も中身を返す。設定画面は保存を止め、元の中身を表示するためである。
 pub fn read_init() -> (Option<std::path::PathBuf>, String, Option<String>) {
     let Some(path) = config_read_path("init.lua") else {
         return (None, String::new(), None);
@@ -454,33 +379,23 @@ pub fn read_init() -> (Option<std::path::PathBuf>, String, Option<String>) {
     (Some(path), text, bad)
 }
 
-/// Lua として読めるか。読めなければその訳を返す。
-///
-/// **走らせない。** `mlua` に**コンパイルだけ**させる。設定を確かめるために
-/// 設定を実行すると、書き間違いを見るだけのつもりで `os.execute` が動く。
+/// Lua として読めるかを確かめ、読めなければ理由を返す。`mlua` にコンパイルだけさせ、実行はしない。
+/// 実行すると、書き間違いを確かめるだけで `os.execute` などの行が動くためである。
 pub fn syntax_error(text: &str) -> Option<String> {
     if text.trim().is_empty() {
         return None;
     }
     let lua = mlua::Lua::new();
-    // **名前を付ける。** 付けないと mlua は読んだ場所の名で呼ぶので、
-    // 「`crates/cian-lua/src/settings_edit.rs:454: unexpected symbol』」と出る。
-    // 自分の設定を直そうとしている人に、cian の中のファイルを見せることになる。
+    // チャンクに `init.lua` の名前を付ける。付けないと、エラーの文に
+    // cian のソースのファイル名が出て、利用者には意味が分からないためである。
     match lua.load(text).set_name("init.lua").into_function() {
         Ok(_) => None,
         Err(e) => Some(e.to_string()),
     }
 }
 
-/// `init.lua` を書く。**控えを取ってから、一時ファイル経由で置き換える。**
-///
-/// 設定は人が何ヶ月もかけて育てるもので、上書きの失敗を取り返す手が要る。
-/// 書き方を2つ持つと、片方だけ直したときにそちらだけ壊れる。だから
-/// 保存はこの1つの経路だけを通る。
-///
-/// 控えは `init.lua.bak`。**世代は持たない。** 設定画面から何度も保存する
-/// 人が、いつの控えか分からない `.bak.3` を並べても使えない。直前の1つが
-/// 取り返せればいい。
+/// `init.lua` を書く。直前の内容を `init.lua.bak` に1世代だけ控えてから、一時ファイル経由で置き換える。
+/// 保存は `write_init` だけを通す。書き方を2つ持つと、直さなかった側の書き方で保存が壊れるためである。
 pub fn write_init(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -490,8 +405,8 @@ pub fn write_init(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     }
     let tmp = path.with_extension("lua.cian-tmp");
     std::fs::write(&tmp, text)?;
-    // 置き換えは rename。書いている途中で電源が落ちても、**半分書けた
-    // init.lua** にはならない。
+    // 一時ファイルを rename で置き換える。書いている途中で電源が落ちても、
+    // 半分だけ書いた init.lua を残さないためである。
     std::fs::rename(&tmp, path)
 }
 
@@ -499,12 +414,7 @@ pub fn write_init(path: &std::path::Path, text: &str) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
-    /// 括ったものが、また分かれないようにする。
-    ///
-    /// **改行の種類と行の分け方は一組**で、5か所が別々に持っていた。片方だけ
-    /// 直すと、そこだけ `\r\n` のファイルが `\n` で書き戻される。git が
-    /// 全行を変更として出す形になる。会社の Windows で使うものなので、ここは
-    /// 通知なしに揃えてはいけない。
+    /// 改行の種類と行の分割を、`split_lines` の1つの関数が返すことを確かめる。
     #[test]
     fn splitting_remembers_the_line_ending_it_has_to_put_back() {
         let (nl, lines) = split_lines("a\r\nb\r\n");
@@ -516,12 +426,11 @@ mod tests {
         assert_eq!(nl, "\n");
         assert_eq!(lines.join(nl), "a\nb\n");
 
-        // 混ざっているファイルは CRLF 扱い（1つでもあれば Windows で作られた
-        // ものと見る）。分けたあとの行に `\r` は残らない。
+        // CRLF と LF が混ざっているファイルは CRLF として扱う。分けた後の行に `\r` は残らない。
         let (nl, lines) = split_lines("a\r\nb\n");
         assert_eq!(nl, "\r\n");
-        // 末尾の改行のあとの空文字も1行として持つ。書き戻すときに
-        // 「ファイルが改行で終わっていた」を再現するのがこの空行だ。
+        // 末尾の改行の後の空文字も1行として持つ。書き戻すとき、
+        // ファイルが改行で終わっていたことを空の行で再現するためである。
         assert_eq!(lines, vec!["a", "b", ""]);
     }
 
@@ -538,7 +447,7 @@ cian.set_option(\"editor\", \"nvim\")   -- お気に入り
     fn turns_a_commented_line_on() {
         let out = set_option_in(SAMPLE, "tab_width", Some("8"));
         assert!(out.contains("\ncian.set_option(\"tab_width\", 8)\n"), "{out}");
-        // **説明は残る。**
+        // 行の説明は残る。
         assert!(out.contains("-- タブの桁数。既定は 4"), "{out}");
     }
 
@@ -566,7 +475,7 @@ cian.set_option(\"editor\", \"nvim\")   -- お気に入り
         assert_eq!(again.matches(ADDED_HEAD).count(), 1, "{again}");
     }
 
-    /// **最後に有効な行が勝つ。** 見本の `shell` は3行並んでいる。
+    /// 最後の有効な行を書き換える。見本の `shell` は3行並んでいる。
     #[test]
     fn the_last_live_line_is_the_one_that_counts() {
         let text = "\
@@ -597,8 +506,7 @@ cian.set_option(\"shell\", \"/bin/zsh\")
         assert_eq!(out, "cian.set_option(\"preview_skip\", { \"bak\", \"dmp\" })\n");
     }
 
-    /// **改行は元のままである。** `\\r\\n` のファイルを `\\n` にすると、git が全行を
-    /// 変更として出す。会社の Windows で使うものなので、通知なしに揃えない。
+    /// 改行は元のままにする。`\\r\\n` のファイルを `\\n` で書き戻すと、git が全行を変更として表示するためである。
     #[test]
     fn crlf_stays_crlf() {
         let text = "-- cian.set_option(\"tab_width\", 8)\r\ncian.set_option(\"lang\", \"ja\")\r\n";
@@ -616,10 +524,7 @@ cian.set_option(\"shell\", \"/bin/zsh\")
         assert!(out.contains("\n    cian.set_option(\"shell\", \"cmd.exe\")\n"), "{out}");
     }
 
-    /// **見つからない書き方は、見つからないのが正しい。**
-    ///
-    /// 変数に入れてから呼ぶ書き方を「賢く」拾おうとすると、書き手の行を
-    /// 壊すツールになる。拾わなければ末尾に足すだけで、元の行は無傷のまま残る。
+    /// 変数を使って呼ぶ書き方は見つけず、末尾に足す。元の行は変わらない。
     #[test]
     fn a_clever_spelling_is_left_alone() {
         let text = "local k = \"tab_width\"\ncian.set_option(k, 8)\n";
@@ -630,7 +535,7 @@ cian.set_option(\"shell\", \"/bin/zsh\")
 
     // ファイルとして
 
-    /// **読めないファイルでは保存させない**ための判定。
+    /// 読めないファイルを保存させないための判定を確かめる。
     #[test]
     fn a_broken_file_says_why() {
         assert_eq!(syntax_error("cian.set_option(\"a\", 1)\n"), None);
@@ -639,9 +544,7 @@ cian.set_option(\"shell\", \"/bin/zsh\")
         assert!(!bad.is_empty(), "{bad}");
     }
 
-    /// **設定を確かめるために設定を走らせない。**
-    ///
-    /// コンパイルするだけなので、副作用のある行があっても何も起きない。
+    /// 設定を確かめるときに、設定を実行しない。コンパイルだけのため、副作用のある行があっても何も起きない。
     #[test]
     fn checking_does_not_run_the_file() {
         let dir = std::env::temp_dir().join("cian-settings-edit-must-not-run");
@@ -686,8 +589,7 @@ cian.set_option(\"shell\", \"/bin/zsh\")
         assert_eq!(get_option_in(&back, "tab_width"), None);
     }
 
-    /// **最後の有効な行を読む。** 書き換えるのと同じ行でなければ、画面に
-    /// 出ている値と、保存が触る行がずれる。
+    /// 最後の有効な行を読む。書き換える行と同じでないと、画面の値と保存が触る行がずれるためである。
     #[test]
     fn the_value_read_is_the_value_that_wins() {
         let text = "cian.set_option(\"shell\", \"pwsh.exe\")\ncian.set_option(\"shell\", \"/bin/zsh\")\n";
@@ -742,11 +644,7 @@ cian.ai {
         assert!(out.contains("  -- model     = \"gpt-5-mini\","), "{out}");
     }
 
-    /// **コメントアウトされたブロックは有効にしない。**
-    ///
-    /// 見本には `cian.ai {` が2つコメントアウトされていて、中にはさらに
-    /// コメントアウトされた行が混じっている。どちらをどう外すかを機械が
-    /// 決めると、説明のつもりで書いた行が設定になる。
+    /// コメントアウトされたブロックは有効にしない。説明のつもりで書いた行が設定になるためである。
     #[test]
     fn a_commented_block_stays_a_comment_and_a_new_one_is_written() {
         let only_comment = "-- cian.ai {\n--   endpoint = \"https://example\",\n-- }\n";
@@ -766,7 +664,7 @@ cian.ai {
         assert_eq!(more, "cian.font{ face = \"Cica\", size = 14 }\n");
     }
 
-    /// **`cian.ai` と `cian.aicmd` を取り違えない。**
+    /// `cian.ai` と `cian.aicmd` を取り違えない。
     #[test]
     fn a_longer_name_is_not_mistaken_for_this_one() {
         let text = "cian.aicmd { x = 1 }\n";
@@ -775,7 +673,7 @@ cian.ai {
         assert!(out.contains(ADDED_HEAD), "{out}");
     }
 
-    /// **あとの呼び出しが勝つ。** Lua は上から実行する。
+    /// 後の呼び出しの値を読む。Lua は上から実行するためである。
     #[test]
     fn the_last_live_block_is_the_one_edited() {
         let text = "cian.ai {\n  model = \"a\",\n}\ncian.ai {\n  model = \"b\",\n}\n";
@@ -785,9 +683,7 @@ cian.ai {
         assert!(!out.contains("\"b\""), "{out}");
     }
 
-    /// 鍵も同じ経路を通る。**`init.lua` に書く。**
-    /// もともと `password` も `api_key` もこのファイルに書く作りで、見本自身が
-    /// 「平文で保存されます。可能なら `password_cmd` を」と註を付けている。
+    /// 鍵も同じ経路で `init.lua` に書く。見本も `password` と `api_key` を `init.lua` に書く作りである。
     #[test]
     fn a_secret_is_written_like_any_other_field() {
         let out = set_field_in(AI, "ai", "api_key", Some("\"sk-xxx\""));
@@ -817,7 +713,7 @@ cian.ai {
         assert!(after.contains("cian.ai {"), "{}", &after[after.len() - 200..]);
     }
 
-    /// 同梱の見本を、まるごと通す。**説明は1行も減らない。**
+    /// 同梱の見本をまるごと通しても、説明は1行も減らない。
     #[test]
     fn the_shipped_sample_keeps_every_comment() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -826,8 +722,8 @@ cian.ai {
             .expect("the workspace root")
             .join("examples/init.lua");
         let before = std::fs::read_to_string(&path).expect("the sample init.lua");
-        // 数ではなく**中身**で見る。数だけだと、1行消えて1行増えたときに
-        // 釣り合って通る。cian の検査が何も報告しない形である。
+        // 行の数ではなく中身で比べる。数だけだと、1行消えて1行増えたときに
+        // 釣り合って試験が通るためである。
         let prose = |s: &str| -> Vec<String> {
             s.lines()
                 .map(|l| l.trim().to_string())

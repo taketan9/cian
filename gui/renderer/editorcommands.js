@@ -1,7 +1,7 @@
 'use strict';
 // エディタのコマンド（blame・文字コード・図・プレビュー・置換・行の絞り込み）を持つ。
 
-/// the same line numbers is the same information at arm's length.
+/// `:blame` の表示状態と、行番号の欄に置いた装飾の一覧を持つ。
 let blameOn = false;
 let blameMarks = [];
 
@@ -15,8 +15,7 @@ async function cmdBlame() {
     }
     const r = await ask('blame', { pane: state.focus });
     if (!r) return;
-    // One decoration per line, each carrying its own text: Monaco draws the
-    // gutter, so the width sorts itself out and the code does not move.
+    // 行ごとに1つの装飾を置き、装飾に最終変更者の文字を持たせる。行番号の欄は Monaco が描くため、コードの位置は動かない。
     blameMarks = viewer.ed.deltaDecorations(blameMarks, r.lines.map((b, i) => ({
         range: new (window.monaco.Range)(i + 1, 1, i + 1, 1),
         options: {
@@ -31,11 +30,8 @@ async function cmdBlame() {
     say(tr(`blame for ${r.lines.length} lines (:blame again hides it)`, `${r.lines.length} 行の blame（もう一度 :blame で消えます）`));
 }
 
-/// `:enc` — read the open file again in another encoding.
-///
-/// The bytes are already in the engine, so this decodes rather than re-reads.
-/// That matters for a log something is still writing to: re-reading would show
-/// a different file than the one being looked at.
+/// `:enc` で、開いているファイルを別の文字コードで読み直す。エンジンが持つバイト列を変換し、ファイルは読み直さない。
+/// 書き込み中のログをディスクから読み直すと、表示中とは別の中身になるためである。
 async function cmdEncoding(name) {
     if (!needViewer()) return;
     const r = await ask('encoding', { as: name || undefined });
@@ -50,37 +46,24 @@ async function cmdEncoding(name) {
     say(tr(`encoding: ${pretty[r.encoding] || r.encoding}`, `文字コード: ${pretty[r.encoding] || r.encoding}`));
 }
 
-/// The Markdown preview — the rendered document instead of the source.
-///
-/// **The one thing this build can do that the terminal cannot.** A terminal
-/// draws Markdown in one face at one size; a window can set it, and a document
-/// that is set properly is read faster than the same words in a grid.
-///
-/// The HTML comes from the engine, from the same parse cian-tui draws — so the
-/// two never disagree about the program's own README — and it arrives already
-/// escaped. A preview that runs what it finds is a preview that runs whatever
-/// was in the repository somebody cloned.
+/// Markdown のプレビューで、ソースの代わりに整形した文書を表示する。HTML は、端末版と同じ解析でエンジンが作る。
+/// エンジンは文字をエスケープして返す。クローンしたリポジトリの文書に含まれるスクリプトを実行しないためである。
 let reading = false;
 
-/// mermaid, loaded the first time a diagram appears — most Markdown has none,
-/// and 3.4 MB is not a toll every preview should pay.
+/// mermaid は、最初に図を表示する時に読み込む。3.4 MB あり、図の無い Markdown のプレビューで読み込まないためである。
 let mermaidLoading = null;
 
 function loadMermaid() {
     if (mermaidLoading) return mermaidLoading;
     mermaidLoading = new Promise((ok, no) => {
-        // The same trap monaco-vim fell into: a UMD bundle sees Monaco's AMD
-        // `define` and takes the AMD branch, which cannot work here. With
-        // `define` out of sight for the length of the load it lands on the
-        // plain global instead.
+        // 読み込みの間だけ `define` を隠す。UMD の部品は Monaco の AMD の `define` を見ると AMD として読み込まれ、動かないためである。
         const savedDefine = window.define;
         window.define = undefined;
         const sc = document.createElement('script');
         sc.src = 'vendor/mermaid.js';
         sc.onload = () => {
             window.define = savedDefine;
-            // strict: a README is a file from somewhere, and a diagram that
-            // can run script is not a diagram.
+            // `securityLevel` は strict にする。README は外部のファイルで、図からスクリプトを実行させないためである。
             window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' });
             ok(window.mermaid);
         };
@@ -93,12 +76,8 @@ function loadMermaid() {
     return mermaidLoading;
 }
 
-/// Draw every ```mermaid fence in the preview.
-///
-/// The terminal build folds these into an arrow list, because a terminal
-/// cannot draw; this is the drawing. A diagram that fails to parse keeps its
-/// source on screen with the reason — a blank where a diagram should be says
-/// nothing, and the source at least says what was meant.
+/// プレビューの ```mermaid の囲みをすべて図として描く。端末版は矢印の一覧で表示する。
+/// 解析できない図は、ソースと理由を表示する。空白を表示すると、何が描かれるはずだったか分からないためである。
 let mermaidSeq = 0;
 
 async function drawDiagrams() {
@@ -109,9 +88,7 @@ async function drawDiagrams() {
         mermaid = await loadMermaid();
     } catch (e) { say(e.message, true); return; }
     const dark = isDark();
-    // mermaid ships trebuchet, which has no Japanese and falls back silently
-    // to whatever the system picks. Hand it the page's own body face so a
-    // diagram's labels are set in the same type as the prose around them.
+    // 図の書体を本文と同じにする。mermaid の既定の trebuchet は日本語を持たず、OS が選ぶ書体で表示されるためである。
     const body = getComputedStyle(el.vRead).fontFamily;
     mermaid.initialize({
         startOnLoad: false,
@@ -139,25 +116,12 @@ async function drawDiagrams() {
     }
 }
 
-/// The diagrams, drawn **inside the editor**, under the fence they come from.
-///
-/// Taketan asked for this and it is the thing a window can do that a terminal
-/// cannot even approximate: a view zone is a strip of real DOM that Monaco
-/// keeps parked at a line, so the source stays exactly where it was — still
-/// editable, still searchable, still vim — with the picture sitting under the
-/// ```mermaid fence that produced it.
-///
-/// The terminal build's answer to "show me the diagram" is to leave: a browser
-/// (`:mermaid`) or a rendered document instead of the source. Both make you
-/// choose between reading the diagram and editing the text that makes it.
+/// 図を、エディタの中で ```mermaid の囲みの下に描く。Monaco の view zone は行に固定した DOM で、ソースは編集できるまま残る。
+/// 利用者が、図を読むこととソースを編集することを同時に行えるようにするためである。
 const zones = { ids: [], nodes: [], on: false, seq: 0 };
 
-/// Where each ```mermaid fence starts and ends, and what is between them.
-///
-/// The same fence rule `cian_core::mermaid::extract_blocks` uses — ``` or ~~~
-/// with `mermaid` after it — but it has to be done here as well as there,
-/// because the zones need the *line numbers* and the engine's extractor
-/// returns only the text. Kept next to that fact so the two stay together.
+/// ```mermaid の囲みの開始と終了の行と、中身を返す。規則は `cian_core::mermaid::extract_blocks` と同じである。
+/// view zone には行番号が要り、エンジンの抽出は中身だけを返すため、ウィンドウ版でも同じ規則で探す。
 function mermaidFences(lines) {
     const out = [];
     for (let i = 0; i < lines.length; i++) {
@@ -187,7 +151,7 @@ function clearDiagramZones() {
     zones.nodes = [];
 }
 
-/// Draw (or redraw) every fence's diagram as a zone under it.
+/// すべての囲みの図を、囲みの下の view zone として描く（描き直す）。
 async function drawDiagramZones() {
     if (!viewer.ed) return;
     clearDiagramZones();
@@ -215,18 +179,14 @@ async function drawDiagramZones() {
             const { svg } = await mermaid.render(`cian-zone-${zones.seq}`, f.src);
             node.innerHTML = svg;
         } catch (e) {
-            // The source is already on screen right above, so a failed
-            // diagram says why rather than leaving a gap.
+        // 図にできない場合は、空白にせずに理由を表示する。ソースは真上に表示されているためである。
             node.textContent = tr(`could not read it as a diagram: ${String(e.message || e).split('\n')[0]}`, `図として読めませんでした: ${String(e.message || e).split('\n')[0]}`);
             node.classList.add('bad');
         }
         drawn.push({ line: f.end, node });
     }
-    // A zone's height is given to Monaco in pixels, and a diagram's height is
-    // whatever mermaid decided at the width it ends up with. Measuring a copy
-    // off screen gets the wrong number — the copy lays out in a box with no
-    // width — so the zone goes in at a guess and is measured **in place**,
-    // then told its real height. The first version clipped every diagram.
+    // view zone の高さは、仮の値で置いてから、置いた場所で測り直して Monaco に渡す。
+    // 画面の外で測ると、幅の無い枠で配置され、高さを誤るためである。
     const specs = [];
     viewer.ed.changeViewZones((acc) => {
         for (const d of drawn) {
@@ -236,7 +196,7 @@ async function drawDiagramZones() {
             zones.ids.push(acc.addZone(spec));
         }
     });
-    // One frame later the nodes have a width and the SVGs have scaled to it.
+    // 2フレーム待つと、図の要素に幅が付き、SVG が幅に合わせて縮む。
     await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
     let changed = false;
     for (let i = 0; i < specs.length; i++) {
@@ -255,13 +215,8 @@ async function drawDiagramZones() {
     return drawn.length;
 }
 
-/// `Ctrl+E` — the rendered document and the source, back and forth.
-///
-/// In the capture phase, and this is the whole reason it works: Monaco binds
-/// Ctrl+E itself (it moves to the end of the line), and a listener on the
-/// bubble never got a look. Pressed on a Markdown file it did nothing at all
-/// except step the cursor six columns right, which is a hard thing to read as
-/// "this key is taken".
+/// `Ctrl+E` で、整形した文書とソースを切り替える。キャプチャ段階で受け取る。
+/// Monaco が Ctrl+E を行末への移動に使い、バブリング段階のハンドラにはキーが届かないためである。
 document.addEventListener('keydown', (e) => {
     if (!el.ask.hidden) return;
     if (!viewerHasKeys()) return;
@@ -272,21 +227,8 @@ document.addEventListener('keydown', (e) => {
     togglePreview2();
 }, true);
 
-/// Ctrl+C / Ctrl+X / Ctrl+V keep meaning the clipboard in vim style.
-///
-/// This is cian-tui's rule, stated in one line at the top of its grammar
-/// (viewer.rs `viewer_vim_key`): if CONTROL or ALT is held, the vim grammar
-/// declines the key and it falls through to the ordinary handlers. So in the
-/// terminal build's vim style these three are still copy, cut and paste.
-///
-/// monaco-vim disagrees — it wants Ctrl+V for visual block, Ctrl+C for
-/// "back to normal" and Ctrl+X for decrement — so in the window, vim style
-/// silently had no clipboard while notepad style did. Reported from Windows,
-///
-/// `stopPropagation` and *not* `preventDefault`: the point is to keep the
-/// editor's own handler from seeing the chord while leaving the browser free
-/// to perform the copy. Preventing the default would take the clipboard away
-/// from both of them, which is the bug wearing a different hat.
+/// vim のキー操作でも、Ctrl+C・Ctrl+X・Ctrl+V をクリップボードの操作にする（端末版の `viewer_vim_key` と同じ）。
+/// `stopPropagation` で monaco-vim にキーを渡さず、`preventDefault` は呼ばない。ブラウザのコピーと貼り付けを動かすためである。
 document.addEventListener('keydown', (e) => {
     if (!viewerHasKeys() || !viewer.vim) return;
     if (!mod(e) || e.altKey || e.shiftKey) return;
@@ -294,15 +236,8 @@ document.addEventListener('keydown', (e) => {
     e.stopPropagation();
 }, true);
 
-/// `u` と `Ctrl+R`：挿入1回ぶんを1手として取り消す（`vimUndo` の註）。
-///
-/// **横取りするのは、何も打ちかけていないときだけである。** `ru` は「u に置き換え」、
-/// `fu` は「u を探す」、`2u` は「2手戻す」で、どれも monaco-vim に任せる。
-/// ビジュアルの `u` は小文字にする命令なので、これも触らない。履歴に無い手
-/// （`x` や `dd`）も触らない。もともと1手だ。
-///
-/// document の capture で受けるのは、Monaco の textarea より先に見るため
-/// （その前に版を控えないと、挿入に入った手の「前」が分からない）。
+/// vim のキー操作で `u` と `Ctrl+R` を押下した場合に、挿入1回分を1手として取り消す（`vimUndo` を参照）。
+/// 入力の途中（`ru`・`fu`・`2u`）とビジュアルの `u` は monaco-vim に任せる。キーは textarea より先に capture で受ける。
 document.addEventListener('keydown', (e) => {
     const act = viewerHasKeys() && activeVim();
     if (!act) return;
@@ -321,9 +256,8 @@ document.addEventListener('keydown', (e) => {
         const from = book.undo.get(now);
         vimStepTo(from, 'undo', ed);
         if (model.getAlternativeVersionId() === from) book.redo.set(from, now);
-        // monaco-vim 自身の `u` と同じく、選択を起点へ畳む。Monaco の取り消しは
-        // 戻した字を選択した形で返すので、畳まないとカーソルが選択の終わりに来る。
- // 行末の外に残り、そこで `x` を押すと行ごと消えた。
+        // monaco-vim の `u` と同じく、選択を起点へ畳む。Monaco の取り消しは戻した字を選択した形で返すためである。
+        // 畳まないと、カーソルが行末の外に残り、`x` で行ごと消える。
         vim.setCursor(vim.getCursor('anchor'));
     } else if (e.ctrlKey && !e.shiftKey && e.key === 'r' && book.redo.has(now)) {
         vimStepTo(book.redo.get(now), 'redo', ed);
@@ -341,10 +275,7 @@ async function togglePreview2() {
         el.vRead.hidden = true;
         el.vBody.hidden = false;
         viewer.ed.focus();
-        // Back to the source — with the diagrams still on screen, parked
-        // under the fences that make them. Asked for by name: the point of a
-        // window is not having to choose between reading the picture and
-        // editing the text.
+        // ソースに戻る際は、図を囲みの下に表示したままにする。利用者が図を読みながらソースを編集できるようにするためである。
         const n = await drawDiagramZones();
         zones.on = !!n;
         say(n ? tr(`back to the source. the ${n} diagram(s) stay on screen`, `ソースに戻りました。図 ${n} 件はそのまま出しています`) : tr('back to the source', 'ソースに戻りました'));
@@ -352,16 +283,10 @@ async function togglePreview2() {
     }
     const r = await ask('markdown', { lines: viewer.ed.getValue().split(/\r?\n/) });
     if (!r) return;
-    // `innerHTML` on purpose, and only here: the engine escaped every piece of
-    // text on the way out, and the markup is its own — not the file's.
+    // エンジンが文字をエスケープして返すため、プレビューの表示だけは `innerHTML` を使う。タグはエンジンが作ったものである。
     el.vRead.innerHTML = r.html;
-    // The checkboxes are pressable here, the same as on the phone. Reading a
-    // list is not a separate activity from crossing things off it, and going
-    // back to the source to type an `x` between two brackets is not that.
-    //
-    // The line number came from the engine (`data-line`), so nothing here has
-    // to work out which box this is — and it stays right when the note has a
-    // front matter above it, which counting boxes would not.
+    // プレビューのチェックボックスを押下できるようにする。行番号はエンジンが `data-line` で渡す。
+    // チェックボックスを数えて行を探すと、先頭に front matter がある文書で行がずれるためである。
     for (const box of el.vRead.querySelectorAll('.box[data-line]')) {
         box.classList.add('press');
         box.addEventListener('click', async () => {
@@ -372,17 +297,14 @@ async function togglePreview2() {
                 lines: viewer.ed.getValue().split(/\r?\n/), line, done,
             });
             if (!out) return;
-            // Through the editor, so ⌘Z takes it back and the save is the
-            // ordinary one — with its conflict check.
+            // エディタを通して書き換える。⌘Z で戻せるようにし、通常の保存（競合の検査を含む）で保存するためである。
             viewer.ed.setValue(out.lines.join('\n'));
             await saveFile();
             await togglePreview2();
             await togglePreview2();
         });
     }
-    // Links go to the desktop's browser rather than replacing the preview.
-    // A file manager that navigates away from itself is a file manager you
-    // have to restart.
+    // リンクは、プレビューを置き換えずに OS のブラウザで開く。cian の画面がほかのページへ移動しないようにするためである。
     for (const a2 of el.vRead.querySelectorAll('a[href]')) {
         a2.addEventListener('click', (e) => {
             e.preventDefault();
@@ -390,7 +312,7 @@ async function togglePreview2() {
         });
     }
     reading = true;
-    // The zones belong to the editor, and the editor is about to be hidden.
+    // view zone はエディタに属し、エディタを隠すため、先に消す。
     clearDiagramZones();
     zones.on = false;
     el.vBody.hidden = true;
@@ -400,12 +322,7 @@ async function togglePreview2() {
     say(tr('preview. Ctrl+E goes back to the source', 'プレビュー。Ctrl+E でソースに戻ります'));
 }
 
-/// `:ws` — the characters you cannot see but a compiler can.
-///
-/// A trailing space, a tab where spaces were meant, an ideographic space that
-/// arrived from a Japanese editor and looks exactly like a normal one. All
-/// three break things silently, which is why showing them is a mode rather
-/// than a hunt.
+/// `:ws` で、見えない文字（行末の空白・タブ・全角の空白）を表示する。どれも見た目では区別できず、警告なしに不具合の原因になるためである。
 let wsOn = false;
 function toggleWs() {
     if (!viewer.ed) { say(tr('open a file first', '先にファイルを開いてください'), true); return; }
@@ -413,9 +330,7 @@ function toggleWs() {
     viewer.ed.updateOptions({
         renderWhitespace: wsOn ? 'all' : 'selection',
         renderControlCharacters: wsOn,
-        // The ideographic space is not whitespace to Monaco, so it needs the
-        // unicode highlighter to be pointed at it — and it is the one of the
-        // three that a person cannot spot by eye at all.
+        // 全角の空白は Monaco の空白の扱いに入らないため、Unicode の強調表示で表示する。
         unicodeHighlight: { ambiguousCharacters: wsOn, invisibleCharacters: wsOn },
     });
     say(wsOn ? tr('invisible characters shown', '見えない文字を表示') : tr('invisible characters hidden', '見えない文字を隠しました'));
@@ -429,22 +344,15 @@ function toggleRuler() {
     say(rulerOn ? tr('column ruler: 80 / 100 / 120', '桁の目盛り: 80 / 100 / 120') : tr('ruler hidden', '目盛りを消しました'));
 }
 
-/// `:s/old/new/g` — the same substitution language as the grep-wide replace,
-/// because it is the same question asked of one file instead of many.
+/// `:s/old/new/g` で、開いているファイルを置換する。書き方は、grep の結果の一括置換と同じにする。
 async function cmdSubstitute(spec) {
     await rewriteBuffer('substitute', { spec }, (r) => tr(`replaced ${r.changed}`, `${r.changed} 箇所を置換しました`));
 }
 
-/// The replace plan, with each line kept or dropped one at a time.
-///
-/// **Everything starts checked.** The common case is "yes, all of them", and
-/// unchecking the exceptions is less work than checking the rest — which is
-/// the terminal build's reasoning and it is right. Space unchecks; the count
-/// on the header says how many are still going.
+/// 置換の計画を表示し、行ごとに置換するかを選ばせる。初期状態は全行をチェックする（端末版と同じ）。
+/// 利用者の多くは全部を置換するため、例外だけを外す方が手数が少ない。Space でチェックを外す。
 function showReplacePlan(spec, plan) {
-    // On `show`'s own tick boxes rather than a second set kept beside it —
-    // this screen had the only hand-rolled ones, and four review screens
-    // needed the same thing.
+    // チェックボックスは `show` の機能を使い、別の仕組みを持たない。確認の画面4つが同じ機能を使うためである。
     show(tr(`Replace ${spec}`, `置換 ${spec}`),
         tr(`${new Set(plan.changes.map((c) => c.path)).size} files`, `${new Set(plan.changes.map((c) => c.path)).size} ファイル`)
         + (plan.skipped.length ? tr(`   ${plan.skipped.length} skipped`, `   飛ばした ${plan.skipped.length} 件`) : ''),
@@ -458,11 +366,8 @@ function showReplacePlan(spec, plan) {
             checks: true,
             foot: tr('Space off/on   a all   n none   f the rest of this file   Enter run   Esc cancel',
                 'Space 外す／戻す   a 全部   n 全部外す   f このファイルの残り   Enter 実行   Esc 取消'),
-                // `f` — off with the whole file under the cursor, or back on
-                // if none of it is picked. cian-tui's key on this screen
-                // (keys.rs:1295), and the usual shape of "not this one, it is
-                // generated": a hundred hits across twelve files, and one of
-                // the twelve is a lock file.
+                // `f` で、カーソルの位置のファイルの行をまとめて外す（端末版の keys.rs と同じ）。外した行が無い場合は全部をチェックし直す。
+                // 自動生成のファイル（ロックファイルなど）だけを置換から外すためである。
                 act: {
                     f: () => {
                         const row = report.rows[report.at];
@@ -496,10 +401,7 @@ function showReplacePlan(spec, plan) {
         });
 }
 
-/// `:g/re/d` and `:v/re/d` — drop or keep every matching line.
-///
-/// The one line operation that filters rather than transforms, and the one
-/// people reach for on a log: "everything except the heartbeats", once.
+/// `:g/re/d` と `:v/re/d` で、一致する行を消すか、一致する行だけを残す。ログからハートビートの行を外す場合などに使う。
 async function cmdLineFilter(pattern, keep) {
     if (!needViewer()) return;
     const lines = viewer.ed.getValue().split(/\r?\n/);
@@ -509,7 +411,7 @@ async function cmdLineFilter(pattern, keep) {
     say(keep ? tr(`kept only the matching lines; dropped ${r.removed}`, `${r.removed} 行を落として、一致した行だけ残しました`) : tr(`deleted ${r.removed} lines`, `${r.removed} 行を削除しました`));
 }
 
-/// `:combine` — join the next line up, with a space or without.
+/// `:combine` で、次の行を空白付きか空白無しで現在の行につなげる。
 async function cmdCombine(spec) {
     if (!needViewer()) return;
     const bang = /!$/.test(spec || '');
@@ -523,8 +425,7 @@ async function cmdCombine(spec) {
     say(tr(`joined ${r.joined} lines`, `${r.joined} 行を連結しました`));
 }
 
-/// Put a whole new set of lines in, through the edit stack so `u` takes it
-/// back. Every line operation ends here, which is why it is one function.
+/// 行の全体を、編集の履歴を通して置き換える。`u` で戻せるようにするためである。行の操作はすべてこの関数を使う。
 function replaceAll(lines) {
     const model = viewer.ed.getModel();
     viewer.ed.executeEdits('cian', [{
@@ -534,12 +435,8 @@ function replaceAll(lines) {
     viewer.ed.pushUndoStop();
 }
 
-/// `Ctrl+Q` / `Alt+V` — a rectangle, and what can be done to one.
-///
-/// Monaco has rectangular *selection*; what it does not have is vim's verbs
-/// for it — `I` and `A` put text down the left or right edge of every line at
-/// once, which is the whole reason anybody selects a rectangle. Columns are
-/// display columns, so a line with a tab in it lines up the way it looks.
+/// `Ctrl+Q`・`Alt+V` の矩形選択で、vim の `I`・`A` のように各行の左端か右端へ同時に入力する。
+/// 列は表示の桁で数えるため、タブを含む行も見た目どおりにそろう。
 async function blockEdit(what) {
     if (!needViewer()) return;
     const sels = viewer.ed.getSelections() || [];

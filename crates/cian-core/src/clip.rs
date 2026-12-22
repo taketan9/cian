@@ -1,52 +1,40 @@
-//! Files held for a later paste, Explorer-style: copy or cut here, walk
-//! somewhere else, paste there.
-//!
-//! The rules live here rather than in either front end because there are two
-//! of them now and the interesting parts are judgements, not plumbing: a cut
-//! is spent by its paste while a copy is not, cian's own register outranks the
-//! system clipboard, and pasting into the directory the files are already in
-//! is refused. Written twice, those drift — and the last time a copy rule was
-//! written twice, one of the copies emptied the file it was copying.
+//! 利用者がコピーか切り取りをしたファイルを持ち、別の場所での貼り付けに使う。切り取りは貼り付けで消費し、コピーは残す。
+//! 判断の規則は両方の前端が共用するよう cian-core に置く。2か所に書くと、規則が食い違うためである。
 
 use std::path::{Path, PathBuf};
 
-/// Whether the held files will be copied or moved when pasted.
+/// 持っているファイルを、貼り付けのときにコピーするか移動するかを表す。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Op {
     Copy,
     Cut,
 }
 
-/// What is held.
+/// 持っているファイルと操作の種類を表す。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Clipboard {
     pub paths: Vec<PathBuf>,
     pub op: Op,
 }
 
-/// What a paste would do, decided before anything is touched.
+/// 貼り付けで何が起きるかを表す。ファイルに触れる前に決める。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Paste {
-    /// Neither register holds anything.
+    /// cian のクリップボードも OS のクリップボードも、何も持っていない。
     Empty,
-    /// The files are already in the destination. Carrying on would be a no-op
-    /// at best and, when the copy resolves onto the source, a truncation.
+    /// ファイルが既に貼り付け先にある。続けると何も変わらないか、コピー元とコピー先が同じファイルになって中身が空になる。
     AlreadyHere,
     Go {
         paths: Vec<PathBuf>,
         op: Op,
-        /// True when these came from the system clipboard rather than from
-        /// cian's own. The caller says so, because "paste" is otherwise
-        /// ambiguous about which of the two clipboards it just used.
+        /// ファイルが cian のクリップボードではなく OS のクリップボードから来た場合に true である。
+        /// 「貼り付け」だけでは、どちらのクリップボードを使ったかが呼び出し側に分からないためである。
         from_os: bool,
     },
 }
 
-/// Work out what pasting into `dest` would do.
-///
-/// `os` is only consulted when cian's own register is empty — that one was
-/// filled deliberately, from here, so it wins. The system clipboard is the
-/// fallback, so a file copied in Explorer or Finder pastes as expected.
+/// `dest` に貼り付けた場合に何が起きるかを決める。`os` は、cian のクリップボードが空の場合だけ読む。
+/// 利用者が cian で選んだファイルを優先し、エクスプローラーや Finder でコピーしたファイルは次に使うためである。
 pub fn plan(own: Option<&Clipboard>, os: impl FnOnce() -> Vec<PathBuf>, dest: &Path) -> Paste {
     let (paths, op, from_os) = match own {
         Some(c) if !c.paths.is_empty() => (c.paths.clone(), c.op, false),
@@ -64,11 +52,8 @@ pub fn plan(own: Option<&Clipboard>, os: impl FnOnce() -> Vec<PathBuf>, dest: &P
     Paste::Go { paths, op, from_os }
 }
 
-/// Whether the register survives a paste that has just been carried out.
-///
-/// A cut is spent — the files are no longer where it pointed. A copy is not,
-/// so the same set can be dropped in several places, which is the whole reason
-/// to have a register rather than to just move things.
+/// 貼り付けを実行した後も、クリップボードの中身を残すかを返す。切り取りは残さず、コピーは残す。
+/// 切り取ったファイルは既に元の場所に無く、コピーしたファイルは何か所にも貼り付けられるためである。
 pub fn survives(op: Op) -> bool {
     op == Op::Copy
 }
@@ -116,8 +101,8 @@ mod tests {
 
     #[test]
     fn refuses_when_only_one_of_the_set_is_already_there() {
-        // Half a paste is worse than none: the ones that could move would,
-        // and the report would say it worked.
+        // 一部だけ貼り付けると、移動できたファイルだけが動き、報告は成功と表示する。
+        // そのため、貼り付け先にあるファイルが1つでもあれば全体を断る。
         let own = c(&["/elsewhere/a.txt", "/dest/b.txt"], Op::Copy);
         assert_eq!(plan(Some(&own), Vec::new, Path::new("/dest")), Paste::AlreadyHere);
     }

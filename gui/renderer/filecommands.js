@@ -25,9 +25,7 @@ async function cmdDu(path) {
     const total = r.rows.reduce((n, x) => n + x.size, 0);
     const rows = r.rows.map((x) => ({
         n: human(x.size),
-        // Two proportions in one row: the bar is this entry against the
-        // biggest one (which is what the eye compares), the percentage is
-        // against the whole folder (which is what you say out loud).
+        // 1行に2つの比を持たせる。バーは最も大きい項目に対する比、百分率はフォルダ全体に対する比である。
         bar: x.size / big,
         label: x.is_dir ? `${x.name}/` : x.name,
         sub: total ? `${(x.size * 100 / total).toFixed(1)}%` : '',
@@ -39,8 +37,7 @@ async function cmdDu(path) {
         foot: tr('Enter in   ← / Bksp up   Esc close', 'Enter 入る   ← / Bksp 親へ   Esc 閉じる'),
         pick: (row) => { if (row.is_dir) cmdDu(row.path); },
         act: {
-            // cian-tui walks back out of a du tree with `-`, Backspace or ←.
-            // Going in with no way out is a one-way screen.
+            // `-`・Backspace・← で親のフォルダの使用量へ戻る（端末版と同じ）。戻る手段が無いと、画面から出られないためである。
             '-': () => { if (up !== r.cwd) cmdDu(up); },
             Backspace: () => { if (up !== r.cwd) cmdDu(up); },
             ArrowLeft: () => { if (up !== r.cwd) cmdDu(up); },
@@ -77,20 +74,14 @@ async function cmdReadonly(onOff) {
     say(tr(`made ${r.changed} ${on ? 'read-only' : 'writable'}`, `${r.changed} 件を${on ? '読み取り専用に' : '書き込み可に'}しました`));
 }
 
-/// **A checksum is a job, not a reply.** The engine answers one request at a
-/// time, so waiting here for a sha256 of two gigabytes froze the window for
-/// as long as the disk took — the bar, the cursor and the other pane all
-/// stopped with it (所見 S3). The call now returns an operation number and
-/// the rows arrive in a `hash` event, which is also what makes Ctrl+C and
-/// `:queue` able to stop it.
+/// チェックサムは処理として頼み、結果は `hash` の通知で受け取る。
+/// 返事を待つと、大きなファイルの計算の間ウィンドウが止まり、Ctrl+C と `:queue` でも止められないためである。
 async function cmdHash(kind) {
     const k = /md5/i.test(kind || '') ? 'md5' : 'sha256';
     const r = await ask('hash', { pane: state.focus, kind: k });
     if (!r) return;
-    // **動いている処理の進捗バーは奪わない。** ウィンドウ版が追いかけられる仕事は1つで
-    // （`running` は1枠）、コピーの最中にチェックサムを頼むと進捗バーがコピーの
-    // 進捗を映さなくなる。そのときは状態行で言うだけにし、結果はパネルが
-    // 開いたときに分かる。
+    // 動いている処理があれば、進捗バーを奪わず、状態行に計算中と出すだけにする。
+    // `running` は1枠しかなく、コピーの最中に奪うとコピーの進捗が見えなくなるためである。
     if (running) {
         say(tr(`computing ${k}…`, `${k} を計算しています`));
         return;
@@ -110,22 +101,19 @@ async function cmdSearch(mode, needle) {
         path: h.path,
         is_dir: h.is_dir,
     }));
-    // Remembered, so Ctrl+N can walk them after this screen is gone.
+    // 見つかった場所を記録し、検索の画面を閉じた後も Ctrl+N で順に移れるようにする。
     hits.list = r.hits.map((h) => ({ path: h.path, line: h.line ? h.line.n : 0 }));
     hits.at = -1;
     hits.needle = needle;
-    // **「探しています…」を置き換える。** 終わっても状態行がそう言い続けていて、
-    // 「まだ探している」のか「終わって何も出なかった」のか読めなかった
- // 。数はシートの見出しにも出るが、
-    // 状態行は前の言葉を抱えたままになる。
+    // 状態行の「探しています…」を、見つかった件数で置き換える。
+    // 置き換えないと、探索の途中か、終わって何も見つからなかったかを利用者が区別できないためである。
     say(rows.length
         ? tr(`${rows.length} found`, `${rows.length} 件見つかりました`)
         : tr('nothing matched', '見つかりませんでした'));
     show(mode === 'content' ? `grep ${needle}` : `find ${needle}`,
         tr(`${r.root}   ${rows.length}${r.truncated ? ' (stopped at the cap)' : ''}`, `${r.root}   ${rows.length} 件${r.truncated ? '（打ち切り）' : ''}`),
         rows, {
-            // Still searching: the sheet takes the search colour, as the pane
-            // does while the prompt is up.
+            // 探索の途中は、検索の入力欄を開いたペインと同じく、シートを検索の色で表示する。
             mode: 'search',
             foot: tr('Enter go there   p into a pane   r replace across   Esc close', 'Enter そこへ   p 一覧に読み込む   r 一括置換   Esc 閉じる'),
             pick: (row) => {
@@ -136,9 +124,8 @@ async function cmdSearch(mode, needle) {
             },
             act: {
                 r: async () => {
-                    // Replace across every file the grep matched. The plan
-                    // first, every line of it: this writes to files that are
-                    // not open and `u` cannot take it back.
+                    // grep で見つかったすべてのファイルを一括で置換する。先に置換の計画を全行表示する。
+                    // 開いていないファイルへ書き込み、`u` で元に戻せないためである。
                     const spec = await askFor(tr('replace s/old/new/g', '置換 s/古い/新しい/g'), `s/${needle}//g`);
                     if (spec === null || !spec.trim()) return;
                     const paths = [...new Set(rows.map((x) => x.path))];
@@ -164,16 +151,8 @@ async function cmdSearch(mode, needle) {
         });
 }
 
-/// Put the cursor on a path, entering its directory if need be.
-/// Put the cursor on this path, reading its directory only if we are not
-/// standing in it already.
-///
-/// Three things wanted this — jumping to a search hit, landing on a row
-/// picked out of a report, stepping through the files opened at once — and
-/// each had written its own. Staying put when the directory is already the
-/// right one is not only faster: a re-read would drop the marks and the
-/// filter, which is a visible loss for a gesture that means "look over
-/// there", not "start again".
+/// カーソルを指定したパスへ移す。今のフォルダと違う場合だけ、パスのフォルダを読み込む。
+/// 読み直すとマークと絞り込みが消えるため、同じフォルダでは読み直さない。
 async function landOn(path, isDir = false) {
     const which = state.focus;
     const dir = isDir ? path : path.replace(/[\\/][^\\/]*$/, '');
@@ -237,9 +216,7 @@ async function cmdHistory() {
         foot: tr('Enter go there   a bookmark here   Esc close', 'Enter そこへ   a ここを登録   Esc 閉じる'),
         pick: (row) => { closeReport(); revealPath(row.label, true); },
         act: {
-            // Bookmark the row you are looking at. The history is where you
-            // notice that a place is worth keeping — cian-tui puts `a` here
-            // for that reason.
+            // `a` で、履歴で選んでいる行の場所をブックマークに追加する（端末版と同じキー）。
             a: async () => {
                 const row = report.rows[report.at];
                 if (!row) return;
@@ -255,11 +232,8 @@ async function cmdHistory() {
 
 let lastGG = 0;
 
-/// `v` — mark a run without pressing Space down it.
-///
-/// The anchor is where it started; every move re-marks from there, so
-/// overshooting is corrected by moving back rather than by starting again.
-/// `Enter` or a second `v` keeps it, `Esc` puts the marks back as they were.
+/// `v` で、Space を押下し続けずに範囲をマークする。始めた行から今の行までを毎回マークし直す。
+/// `Enter` か2回目の `v` で確定し、`Esc` で始める前のマークへ戻す。
 const visual = { on: false, from: 0, was: null };
 
 async function startVisual() {
@@ -302,19 +276,13 @@ async function endVisual(keep) {
     visual.was = null;
 }
 
-/// `f` looks in *this* listing, and `n`/`N` walk the matches.
-///
-/// Not the same as `/`, which narrows the listing to what matches, and not the
-/// same as `Shift+F`, which walks the whole tree below here. The terminal
-/// build keeps all three, and they answer three different questions: where is
-/// it, show me only those, and is it anywhere under here.
+/// `f` は今の一覧の中を探し、`n`/`N` で一致した行へ移る。
+/// `/` は一覧を絞り込み、`Shift+F` は下の階層全体を探す点が、`f` と違う。
 let here = { needle: '', at: -1 };
 
 async function searchHere() {
     const needle = await askFor(tr('search this listing', 'この一覧を検索'), here.needle, {
-        // The box stays open and ↑↓ walk the matches — cian-tui's own
-        // behaviour on this popup, and the difference between finding *a*
-        // `main.rs` and finding the one you meant.
+        // 入力欄を開いたまま、↑↓ で一致した行を順に移る（端末版と同じ）。同じ名前のファイルから目的の1つを選ぶためである。
         onStep: (value, step) => {
             if (!value.trim()) return;
             here.needle = value;
@@ -337,7 +305,7 @@ function hopHere(step) {
     });
     if (!hits.length) { say(tr(`${here.needle}. not found`, `${here.needle} は見つかりません`), true); return; }
     if (here.at < 0) {
-        // The first hop starts from where the eye is, not from the top.
+        // 最初の移動は、一覧の先頭からではなく、今のカーソルの位置から数える。
         const ahead = hits.findIndex((n) => n > pane.cursor);
         here.at = step > 0 ? (ahead < 0 ? 0 : ahead) : (ahead <= 0 ? hits.length - 1 : ahead - 1);
     } else {
@@ -348,4 +316,4 @@ function hopHere(step) {
     say(`${here.needle}   ${here.at + 1} / ${hits.length}`);
 }
 
-// ---- Left against right, bulk rename, archives ----
+// ---- 左右の比較・一括の名前の変更・書庫 ----

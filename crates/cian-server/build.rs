@@ -1,21 +1,11 @@
-//! Stamp the build so `:version` can answer "is this the one I just built?".
-//!
-//! Taketan was told to check the build time in `:version` and there wasn't
-//! one — it said `GUI 1.1.0`, which is the same thing yesterday's zip says.
-//! Several releases have carried the same version on purpose, and even when
-//! the number does move it moves once per release while builds happen all
-//! day, so the version can never separate two builds and something else has
-//! to.
-//!
-//! No dependency for this: a `git` that isn't there, or a source tree with no
-//! `.git` in it (the offline bundle), falls back to the empty string and the
-//! date carries it alone.
+//! `:version` が commit と時刻でビルドを見分けられるように、build.rs が印を埋め込む。版番号は版の間で変わらないためである。
+//! git や `.git` が無いソース（オフライン用のソース一式）では commit を空にし、時刻だけで見分ける。
 
 use std::process::Command;
 
 fn main() {
     icon();
-    // Re-run when HEAD moves, so the stamp cannot go stale in a cached build.
+    // HEAD が動いた場合に build.rs を実行し直す。キャッシュしたビルドに古い印が残らないためである。
     for p in [".git/HEAD", ".git/refs/heads"] {
         println!("cargo:rerun-if-changed=../../{p}");
     }
@@ -30,8 +20,7 @@ fn main() {
         .unwrap_or_default();
     println!("cargo:rustc-env=CIAN_COMMIT={commit}");
 
-    // Seconds since the epoch, formatted where there is a calendar to hand.
-    // Kept as a number here rather than pulling in a date crate for one line.
+    // ビルドの時刻を epoch からの秒で渡す。日付の crate を1行のために足さないため、整形は表示する側が行う。
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -42,11 +31,7 @@ fn main() {
 #[cfg(not(windows))]
 fn icon() {}
 
-/// The exe's own icon. The engine is not something anybody double-clicks, but
-/// it *is* downloaded on its own as `cian-server-win-x64.exe` and then sits in
-/// a folder next to the window it serves — where a generic icon reads as a
-/// stray file rather than as part of cian. See `crates/cian-bin/build.rs` for
-/// why a `.ico` beside the program does not cover this.
+/// exe にアイコンを埋め込む。エンジンの exe は単独で配布されるため、汎用のアイコンでは cian の一部と分からない。
 #[cfg(windows)]
 fn icon() {
     let icon = concat!(env!("CARGO_MANIFEST_DIR"), "/../../cian.ico");

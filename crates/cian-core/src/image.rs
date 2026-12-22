@@ -1,14 +1,5 @@
-//! Decoding an image down to a terminal-cell grid for the F3 preview.
-//!
-//! cian renders images with **half blocks** (`▀`): each character cell shows two
-//! stacked pixels — the upper as the glyph's foreground, the lower as its
-//! background. That needs nothing beyond 24-bit colour, so it works in every
-//! modern terminal (Windows Terminal, iTerm2, …) without a graphics protocol or
-//! a particular version — the fidelity is coarse, but the preview is universal.
-//!
-//! This module does the format-agnostic decode and the aspect-preserving resize
-//! (pure Rust via the `image` crate); turning the grid into styled cells is the
-//! UI layer's job.
+//! F3 のプレビューのために、画像を読み込んで端末の文字の格子に縮める。
+//! 画像は半角の上半分ブロック（`▀`）で1文字に2画素を描くため、24ビット色だけで多くの端末に表示できる。
 
 use std::path::Path;
 
@@ -17,20 +8,20 @@ use anyhow::{Context, Result};
 /// One 24-bit colour.
 pub type Rgb = (u8, u8, u8);
 
-/// An image reduced to a grid of terminal cells. Each cell carries the two
-/// pixels a `▀` half-block draws (top = foreground, bottom = background).
+/// 端末の文字の格子に縮めた画像である。1文字が `▀` で描く上下2つの画素を持つ。
+/// 上の画素は前景色、下の画素は背景色で描く。
 #[derive(Debug, Clone)]
 pub struct Thumb {
     pub cols: u16,
     pub rows: u16,
     /// Row-major, `rows * cols` cells of `(top, bottom)` pixels.
     pub cells: Vec<(Rgb, Rgb)>,
-    /// The source image's pixel dimensions, for the caption.
+    /// 元の画像の画素数である。見出しに表示する。
     pub src_w: u32,
     pub src_h: u32,
 }
 
-/// File extensions cian previews as images.
+/// cian が画像としてプレビューする拡張子かを返す。
 pub fn is_image(path: &Path) -> bool {
     matches!(
         path.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).as_deref(),
@@ -38,19 +29,15 @@ pub fn is_image(path: &Path) -> bool {
     )
 }
 
-/// Decode `path` and fit it into a `max_cols` × `max_rows` cell box, preserving
-/// aspect ratio. Because a cell is two pixels tall, the pixel box is
-/// `max_cols` × `2*max_rows`.
+/// `path` を読み込み、縦横比を保って `max_cols` × `max_rows` 文字の枠に収める。
+/// 1文字は画素2つ分の高さのため、画素の枠は `max_cols` × `2*max_rows` である。
 pub fn thumbnail(path: &Path, max_cols: u16, max_rows: u16) -> Result<Thumb> {
     let img = image::open(path).with_context(|| format!("decode {}", path.display()))?;
     thumbnail_of(&img, max_cols, max_rows)
 }
 
-/// The same, from an image that has already been decoded.
-///
-/// Decoding is nearly all of the cost — a few megabytes of PNG has to be
-/// unpacked whole before anything can be scaled — so a caller that has done
-/// it once (off the drawing thread, say) does not do it again per resize.
+/// 読み込み済みの画像から [`thumbnail`] と同じ結果を作る。処理時間の大半は画像の読み込みである。
+/// 呼び出し側が1度読み込めば、大きさを変えるたびに読み込み直さずに済む。
 pub fn thumbnail_of(img: &image::DynamicImage, max_cols: u16, max_rows: u16) -> Result<Thumb> {
     let rgb = img.to_rgb8();
     let (sw, sh) = rgb.dimensions();
@@ -60,10 +47,10 @@ pub fn thumbnail_of(img: &image::DynamicImage, max_cols: u16, max_rows: u16) -> 
 
     let box_w = (max_cols.max(1)) as f64;
     let box_h = (max_rows.max(1) as f64) * 2.0;
-    // Fit inside the box (scaling up small images so they are actually visible).
+    // 枠の中に収める。小さい画像は、見えるように拡大する。
     let scale = (box_w / sw as f64).min(box_h / sh as f64);
     let tw = ((sw as f64 * scale).round() as u32).max(1);
-    // The pixel height must be even so it packs into whole cells.
+    // 画素の高さを偶数にする。2画素ずつ1文字に詰めるためである。
     let mut th = ((sh as f64 * scale).round() as u32).max(2);
     if th % 2 == 1 {
         th += 1;
@@ -98,7 +85,7 @@ mod tests {
 
     #[test]
     fn fits_within_the_box_preserving_aspect() {
-        // A 40×20 red PNG, previewed into an 8×8 cell box (16 px tall).
+        // 40×20 の赤い PNG を、8×8 文字（高さ16画素）の枠でプレビューする。
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("red.png");
         let mut img = image::RgbImage::new(40, 20);
@@ -113,7 +100,7 @@ mod tests {
         assert_eq!(t.cols, 8);
         assert_eq!(t.rows, 2);
         assert_eq!(t.cells.len(), 16);
-        // A solid image comes back solid in that colour.
+        // 単色の画像は、同じ色の単色で返る。
         assert_eq!(t.cells[0], ((200, 20, 20), (200, 20, 20)));
     }
 

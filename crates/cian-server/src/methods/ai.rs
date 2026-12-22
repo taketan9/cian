@@ -10,12 +10,8 @@ pub(super) const METHODS: &[(&str, super::Handler)] = &[
 ];
 
 impl Session {
-    // ---- The AI, where a site has configured one ----
-    //
-    // The prompts are the terminal build's, word for word. Two front
-    // ends asking the same model differently would give two different
-    // answers to the same question, which is the kind of difference
-    // nobody can debug.
+    // AI の機能は、設定で AI を指定した場合だけ動作する。プロンプトは端末版と同じ文を使う。
+    // 前端ごとにプロンプトが違うと、同じ質問に違う答えが返り、原因を調べられないためである。
     pub(super) fn on_ai(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let cfg = ai_config()?;
         if !cian_ai::available(&cfg) {
@@ -29,7 +25,7 @@ impl Session {
                 if is_dir {
                     anyhow::bail!("ログファイルを選んでください");
                 }
-                // A log's meaning is at its end — read the tail.
+                // ログは末尾に意味があるため、末尾だけを読む。
                 let tail = read_tail(&path, 16_000);
                 if tail.trim().is_empty() {
                     anyhow::bail!("{name} は空です");
@@ -121,21 +117,8 @@ impl Session {
         ))
     }
 
-    // ---- Bookmarks ----
-    //
-    // The terminal build's own `shortcuts.lua`, read the same way and
-    // written back through the same renderer. A second bookmark list
-    // would be the worst of the two-programs problems: the folders you
-    // saved would depend on which one you saved them from.
-    // ---- The AI chat history ----
-    //
-    // The same `ai_history.json` the terminal build reads and writes,
-    // through the same `cian_core::chatlog`. **Not a second store.**
-    // A window that remembered its own conversations and a terminal
-    // that remembered its own would be two programs again, and this
-    // is the one thing where that is not merely untidy: the reason to
-    // look at a history is to find something you asked before, and
-    // "before" does not know which build you were in.
+    // AI の会話の履歴は、端末版と同じ `ai_history.json` を `cian_core::chatlog` で読み書きする。
+    // 前端ごとに履歴を分けると、前に訊いたことを探す際に、どちらの前端で訊いたかで見つからなくなるためである。
     pub(super) fn on_aihistory(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let path = cian_lua::config_read_path("ai_history.json");
         let mut all = cian_core::chatlog::load(path.as_deref());
@@ -169,11 +152,7 @@ impl Session {
                 );
                 Ok(serde_json::json!({ "left": all.len() }))
             }
-            // Archiving happens when a conversation is put away, which
-            // is the window's decision — it knows when its sheet
-            // closed. Re-read first: the terminal build may have
-            // written since this list was loaded, and writing back a
-            // stale copy is how one build's history eats the other's.
+            // 会話をしまう際に、ウィンドウ版が保存を頼む。端末版が書いた履歴を消さないため、書き込む前に記録ファイルを読み直す。
             "save" => {
                 let one: cian_core::chatlog::Stored =
                     serde_json::from_value(req.params["chat"].clone())
@@ -189,7 +168,7 @@ impl Session {
         }
     }
 
-    // What just went wrong in the shell, explained.
+    // シェルで直前に失敗したコマンドを、AI が説明する。
     pub(super) fn on_aierror(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         let cfg = ai_config()?;
         let Some(text) = self.shell_now().and_then(|sh| sh.contents()) else {

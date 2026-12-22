@@ -1,16 +1,11 @@
 'use strict';
-// The Electron side: one window, and the bridge from it to the engine.
-//
-// The renderer gets no Node at all — `contextIsolation` on, `nodeIntegration`
-// off, and one narrow channel through the preload. A file manager runs whatever
-// the disk hands it; the window that draws the listing has no business being
-// able to read the disk itself.
+// Electron の main プロセスである。ウィンドウを1つ開き、画面とエンジンをつなぐ。
+// 画面には Node を渡さず、preload の1経路だけを渡す。一覧を描く画面がディスクを読めないようにするためである。
 
 const { app, BrowserWindow, Menu, ipcMain, nativeImage, nativeTheme, dialog } = require('electron');
 
-/// The picture under the pointer when the file type has none of its own. A
-/// 16×16 page, drawn here rather than shipped as a file: `startDrag` refuses
-/// an empty icon and this is the whole of the fallback.
+/// ファイルの種類に OS のアイコンが無い場合に、ドラッグ中に表示する絵である。
+/// `startDrag` は空のアイコンを受け付けないため、ファイルではなく SVG で持つ。
 const DRAG_ICON = nativeImage.createFromDataURL(
     'data:image/svg+xml;base64,' + Buffer.from(
         '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">'
@@ -24,50 +19,16 @@ const { Engine } = require('./engine');
 
 let engine = null;
 
-/// Draw on the CPU.
-///
-/// A managed Windows desktop — a VM, an RDP session, a locked-down driver —
-/// hands Chromium a GPU it cannot actually get a command buffer from:
-///
-///     ContextResult::kTransientFailure: Failed to send
-///     GpuControl.CreateCommandBuffer
-///
-/// and the window arrives and then will not go away. That is what the first
-/// Windows machine to run this did.
-///
-/// Turning acceleration off costs this program nothing worth measuring. It is
-/// a listing, a status line and a text editor: DOM and text, no canvas, no
-/// WebGL, nothing that a GPU was going to make faster. Weighed against a dead
-/// window on the exact machines this is built for, it is not a close call.
-///
-/// CIAN_GPU=1 puts it back, for a machine where it demonstrably helps.
-/// It has to be decided here — after `ready` Electron will not hear it.
+/// GPU を使わず CPU で描く。VM・RDP・制限された Windows では Chromium が GPU を使えず、ウィンドウが閉じなくなるためである。
+/// GPU を使う場合は CIAN_GPU=1 を設定する。Electron は `ready` の後に読まないため、起動の直後に判定する。
 if (process.env.CIAN_GPU !== '1') app.disableHardwareAcceleration();
 
-/// The frame's colour before the page paints, matched to the saved look so
-/// the window does not flash the wrong ground on the way up. It was a fixed
-/// dark — right for a dark theme and exactly wrong for 白磁, the default.
-/// The ground to open on before the page has painted, when the engine cannot
-/// be asked in time.
-///
-/// **It used to be the whole answer, and it holds three of eighteen palettes.**
-/// The other fifteen opened on hakuji's near-white and repainted a beat later
-/// — a flash of the wrong colour on every start. The engine answers with the
-/// real one now (`settings.ground`); this is only the fallback for a start
-/// where it did not reply inside a second and a half.
+/// ページを描く前のウィンドウの背景色である。エンジンが 1.5 秒以内に `settings.ground` を返さない場合だけ使う。
+/// 保存した配色と違う色で開くと、起動のたびに背景が一瞬違う色で表示されるためである。
 const GROUNDS = { hakuji: '#f7f8f8', inei: '#14110f', terminal: '#0c0c0c' };
 
-/// cian's own icon, wherever this is running from.
-///
-/// **The window had no icon at all.** Nothing was passed to `BrowserWindow`,
-/// so on Windows the taskbar drew Electron's default atom — which is why
-/// "the icon is not cian-ish" was true in a way nobody had said out loud:
-/// the *window* was not wearing cian's icon, whatever `cian.ico` looked like.
-///
-/// Packaged it sits beside `main.js`; from a checkout it is at the root of
-/// the repository. Same two-place search as `enginePath`, for the same
-/// reason. An object rather than a value, so a missing file passes nothing
-/// at all — Electron refuses an icon it cannot read.
+/// ウィンドウに渡す cian のアイコンを返す。渡さないと、Windows のタスクバーが Electron のアイコンを表示する。
+/// ファイルが無い場合は空のオブジェクトを返す。Electron は読めないアイコンを受け付けないためである。
 function iconArg() {
     for (const at of besideOrAbove('cian.ico')) {
         if (fs.existsSync(at)) return { icon: at };
@@ -75,20 +36,13 @@ function iconArg() {
     return {};
 }
 
-/// Packaged, beside `main.js`; from a checkout, at the root of the repository.
+/// 探す場所を返す。配布版では `main.js` の隣、リポジトリでは最上位のフォルダである。
 function besideOrAbove(name) {
     return [path.join(__dirname, name), path.join(__dirname, '..', name)];
 }
 
-/// The Dock, on a Mac.
-///
-/// **`BrowserWindow`'s `icon` does nothing on macOS** — the Dock takes its
-/// picture from the `.app` bundle, and running from a checkout there is no
-/// bundle, so the Dock showed Electron's own icon. `app.dock.setIcon` is the
-/// way to say it anyway, and it wants a PNG: `nativeImage` reads `.ico` on
-/// Windows only. `packaging/icon.py` writes `cian.png` from the same drawing
-/// as the `.ico`, in the same run — two files, one picture, because two
-/// drawings would drift the first time one of them was touched.
+/// macOS の Dock に `cian.png` を設定する。Dock は `.app` から絵を取り、リポジトリから起動すると Electron の絵になる。
+/// `nativeImage` は `.ico` を Windows でしか読めないため、`packaging/icon.py` が書く PNG を使う。
 function nameTheDock() {
     if (process.platform !== 'darwin' || !app.dock) return;
     for (const at of besideOrAbove('cian.png')) {
@@ -104,23 +58,8 @@ function createWindow(ground) {
         width: 1200,
         height: 800,
         backgroundColor: ground,
-        // The name says what it stands for, which is where the name came
-        // from: the README has opened with **C**omfortable **I**nterface for
-        // **A**gile File e**X**plorer **N**avigation since the first commit,
-        // and it had never been anywhere a person actually looks. Seven
-        // invented lines were offered and all seven were wrong, for the good
-        // reason that cian already had one.
-        //
-        // Lower-case `x` and `file`, on his instruction, and an em dash
-        // rather than a hyphen — he asked for the wider one. The README
-        // capitalises the acronym's letters to mark which they are; a title
-        // bar is not an acronym key, and `Agile File eXplorer` in running
-        // text reads as a brand doing a trick. The README keeps its bold —
-        // that is where the marking belongs.
-        //
-        // `index.html`'s <title> is what Windows draws; this is the frame's
-        // title before the page loads, so the two say the same thing rather
-        // than the bar changing under you a beat after the window opens.
+        // タイトルは cian の名前の由来（README の冒頭）を書く。index.html の <title> と同じ文字にする。
+        // ページを読み込んだ後にタイトルバーの文字が変わらないようにするためである。
         title: 'cian — Comfortable Interface for Agile file explorer Navigation',
         ...iconArg(),
         webPreferences: {
@@ -132,12 +71,7 @@ function createWindow(ground) {
     });
     win.loadFile(path.join(__dirname, 'index.html'));
 
-    // The window's own console, in the terminal that started it.
-    //
-    // A renderer throws into a devtools nobody has open, and the process that
-    // launched it prints nothing at all — so a key that quietly does nothing
-    // looks the same as a key that is not bound. In-house there may be no
-    // devtools habit at all, and this is the only trail.
+    // 画面のコンソールの出力を、起動した端末に出す。開発者ツールを開かない環境では、画面の例外が端末にしか残らないためである。
     win.webContents.on('console-message', (_e, level, message, line, source) => {
         const where = source ? `${source.split('/').pop()}:${line}` : 'renderer';
         const how = level >= 2 ? console.error : console.log;
@@ -146,39 +80,18 @@ function createWindow(ground) {
     return win;
 }
 
-/// Tell the OS which way round this window is.
-///
-/// `nativeTheme.themeSource` is what Windows reads to decide the caption bar,
-/// and what macOS reads for the traffic-light background. It is a global for
-/// the app rather than a window property, which is why this is a function and
-/// not an option in `createWindow` — the palette can change while the window
-/// is open, and the frame has to follow it.
+/// OS にウィンドウの明暗を伝える。Windows のタイトルバーと macOS の信号ボタンの背景は `nativeTheme.themeSource` で決まる。
+/// `themeSource` はアプリ全体の値のため、配色を変えるたびに画面から呼ぶ関数にしている。
 function setFrameTheme(light) {
     try {
         nativeTheme.themeSource = light ? 'light' : 'dark';
     } catch {
-        // An Electron old enough not to have it still draws a window; it just
-        // draws the frame the OS would have anyway.
+        // 古い Electron は `themeSource` を持たない。ウィンドウは開き、枠は OS の既定の色で描かれる。
     }
 }
 
-/// The menu bar, decided rather than inherited.
-///
-/// **Electron installs a default menu when none is set, and on Windows that
-/// menu owns Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V, Ctrl+Z, Ctrl+Y and Ctrl+R.**
-/// Those are seven of cian's keys, and a menu accelerator takes the keystroke
-/// before the page ever sees it — so mark-all, the file clipboard and redo
-/// would have been dead on the only platform this build is for. It cannot be
-/// seen from a Mac, where that same default menu is on Cmd instead.
-///
-/// So: no menu at all off macOS. cian is a full-screen keyboard program and
-/// the bar is a row of pixels it has no use for.
-///
-/// macOS keeps one, and keeps Edit in it. Not for the look — without an Edit
-/// menu, Cmd+C and Cmd+V stop working inside text fields on macOS, which is a
-/// platform behaviour rather than a choice. Cmd there means "the text in this
-/// field", which is what a Mac user means by it; cian's own bindings take
-/// Ctrl as well, and Ctrl is what the hands this is built for use.
+/// メニューバーを設定する。Electron の既定のメニューは Windows で Ctrl+A・C・X・V・Z・Y・R を先に取り、cian のキーが動作しないためである。
+/// macOS 以外ではメニューを置かない。macOS では Edit を残す。Edit が無いと入力欄で Cmd+C・Cmd+V が動作しないためである。
 function installMenu() {
     if (process.platform !== 'darwin') {
         Menu.setApplicationMenu(null);
@@ -191,36 +104,8 @@ function installMenu() {
     ]));
 }
 
-/// Who this is, as far as the Windows taskbar is concerned.
-///
-/// **Two buttons appear on the taskbar, and only one of them is the window.**
-/// Reported as "cian-gui というアイコンのウィンドウと、cian という Electron アイコンの
-/// ウィンドウが立ち上がる" — and true since the first build.
-///
-/// Two things were wrong. Electron takes its name from `package.json`, which
-/// says `cian-gui-electron`, so that is what the app called itself. And with
-/// no explicit AppUserModelID, Windows has no way to tie the window to the
-/// app that opened it: it files the window under the *launcher's* identity
-/// and the app under Electron's, which is two buttons for one program. The
-/// ID has to be set before any window exists, so it is the first thing here.
-///
-/// `main.js` creates exactly one `BrowserWindow` (the `activate` handler only
-/// fires when there are none), so a second Electron *window* was never
-/// possible — whatever the taskbar was showing, it was showing it twice.
-/// 共有マシンの初回だけ、みんなの設定を配る。
-///
-/// **これは `run.bat` が持っていた仕事**だった。Program Files に置いた
-/// `default-config\*.lua` を、その人がまだ設定を持っていないときだけ
-/// `~/.config/cian` に写す。同梱版は `cian.exe` を直に叩くので run.bat を
-/// 通らず、この仕事だけが落ちる。**入口が増えたら、入口ごとに書かない。**
-/// ここに1つ置いて、run.bat の側は何もしなくても同じことが起きる。
-///
-/// 規則は一つ: **初回だけ**。あとは全部その人のもので、`ssh.lua` も含めて
-/// 二度と触らない。使っている最中に書き換わる設定は、信用できない設定になる。
-///
-/// **写す先は `~/.config/cian`。** exe の隣には置かない。cian は隣の設定を
-/// 読み書き両方で優先するので、Program Files に置いた瞬間、全員のしおりが
-/// 書けない場所へ保存されに行く（`packaging/windows/DEPLOY.ja.txt`）。
+/// 共有マシンの初回だけ、`default-config\*.lua` を `~/.config/cian` にコピーする。既にあるファイルは上書きしない。
+/// exe の隣に置くと隣の設定が優先され、書けない場所に保存されるためである（`packaging/windows/DEPLOY.ja.txt`）。
 function seedConfig() {
     const home = app.getPath('home');
     const mine = process.env.CIAN_CONFIG_DIR || path.join(home, '.config', 'cian');
@@ -244,6 +129,8 @@ function seedConfig() {
     }
 }
 
+/// アプリの名前と AppUserModelID を、ウィンドウを作る前に設定する。
+/// 設定しないと、Windows のタスクバーが起動元と Electron で2つのボタンを表示するためである。
 function nameSelf() {
     app.setName('cian');
     if (process.platform === 'win32') app.setAppUserModelId('jp.cian.cian');
@@ -254,21 +141,11 @@ app.whenReady().then(async () => {
     seedConfig();
     nameTheDock();
     installMenu();
-    // The first plain argument is where to start; anything beginning with a
-    // dash belongs to Chromium and may turn up anywhere in the line. Taking
-    // argv[2] whatever it was meant that adding `--remote-debugging-port` gave
-    // the engine a switch as its starting directory, and the window came up
-    // empty with the reason only in a stream nobody was reading.
-    // **場所を渡さないときは、渡さない。** `os.homedir()` を埋めていたので、
-    // `cian.set_option("home", …)` はエンジンに届く前に上書きされて消えて
- // いた（`scripts/configcover.py` が見つけた）。引数が無ければ
-    // エンジンが init.lua の `home` → ホーム、の順で決める。端末版の
-    // `default_home` と同じ判断が、同じ1か所にある。
+    // 引数のうち `-` で始まらない最初の1つを開始フォルダにする。Chromium のスイッチはどの位置にも来るためである。
+    // 引数が無い場合は何も渡さず、エンジンが init.lua の `home`、ホームの順で決める（端末版の `default_home` と同じ）。
     const where = process.argv.slice(2).find((a) => !a.startsWith('-'));
     engine = new Engine(where || null);
-    // Every call from the renderer, forwarded whole. The engine names its own
-    // methods; this does not want a case per method that would need editing
-    // each time one is added.
+    // 画面からの呼び出しを、メソッド名ごとエンジンに渡す。メソッドを足すたびに main.js を直さないためである。
     ipcMain.handle('cian', async (_event, method, params) => {
         try {
             return { ok: await engine.call(method, params) };
@@ -277,40 +154,25 @@ app.whenReady().then(async () => {
         }
     });
 
-    // Drag a file out of cian and into anything else.
-    //
-    // **A terminal program cannot be a drag source at all** — cian-tui says so
-    // where it offers the clipboard instead, and the clipboard is the whole of
-    // its answer. A window can hand the desktop the real file, so dropping
-    // onto Finder, Explorer, a mail draft or another application works the way
-    // it does from any other window.
-    //
-    // `startDrag` must be called while the drag is starting, which is why this
-    // is `on` (fire and forget) rather than `handle` (await a reply): the
-    // round trip of a reply is long enough for the gesture to be over.
+    // cian のファイルを、他のアプリへドラッグで渡す。端末版はドラッグを始められないため、クリップボードを使う。
+    // `startDrag` はドラッグの開始中に呼ぶ必要があるため、返事を待つ `handle` ではなく `on` で受ける。
     ipcMain.on('cian-drag', async (event, paths) => {
         if (!Array.isArray(paths) || !paths.length) return;
         let icon;
         try {
             icon = await app.getFileIcon(paths[0], { size: 'normal' });
         } catch { /* fall through to the drawn one */ }
-        // Electron refuses an empty icon, and a file type with no registered
-        // picture gives one — so there is always something to hold.
+        // 種類に絵が無いファイルでは空のアイコンが返り、Electron が受け付けないため、DRAG_ICON に替える。
         if (!icon || icon.isEmpty()) icon = DRAG_ICON;
         try {
             event.sender.startDrag({ files: paths, file: paths[0], icon });
         } catch { /* the gesture ended before we got here */ }
     });
 
-    // The palette changed while the window was open. `T` and `:theme` both end
-    // here, because both end at a different `--bg` and the frame follows the
-    // ground rather than the name of the thing that set it.
+    // ウィンドウを開いている間に配色が変わった場合に、枠の明暗を合わせる。`T` と `:theme` の両方が `cian-frame` を呼ぶ。
     ipcMain.handle('cian-frame', (_event, light) => {
         setFrameTheme(!!light);
-        // What it *is*, not that it was asked for. The visible half of this is
-        // a Windows caption bar, which cannot be photographed from here — so
-        // the value read back is the only thing a check on this machine can
-        // stand on, and it is worth returning for that alone.
+        // 設定した結果の値を返す。Windows のタイトルバーは手元で撮影できず、検査が確かめられるのは返した値だけのためである。
         try {
             return nativeTheme.themeSource;
         } catch {
@@ -326,9 +188,8 @@ app.whenReady().then(async () => {
         win.setFullScreen(!win.isFullScreen());
         return win.isFullScreen();
     });
-    // One quick question before the frame exists: which ground was saved.
-    // Bounded, because a window that waits on a wedged engine is worse than a
-    // window that flashes.
+    // ウィンドウを作る前に、保存した配色の背景色をエンジンに問い合わせる。
+    // エンジンが応答しない場合にウィンドウが開かないのを防ぐため、1.5 秒で打ち切る。
     let ground = GROUNDS.hakuji;
     let light = true;
     try {
@@ -344,15 +205,10 @@ app.whenReady().then(async () => {
             light = s.look === 'hakuji';
         }
     } catch { /* the default ground */ }
-    // **The title bar is the OS's, and it was always the light one.** Windows
-    // draws the caption from what the app says its theme is, so a dark palette
-    // sat under a white bar — the window disagreeing with itself along its own
-    // top edge. Set before the frame exists, so it opens right rather than
-    // correcting itself.
+    // ウィンドウを作る前にタイトルバーの明暗を設定する。Windows はアプリのテーマでタイトルバーを描き、暗い配色でも白くなるためである。
     setFrameTheme(light);
     const win = createWindow(ground);
-    // The engine's unasked lines go straight to the window. Nothing here
-    // interprets them; a progress count is the renderer's business.
+    // エンジンが自分から送る通知を、解釈せずにウィンドウへ渡す。進捗の表示は画面が行う。
     engine.onEvent = (msg) => {
         if (!win.isDestroyed()) win.webContents.send('cian-event', msg);
     };
@@ -364,7 +220,7 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => {
     if (engine) engine.stop();
-    // macOS keeps an app alive with no windows; everywhere else this is the end.
+    // macOS ではウィンドウが無くてもアプリを残し、Windows ではアプリを終了する。各 OS の慣習に合わせるためである。
     if (process.platform !== 'darwin') app.quit();
 });
 

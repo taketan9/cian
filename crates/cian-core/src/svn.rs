@@ -1,11 +1,5 @@
-//! A thin layer over the `svn` command line, mirroring [`crate::git`].
-//!
-//! Many shops (Taketan's included) manage code in Subversion. cian shows the
-//! same status marks, change gutter, log and blame for an svn working copy as it
-//! does for git — reusing git's [`GitMark`], [`RepoStatus`], [`Commit`],
-//! [`BlameLine`] and [`LineChange`] display types so the UI is identical. Like
-//! git it shells out to `svn` rather than linking a library, and a directory
-//! that is not a working copy simply yields `None`.
+//! `svn` のコマンドを呼んで、git と同じ状態の印・変更の印・履歴・blame を svn の作業コピーにも表示する。
+//! 表示の型は [`crate::git`] の型を使い回し、作業コピーでないディレクトリでは `None` を返す。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -14,8 +8,8 @@ use anyhow::{bail, Result};
 
 use crate::git::{BlameLine, Commit, GitMark, LineChange, RepoStatus};
 
-/// The working-copy root at or above `dir` (the ancestor holding `.svn`), or
-/// `None` if `dir` is not in a working copy. Cheap — no `svn` invocation.
+/// `dir` か `dir` の上にある作業コピーの最上位（`.svn` を持つディレクトリ）を返し、無ければ `None` を返す。
+/// `svn` を実行せず、ディレクトリをたどるだけで判定する。
 pub fn wc_root(dir: &Path) -> Option<PathBuf> {
     let mut cur = Some(dir);
     while let Some(d) = cur {
@@ -27,13 +21,13 @@ pub fn wc_root(dir: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Whether `dir` is inside an svn working copy.
+/// `dir` が svn の作業コピーの中にあるかを返す。
 pub fn is_working_copy(dir: &Path) -> bool {
     wc_root(dir).is_some()
 }
 
-/// Run `svn` in `dir`, capturing stdout on a zero exit. `--non-interactive`
-/// keeps a missing credential or a prompt from hanging the captured command.
+/// `dir` で `svn` を実行し、終了コードが 0 の場合だけ標準出力を返す。
+/// `--non-interactive` を付けるのは、認証の入力待ちで呼び出し元が止まらないためである。
 fn svn_output(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
     let out = crate::proc::quiet("svn")
         .current_dir(dir)
@@ -44,8 +38,8 @@ fn svn_output(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
     out.status.success().then_some(out.stdout)
 }
 
-/// Status of the working copy `dir` sits in, in git's display shape. Marks come
-/// from `svn status`; the "branch" slot is filled with `svn r<rev>`.
+/// `dir` を含む作業コピーの状態を、git と同じ表示の形で返す。
+/// 印は `svn status` から取り、ブランチの欄には `svn r<リビジョン>` を入れる。
 pub fn status(dir: &Path) -> Option<RepoStatus> {
     let root = wc_root(dir)?;
     let raw = svn_output(dir, &["status"])?;
@@ -58,7 +52,7 @@ pub fn status(dir: &Path) -> Option<RepoStatus> {
         }
         let code = line.chars().next().unwrap_or(' ');
         let Some(mark) = code_to_mark(code) else { continue };
-        // `svn status` prints paths relative to the invocation directory.
+        // `svn status` は、実行したディレクトリからの相対パスを出力する。
         let rel = line[8..].trim();
         if rel.is_empty() {
             continue;
@@ -73,18 +67,18 @@ pub fn status(dir: &Path) -> Option<RepoStatus> {
     Some(RepoStatus::from_marks(root, label, marks))
 }
 
-/// Map an `svn status` first-column code to a display mark.
+/// `svn status` の1列目の記号を、表示する印に変換する。
 fn code_to_mark(code: char) -> Option<GitMark> {
     match code {
-        'M' | '!' => Some(GitMark::Modified), // modified, or missing
+        'M' | '!' => Some(GitMark::Modified), // 変更あり、または作業コピーから消えている
         'A' | 'D' | 'R' => Some(GitMark::Staged), // scheduled add / delete / replace
-        'C' | '~' => Some(GitMark::Conflict), // conflicted, or obstructed
+        'C' | '~' => Some(GitMark::Conflict), // 衝突している、または別の種類の物が置かれている
         '?' | 'I' => Some(GitMark::Untracked),
         _ => None,
     }
 }
 
-/// The working copy's current revision, from `svn info`.
+/// 作業コピーのいまのリビジョンを `svn info` から取る。
 fn revision(dir: &Path) -> Option<String> {
     let out = svn_output(dir, &["info"])?;
     String::from_utf8_lossy(&out)
@@ -92,8 +86,8 @@ fn revision(dir: &Path) -> Option<String> {
         .find_map(|l| l.strip_prefix("Revision:").map(|r| r.trim().to_string()))
 }
 
-/// Per-line change status of `file` versus its pristine base (git's gutter type),
-/// by diffing the working file against `svn cat -r BASE`.
+/// `file` の行ごとの変更の印を返す。
+/// 作業中のファイルと `svn cat -r BASE` の中身を比べて求める。
 pub fn line_changes(dir: &Path, file: &Path) -> Option<HashMap<usize, LineChange>> {
     wc_root(dir)?;
     let work = std::fs::read_to_string(file).ok()?;
@@ -101,7 +95,7 @@ pub fn line_changes(dir: &Path, file: &Path) -> Option<HashMap<usize, LineChange
     let mut map = HashMap::new();
     let base = svn_output(dir, &["cat", "-r", "BASE", &file.to_string_lossy()]);
     let Some(base_bytes) = base else {
-        // No base (a newly-added / untracked file): every line is new.
+        // BASE が無い（追加したばかりか、管理外の）ファイルは、すべての行を追加とする。
         for i in 0..work_lines.len() {
             map.insert(i, LineChange::Added);
         }
@@ -113,20 +107,20 @@ pub fn line_changes(dir: &Path, file: &Path) -> Option<HashMap<usize, LineChange
     Some(map)
 }
 
-/// The working-tree changes of `file` versus BASE, as a unified diff.
+/// `file` の BASE からの変更を unified diff の形で返す。
 pub fn file_diff(dir: &Path, file: &Path) -> Option<String> {
     let out = svn_output(dir, &["diff", &file.to_string_lossy()])?;
     Some(String::from_utf8_lossy(&out).into_owned())
 }
 
-/// A revision shown as a diff (`svn diff -c <rev>`).
+/// 1つのリビジョンの変更を diff の形で返す（`svn diff -c <リビジョン>`）。
 pub fn show(dir: &Path, rev: &str) -> Option<String> {
     let r = rev.trim_start_matches('r');
     let out = svn_output(dir, &["diff", "-c", r])?;
     Some(String::from_utf8_lossy(&out).into_owned())
 }
 
-/// Recent commits (newest first). `path` limits to that file's history.
+/// 最近のコミットを新しい順に返す。`path` を渡した場合は、`path` のファイルの履歴だけを返す。
 pub fn log(dir: &Path, path: Option<&Path>, limit: usize) -> Vec<Commit> {
     let n = limit.max(1).to_string();
     let mut args: Vec<String> = vec!["log".into(), "-l".into(), n];
@@ -140,8 +134,8 @@ pub fn log(dir: &Path, path: Option<&Path>, limit: usize) -> Vec<Commit> {
     parse_log(&String::from_utf8_lossy(&out))
 }
 
-/// Parse `svn log` text into commits. Blocks are separated by a dashed rule; the
-/// header line is `r<rev> | <author> | <date …> | N line(s)`.
+/// `svn log` の出力をコミットの一覧に変換する。コミットは破線の行で区切られている。
+/// 見出しの行は `r<リビジョン> | <作者> | <日時 …> | N line(s)` の形である。
 fn parse_log(text: &str) -> Vec<Commit> {
     let mut out = Vec::new();
     for block in text.split("------------------------------------------------------------------------") {
@@ -153,22 +147,22 @@ fn parse_log(text: &str) -> Vec<Commit> {
         }
         let hash = parts[0].trim().to_string();
         let author = parts[1].trim().to_string();
-        // "2026-07-26 10:00:00 +0900 (…)" → keep the date only.
+        // 「YYYY-MM-DD hh:mm:ss +0900 (…)」の形から日付の部分だけを取る。
         let date = parts[2].split_whitespace().next().unwrap_or("").to_string();
-        // Skip the blank line, take the first non-empty message line as subject.
+        // 空行を飛ばし、最初の空でないメッセージの行を件名にする。
         let subject = lines.find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
         out.push(Commit { hash, date, author, subject });
     }
     out
 }
 
-/// Per-line blame for `file` (`svn blame -v`), one entry per line in order.
+/// `file` の行ごとの blame を `svn blame -v` から取り、行の順に返す。
 pub fn blame(dir: &Path, file: &Path) -> Option<Vec<BlameLine>> {
     let out = svn_output(dir, &["blame", "-v", &file.to_string_lossy()])?;
     let text = String::from_utf8_lossy(&out);
     let mut lines = Vec::new();
     for line in text.lines() {
-        // "   123    alice 2026-07-26 10:00:00 +0900 (…) content"
+        // 行の形は「リビジョン 作者 YYYY-MM-DD hh:mm:ss +0900 (…) 本文」である。
         let mut it = line.split_whitespace();
         let rev = it.next().unwrap_or("");
         let author = it.next().unwrap_or("").to_string();
@@ -199,30 +193,30 @@ fn with_paths(verb: &str, paths: &[PathBuf]) -> Vec<String> {
     a
 }
 
-/// `svn add` the given paths (schedule for addition).
+/// 渡したパスを `svn add` で追加の予定に入れる。
 pub fn add(dir: &Path, paths: &[PathBuf]) -> Result<()> {
     run_svn(dir, &with_paths("add", paths))
 }
 
-/// `svn revert` the given paths (undo local changes / scheduling).
+/// 渡したパスを `svn revert` で、手元の変更と追加・削除の予定から元に戻す。
 pub fn revert(dir: &Path, paths: &[PathBuf]) -> Result<()> {
     run_svn(dir, &with_paths("revert", paths))
 }
 
-/// `svn resolve --accept working` the given paths (mark conflicts resolved,
-/// keeping the working copy's merged content).
+/// 渡したパスを `svn resolve --accept working` で衝突の解決済みにする。
+/// 作業コピーにある統合後の中身を残す。
 pub fn resolve(dir: &Path, paths: &[PathBuf]) -> Result<()> {
     let mut a = vec!["resolve".to_string(), "--accept".into(), "working".into()];
     a.extend(paths.iter().map(|p| p.display().to_string()));
     run_svn(dir, &a)
 }
 
-/// `svn update` the working copy (touches the network).
+/// 作業コピーを `svn update` で更新する。ネットワークに接続する。
 pub fn update(dir: &Path) -> Result<()> {
     run_svn(dir, &["update".to_string()])
 }
 
-/// `svn commit -m <message>` the given paths (touches the network).
+/// 渡したパスを `svn commit -m <メッセージ>` でコミットする。ネットワークに接続する。
 pub fn commit(dir: &Path, paths: &[PathBuf], message: &str) -> Result<()> {
     let mut a = vec!["commit".to_string(), "-m".into(), message.to_string()];
     a.extend(paths.iter().map(|p| p.display().to_string()));

@@ -1,29 +1,13 @@
-//! Opt-in diagnostic logging.
-//!
-//! cian is a full-screen TUI, so it cannot print diagnostics to the terminal —
-//! anything written to stdout would corrupt the display. Instead the lines go
-//! to a file: `CIAN_LOG=/path/to/file` at startup, or `:log on` from inside a
-//! running cian. When neither has happened (the normal case) every call is a
-//! cheap no-op.
-//!
-//! **It can be turned on without restarting**. The path used to
-//! be resolved once, from the environment, which meant the answer to "take a
-//! log of that" was "quit, set a variable, and make it happen again" — and
-//! the faults worth logging are the ones that do not happen again.
-//!
-//! This exists to make rare, hard-to-reproduce faults reportable: panics, PTY
-//! spawn failures, and lock poisoning that would otherwise surface only as the
-//! UI mysteriously freezing.
+//! 利用者が求めた場合だけ、診断のログをファイルに書く。全画面の TUI は端末に出力すると画面が崩れるためである。
+//! `CIAN_LOG=<パス>` で起動するか、実行中に `:log on` で始める。どちらも無い場合、各呼び出しは何もしない。
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Where the lines are going, or `None` when logging is off.
-///
-/// Seeded from `$CIAN_LOG` the first time anything asks, and writable
-/// afterwards by [`start`] and [`stop`].
+/// ログの書き先を持つ。ログが止まっている場合は `None` である。
+/// 最初に参照したときに `$CIAN_LOG` から読み、その後は [`start`] と [`stop`] が書き換える。
 fn state() -> &'static Mutex<Option<PathBuf>> {
     static STATE: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
     STATE.get_or_init(|| {
@@ -36,16 +20,8 @@ fn state() -> &'static Mutex<Option<PathBuf>> {
     })
 }
 
-/// Make `asked` into a path that can actually be appended to.
-///
-/// A path that cannot be written to becomes one that can. Diagnostics are
-/// asked for at exactly the moment something is wrong, by someone who is
-/// already annoyed, and a log that silently goes nowhere costs an evening:
-/// `%USERPROFILE%\Desktop` does not exist on a Windows machine whose Desktop
-/// is OneDrive's, which is most of them, and the obvious place to ask for the
-/// file is the desktop. So the directory is created if it can be, and if it
-/// still will not take a file the log lands in the temp directory instead —
-/// somewhere, and named, beats nowhere and silent.
+/// `asked` を、追記できるパスに変える。ディレクトリが無い場合は作り、それでも書けない場合は一時ディレクトリに書く。
+/// Desktop が OneDrive にある Windows では `%USERPROFILE%\Desktop` が無く、ログがどこにも書かれないためである。
 fn resolve(asked: &Path) -> Result<PathBuf, String> {
     if let Some(dir) = asked.parent().filter(|d| !d.as_os_str().is_empty()) {
         let _ = std::fs::create_dir_all(dir);
@@ -53,8 +29,7 @@ fn resolve(asked: &Path) -> Result<PathBuf, String> {
     if writable(asked) {
         return Ok(asked.to_path_buf());
     }
-    // Named after the file that was asked for, so two sessions logging to
-    // different places do not land in the same fallback.
+    // 代わりのファイルに、求められたファイルの名前を付ける。2つのセッションのログが同じファイルに混ざらないためである。
     let name = asked.file_name().unwrap_or_else(|| std::ffi::OsStr::new("cian.log"));
     let fallback = std::env::temp_dir().join(name);
     if writable(&fallback) {
@@ -64,43 +39,35 @@ fn resolve(asked: &Path) -> Result<PathBuf, String> {
     }
 }
 
-/// Can a line be appended here? Asked once, by creating the file.
+/// パスに1行を追記できるかを返す。ファイルを作って1度だけ確かめる。
 fn writable(path: &Path) -> bool {
     std::fs::OpenOptions::new().create(true).append(true).open(path).is_ok()
 }
 
-/// The file `:log on` picks when no path is named.
-///
-/// The temp directory rather than the desktop or the working directory: it
-/// exists on every machine, it is writable on the managed Windows this is
-/// carried to, and it is not somewhere a stray file will confuse anybody.
+/// `:log on` でパスを指定しなかった場合の書き先を返す。一時ディレクトリに置く。
+/// 一時ディレクトリはどの機械にもあり、管理された Windows でも書けて、余計なファイルが利用者の目に触れないためである。
 pub fn default_path() -> PathBuf {
     std::env::temp_dir().join("cian.log")
 }
 
-/// Where the diagnostics are going, for a front end that wants to say so.
-///
-/// `None` when logging is off. The answer may not be the path that was asked
-/// for — see [`resolve`] — which is the whole reason this can be asked.
+/// ログの書き先を返す。前端が利用者に書き先を伝えるために使う。ログが止まっている場合は `None` を返す。
+/// 書き先は求めたパスと違う場合がある（[`resolve`] を参照）。
 pub fn destination() -> Option<PathBuf> {
     state().lock().ok().and_then(|g| g.clone())
 }
 
-/// Whether logging is enabled, so callers can skip building expensive messages.
+/// ログが動いているかを返す。呼び出し側は、止まっている場合に重いメッセージを作らずに済む。
 pub fn enabled() -> bool {
     destination().is_some()
 }
 
-/// Start writing to `path` (or [`default_path`]), and say where the lines will
-/// actually land — which may not be where they were asked for.
+/// `path`（指定が無ければ [`default_path`]）への書き込みを始め、実際の書き先を返す。
+/// 実際の書き先は、求めた場所と違う場合がある。
 pub fn start(path: Option<&Path>) -> Result<PathBuf, String> {
     let asked = path.map(Path::to_path_buf).unwrap_or_else(default_path);
     let resolved = resolve(&asked)?;
-    // **The guard goes out of scope before the first line is written.**
-    // `log` takes this same lock to find out where to write, and a
-    // `std::sync::Mutex` is not reentrant: logging while still holding it is
-    // a thread waiting for itself. It cost a test run to find, because a
-    // deadlock does not fail — it sits there looking like a slow build.
+    // 最初の行を書く前に、ロックを手放す。`log` も同じロックで書き先を調べ、`std::sync::Mutex` は再入できない。
+    // ロックを持ったまま書くと、スレッドが自分を待って止まる。
     match state().lock() {
         Ok(mut g) => *g = Some(resolved.clone()),
         Err(_) => return Err("the log is held by a thread that panicked".into()),
@@ -109,20 +76,18 @@ pub fn start(path: Option<&Path>) -> Result<PathBuf, String> {
     Ok(resolved)
 }
 
-/// Stop writing. Returns where it had been going, or `None` if it was off.
+/// 書き込みを止め、それまでの書き先を返す。止まっていた場合は `None` を返す。
 pub fn stop() -> Option<PathBuf> {
-    // Written first, for the same reason as in `start`: `log` needs the lock
-    // this is about to take, and it has to say goodbye before the door shuts.
+    // 終わりの行を先に書く。`log` は、これから取るロックを使うためである（`start` と同じ理由）。
     log("--- log stopped ---");
     state().lock().ok().and_then(|mut g| g.take())
 }
 
-/// Append one timestamped line to the log file. Never panics and never fails
-/// loudly: a broken log path must not take down the file manager.
+/// 時刻つきの1行をログファイルに追記する。パニックせず、失敗しても利用者に伝えない。
+/// ログのパスが壊れていても、ファイラーを止めないためである。
 pub fn log(msg: &str) {
     let Some(path) = destination() else { return };
-    // Serialise writes so lines from the UI thread and PTY reader threads do
-    // not interleave mid-line.
+    // 書き込みを1本にまとめる。UI のスレッドと PTY を読むスレッドの行が、行の途中で混ざらないためである。
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     let _guard = LOCK.get_or_init(|| Mutex::new(())).lock();
 

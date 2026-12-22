@@ -1,60 +1,35 @@
 'use strict';
 // 結果の一覧（検索・比較などの報告）を持つ。
 
-// Anything that answers with a list.
-//
-// A search, disk usage, checksums, the history: one screen, not one per
-// question. They differ in what Enter does and in nothing else, so the screen
-// takes a `pick` and the rest is the same rows, the same j/k, the same Esc.
-// Written the other way, cian's twenty-odd reports would be twenty-odd
-// almost-identical lists, and they would stop agreeing within a month.
+// 結果を一覧で返すもの（検索・使用量・チェックサム・履歴など）を、1つの画面で表示する。
+// 一覧ごとに違うのは Enter で起きること（`pick`）だけで、行の表示と j/k と Esc は共通である。
 const report = { on: false, rows: [], at: 0, pick: null, act: null, move: null, leave: null };
 
-/// Show a list. `rows` are `{ n, label, sub, path }` — `n` is the right-aligned
-/// left column (a size, a line number, nothing), `label` the thing itself,
-/// `sub` the dimmed remainder.
+/// 一覧を表示する。`rows` の各行は `{ n, label, sub, path }` で、`n` は右寄せの左の列（大きさ・行番号）、`sub` は薄く出す残りである。
 function show(title, about, rows, opts = {}) {
     report.on = true;
     report.rows = rows;
-    // The unfiltered set, kept so narrowing is reversible by backspacing —
-    // a filter that discards what it hides can only ever be typed forwards.
+    // 絞り込む前の全行を持ち、Backspace で絞り込みを戻せるようにする。
     report.all = rows;
     report.about = about;
     report.query = !!opts.filter;
-    // A list you answer per row rather than all at once. cian-tui's four
-    // review screens (junk, dupes, structure, rename) are all this shape:
-    // the model proposes, and a person ticks off the ones they meant. All-or-
-    // nothing turns "mostly right" into "start again by hand".
+    // 行ごとにチェックして選ぶ一覧（端末版の4つの確認画面と同じ）。提案のうち、利用者が望むものだけを選べるようにする。
     report.checks = !!opts.checks;
     if (report.checks) for (const r of rows) if (r.on === undefined) r.on = true;
-    // **開いた場所は「いま選ばれているもの」に合わせる。** 既定の0行目のままだと、配色の
-    // 一覧が白磁にカーソルを置いて開くのに画面は別の配色、という食い違いが
- // 出る。一覧の中で一度離れて戻らないと、自分が
-    // どこに居るのか分からない。
+    // 一覧を開いたときのカーソルは、今選ばれている項目（`opts.at`）に置く。
+    // 0行目に置くと、配色の一覧でカーソルの配色と画面の配色が食い違うためである。
     report.at = Math.max(0, Math.min(rows.length - 1, Number.isInteger(opts.at) ? opts.at : 0));
     report.pick = opts.pick || null;
     report.act = opts.act || null;
-    // Called as the cursor passes, not on Enter. For a list whose rows *are*
-    // the thing — the palettes — where reading a name is no substitute for
-    // seeing it.
+    // カーソルが行を通るたびに呼ぶ処理を持つ。配色の一覧のように、名前ではなく画面で見て選ぶ一覧に使う。
     report.move = opts.move || null;
-    // Called when the list is dismissed rather than chosen from — for a list
-    // that has been changing things while you looked at it.
+    // 一覧を選ばずに閉じたときに呼ぶ処理を持つ。見ている間に設定を変えていく一覧が、元に戻すために使う。
     report.leave = opts.leave || null;
-    // A sheet raised by a search wears the search colour, as the pane does
-    // while you are typing into it — `Ctrl+F` and `Shift+F` end in a list,
-    // and the list is where you are still searching.
+    // 検索から開いた一覧は、検索の色で表示する。`Ctrl+F` と `Shift+F` は一覧で終わり、一覧の中でも検索を続けるためである。
     if (opts.mode) el.report.dataset.mode = opts.mode;
     else delete el.report.dataset.mode;
-    // Line the second column up.
-    //
-    // `.hit .p` grows to fill, so the path beside each name started at a
-    // different x on every row — fine for a list whose second column is a
-    // count, unreadable for one whose second column is a path you are
-    // comparing down. Asked for on the bookmarks (`s`), and true of any list
-    // built this way, so the option lives here rather than there: the widest
-    // name decides one column width for the whole list. Capped, because one
-    // very long name must not push every path off the right-hand edge.
+    // `opts.align` を指定した場合は、最も長い名前に合わせて2列目の開始位置を揃える。
+    // パスを上下に見比べる一覧で、行ごとに開始位置がずれると読めないためである。幅には上限を置く。
     if (opts.align) {
         const widest = rows.reduce((n, r) => Math.max(n, String(r.label || '').length), 0);
         el.report.dataset.align = '1';
@@ -82,13 +57,8 @@ function show(title, about, rows, opts = {}) {
     if (report.query) el.rQ.focus();
 }
 
-/// Narrow the list to what was typed.
-///
-/// A plain case-insensitive substring, over the label and whatever is beside
-/// it. Deliberately *not* fuzzy: the file finder's ranking lives in Rust so
-/// there is only one of it, and a second matcher written here would drift
-/// from it within a month. These lists are a hundred-odd known names, where
-/// "contains what I typed" is both predictable and enough.
+/// 入力した文字を含む行だけに一覧を絞り込む（大文字と小文字は区別しない）。
+/// あいまい検索は Rust の側に1つだけ置き、シートの絞り込みは単純な部分一致にする。
 function filterReport() {
     const q = el.rQ.value.trim().toLowerCase();
     report.rows = q
@@ -99,14 +69,11 @@ function filterReport() {
         ? tr(`${report.rows.length} / ${report.all.length}`, `${report.rows.length} / ${report.all.length} 件`)
         : report.about;
     drawReport();
-    // The preview follows the narrowing, not just the arrows: with the
-    // palettes, the top row of what you have typed *is* the answer you are
-    // looking at.
+    // 絞り込んだ後も、先頭の行で `report.move` を呼ぶ。配色の一覧では、絞り込んだ先頭の行が今見ている配色になるためである。
     if (report.move && report.rows[report.at]) report.move(report.rows[report.at]);
 }
 
-/// How many are ticked, said where the total was. The number is the whole
-/// point of ticking, and a list that does not show it makes you count.
+/// チェックした件数を、全体の件数を出していた位置に表示する。
 function drawCheckCount() {
     if (!report.checks) return;
     const on = report.rows.filter((r) => r.on).length;
@@ -115,11 +82,8 @@ function drawCheckCount() {
 
 function closeReport(abandoned = false) {
     if (abandoned && report.leave) report.leave();
-    // **比べるために落とした複製は、シートを閉じたときにも消す。**
-    // 消していたのは並べた画パネルを閉じたときだけで、`=` が「2つは同一です」で
-    // 終わったときや、一覧で見て閉じたときは、誰も消さない。
- // 一時領域に、サーバから落とした CSV が残っていた。
-    // 並べた画面が開いているあいだは消さない（保存で上げ直す先だ）。
+    // 比較のために落としたサーバーのファイルの複製は、シートを閉じたときに消す。
+    // 並べた画面が開いている間は、保存でアップロードし直す元のため消さない。
     if (comparing && !pair.on) {
         comparing = false;
         ask('dropfetched', {}).catch(() => {});
@@ -146,8 +110,7 @@ function drawReport() {
             box.className = 'box';
             box.textContent = row.on ? '✓' : '·';
             box.addEventListener('mousedown', (e) => {
-                // The click ticks the box and does *not* run the list —
-                // cian-tui's review rows toggle on click (lib.rs:955).
+                // チェックボックスを押下した場合は、チェックを切り替えるだけで、一覧の処理を実行しない（端末版と同じ）。
                 e.stopPropagation();
                 row.on = !row.on;
                 report.at = i;
@@ -161,11 +124,7 @@ function drawReport() {
             n.textContent = row.n;
             div.append(n);
         }
-        // A proportion, drawn rather than written. `row.bar` is 0..1 and the
-        // strip sits behind the name: "what is big here" is a question about
-        // relative size, and a column of numbers makes you do the comparing.
-        // A terminal can only spend cells on this; a window can put it under
-        // the text and cost nothing.
+        // `row.bar`（0〜1）の比を、名前の後ろに棒の長さで描く。大きさを数字の列で比べさせないためである。
         if (typeof row.bar === 'number') {
             const b = document.createElement('span');
             b.className = 'bar';
@@ -207,30 +166,27 @@ document.addEventListener('keydown', (e) => {
     };
     const k = e.key;
     const ctrl = e.ctrlKey || e.metaKey;
-    // What means the same thing whether or not there is a box to type in.
-    // Ctrl+n / Ctrl+p are here because with a filter the letters are text,
-    // and the terminal build's palette takes exactly these (keys.rs:813).
+    // 入力欄の有無にかかわらず同じ意味のキーを先に扱う。
+    // 絞り込みの入力中は文字が入力になるため、Ctrl+n / Ctrl+p で上下に移る（端末版のパレットと同じ）。
     if (k === 'Escape') closeReport(true);
     else if (k === 'ArrowDown' || (ctrl && k === 'n')) go(report.at + 1);
     else if (k === 'ArrowUp' || (ctrl && k === 'p')) go(report.at - 1);
     else if (k === 'PageDown') go(report.at + 20);
     else if (k === 'PageUp') go(report.at - 20);
     else if (k === 'Enter' && report.checks && report.pick) {
-        // The ticked ones, not the row under the cursor.
+        // カーソルの行ではなく、チェックした行をすべて渡す。
         report.pick(report.rows.filter((r) => r.on));
     }
     else if (k === 'Enter' && report.pick && report.rows[report.at]) report.pick(report.rows[report.at]);
     else if (report.checks && (k === ' ' || k === 'a' || k === 'n')) {
         if (k === ' ') { const r = report.rows[report.at]; if (r) r.on = !r.on; }
         else for (const r of report.rows) r.on = (k === 'a');
-        // The cursor stays put. A list that jumps to the top on every tick is
-        // a list you cannot work down.
+        // チェックを切り替えてもカーソルを動かさない。続けて下の行を選べるようにするためである。
         drawReport();
         drawCheckCount();
     }
     else if (report.query) {
-        // Everything else is text. Not swallowed and not acted on: the box
-        // has the focus and the character belongs to it.
+        // ほかのキーは入力欄の文字として扱い、シートの処理は何もしない。
         return;
     }
     else if (k === 'q') closeReport(true);
@@ -240,9 +196,7 @@ document.addEventListener('keydown', (e) => {
     else if (k === 'G') go(last);
     else if (report.act && report.act[k]) report.act[k]();
     else if (k === 'y') {
-        // The whole list, as text. cian-tui's Notice copies with `y`/`c`, and
-        // the reason is the same here: a result screen is a thing you paste
-        // into a ticket, and without this you retype it off the screen.
+        // 一覧の全体を文としてクリップボードへコピーする（端末版の `y`/`c` と同じ）。
         const text = report.rows
             .map((r) => [r.n, r.label, r.sub].filter(Boolean).join('\t'))
             .join('\n');
@@ -257,7 +211,7 @@ document.addEventListener('input', (e) => {
     if (report.on && report.query && e.target === el.rQ) filterReport();
 });
 
-/// Bytes, the way a person reads them.
+/// バイト数を、利用者が読む単位（B・KB・MB など）の文字列にする。
 function human(n) {
     if (n < 1024) return `${n} B`;
     const u = ['KB', 'MB', 'GB', 'TB'];

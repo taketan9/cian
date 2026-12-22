@@ -1,15 +1,5 @@
-//! Comparing the file under the cursor on the left with the one on the right.
-//!
-//! The two-pane layout is the whole point of this kind of file manager, and
-//! "these two look the same, are they?" is the question it is best placed to
-//! answer. The result is produced as aligned rows rather than a patch: the
-//! panes are already side by side, so showing the two files side by side needs
-//! no reading of `@@` headers to interpret.
-//!
-//! The algorithm is a plain longest-common-subsequence, with the common prefix
-//! and suffix trimmed off first. That trimming is what makes it fast in the
-//! case that actually happens — two versions of the same file, differing in a
-//! few lines — and the quadratic table only ever covers the disagreeing middle.
+//! 左右のペインのカーソル位置のファイルを比べ、左右に並べた行で返す。2画面のファイラーは、2つのファイルを並べて比べるのに向くためである。
+//! 比較は最長共通部分列で行い、先に共通の先頭と末尾を削る。2乗の大きさの表は、違う中央の部分だけに使う。
 
 use std::path::Path;
 
@@ -17,26 +7,26 @@ use anyhow::Result;
 
 use crate::viewer::{view_file, ViewKind};
 
-/// One line, with the number it has in its own file.
+/// 1行の文字と、自分のファイルでの行番号を持つ。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
-    /// 1-based, as an editor would show it.
+    /// 行番号である。エディタの表示と同じく1から数える。
     pub no: usize,
     pub text: String,
 }
 
-/// One row of the side-by-side rendering.
+/// 左右に並べた表示の1行を表す。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Row {
-    /// Present and identical in both.
+    /// 両方にあり、同じ行である。
     Same { left: Line, right: Line },
-    /// A line that was replaced: both sides exist but differ.
+    /// 置き換わった行である。両方にあるが違う。
     Changed { left: Line, right: Line },
-    /// Only in the left file.
+    /// 左のファイルにだけある行である。
     Removed { left: Line },
-    /// Only in the right file.
+    /// 右のファイルにだけある行である。
     Added { right: Line },
-    /// A run of identical lines that was folded away.
+    /// 同じ行が続く部分を畳んだものである。
     Skipped { lines: usize },
 }
 
@@ -46,32 +36,25 @@ impl Row {
     }
 }
 
-/// What a line is, as far as the other side is concerned. Per line of one
-/// file, for marking it up in place rather than in a separate window.
+/// 1つのファイルの各行が、反対側から見てどうかを表す。比較の結果を、別のウィンドウではなくファイルの中に印として表示するために使う。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
-    /// The other side has this line too, unchanged.
+    /// 反対側にも同じ行がある。
     Same,
-    /// The other side has a line here, and it differs.
+    /// 反対側の同じ位置に行があり、中身が違う。
     Changed,
-    /// The other side has nothing here.
+    /// 反対側の同じ位置に何も無い。
     Only,
 }
 
-/// One [`Mark`] per line of each side, for showing a comparison inside the two
-/// files rather than beside them.
-///
-/// Deliberately not the side-by-side rendering: that one inserts blank rows to
-/// keep the two aligned, which is right for reading and wrong for editing —
-/// the blanks are not in the file, and anything typed near one has to be
-/// unpicked from them. Marking each real line leaves both files exactly as
-/// they are.
+/// 両側の各行に [`Mark`] を1つずつ返す。並べた表示と違い、揃えるための空行を入れない。
+/// 空行はファイルに無い行である。編集する画面に空行を入れると、空行の近くで入力した文字の扱いを誤る。
 pub fn marks(a: &[String], b: &[String]) -> (Vec<Mark>, Vec<Mark>) {
     let d = diff_lines(a, b);
     let mut left = vec![Mark::Same; a.len()];
     let mut right = vec![Mark::Same; b.len()];
     let set = |v: &mut Vec<Mark>, no: usize, m: Mark| {
-        // `Line::no` is 1-based, as an editor shows it.
+        // `Line::no` はエディタの表示と同じく1から数える。
         if let Some(slot) = no.checked_sub(1).and_then(|i| v.get_mut(i)) {
             *slot = m;
         }
@@ -90,41 +73,36 @@ pub fn marks(a: &[String], b: &[String]) -> (Vec<Mark>, Vec<Mark>) {
     (left, right)
 }
 
-/// The comparison of two files.
+/// 2つのファイルを比べた結果を持つ。
 #[derive(Debug, Clone)]
 pub struct Diff {
     pub rows: Vec<Row>,
     pub added: usize,
     pub removed: usize,
     pub changed: usize,
-    /// Either file was longer than the viewer's read limit, so this compares
-    /// only the part that was read.
+    /// どちらかのファイルがビューアの読む量の上限より長い場合に true である。読んだ部分だけを比べている。
     pub truncated: bool,
-    /// Either file is binary; the comparison is then whole-file only.
+    /// どちらかのファイルがバイナリの場合に true である。比較はファイル全体が同じかどうかだけである。
     pub binary: bool,
-    /// The two files' contents, as far as they were read, are the same.
+    /// 読んだ範囲で、2つのファイルの中身が同じである。
     pub identical: bool,
-    /// The differing middle was too large for the line-by-line algorithm and
-    /// is reported as one wholesale replacement.
+    /// 違う中央の部分が、1行ずつの比較には大きすぎる場合に true である。全体を1つの置き換えとして報告する。
     pub too_large: bool,
 }
 
-/// Above this many cells the quadratic table costs more memory and time than
-/// the answer is worth; 4M cells of `u32` is 16 MB, which is the most a
-/// keypress should ever allocate.
+/// 2乗の大きさの表のセルの上限である。`u32` で 4M セルは 16 MB で、1回のキー入力で使うメモリの上限とする。
 const MAX_CELLS: usize = 4_000_000;
 
-/// How many identical lines to keep either side of a difference before folding
-/// the rest away. Three is what every diff tool has settled on.
+/// 違いの前後に残す同じ行の数である。残りは畳む。多くの diff ツールと同じく3行にする。
 pub const CONTEXT: usize = 3;
 
-/// Compare two files line by line.
+/// 2つのファイルを1行ずつ比べる。
 pub fn diff_files(left: &Path, right: &Path) -> Result<Diff> {
     diff_files_as(left, right, None)
 }
 
-/// Like [`diff_files`], but decode both sides with an explicit encoding first —
-/// for the diff viewer's "switch encoding" the same way the F3 viewer offers.
+/// [`diff_files`] と同じ比較を、指定した文字コードで両側を読み直してから行う。
+/// 比較のビューアで、F3 のビューアと同じく文字コードを切り替えるために使う。
 pub fn diff_files_with_encoding(
     left: &Path,
     right: &Path,
@@ -133,8 +111,7 @@ pub fn diff_files_with_encoding(
     diff_files_as(left, right, Some(enc))
 }
 
-/// The two above, which differed by one call: whether the sides are decoded
-/// again under a chosen encoding before being compared.
+/// 上の2つの関数の共通の処理である。違いは、両側を指定の文字コードで読み直すかだけである。
 fn diff_files_as(
     left: &Path,
     right: &Path,
@@ -144,9 +121,8 @@ fn diff_files_as(
     let mut b = view_file(right)?;
     let truncated = a.truncated || b.truncated;
 
-    // A hex dump diffed line-by-line produces noise, and a shifted byte makes
-    // every subsequent row differ. For binaries the honest answer is the only
-    // one worth giving.
+    // 16進の表示を1行ずつ比べると、1バイトずれただけで後のすべての行が違いになる。
+    // バイナリは、違うかどうかだけを返す。
     if a.kind == ViewKind::Binary || b.kind == ViewKind::Binary {
         let identical = a.total_bytes == b.total_bytes && a.lines == b.lines;
         return Ok(Diff {
@@ -170,12 +146,10 @@ fn diff_files_as(
     Ok(d)
 }
 
-/// The line-level comparison, separated from any file reading so it can be
-/// tested directly.
+/// 行の比較を、ファイルの読み込みから分けたものである。直接試験できるようにするためである。
 pub fn diff_lines(a: &[String], b: &[String]) -> Diff {
-    // Trimming the shared head and tail is what keeps this cheap: two versions
-    // of one file usually agree everywhere except a handful of lines, and only
-    // that middle reaches the quadratic part.
+    // 共通の先頭と末尾を削り、計算を軽くする。同じファイルの2つの版は、たいてい数行しか違わない。
+    // 2乗の計算に入るのは、違う中央の部分だけである。
     let mut head = 0;
     while head < a.len() && head < b.len() && a[head] == b[head] {
         head += 1;
@@ -203,16 +177,14 @@ pub fn diff_lines(a: &[String], b: &[String]) -> Diff {
     let pairs = if mid_a.is_empty() || mid_b.is_empty() {
         Vec::new()
     } else if mid_a.len().saturating_mul(mid_b.len()) > MAX_CELLS {
-        // Rather than refuse, report the middle as replaced wholesale. It is a
-        // true statement about the files, just a coarse one, and the flag says
-        // so on screen.
+        // 断らずに、中央の部分を全体の置き換えとして報告する。粗いが正しい結果で、画面には `too_large` の印を表示する。
         too_large = true;
         Vec::new()
     } else {
         lcs(mid_a, mid_b)
     };
 
-    // Walk both middles, emitting the hunks between successive matches.
+    // 両方の中央の部分を進み、一致と一致の間の違いを出力する。
     let mut ia = 0;
     let mut ib = 0;
     for &(ma, mb) in &pairs {
@@ -288,7 +260,7 @@ fn emit_hunk(
     }
 }
 
-/// Indices of a longest common subsequence, as `(index in a, index in b)`.
+/// 最長共通部分列の位置を、`(a での位置, b での位置)` の一覧で返す。
 fn lcs(a: &[String], b: &[String]) -> Vec<(usize, usize)> {
     let n = a.len();
     let m = b.len();
@@ -319,10 +291,8 @@ fn lcs(a: &[String], b: &[String]) -> Vec<(usize, usize)> {
     out
 }
 
-/// Replace long runs of identical lines with a [`Row::Skipped`] marker.
-///
-/// Without this, comparing two 2000-line files that differ in one place means
-/// scrolling through 2000 rows to find it.
+/// 同じ行が長く続く部分を [`Row::Skipped`] に置き換える。
+/// 置き換えないと、1か所だけ違う2000行のファイルで、違いを探すために2000行をスクロールすることになる。
 pub fn fold(rows: &[Row], context: usize) -> Vec<Row> {
     let keep: Vec<bool> = (0..rows.len())
         .map(|i| {
@@ -351,7 +321,7 @@ pub fn fold(rows: &[Row], context: usize) -> Vec<Row> {
     out
 }
 
-/// A one-line summary for the popup title.
+/// ポップアップの題名に使う、1行の要約を返す。
 pub fn summary(d: &Diff) -> String {
     if d.binary {
         return if d.identical {
@@ -383,13 +353,8 @@ pub fn summary(d: &Diff) -> String {
     s
 }
 
-/// The identical run at the start and end of two changed lines, in **chars**.
-///
-/// A `Changed` row usually rewrites only part of the line. Showing which part —
-/// the way WinMerge underlines the edited span and leaves the rest calm — reads
-/// far better than repainting the whole line one flat color. Returns
-/// `(prefix, suffix)` character counts common to both sides; they never overlap
-/// (their sum never exceeds the shorter line's length).
+/// 変わった2行の、先頭と末尾で同じ部分の長さを文字数で返す（`(prefix, suffix)`）。2つの和は短い行の長さを超えない。
+/// 行全体ではなく、WinMerge のように編集した部分だけを強調して表示するために使う。
 pub fn common_affixes(a: &str, b: &str) -> (usize, usize) {
     let ac: Vec<char> = a.chars().collect();
     let bc: Vec<char> = b.chars().collect();
@@ -397,8 +362,7 @@ pub fn common_affixes(a: &str, b: &str) -> (usize, usize) {
     while p < ac.len() && p < bc.len() && ac[p] == bc[p] {
         p += 1;
     }
-    // The suffix scan must stop at the shared prefix so the two runs can't
-    // claim the same character on the shorter side.
+    // 末尾の走査は共通の先頭の位置で止める。短い側で、先頭と末尾が同じ文字を数えないためである。
     let max_s = ac.len().min(bc.len()) - p;
     let mut s = 0;
     while s < max_s && ac[ac.len() - 1 - s] == bc[bc.len() - 1 - s] {
@@ -407,13 +371,8 @@ pub fn common_affixes(a: &str, b: &str) -> (usize, usize) {
     (p, s)
 }
 
-// Exporting a diff to a readable report
-//
-// The on-screen view is side-by-side, but the saved-to-disk form used to be a
-// unified `-`/`+` dump that is hard to read after the fact. These render the
-// same two-column view WinMerge shows, as a self-contained HTML page (colored,
-// with the edited span within a changed line marked) or a Markdown table (which
-// renders on GitHub and in cian's own viewer).
+// 比較の結果を、読める報告に書き出す。HTML（色と、変わった部分の強調つき）と Markdown の表の2つの形にする。
+// どちらも WinMerge と同じく左右2列で並べる。Markdown は GitHub と cian のビューアで表として表示される。
 
 pub(crate) fn html_escape(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
@@ -429,15 +388,14 @@ pub(crate) fn html_escape(s: &str) -> String {
     o
 }
 
-/// A changed line as HTML with only the edited middle wrapped in `<mark>`.
+/// 変わった行を HTML にする。編集した中央の部分だけを `<mark>` で囲む。
 fn changed_html(text: &str, prefix: usize, suffix: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
     let n = chars.len();
     let suffix = suffix.min(n.saturating_sub(prefix));
     let mid_end = n - suffix;
     if prefix >= mid_end {
-        // Nothing distinct on this side (a pure insertion on the other) —
-        // still mark an empty point so the eye lands on where it changed.
+        // 変わった行の片側に違う文字が無い場合（反対側に挿入しただけの場合）も、変わった位置に空の印を置く。
         return html_escape(text);
     }
     let seg = |a: usize, b: usize| chars[a..b].iter().collect::<String>();
@@ -493,9 +451,8 @@ pub(crate) const REPORT_STYLE: &str = r#"<style>
 </style>
 "#;
 
-/// Render the two-file comparison as a self-contained WinMerge-style HTML page.
-/// Shows every line (full context, not folded); the changed span within a line
-/// is highlighted.
+/// 2つのファイルの比較を、単体で開ける WinMerge の形の HTML に書き出す。
+/// すべての行を畳まずに表示し、行の中の変わった部分を強調する。
 pub fn to_html(diff: &Diff, left: &str, right: &str) -> String {
     let mut s = String::new();
     s.push_str("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
@@ -548,20 +505,19 @@ pub fn to_html(diff: &Diff, left: &str, right: &str) -> String {
     s
 }
 
-/// One cell's text for a Markdown table: pipes escaped, wrapped in code so
-/// leading spaces survive, blank rendered as a space so the column stays.
+/// Markdown の表の1つのセルの文字を返す。`|` をエスケープし、先頭の空白が残るようにコードで囲む。
+/// 空のセルは空白1つにして、列が崩れないようにする。
 pub(crate) fn md_code(text: &str) -> String {
     if text.is_empty() {
         return " ".to_string();
     }
-    // Backticks inside inline code would end it early; swap for a look-alike.
+    // インラインのコードの中の `` ` `` はコードを途中で終わらせるため、似た字に置き換える。
     let t = text.replace('|', "\\|").replace('`', "\u{02bc}");
     format!("`{}`", t)
 }
 
-/// Render the two-file comparison as a side-by-side Markdown table. Renders on
-/// GitHub and in cian's own viewer; the leading column marks each row
-/// `~`/`+`/`-`/(blank) so a changed / added / removed / same line is obvious.
+/// 2つのファイルの比較を、左右に並べた Markdown の表に書き出す。GitHub と cian のビューアで表として表示される。
+/// 先頭の列に `~`・`+`・`-`・空白を置き、変更・追加・削除・同じ行を示す。
 pub fn to_markdown(diff: &Diff, left: &str, right: &str) -> String {
     let mut s = String::new();
     s.push_str(&format!("# diff: {} \u{2194} {}\n\n", left, right));
@@ -593,9 +549,7 @@ mod tests {
         s.iter().map(|x| x.to_string()).collect()
     }
 
-    /// One mark per real line, on both sides, with nothing inserted to keep
-    /// them aligned — the difference between reading a comparison and editing
-    /// inside one.
+    /// 両側の各行に印を1つずつ付け、揃えるための行を入れないことを確かめる。
     #[test]
     fn marks_land_on_the_lines_they_describe() {
         let a = v(&["same", "old", "gone", "tail"]);
@@ -610,7 +564,7 @@ mod tests {
         assert_eq!(l[3], Mark::Same, "`tail` survives the gap");
         assert_eq!(r[3], Mark::Only, "`extra` is not on the left");
 
-        // Identical files are all Same; an empty side makes every line Only.
+        // 同じファイルはすべて Same で、片方が空ならもう片方の各行は Only である。
         let (l, r) = marks(&a, &a);
         assert!(l.iter().chain(r.iter()).all(|m| *m == Mark::Same));
         let (l, r) = marks(&a, &[]);
@@ -624,8 +578,7 @@ mod tests {
         s.iter().map(|x| x.to_string()).collect()
     }
 
-    /// Compact rendering used by the tests, so an expectation reads like the
-    /// screen does.
+    /// 試験で使う短い表示である。期待する値を、画面と同じ見た目で書くためである。
     fn render(rows: &[Row]) -> Vec<String> {
         rows.iter()
             .map(|r| match r {
@@ -642,13 +595,13 @@ mod tests {
     fn common_affixes_isolates_the_edited_middle() {
         // Shared "let x = " ... ";" wrapping a changed value.
         assert_eq!(common_affixes("let x = 1;", "let x = 42;"), (8, 1));
-        // No overlap: identical prefix and suffix can't double-count a char.
+        // 先頭と末尾の共通部分が、同じ文字を重ねて数えないことを確かめる。
         assert_eq!(common_affixes("ab", "aXb"), (1, 1));
-        // One side a prefix of the other — the whole shorter run is common.
+        // 片方がもう片方の先頭の部分の場合は、短い側の全体が共通である。
         assert_eq!(common_affixes("foo", "foobar"), (3, 0));
-        // Nothing in common: the entire line is the edit.
+        // 共通の部分が無い場合は、行全体が編集である。
         assert_eq!(common_affixes("abc", "xyz"), (0, 0));
-        // Char-based, so multibyte text splits on character boundaries.
+        // 文字単位で数えるため、マルチバイトの文字も文字の境目で分かれる。
         assert_eq!(common_affixes("あいう", "あXう"), (1, 1));
     }
 
@@ -657,7 +610,7 @@ mod tests {
         let d = diff_lines(&["let x = 1;".to_string()], &["let x = 2;".to_string()]);
         let html = to_html(&d, "a.rs", "b.rs");
         assert!(html.contains("<table"), "has a table");
-        // Only the edited character is wrapped, not the whole line.
+        // 行全体ではなく、編集した文字だけを囲む。
         assert!(html.contains("<mark>1</mark>"), "left edit marked: {}", html);
         assert!(html.contains("<mark>2</mark>"), "right edit marked");
         assert!(html.contains("let x = "), "the common prefix stays plain");
@@ -677,7 +630,7 @@ mod tests {
         let md = to_markdown(&d, "a", "b");
         assert!(md.starts_with("# diff: a \u{2194} b"), "titled: {}", md);
         assert!(md.contains("| # | a | # | b |"), "two numbered columns");
-        // A pipe in content must be escaped so it cannot break the table.
+        // 中身の `|` は、表が崩れないようにエスケープする。
         let dp = diff_lines(&["a|b".to_string()], &["a|c".to_string()]);
         let mdp = to_markdown(&dp, "l", "r");
         assert!(mdp.contains("a\\|b"), "pipe escaped: {}", mdp);
@@ -721,8 +674,7 @@ mod tests {
         assert_eq!((d.changed, d.added, d.removed), (0, 0, 1));
     }
 
-    /// Line numbers are each file's own, which is the whole use of showing
-    /// them: they are what you type into an editor to go to the place.
+    /// 行番号が各ファイル自身の番号であることを確かめる。エディタで該当の場所へ移動するときに入力する番号のためである。
     #[test]
     fn line_numbers_follow_each_file_separately() {
         let a = lines(&["a", "b", "c", "d"]);
@@ -776,8 +728,7 @@ mod tests {
         assert!(d.rows.is_empty());
     }
 
-    /// Completely different files must not be aligned into nonsense pairings
-    /// with an accidental shared line.
+    /// まったく違うファイルを、たまたま同じ1行で揃えて意味の無い組にしないことを確かめる。
     #[test]
     fn nothing_in_common_is_a_clean_replacement() {
         let a = lines(&["aaa", "bbb"]);
@@ -787,8 +738,7 @@ mod tests {
         assert_eq!(d.changed, 2);
     }
 
-    /// The trimming of the shared head and suffix must not lose or duplicate
-    /// lines; every line of both files has to appear exactly once.
+    /// 共通の先頭と末尾を削っても、行が消えたり重なったりせず、両方のファイルの各行がちょうど1回ずつ出ることを確かめる。
     #[test]
     fn every_line_of_both_files_appears_exactly_once() {
         let a = lines(&["h1", "h2", "a", "b", "c", "t1", "t2"]);
@@ -812,8 +762,7 @@ mod tests {
         assert_eq!(right, b);
     }
 
-    /// Line numbers must stay correct on the far side of the trimmed suffix,
-    /// which is the easy place to be off by the length of the trim.
+    /// 削った末尾より後ろでも、行番号が正しいことを確かめる。削った長さの分だけずれる誤りが起きやすい場所である。
     #[test]
     fn suffix_line_numbers_are_not_shifted_by_the_trim() {
         let a = lines(&["a", "x", "t1", "t2"]);
@@ -879,7 +828,7 @@ mod tests {
 
     #[test]
     fn a_middle_too_big_to_align_still_reports_the_files_differ() {
-        // Past MAX_CELLS the table is skipped; the answer must still be true.
+        // MAX_CELLS を超えると表を使わないが、結果は正しいことを確かめる。
         let a: Vec<String> = (0..2100).map(|i| format!("a{}", i)).collect();
         let b: Vec<String> = (0..2100).map(|i| format!("b{}", i)).collect();
         let d = diff_lines(&a, &b);
@@ -889,9 +838,8 @@ mod tests {
         assert!(summary(&d).contains("too large"));
     }
 
-    /// A shared head and tail get trimmed before the size check, so two big
-    /// files differing in one line are aligned properly rather than written
-    /// off as too large.
+    /// 大きさの確かめの前に共通の先頭と末尾を削ることを確かめる。
+    /// 1行だけ違う大きな2つのファイルを、大きすぎるとせずに揃えて表示する。
     #[test]
     fn big_files_with_a_small_difference_are_still_aligned() {
         let mut a: Vec<String> = (0..50_000).map(|i| format!("line {}", i)).collect();
@@ -920,8 +868,7 @@ mod file_tests {
         assert!(!r.binary);
     }
 
-    /// A hex dump compared line by line is noise: one inserted byte makes
-    /// every row differ. Saying "they differ" is the useful answer.
+    /// 16進の表示を1行ずつ比べても、1バイトの挿入ですべての行が違いになる。「違う」とだけ返すことを確かめる。
     #[test]
     fn a_binary_file_is_reported_as_binary_rather_than_hex_diffed() {
         let d = tempfile::tempdir().unwrap();

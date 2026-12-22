@@ -1,17 +1,12 @@
 'use strict';
 // エンジンが問い合わせなしに送る通知（進捗・完了・シェルの出力など）を受ける。
 
-/// What the engine says unasked.
-///
-/// **Nothing was listening.** The bridge has offered `onEvent` since the spine
-/// went in, and the renderer never subscribed — so a copy said "0 / 1" and
-/// then sat there for ever, the panes did not reload when it finished, and a
-/// job that failed reported nothing at all. The engine had been refusing to
-/// copy a directory into itself, correctly and in silence.
+/// エンジンが頼まれずに送る通知（進捗・完了・接続・シェルの終了）を受け取り、画面へ反映する。
+/// 受け取らない場合、コピーは進捗のまま止まって見え、失敗した処理も何も報告しない。
 window.cian.onEvent(async (msg) => {
     switch (msg.event) {
         case 'progress':
-            // A transfer's op is not known until its first event says so.
+            // 転送の処理番号は、最初の通知が届くまで分からないため、届いた通知の番号を記録する。
             if (running && running.op === null) running.op = msg.op;
             if (!running || msg.op !== running.op) return;
             running.done = msg.done;
@@ -26,57 +21,40 @@ window.cian.onEvent(async (msg) => {
             return;
 
         case 'done': {
-            // A transfer clears its own bar where it was started — it is
-            // awaited there, and the reply is what reloads the panes.
+            // 転送の進捗バーは、転送を始めた側が返事を待って消し、一覧を読み直す。
             if (running && running.kind === 'transfer' && msg.op === running.op) return;
             if (!running || msg.op !== running.op) {
-                // A job cancelled while it was still in the queue: it never
-                // ran, so nothing here is tracking it, and it still has to be
-                // said — silence would read as "the cancel did not take".
+                // キューの中で取り消された処理は、まだ動いていないため画面が追っていない。
+                // それでも状態行に取り消したことを出す。出さないと、取り消しが動作しなかったように見えるためである。
                 if (msg.cancelled) say(tr(`#${msg.op} cancelled`, `#${msg.op} を取り消しました`));
                 return;
             }
             const verb = running.verb;
             running = null;
             hideProg();
-            // Awaited, because the listings speak too — and whichever of the
-            // two says its piece last is the one that stays on screen.
+            // 一覧を読み直し終えてから状態行を書く。一覧の読み直しも状態行に書くため、後から書いた方が画面に残る。
             await reread();
-            // The marks were the *instruction*, and the instruction has been
-            // carried out — cian-tui clears them here too (`actions.rs:3013`,
-            // right after its own `reload_both`). The window never said so:
-            // it relied on the engine's `list` rebuilding the pane from
-            // scratch, which cleared the marks as a side effect and took the
-            // history, the sort and the hidden-file setting with them. With
-            // `list` fixed to walk rather than rebuild, this has to be asked
-            // for out loud, which is where it belonged anyway.
+            // 処理が終わったら、フォーカスのあるペインのマークを外す（端末版と同じ）。
+            // エンジンの `list` は一覧を作り直さずに更新するため、マークを外すには `unmarkall` を送る必要がある。
             await ask('unmarkall', { pane: state.focus }).then((p) => {
                 if (!p) return;
                 state[state.focus] = p;
                 draw(state.focus);
             });
             if (msg.cancelled) say(tr(`${verb} stopped (${msg.ok} done)`, `${verb}を中止しました（${msg.ok} 件は済み）`), true);
-            // **Permission denied on Windows is a question, not a verdict.**
-            // cian-tui raises `ConfirmElevate` here and offers to run the same
-            // transfer as administrator; this build printed the error and
-            // stopped, which on a managed machine is most of what a copy into
-            // Program Files ever says. Asked rather than done: a UAC prompt
-            // nobody asked for is worse than the error.
+            // Windows で権限が無くて失敗した場合は、管理者として同じ転送をやり直すかを利用者に訊く。
+            // 利用者が頼んでいない UAC の確認を勝手に出さないためである。
             else if (msg.elevate) { await offerRetry(msg, verb); }
-            // Every failure, named. A count of them tells you something went
-            // wrong without telling you what, which is the worst of both.
+            // 失敗したファイルはすべて名前を出す。件数だけでは、何が失敗したかが分からないためである。
             else if (msg.errors.length) say(msg.errors.join('  /  '), true);
             else if (msg.skipped) say(tr(`${verb} ${msg.ok}, skipped ${msg.skipped}`, `${verb} ${msg.ok} 件、${msg.skipped} 件は飛ばしました`));
             else say(tr(`${verb} ${msg.ok} (${tookText(msg.ms)})`, `${verb} ${msg.ok} 件（${tookText(msg.ms)}）`));
-            // The desktop is told too, for the job that outlasted your
-            // attention — which is the only kind worth interrupting for.
+            // デスクトップにも完了を通知する。長い処理の間に利用者が別の作業へ移っている場合のためである。
             notifyDone(msg.ms ?? 0, status.msg);
             return;
         }
 
-        // The checksums, now that they exist. Whatever was computed is shown
-        // even when it was called off halfway: three sums out of ten are
-        // three sums, and the heading says how it ended.
+        // チェックサムの結果を表示する。途中で止めた場合も、計算できた分を表示し、見出しに止めたことを書く。
         case 'hash': {
             if (running && running.op === msg.op) {
                 running = null;
@@ -97,9 +75,7 @@ window.cian.onEvent(async (msg) => {
             return;
         }
 
-        // A connection finished being made. Whoever asked for it is waiting
-        // on a promise; a number nobody is waiting on is one that was
-        // abandoned, and it is dropped rather than acted on.
+        // 接続が終わった通知を、接続を頼んだ側の Promise へ渡す。待っている側がいない番号は、取り消された接続のため何もしない。
         case 'connected': {
             if (!connectWaiting || connectWaiting.op !== msg.op) return;
             const hand = connectWaiting;
@@ -112,8 +88,7 @@ window.cian.onEvent(async (msg) => {
             const hand = aiWaiting;
             aiWaiting = null;
             if (msg.error) { say(msg.error, true); return; }
-            // A plain answer hands over its text; a structured one (rows and
-            // a `what`) hands over the whole payload.
+            // 文だけの返事は文を、行と `what` を持つ返事は通知の全体を、待っている側へ渡す。
             if (hand) await hand(msg.rows ? msg : msg.answer);
             return;
         }
@@ -127,9 +102,8 @@ window.cian.onEvent(async (msg) => {
             return;
 
         case 'shellexit':
-            // A shell that ended by itself — `exit`, Ctrl+D, a crash. Its
-            // pane goes; the others keep running. Nothing is asked, because
-            // the person already said so by typing exit.
+            // シェルが `exit`・Ctrl+D・異常終了で終わった場合は、終わったシェルのペインだけを閉じる。
+            // 利用者が `exit` を入力して終えたため、閉じる前の確認は出さない。
             if (term.on) await closePane(msg.id);
             return;
 
@@ -139,8 +113,7 @@ window.cian.onEvent(async (msg) => {
 
         case 'found':
             if (!finder.open) return;
-            // The walk is over. Left true, the very next drawHits() painted
-            // "（まだ探しています）" over this line forever.
+            // 探索が終わったら `finder.walking` を false にする。true のままだと、drawHits() が「（まだ探しています）」を出し続ける。
             finder.walking = false;
             el.findFoot.textContent = msg.capped
                 ? tr(`stopped at ${msg.total}. narrow it down`, `${msg.total} 件で打ち切り。絞り込んでください`)

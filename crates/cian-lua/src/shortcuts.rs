@@ -1,29 +1,12 @@
-//! The bookmark shortcuts (`s` menu) as a Lua data file.
-//!
-//! Unlike `init.lua`, this file is *round-tripped*: the app rewrites it whenever
-//! the user adds, renames or deletes a bookmark from the menu. So it lives here,
-//! in the crate that owns the Lua runtime — read by executing it (it must
-//! evaluate to a list of entries) and written back as pretty-printed Lua source.
-//!
-//! ```lua
-//! return {
-//!   { name = "home", target = "~" },
-//!   { name = "Projects", children = {
-//!     { name = "cian", target = "~/workspace/cian" },
-//!   } },
-//! }
-//! ```
-//!
-//! An entry is a *leaf* (has `target`) or a *folder* (has `children`, a nested
-//! list of the same shape).
+//! ブックマーク（`s` のメニュー）の `shortcuts.lua` を読み書きする。
+//! 利用者がメニューで項目を追加・改名・削除するたびに、cian が Lua のソースとして書き戻す。
 
 use std::path::Path;
 
 use mlua::{Lua, Table, Value};
 
-/// One bookmark: a leaf (`target` set) or a folder (`children` set). This mirrors
-/// the UI's own `Shortcut`, kept UI-agnostic here so this crate need not know
-/// about the TUI.
+/// ブックマークの1項目を表す。`target` があれば行き先、`children` があればフォルダである。
+/// 端末版の `Shortcut` と同じ形を、端末版に依存せずに持つ。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Node {
     pub name: String,
@@ -37,13 +20,13 @@ impl Node {
     }
 }
 
-/// Read and evaluate a `shortcuts.lua` file into a list of entries.
+/// `shortcuts.lua` のファイルを読み、項目の一覧に変換する。
 pub fn load(path: &Path) -> Result<Vec<Node>, String> {
     let src = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     parse(&src)
 }
 
-/// Evaluate `src` (which must `return` a list of entries) into nodes.
+/// 項目の一覧を返す Lua のソース `src` を評価し、項目の一覧に変換する。
 pub fn parse(src: &str) -> Result<Vec<Node>, String> {
     let lua = Lua::new();
     let val: Value = lua
@@ -87,8 +70,7 @@ const HEADER: &str = "\
 
 ";
 
-/// Serialise `nodes` to a `shortcuts.lua` source string that [`parse`] reads back
-/// identically.
+/// `nodes` を `shortcuts.lua` のソースに書き出す。[`parse`] で読み戻すと同じ一覧になる。
 pub fn to_lua(nodes: &[Node]) -> String {
     let mut s = String::from(HEADER);
     s.push_str("return ");
@@ -122,7 +104,7 @@ fn write_list(s: &mut String, nodes: &[Node], depth: usize) {
     s.push('}');
 }
 
-/// Quote and escape a string as a Lua double-quoted literal.
+/// 文字列をエスケープし、Lua の二重引用符の文字列リテラルにする。
 fn lua_str(v: &str) -> String {
     let mut out = String::with_capacity(v.len() + 2);
     out.push('"');

@@ -1,14 +1,5 @@
-//! A readable transcript of a shell session.
-//!
-//! The PTY carries the raw byte stream a terminal would render: text
-//! interleaved with escape sequences that move the cursor, set colors, retitle
-//! the window and so on. Written to a file verbatim that is unreadable. This
-//! strips the escape sequences and keeps the text, the way TeraTerm's
-//! plain-text log does — a faithful-enough record of what scrolled past for
-//! reviewing a session afterwards.
-//!
-//! It is a streaming filter: escape sequences can straddle two reads, so the
-//! partial-sequence state is carried between calls.
+//! シェルのセッションの出力から制御シーケンスを除き、読める文字だけをログファイルに書く。
+//! 制御シーケンスは2回の読み取りにまたがることがあるため、途中の状態を呼び出しの間で持ち越す。
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -16,31 +7,30 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-/// Where in an escape sequence the filter currently is.
+/// フィルタが制御シーケンスのどこを読んでいるかを表す。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum State {
-    /// Ordinary text.
+    /// 普通の文字を読んでいる。
     #[default]
     Text,
-    /// Just saw ESC; the next byte decides the kind of sequence.
+    /// ESC を読んだ直後である。次のバイトでシーケンスの種類が決まる。
     Escape,
-    /// Inside `ESC [ … final` (a CSI sequence); ends on a byte in `0x40..=0x7e`.
+    /// CSI シーケンス `ESC [ …` の中にいる。`0x40..=0x7e` のバイトで終わる。
     Csi,
-    /// Inside `ESC ] … (BEL | ST)` (an OSC string, e.g. a window title).
+    /// OSC 文字列 `ESC ] …`（ウィンドウのタイトルなど）の中にいる。BEL か ST で終わる。
     Osc,
-    /// Saw ESC inside an OSC while looking for the `ESC \` string terminator.
+    /// OSC の中で ESC を読んだ直後である。次が `\` なら OSC が終わる。
     OscEsc,
 }
 
-/// The filter itself, without anywhere to put the result: feed it bytes and it
-/// calls back with the readable ones.
+/// 制御シーケンスを除くフィルタである。渡したバイトのうち、読める文字だけをコールバックへ渡す。
 #[derive(Debug, Default)]
 pub(crate) struct Scrub {
     state: State,
 }
 
 impl Scrub {
-    /// Feed a chunk; `out` receives each byte of readable text.
+    /// `chunk` を読み、読める文字のバイトを1つずつ `out` へ渡す。
     pub(crate) fn feed(&mut self, bytes: &[u8], mut out: impl FnMut(u8)) {
         for &b in bytes {
             match self.state {
@@ -48,8 +38,8 @@ impl Scrub {
                     0x1b => self.state = State::Escape,
                     b'\n' => out(b'\n'),
                     b'\t' => out(b'\t'),
-                    // Drop CR so CRLF becomes LF; drop other C0 controls (BEL,
-                    // backspace and friends produce noise, not text).
+                    // CR を除いて CRLF を LF にする。BEL やバックスペースなどの
+                    // 制御文字も、ログでは読めない文字になるため除く。
                     b'\r' => {}
                     0x00..=0x1f => {}
                     other => out(other),
@@ -57,13 +47,11 @@ impl Scrub {
                 State::Escape => match b {
                     b'[' => self.state = State::Csi,
                     b']' => self.state = State::Osc,
-                    // A two-byte escape (charset selection and the like): the
-                    // byte after ESC is the whole thing, so we are done.
+                    // 文字集合の選択などの2バイトのシーケンスは、ESC の次の1バイトで終わる。
                     _ => self.state = State::Text,
                 },
                 State::Csi => {
-                    // Parameter and intermediate bytes continue the sequence;
-                    // a final byte (0x40..=0x7e) ends it.
+                    // 引数と中間のバイトの間は続け、終端のバイト（0x40..=0x7e）で終える。
                     if (0x40..=0x7e).contains(&b) {
                         self.state = State::Text;
                     }
@@ -74,8 +62,7 @@ impl Scrub {
                     _ => {}
                 },
                 State::OscEsc => {
-                    // `ESC \` is the string terminator; anything else was a
-                    // stray ESC, and we resume scanning the OSC.
+                    // `ESC \` なら OSC を終える。ほかのバイトなら、OSC の続きとして読み続ける。
                     self.state = if b == b'\\' { State::Text } else { State::Osc };
                 }
             }
@@ -83,7 +70,7 @@ impl Scrub {
     }
 }
 
-/// An open log that scrubs escape sequences as bytes arrive.
+/// 開いたログファイルを表す。受け取ったバイトから制御シーケンスを除いて書く。
 pub struct LogSink {
     path: PathBuf,
     out: BufWriter<File>,
@@ -91,7 +78,7 @@ pub struct LogSink {
 }
 
 impl LogSink {
-    /// Create (or truncate) the log file at `path`.
+    /// `path` にログファイルを作る。既にあれば中身を空にする。
     pub fn create(path: &Path) -> Result<Self> {
         let file = File::create(path).with_context(|| format!("open log {}", path.display()))?;
         Ok(Self { path: path.to_path_buf(), out: BufWriter::new(file), scrub: Scrub::default() })
@@ -101,15 +88,13 @@ impl LogSink {
         &self.path
     }
 
-    /// Feed a chunk of raw PTY output, appending its readable text.
+    /// PTY の出力 `chunk` を受け取り、読める文字をログファイルの末尾に書く。
     pub fn write_bytes(&mut self, bytes: &[u8]) {
         let out = &mut self.out;
         self.scrub.feed(bytes, |b| {
             let _ = out.write_all(&[b]);
         });
-        // Flush per chunk: a session log wants to survive a crash of the very
-        // process it is recording, and terminal output is not high-volume
-        // enough for the syscalls to matter.
+        // 受け取るたびにフラッシュする。cian が異常終了しても、それまでのログを残すためである。
         let _ = self.out.flush();
     }
 
@@ -139,15 +124,15 @@ mod tests {
 
     #[test]
     fn csi_color_sequences_are_stripped() {
-        // `ESC[31mred ESC[0m` around the word.
+        // 単語 red の前後に色を変える `ESC[31m` と `ESC[0m` がある。
         assert_eq!(scrub(b"\x1b[31mred\x1b[0m done\n"), "red done\n");
     }
 
     #[test]
     fn an_osc_title_is_stripped() {
-        // `ESC]0;user@host: ~ BEL` — a window-title set, then text.
+        // ウィンドウのタイトルを設定する `ESC]0;user@host: ~ BEL` の後に、文字が続く。
         assert_eq!(scrub(b"\x1b]0;user@host: ~\x07$ ls\n"), "$ ls\n");
-        // OSC ended with the ST form (ESC \) instead of BEL.
+        // OSC が BEL ではなく ST（ESC \）で終わる場合も除く。
         assert_eq!(scrub(b"\x1b]0;title\x1b\\next\n"), "next\n");
     }
 
@@ -162,8 +147,8 @@ mod tests {
         let path = dir.path().join("s.log");
         {
             let mut s = LogSink::create(&path).unwrap();
-            s.write_bytes(b"a\x1b[3"); // CSI started but not finished
-            s.write_bytes(b"1mb\n"); // finishes the CSI, then text
+            s.write_bytes(b"a\x1b[3"); // CSI が始まり、終わっていない
+            s.write_bytes(b"1mb\n"); // CSI が終わり、文字が続く
         }
         let mut out = String::new();
         File::open(&path).unwrap().read_to_string(&mut out).unwrap();

@@ -1,25 +1,10 @@
-//! Which external editor to start, and whether it is on `PATH`.
-//!
-//! **One answer for both front ends.** The terminal build has honoured
-//! `cian.set_option("editor", …)` since it had one; the window's `:edit` asked
-//! the engine, and the engine read only `$VISUAL` / `$EDITOR` — so the same
-//! init.lua opened `code` in the terminal and `vi` in the window, silently.
-//! Found by `scripts/configcover.py`, which counts the settings
-//! the engine sends that nobody acts on.
-//!
-//! The decision is here rather than in either front end for the usual reason:
-//! a rule written twice is two rules that agree until one of them is edited.
+//! 起動する外部エディタを決め、`PATH` にあるかを調べる。両方の前端が同じ規則で選ぶよう、cian-core に置く。
+//! 前端ごとに書くと、同じ init.lua でも端末版とウィンドウ版で違うエディタが開くためである。
 
 use std::path::PathBuf;
 
-/// The editor command, split into words, with no file argument.
-///
-/// An explicit editor is trusted as-is and in this order — **init.lua first**,
-/// because writing it down is a stronger statement than an environment
-/// variable inherited from whatever started cian. Then `$VISUAL`, then
-/// `$EDITOR`, then the first of nvim → vim → vi that `found` reports.
-///
-/// `found` is passed in so the choosing can be tested without a `PATH`.
+/// エディタのコマンドを、ファイルの引数を除いて語に分けて返す。順は init.lua → `$VISUAL` → `$EDITOR` → nvim・vim・vi の順である。
+/// init.lua を先に見るのは、書いて指定した値のほうが、引き継いだ環境変数より利用者の意図に近いためである。
 pub fn pick(
     configured: Option<&str>,
     visual: Option<&str>,
@@ -40,31 +25,14 @@ pub fn pick(
         .or_else(|| beside.map(|p| vec![p.to_string()]))
 }
 
-/// The vim sitting next to the executable, if one is there.
-///
-/// 会社の Windows には vim が無く、入れることもできない。`:vim` が
-/// 「PATH にありません」としか言えないのがそこだった。exe の隣に置いたものを
-/// 見つけて、入っていない機械でも使えるようにする。設定ファイルと同じ
-/// portable-first の置き方だ。
-///
-/// **PATH の vim には勝たせない。** 自分で vim を入れている人は、自分の
-/// `_vimrc` が読まれるほうを使いたい。隣のものは「他に何も無いとき」の最後の手で、
-/// [`pick`] でもその順に並べてある。
-///
-/// 配置は配布元の zip のままである。`vim/vim92/vim.exe` のように、実行ファイルの
-/// 隣にランタイム（`syntax`・`ftplugin`…）が並ぶ形にする。vim は自分の居場所
-/// から `$VIM` を割り出すので、環境変数を立てずに済む。**版の数字は上がる**
-/// ので名前で決め打ちせず、`vim/` の下から実行ファイルを持つ階を探す。
+/// 実行ファイルの隣に置いた vim を探し、あればパスを返す。vim を入れられない会社の Windows でも `:vim` を使えるためである。
+/// `vim/` の下から実行ファイルを持つ階層を探す。配布元の zip の `vim/vim92/` の数字は版で変わるためである。
 pub fn beside_exe() -> Option<PathBuf> {
     beside(std::env::current_exe().ok()?.parent()?)
 }
 
-/// `start` から上へ登って探す。[`beside_exe`] の、`current_exe` を要らない半分である。
-///
-/// **隣から、上へ3階まで。** ウィンドウ版のエンジンは `resources/app/` に埋まって
-/// いて、人が `vim/` を置く自然な場所（`cian.exe` の隣）はその2階上だ。
-/// 端末版は `cian-tui.exe` の隣で1階目に当たる。**`vim/` の下に実行できる
-/// vim がある**ことが条件なので、上まで登っても他人のものを拾わない。
+/// `start` から上へ3階層まで、`vim/` の下に実行できる vim があるかを探す。[`beside_exe`] の、`current_exe` を使わない部分である。
+/// ウィンドウ版のエンジンは `resources/app/` にあり、利用者が `vim/` を置く `cian.exe` の隣は2階層上のためである。
 pub fn beside(start: &std::path::Path) -> Option<PathBuf> {
     let mut here = start.to_path_buf();
     for _ in 0..3 {
@@ -85,8 +53,7 @@ pub fn vim_in(dir: &std::path::Path) -> Option<PathBuf> {
     if is_executable(&dir.join(exe)) {
         return Some(dir.join(exe));
     }
-    // 読めない階は飛ばす。ここで何も見つからなくても「同梱が無い」に
-    // 落ちるだけで、PATH の vim は先に見終わっている。
+    // 読めない階層は飛ばす。同梱が見つからない場合も、PATH の vim は先に調べ終わっている。
     let mut kids: Vec<PathBuf> = std::fs::read_dir(dir)
         .ok()?
         .filter_map(|e| e.ok())
@@ -98,12 +65,8 @@ pub fn vim_in(dir: &std::path::Path) -> Option<PathBuf> {
     kids.into_iter().rev().find(|d| is_executable(&d.join(exe))).map(|d| d.join(exe))
 }
 
-/// シェルに渡す1語。空白があれば括る。
-///
-/// **隣に置いた vim で初めて要るようになった。** これまでエディタは PATH 上の
-/// 短い名前ばかりで、括っても括らなくても同じだった。`C:\Program Files\…` は
-/// 括らなければ2語に割れ、まとめて括れば `code -w` が1つの名前になる。
-/// 両前端が同じ形を作るよう、規則はここに1つだけ置く。
+/// シェルに渡す1語を返す。空白を含む場合は引用符で囲む。
+/// 隣に置いた vim は `C:\Program Files\…` に置かれる場合があり、囲まないと2語に分かれるためである。
 pub fn shell_word(w: &str) -> String {
     if w.contains(' ') {
         format!("\"{w}\"")
@@ -112,23 +75,16 @@ pub fn shell_word(w: &str) -> String {
     }
 }
 
-/// 名指しされたエディタの、実際に起動できる姿。
-///
-/// PATH にあればその名前である。無ければ、`vi` と `vim` に限って[隣に置いたもの]
-/// (beside_exe) を答える。`nvim` は別のもので、名指ししたのと違うものが
-/// 開くほうが悪い。どちらも無ければ `None`。
-///
-/// **両前端がここを通る。** 端末版は `edit_in_new_tab`、ウィンドウ版は engine の
-/// `whichedit` から。規則が二度書かれると、片方を直したときに割れる。
+/// 指定されたエディタの、起動できる形を返す。PATH にあれば名前を返し、無ければ `vi` と `vim` に限って隣に置いた vim を返す。
+/// `nvim` は代わりを返さない。指定と違うエディタが開くと、利用者の意図と違うためである。
 pub fn named(name: &str) -> Option<String> {
     let beside = beside_exe();
     let beside = beside.as_deref().and_then(std::path::Path::to_str);
     choose(name, on_path, beside)
 }
 
-/// [`named`] の、PATH もファイルシステムも要らない半分である。[`pick`] と同じ形で
-/// 切ってある。**世界を触る側と、何を選ぶかを決める側は別**にしておかないと、
-/// vim の入っている機械では同梱の枝を一度も通せない。
+/// [`named`] の、PATH とファイルシステムを使わない判断の部分である。
+/// 判断を分けておくと、vim が入っている機械でも同梱の vim を選ぶ分岐を試験できる。
 pub fn choose(name: &str, found: impl Fn(&str) -> bool, beside: Option<&str>) -> Option<String> {
     if found(name) {
         return Some(name.to_string());
@@ -139,8 +95,7 @@ pub fn choose(name: &str, found: impl Fn(&str) -> bool, beside: Option<&str>) ->
     None
 }
 
-/// Is `name` an executable on `PATH`? On Windows the usual executable
-/// extensions are tried too.
+/// `name` が `PATH` 上の実行ファイルかを返す。Windows では `.exe`・`.cmd`・`.bat` も試す。
 pub fn on_path(name: &str) -> bool {
     let Some(path) = std::env::var_os("PATH") else { return false };
     let exts: &[&str] = if cfg!(windows) { &["", ".exe", ".cmd", ".bat"] } else { &[""] };
@@ -163,8 +118,7 @@ fn is_executable(p: &std::path::Path) -> bool {
     p.is_file()
 }
 
-/// The editor for these options, reading the environment for the two
-/// variables. The half that needs a real process; [`pick`] is the judgement.
+/// 2つの環境変数を読み、設定に合うエディタを返す。判断は [`pick`] が行い、`resolve` は実際の環境を読む。
 pub fn resolve(configured: Option<&str>) -> Option<Vec<String>> {
     let visual = std::env::var("VISUAL").ok().filter(|s| !s.trim().is_empty());
     let editor = std::env::var("EDITOR").ok().filter(|s| !s.trim().is_empty());
@@ -179,7 +133,7 @@ mod tests {
 
     #[test]
     fn what_is_written_down_wins_over_the_environment() {
-        // init.lua first — and kept whole, arguments and all.
+        // init.lua の値を先に使い、引数も含めてそのまま返す。
         let cmd = pick(Some("code -w"), Some("hx"), Some("nano"), |_| false, None);
         assert_eq!(cmd, Some(vec!["code".into(), "-w".into()]));
         assert_eq!(pick(None, Some("hx"), Some("nano"), |_| false, None), Some(vec!["hx".into()]));
@@ -191,18 +145,17 @@ mod tests {
         assert_eq!(pick(None, None, None, |n| n == "vim" || n == "vi", None), Some(vec!["vim".into()]));
         assert_eq!(pick(None, None, None, |n| n == "nvim" || n == "vim", None), Some(vec!["nvim".into()]));
         assert_eq!(pick(None, None, None, |n| n == "vi", None), Some(vec!["vi".into()]));
-        // Nothing at all, and nothing is claimed.
+        // 何も無い場合は、何も返さない。
         assert_eq!(pick(None, None, None, |_| false, None), None);
     }
 
     #[test]
     fn an_empty_setting_is_not_a_setting() {
-        // `editor = ""` in init.lua must not become an empty command line.
+        // init.lua の `editor = ""` を、空のコマンドにしない。
         assert_eq!(pick(Some("   "), None, None, |n| n == "vi", None), Some(vec!["vi".into()]));
     }
-    /// 会社の Windows に vim が無い機械の話である。**PATH に何も無いときだけ**
-    /// 隣のものに落ちる。自分で入れた vim があるなら、自分の `_vimrc` が
-    /// 読まれるほうが勝つ。
+    /// vim が無い会社の Windows を想定する。PATH に何も無い場合だけ、隣の vim を使う。
+    /// 利用者が入れた vim がある場合は、利用者の `_vimrc` が読まれる PATH の vim を使う。
     #[test]
     fn the_one_next_to_the_exe_is_the_last_resort() {
         let beside = Some("C:/cian/vim/vim92/vim.exe");
@@ -211,7 +164,7 @@ mod tests {
             pick(None, None, None, |_| false, beside),
             Some(vec!["C:/cian/vim/vim92/vim.exe".into()])
         );
-        // PATH に vim がある。そちらが勝つ
+        // PATH に vim がある。PATH の vim を使う
         assert_eq!(
             pick(None, None, None, |n| n == "vim", beside),
             Some(vec!["vim".into()])
@@ -224,8 +177,8 @@ mod tests {
         // 隣にも無ければ、今までどおり「見つかりません」
         assert_eq!(pick(None, None, None, |_| false, None), None);
     }
-    /// 配布元の zip は `vim/vim92/vim.exe` という形で、版の数字は上がる。
-    /// 名前で決め打ちせずに探すこと、そして**平らに置かれていても**拾うこと。
+    /// 配布元の zip は `vim/vim92/vim.exe` の形で、版の数字は変わる。
+    /// 名前を決め打ちせずに探すことと、`vim/` の直下に置かれた vim も見つけることを確かめる。
     #[cfg(unix)]
     #[test]
     fn the_bundled_vim_is_found_whatever_the_version_directory_is_called() {
@@ -259,9 +212,8 @@ mod tests {
         assert_eq!(vim_in(&t.path().join("vim")), None);
         assert_eq!(vim_in(&t.path().join("nothing-here")), None);
     }
-    /// **ウィンドウ版のエンジンは `resources/app/` に埋まっている。** 人が置くのは
-    /// `cian.exe` の隣で、そこはエンジンから見て2階上だ。ここが届かないと、
-    /// 端末版だけ同梱のものを使い、ウィンドウ版は使わない、という形になる。
+    /// ウィンドウ版のエンジンは `resources/app/` にあり、利用者が置く `cian.exe` の隣はエンジンから2階層上である。
+    /// 2階層上まで探さないと、端末版だけが同梱の vim を使うことになる。
     #[cfg(unix)]
     #[test]
     fn the_window_engine_finds_a_vim_two_floors_above_it() {
@@ -284,8 +236,7 @@ mod tests {
         std::fs::create_dir_all(&deep).unwrap();
         assert_eq!(beside(&deep), None, "3階までで止まる");
     }
-    /// 名指しされたときの落ち方。**`nvim` は落とさない。** 名指ししたのと
-    /// 違うものが開くほうが、開かないより悪い。
+    /// 指定したエディタが無い場合の代わりを確かめる。`nvim` は代わりを返さない。指定と違うエディタが開くためである。
     #[test]
     fn a_named_editor_falls_back_to_the_bundled_one_only_when_it_is_vim() {
         let beside = Some("C:/cian/vim/vim92/vim.exe");
@@ -299,8 +250,8 @@ mod tests {
         assert_eq!(choose("vim", none, None), None);
     }
 
-    /// 空白のある実行ファイル名。隣に置いた vim が `C:\\Program Files\\…`
-    /// に来たときだけ当てはまる。**両前端が同じ括り方をすること。**
+    /// 空白を含む実行ファイル名を確かめる。隣の vim が `C:\\Program Files\\…` に置かれた場合に起きる。
+    /// 両方の前端が、同じ囲み方をする。
     #[test]
     fn a_word_with_a_space_in_it_is_quoted() {
         assert_eq!(shell_word("vim"), "vim");
