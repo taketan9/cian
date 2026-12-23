@@ -619,6 +619,52 @@ use super::*;
         assert!(app.full_repaint, "下の行が1行減ったのに塗り直していません");
     }
 
+    /// 端末に残っている字が、同じ内容を何も無い端末に描いた字と同じことを確かめる。
+    /// 描き直しで空白のセルを送らないと、前に表示した長い名前の末尾が、短い名前の後ろに残る。
+    #[test]
+    fn a_short_name_leaves_nothing_of_the_long_one_before_it() {
+        fn shown(t: &Terminal<TestBackend>) -> Vec<String> {
+            let b = t.backend().buffer();
+            (0..b.area.height)
+                .map(|y| {
+                    let mut line = String::new();
+                    let mut x = 0;
+                    while x < b.area.width {
+                        let sym = b[(x, y)].symbol();
+                        line.push_str(sym);
+                        x += (crate::util::width(sym) as u16).max(1);
+                    }
+                    line
+                })
+                .collect()
+        }
+        let (d, mut app) = app_with(&["a.txt", "a-very-long-name-indeed.txt", "とても長い名前のファイル.txt"]);
+        // 選択中の行は背景の色があり、空白も送られるため、誤りが出ない。変える名前の行を選ばないようにする。
+        let pane = app.active_pane_mut().unwrap();
+        pane.cursor = pane.entries.iter().position(|e| e.name == "a.txt").unwrap();
+        let mut kept = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        let mut check = |app: &mut App, what: &str| {
+            crate::event_loop::paint_frame(&mut kept, app).unwrap();
+            // 比べるための描画で、次の回の塗り直しの要求を変えないようにする。
+            let asked = app.full_repaint;
+            let mut fresh = Terminal::new(TestBackend::new(100, 30)).unwrap();
+            fresh.draw(|f| draw(f, app)).unwrap();
+            app.full_repaint = asked;
+            assert_eq!(shown(&kept), shown(&fresh), "{what}");
+        };
+        check(&mut app, "最初の画面");
+        // 塗り直しの直後の回に一覧を短い名前へ変え、塗り直しを持ち越す誤りを見つける。
+        for (from, to) in [("とても長い名前のファイル.txt", "c.txt"), ("a-very-long-name-indeed.txt", "b.txt")] {
+            app.mode = Mode::Command;
+            check(&mut app, "下の行が増えた画面");
+            app.mode = Mode::Normal;
+            check(&mut app, "下の行が減った画面");
+            std::fs::rename(d.path().join(from), d.path().join(to)).unwrap();
+            app.reload_both();
+            check(&mut app, to);
+        }
+    }
+
     /// 見出しの長いパスを、末尾を残して途中で省くことを確かめる。
     /// 末尾が切れると、どのディレクトリを開いているかが分からない。
     #[test]

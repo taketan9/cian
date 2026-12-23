@@ -83,9 +83,8 @@ pub(super) fn first_line(e: &anyhow::Error) -> String {
 
 /// 画面を描く。消す要求があれば先に消し、端末が応答しなければ消さずに全体を塗り直す。
 /// 画面を消せないことを理由に cian を終了させない。サーバーへの遅い回線では応答が遅れるためである。
-fn paint_frame<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()> {
+pub(super) fn paint_frame<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()> {
     // 端末の画像はセルの外にあるため、表示をやめた画像は画面を消さないと残る。
-    let mut repaint = std::mem::take(&mut app.full_repaint);
     if std::mem::take(&mut app.full_clear) {
         // `Terminal::clear` はカーソルの位置を端末に問い合わせ、2秒で応答が無いとエラーを返す。
         if let Err(e) = terminal.clear() {
@@ -97,15 +96,13 @@ fn paint_frame<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<
                     "端末が応答しないため、消さずに塗り直しました",
                 )
             ));
-            repaint = true;
+            app.full_repaint = true;
         }
-    }
-    if repaint {
-        // 比べる相手のバッファを入れ替えて、全部のセルを書き直す。`clear` と違い、画面が一度黒くならない。
-        terminal.swap_buffers();
     }
     // ratatui のバックエンドのエラーは Send と Sync を持たないため、文字列にして anyhow へ渡す。
     terminal.draw(|f| draw(f, app)).map_err(|e| anyhow::anyhow!("{e}"))?;
+    // `draw` は、`full_repaint` が真の回に、空白も含めて全部のセルを送る。そのため、次の回に塗り直しを持ち越さない。
+    app.full_repaint = false;
     Ok(())
 }
 
