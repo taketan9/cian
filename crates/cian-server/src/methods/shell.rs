@@ -418,10 +418,8 @@ impl Session {
         // パスワードは `ssh` を実行する前に用意する。後から用意すると、`password_cmd` が遅い場合に、入力の要求に間に合わないためである。
         let secret = match (&u.password, &u.password_cmd) {
             (Some(p), _) => Some(p.clone()),
-            (None, Some(cmd)) => {
-                let out = cian_core::proc::shell(cmd).output()?;
-                Some(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
-            }
+            // 失敗した場合は、端末版と同じく、パスワードを用意せずに接続する。利用者がシェルで入力できるためである。
+            (None, Some(cmd)) => cian_lua::run_password_cmd(cmd).ok(),
             (None, None) => None,
         };
         // シェルパネルが開いていない場合は、エラーにせず、新しく開いて接続する。
@@ -439,6 +437,7 @@ impl Session {
             anyhow::bail!("シェルを開けませんでした");
         }
         self.write_command(&line)?;
+        let keyed = secret.is_none();
         if let Some(secret) = secret {
             let Some(sh) = self.shell_now() else {
                 anyhow::bail!("シェルを開けませんでした");
@@ -448,7 +447,7 @@ impl Session {
         let mut reply = self.shell_reply();
         reply["ran"] = serde_json::json!(line);
         reply["who"] = serde_json::json!(label);
-        reply["keyed"] = serde_json::json!(u.password.is_none() && u.password_cmd.is_none());
+        reply["keyed"] = serde_json::json!(keyed);
         Ok(reply)
     }
 }

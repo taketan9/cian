@@ -127,6 +127,7 @@ pub fn shell_filter(
 /// 上限が無いと、`password_cmd` が応答しない場合に、エンジンの要求の処理が止まり、ウィンドウ全体が待つためである。
 pub fn output_within(mut cmd: Command, secs: u64) -> Result<std::process::Output> {
     use std::io::Read;
+    use std::time::{Duration, Instant};
 
     cmd.stdin(std::process::Stdio::null());
     cmd.stdout(std::process::Stdio::piped());
@@ -134,7 +135,8 @@ pub fn output_within(mut cmd: Command, secs: u64) -> Result<std::process::Output
     let mut child = cmd.spawn().context("could not start it")?;
     let mut out = child.stdout.take();
     let mut err = child.stderr.take();
-    let reading = std::thread::spawn(move || {
+    let (done, read) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let mut o = Vec::new();
         let mut e = Vec::new();
         if let Some(h) = out.as_mut() {
@@ -143,24 +145,64 @@ pub fn output_within(mut cmd: Command, secs: u64) -> Result<std::process::Output
         if let Some(h) = err.as_mut() {
             let _ = h.read_to_end(&mut e);
         }
-        (o, e)
+        let _ = done.send((o, e));
     });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
-    loop {
-        match child.try_wait().context("waiting for it")? {
-            Some(status) => {
-                let (stdout, stderr) = reading.join().unwrap_or_default();
-                return Ok(std::process::Output { status, stdout, stderr });
-            }
-            None if std::time::Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = reading.join();
-                anyhow::bail!("{secs} 秒以内に終わりませんでした");
-            }
-            None => std::thread::sleep(std::time::Duration::from_millis(50)),
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    while Instant::now() < deadline {
+        let Some(status) = child.try_wait().context("waiting for it")? else {
+            std::thread::sleep(Duration::from_millis(50));
+            continue;
+        };
+        // シェルが終わっても、裏に残ったコマンドが出力のパイプを開いている間は、読み終わらない。
+        // 読み終わりを上限なしで待つと、時間の上限を過ぎても戻らない。
+        return match read.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok((stdout, stderr)) => Ok(std::process::Output { status, stdout, stderr }),
+            Err(_) => Err(too_slow(secs)),
+        };
+    }
+    stop_tree(&mut child);
+    Err(too_slow(secs))
+}
+
+fn too_slow(secs: u64) -> anyhow::Error {
+    anyhow::anyhow!("{secs} 秒以内に終わりませんでした")
+}
+
+/// `child` と、`child` が起動したコマンドのすべてを止める。
+/// シェルだけを止めると、シェルが起動したコマンドが残り、動き続けるためである。
+fn stop_tree(child: &mut std::process::Child) {
+    if cfg!(windows) {
+        let _ = quiet("taskkill").args(["/T", "/F", "/PID", &child.id().to_string()]).output();
+    } else {
+        // 子孫は、シェルを止める前に調べる。止めた後では、親の番号が変わり、たどれない。
+        let family = descendants(child.id());
+        if !family.is_empty() {
+            let _ = quiet("kill").arg("-KILL").args(family.iter().map(u32::to_string)).output();
         }
     }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// `root` から起動されたプロセスの番号を、`ps` の一覧を親から子へたどって返す。`root` 自身は含まない。
+fn descendants(root: u32) -> Vec<u32> {
+    let Ok(out) = quiet("ps").args(["-A", "-o", "pid=,ppid="]).output() else { return Vec::new() };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let rows: Vec<(u32, u32)> = text
+        .lines()
+        .filter_map(|l| {
+            let mut n = l.split_whitespace().map(str::parse);
+            Some((n.next()?.ok()?, n.next()?.ok()?))
+        })
+        .collect();
+    let mut found = vec![root];
+    let mut at = 0;
+    while at < found.len() {
+        let parent = found[at];
+        found.extend(rows.iter().filter(|(_, p)| *p == parent).map(|(pid, _)| *pid));
+        at += 1;
+    }
+    found.split_off(1)
 }
 
 #[cfg(test)]
@@ -212,5 +254,32 @@ mod tests {
         cmd.args(["-c", "yes abcdefghij | head -c 400000"]);
         let got = output_within(cmd, 30).unwrap();
         assert_eq!(got.stdout.len(), 400_000);
+    }
+
+    /// 複数のコマンドを書いた場合も、時間の上限で戻り、待っていたコマンドが残らないことを確かめる。
+    /// 失敗すると、応答しない `password_cmd` でエンジンの要求の処理が止まり続ける。
+    #[test]
+    fn a_line_of_several_commands_stops_at_the_limit_too() {
+        if cfg!(windows) {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let pid_file = d.path().join("pid");
+        // 1つ目は前で待つコマンドが、2つ目は裏に残ったコマンドが、出力のパイプを開いたままにする場合である。
+        for (line, stopped) in [
+            ("sh -c 'echo $$ > \"$0\"; exec sleep 20' \"$1\"; echo x", true),
+            ("sleep 20 & echo $! > \"$1\"", false),
+        ] {
+            let mut cmd = quiet("sh");
+            cmd.args(["-c", line, "sh"]).arg(&pid_file);
+            let at = std::time::Instant::now();
+            let e = output_within(cmd, 1).map(|_| ()).unwrap_err().to_string();
+            assert!(at.elapsed().as_secs() < 8, "{line}: {:?} 待っている", at.elapsed());
+            assert!(e.contains("1 秒"), "{line}: {e}");
+            let pid = std::fs::read_to_string(&pid_file).unwrap();
+            let alive = quiet("kill").args(["-0", pid.trim()]).output().unwrap().status.success();
+            assert_eq!(alive, !stopped, "{line}: 前で待つコマンドは止め、裏に残したコマンドは止めない");
+            let _ = quiet("kill").args(["-KILL", pid.trim()]).output();
+        }
     }
 }

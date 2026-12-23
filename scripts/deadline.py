@@ -32,6 +32,9 @@ WAIT_OK = {
     "crates/cian-server/build.rs:main": "ビルド時だけ実行する",
     # 時間の上限を実装している関数と、利用者が入力したコマンドを待つ関数である。
     "crates/cian-core/src/proc.rs:output_within": "時間の上限を実装している関数",
+    "crates/cian-core/src/proc.rs:stop_tree":
+        "上限を過ぎたコマンドを止める OS のツール（kill・taskkill）。すぐに終わる",
+    "crates/cian-core/src/proc.rs:descendants": "プロセスの一覧を1回表示する ps。すぐに終わる",
     "crates/cian-core/src/proc.rs:shell_filter":
         "`:%!cmd` の実装。利用者が入力したコマンドが終わるまで待つ",
 }
@@ -48,7 +51,7 @@ OPEN_OK_FILES = {
 }
 
 # 件数の上限である。時間の上限が無い待ちを増やさないために置く。
-WAIT_CEILING = 23
+WAIT_CEILING = 22
 OPEN_CEILING = 50
 
 # 数えた件数の下限である。対象を取りこぼした場合に、少ない件数のまま合格するのを防ぐ。
