@@ -7,7 +7,7 @@
 
 **C**omfortable **I**nterface for **A**gile File e**X**plorer **N**avigation — a two-pane terminal file manager with a real shell built in. Inspired by [AFXW (あふｗ)](https://akt.d.dooo.jp/akt_afxw.htm).
 
-One binary. macOS and Windows. No runtime, no DLLs, nothing to install alongside it.
+macOS and Windows. The terminal build is one binary: no runtime, no DLLs, nothing to install alongside it.
 
 **Contents** — [Download](#download) · [The basics](#the-basics) · [Get around fast](#get-around-fast) · [The text editor panel](#the-text-editor-panel) · [Find things](#find-things) · [Compare and clean up](#compare-and-clean-up) · [Files and version control](#files-and-version-control) · [SSH and remote panes](#ssh-and-remote-panes) · [The shell panel](#the-shell-panel) · [Macros](#macros) · [AI](#ai-optional) · [Japanese input](#japanese-input-ime) · [Configuration](#configuration) · [Build from source](#build-from-source) · [How it fits together](#how-it-fits-together) · [Windows install](#install-on-windows-offline) · [Troubleshooting](#troubleshooting) · [License](#license)
 
@@ -15,14 +15,14 @@ One binary. macOS and Windows. No runtime, no DLLs, nothing to install alongside
 
 ## Download
 
-**[→ Releases](https://github.com/taketan9/cian/releases)** — three packages and a `SHA256SUMS` (down from thirteen on 2026-09-20).
+**[→ Releases](https://github.com/taketan9/cian/releases)** — three packages and a `SHA256SUMS`.
 
 | What you want | What to download | What is in it |
 |---|---|---|
-| The window, on Windows | `cian-src-win.zip` (10MB) + `cian-server-win-x64.exe.zip` (3MB) | the front end, the editor's runtime, the bundled font, and the engine. Unpack and run `node gui\pack.js` once to get `cian.exe` — no `npm install`, no Rust. **Electron itself is not in it** (247MB — the assumption is that your machine already has one). The steps are in `packaging\windows\SRC.ja.txt` inside the zip |
-| Just the engine | `cian-server-win-x64.exe.zip` (3MB) | what the window talks to. The front end is JavaScript, so this one file is usually the whole update |
-| The terminal build | `cian-tui-win-x64.exe.zip` (5MB) | one executable. No Electron, no font to install |
-| Any, to build on | `cian-source-offline.zip` (182MB) | the source with every dependency already downloaded — see [build from source](#build-from-source); run `release` by hand with `everything = true` |
+| The window, on Windows | `cian-src-win.zip` (about 20MB) + `cian-server-win-x64.exe.zip` (about 4MB) | the front end, the editor's runtime, the bundled font, a bundled vim, and the engine. Unpack and run `node gui\pack.js` once to get `cian.exe` — no `npm install`, no Rust. **Electron itself is not in it** (247MB — the assumption is that your machine already has one). The steps are in `packaging\windows\SRC.ja.txt` inside the zip |
+| Just the engine | `cian-server-win-x64.exe.zip` (about 4MB) | what the window talks to. The front end is JavaScript, so this one file is usually the whole update |
+| The terminal build | `cian-tui-win-x64.exe.zip` (about 6MB) | one executable. No Electron, no font to install |
+| The source, to build it yourself | `cian-source-offline.zip` (182MB) | the source with every dependency already downloaded — see [build from source](#build-from-source); run `release` by hand with `everything = true` |
 
 Everything is zipped: some corporate networks refuse a bare `.exe` download, and
 a zip gets through.
@@ -31,14 +31,16 @@ macOS packages are not attached to releases. They are still built on every run �
 take them from the workflow artifacts (`gh run download`, below). With Rust and
 Node on the machine, `packaging/macos/bundle-gui.sh --dock` is faster.
 
-There is no installer to answer to. Unpack it and run it — on Windows, build it
-first with the one line below — and nothing is written outside the folder you put
-it in until you save a setting.
+There is no installer. Unpack it and run it — the window build on Windows is put
+together first, with the one line in [Install on Windows](#install-on-windows-offline).
+By default cian keeps its settings and its state, such as the folders you last had
+open, in `~/.config/cian`; "Portable" under [Configuration](#configuration) keeps
+them next to the executable instead.
 
 **One file manager, two front ends.** The window draws inside Electron, which
 is what makes Japanese come out right on Windows; `cian-tui` runs inside the
-terminal you already have, which is where ssh and tmux need it. **Both talk to
-the same engine** (`cian-server` / `cian-core`) and share their configuration
+terminal you already have, which is where ssh and tmux need it. **Both are
+built on the same core** (`cian-core`) and share their configuration
 and their colours. Everything below describes `cian-tui` unless it says
 otherwise.
 
@@ -79,12 +81,12 @@ Two panes side by side. You copy and move between them — that is the whole ide
 | **`d`** | delete, to the Recycle Bin / Trash |
 | **`r`** | rename |
 | **`a` / `A`** | new file / new folder |
-| **`u`** | undo the last rename, create or move |
+| **`u`** | undo the last rename, create, copy or move; `Ctrl+R` does it again (an undone create cannot be redone) |
 | **`F3`** | read the file under the cursor **in the other pane** |
 
-- **Nothing is lost by a slip.** Copy, move and delete always confirm; delete goes to the trash; `u` (`:undo`) walks back the last few renames, creates and moves.
+- **Nothing is lost by a slip.** Copy, move and delete always confirm; delete goes to the trash; `u` (`:undo`) walks back your renames, creates, copies and moves, newest first.
 - **Big jobs run in the background** with a progress bar. **Esc** stops one, `b` tucks the popup away and a status chip keeps count (`⏳ copying 45% +2`).
-- **Operations queue.** A second copy waits its turn rather than being refused. `:queue` lists the runner and the line; `x` stops or removes one. Failed transfers retry twice; a transfer with no bytes for 30 s is flagged `⚠ stalled`, and a second `x` abandons the dead worker so the rest of the line moves.
+- **Operations queue.** A second copy waits its turn rather than being refused. `:queue` lists the runner and the line; `x` stops or removes one. A failed transfer to or from a server retries twice; an operation that makes no progress for 30 s is flagged `⚠ stalled`, and if `x` does not stop it, a second `x` a little later abandons it so the rest of the line moves.
 - **Long jobs ring the bell** and post a desktop notification when they finish. Off in the toggles (`T`) or `cian.set_option("notify", false)`.
 
 **The `:` line.** `←` `→` `Home` `End` move the caret, `↑` `↓` walk the lines run this session (the ones that failed too), and `Tab` finishes a command name at the start of the line or a path anywhere else — **as far as the candidates agree**, listing them when there is more than one rather than choosing for you. `Ctrl+U` clears the line, `Ctrl+V` pastes.
@@ -101,11 +103,11 @@ Fuzzy pickers: type a few letters, press Enter.
 
 | Key | Picker |
 |---|---|
-| **`C`** (`:palette`) | every command |
+| **`C`** (`:palette`) | the main commands |
 | **`Z`** (`:jump`) | a recent or bookmarked folder |
 | **`:files`** | live file finder over the whole tree |
 | **`:recent`** | files opened this session |
-| **`T`** (`:toggle`) | live settings — dotfiles, input sync, notifications, verify-transfers, language |
+| **`T`** (`:toggle`) | live settings — dotfiles, input sync, notifications, verify-transfers, language and more |
 | **`:du`** | disk usage, biggest first; `Enter` drills in |
 
 **`:each <cmd>`** runs a command on every marked file — `:each gzip {}` (`{}` is the path), or `:each md5sum` with the path appended.
@@ -129,11 +131,11 @@ Docked, the panel keeps its name and its **✕** on its frame and puts everythin
 | Archives (`.zip .jar .tar .tar.gz …`) | the member list — `Enter` extracts one, `a` extracts all |
 | Anything else | a hex dump |
 
-Shift_JIS is detected and decoded automatically (UTF-16 by BOM); `e` forces an encoding when the guess is wrong.
+Shift_JIS is detected and decoded automatically (UTF-16 by BOM); `:enc` forces an encoding when the guess is wrong.
 
 ### Reading
 
-Vim-flavoured: `h j k l`, `w b`, `0 $`, `gg G`, `Ctrl-D/U`, `Ctrl-F/B`, `{` `}`, `%` to the matching bracket. `/` searches and `n`/`N` repeat; `*` and `#` search the word under the cursor. `v` `V` `Ctrl-v` select, `y` copies, `Ctrl+A` selects the whole file. `zz` `zt` `zb` put the cursor's line in the middle, top or bottom of the window.
+Vim-flavoured: `h j k l`, `w b`, `0 $`, `gg G`, `Ctrl-D/U`, `Ctrl-F/B`, `{` `}`, `%` to the matching bracket. `/` searches and `n`/`N` repeat; `*` and `#` search the word under the cursor. `v` `V` select by character and by line (`Ctrl+Q` a rectangle), `y` copies, `Ctrl+A` selects the whole file. `zz` `zt` `zb` put the cursor's line in the middle, top or bottom of the window.
 
 **Operators take motions.** `d`, `c` and `y` combine with everything above — `dw`, `d$`, `d}`, `d2w`, `dfx`, `c%`, `y}` — and doubled they take the line: `dd`, `cc`, `yy`. **Text objects** are the other half: `diw` / `daw` a word, `ci"` / `da"` a quoted string, `di(` `da(` `di{` `da{` `di[` `di<` a bracketed one, nesting and multi-line included. `f x` jumps to the next `x` and `t x` to just before it (`F` `T` backwards), with `;` and `,` repeating.
 
@@ -151,14 +153,14 @@ Vim-flavoured: `h j k l`, `w b`, `0 $`, `gg G`, `Ctrl-D/U`, `Ctrl-F/B`, `{` `}`,
 | `:summary` | ask the AI to summarise the file (right-click too). Right-click also has **Review and fix this code** for a selection |
 | `?` | the viewer's own key list, grouped by what you are doing |
 | **Tab** | cross to the pane beside it and back — a listing or another open file, whichever is there. Never the shell: that is `Shift+J` |
-| **Esc ×3** | leave the file the way `:q!` does — one Esc must not close a file with unsaved edits in it, three deliberate presses are not a slip |
+| **Esc ×3** | close the file, asking first if it has unsaved edits. One Esc never closes it |
 | **Shift+Tab** | the next open file **in this panel** (`F2` / `Shift+F2` step either way) |
 | `:new` | a blank file to type into, docked in this pane; `:w <name>` saves it and adopts the name |
 | `m a` / `' a` | set a mark, jump back to it (`` ` a`` for the column too) |
 | `Ctrl+O` / `Ctrl+I` | back and forward through the places you jumped from |
 | `.` | do the last change again — including what you typed |
 | `]c` / `[c` / `Tab` | next / previous difference, while comparing |
-| `:q`  `:q!`  `:wq` | close this file — the last one closes the viewer. **Esc does not close**, and the **✕** in the corner does |
+| `:q`  `:q!`  `:wq` | close this file — the last one closes the viewer. The **✕** in the corner closes it too; a single **Esc does not** |
 
 Each open file keeps its own cursor, folds and unsaved edits. Closing a split returns the other file to the tab strip rather than discarding it.
 
@@ -170,19 +172,17 @@ Each open file keeps its own cursor, folds and unsaved edits. Closing a split re
 
 | Key / command | Does |
 |---|---|
-| `i` `a` `A` `o` `O` `I` | insert — before, after, at the end of the line, on a new one; `Ctrl+S` saves in the file's own encoding, `Esc` leaves, `Shift+Q` discards |
+| `i` `a` `A` `o` `O` `I` | insert — before, after, at the end of the line, on a new one; `Ctrl+S` saves in the file's own encoding, `Esc` leaves; `:q!` closes without saving |
 | `s` `S` `C` | substitute a character, a line, the rest of the line |
 | `r`*x* / `R` | stamp one character over this one (`3rx` for three); `R` overwrites until `Esc` |
-
-| `x` `dd` `D` `J` | delete and join, vim's small change set; `d` cuts a `v`/`V` selection |
+| `x` `dd` `D` | delete a character, a line, the rest of the line; `d` cuts a `v`/`V` selection |
 | `p` / `P` | paste after / at the cursor, vi's way |
-| `u` / `Ctrl+R` | undo / redo — the last rename, create, move **or step into a folder**, on one stack in the order things happened |
+| `u` / `Ctrl+R` | undo / redo an edit |
 | `gg` / `G` / `5gg` | the top, the bottom, line 5 |
 | a line wider than the panel | the view follows the cursor sideways rather than wrapping — a record keeps its shape. Bars on the right and bottom borders say how much is off screen, and appear only when some is |
 | `w` `b` `e` / `W` `B` `E` / `ge` | word by word (stopping at punctuation) and WORD by WORD (running to the next space); `ge` is the end of the word behind you |
-| `gJ` / `:combine` / `:combine!` / `:combine 3` | join the next line up — without a space, with one, or three lines. (`Shift+J` is the shell.) |
+| `gJ` / `:combine` / `:combine!` / `:combine 3` | join the next line up — without a space, with one, or three lines (`Shift+J` is the shell) |
 | `:%!cmd` / `:.!cmd` / `:'<,'>!cmd` | filter the whole file / this line / the selection through a command and take what comes back. `:%!sort`, `:.!date`, `:'<,'>!tr a-z A-Z` |
-| `Ctrl+R` | redo |
 | `Ctrl+S` `Ctrl+C` `Ctrl+X` `Ctrl+V` `Ctrl+Z` `Ctrl+Y` `Ctrl+A` | save, copy, cut, paste, undo, redo, select all — in **all three modes**, reading, editing and over a selection. `Ctrl+C` / `Ctrl+X` take the selection, or the cursor's line when there is none. Each has a command for the terminal that keeps Ctrl: `:w` `:undo` `:redo` |
 | `~` | swap the case under the cursor |
 | `>>` / `<<` | shift lines by a tab stop (`>` / `<` on a selection) |
@@ -192,13 +192,13 @@ Each open file keeps its own cursor, folds and unsaved edits. Closing a split re
 | `:r` after a search | replace, with the pattern already filled in (`r` is vi's replace-a-character) |
 | **`Ctrl+H`** (or `:replace`) | **the replace bar** — `find` and `with` on the line along the bottom, the file still in view. `Tab` moves between the fields; `Enter` replaces this one and stops on it, `Shift+Enter` replaces all of them, `Alt+n` steps to the next without replacing. `Alt+r` cycles **as typed → `*` `?` wildcard → regex**, `Alt+c` match case, `Alt+w` whole words. `\n` `\t` `\r` work in either field. In wildcard mode `rep*rt` finds `report`; in regex mode `*` repeats the character before it, so that pattern is `rep.*rt` — and a regex that finds nothing says so |
 | `:s/old/new/[gci]` | the same thing said vi's way — `g` every match on a line, `c` confirm each, `i` ignore case |
-| `:expand` / `:unexpand` | tabs ↔ spaces |
+| `:expand` / `:unexpand` | leading tabs ↔ spaces (`:expand all` converts the tabs inside a line too) |
 | `:lf` / `:crlf` | convert the line ending |
 | `:nobom` | drop a UTF-8 BOM (from the panes: the marked files) |
 | `:g/re/d` | delete every line that matches — `:v/re/d` keeps only those |
 | `:sort` `:rsort` `:uniq` | line order and duplicates, over the file or the selection |
-| `:han` / `:zen` | width — `:han` normalises full-width ASCII *and* half-width katakana. Like every verb in this table it acts on a `v` / `V` selection when there is one, and on the whole file when there is not |
-| `:reindent` | put a document indented by three different hands onto one ladder |
+| `:han` / `:zen` | width — `:han` makes full-width ASCII half-width *and* half-width katakana full-width; `:zen` makes half-width ASCII full-width. Like every verb in this table it acts on a `v` / `V` selection when there is one, and on the whole file when there is not |
+| `:reindent` | even out inconsistent indentation to one step |
 
 **`:%!` sends the file's own bytes.** A Shift_JIS file reaches the command as Shift_JIS and its answer is read back the same way, because the tools on a Windows machine (`sort`, `findstr`) expect the code page they were built for. UTF-16 is the one exception: almost nothing reads it on stdin, so those go out as UTF-8. The shell is the one the panel below uses, so a pipe typed here does what the same pipe does down there. **A command that fails changes nothing** — a non-zero exit puts its own complaint on the status line and leaves the buffer alone. Some commands refuse the bytes: `tr` on a Mac in a UTF-8 locale calls Shift_JIS an "Illegal byte sequence". That is the command's own rule, and cian passes on what it said (`LC_ALL=C tr …` gets through).
 
@@ -232,9 +232,9 @@ those seven work in vi style too. With no normal mode there is nothing for
 ### Around the viewer
 
 - **Cursor-follow preview (on by default).** The shell panel's area previews whatever the cursor is on — code in colour, images, folder and archive listings, Office/PDF text. The shell keeps running underneath; `Shift+J` or a click brings it back. Remote panes deliberately show no preview (it would download every file the cursor touches). Pictures use the terminal's own protocol (kitty / iTerm2 / sixel) when it offers one, and half-blocks otherwise; `:image` switches between them for a terminal that advertises a protocol and then draws nothing, and `:version` says which is in use. `:preview` turns it off, and kinds that would have to be unpacked or scanned to show anything are skipped already — `.vsix`, `.jar`, `.whl`, `.iso`, `.msi`, `.pdf`, `.mdf` and friends — while `.zip` and `.tar` are not, because listing one is the point. `cian.set_option("preview_skip", { "bak" })` adds more. `F3` opens any of them.
-- **Walk into archives.** `Enter` on a zip or tarball puts the *pane* inside it, browsing like a folder. Copying out extracts relative to where you stand. For **zip** it works both ways: copy files in, `F2` renames a member, `d` deletes one — rewritten atomically, kept members raw-copied. tar/tar.gz are read-only, and password-protected zips are never modified. `F3` on a member opens the real viewer, and saving puts it back into the zip.
+- **Walk into archives.** `Enter` on a zip or tarball puts the *pane* inside it, browsing like a folder. Copying out extracts relative to where you stand. For **zip** it works both ways: copy files in, `r` renames a member, `d` deletes one — rewritten atomically, kept members raw-copied. tar/tar.gz are read-only, and password-protected zips are never modified. `F3` on a member opens the real viewer, and saving puts it back into the zip.
 - **Cloud files stay in the cloud.** A synced OneDrive / Teams / iCloud / Google Drive folder lists files that were never downloaded, and reading one pulls it over the network. Panes holding them get a **☁** column, and the sweeps — grep, `:count`, `:hash`, `:duplicate`, `:preview` — skip them and say how many. Deliberate acts (`F3`, a copy, opening a file) still work. `cian.set_option("read_cloud_files", true)` lets the sweeps reach in.
-- **Ask about what you are reading.** Right-click (or `Shift+Enter`) for a short menu over the file: improve this writing, explain or write this command, review this code — over the selection, or the whole file. The file steps aside while the answer comes back and returns with it.
+- **Ask about what you are reading.** Right-click (or `Shift+Enter`) for a short menu over the file: improve this writing, explain or write this command, review and fix this code — over the selection, or the whole file. The file steps aside while the answer comes back and returns with it.
 - **SharePoint documents.** Tell cian which local folders are synced libraries — `cian.sharepoint{ { local = …, url = … } }` — and `:office` hands the *cloud* copy to Word or Excel, so check-out and co-authoring work. `:officelink` writes a `.url` shortcut to the same address, which is the thing to paste into a mail.
 - **Copy and paste without a clipboard.** A yank is kept inside cian as well as on the system clipboard, so copying three lines works on a machine with no clipboard service.
 
@@ -252,8 +252,6 @@ those seven work in vi style too. With no normal mode there is nothing for
 | **`b`** | branch view — flatten the whole subtree into one listing |
 | **`,`** | sort by name / size / date / extension (`n` `s` `d` `e`) |
 | **`:mirror`** | **the other pane makes the same move** — into a folder on one side takes the other into its own folder of that name, and up takes both up. When that side has no such folder it says so and stays |
-
-**`/` and a mask are different questions.** `/` narrows what you are looking at now and is gone when you leave; a mask is "I am working on the log files today" and follows you until you take it off. **Directories are never masked** — a mask that hides the way through the tree is one you have to remove in order to move. While one is on, the status bar says `mask *.log (3 of 12)`.
 
 **`/` and a mask are different questions.** `/` narrows what you are looking at now and is gone when you leave; a mask is "I am working on the log files today" and follows you until you take it off. **Directories are never masked** — a mask that hides the way through the tree is one you have to remove in order to move. While one is on, the status bar says `mask *.log (3 of 12)`.
 
@@ -281,14 +279,14 @@ Bare text is literal, with nothing to escape; slashes make it a regex ([Rust `re
 
 ## Compare and clean up
 
-**`=`** (`:diff`) — two files side by side with the differences highlighted (`n`/`N` between them), or two folders compared byte-for-byte. From either:
+**`=`** (`:diff`) — two files side by side with the differences highlighted (`n`/`N` between them), or two folders compared byte-for-byte. From there:
 
 | Key | Does |
 |---|---|
 | `>` / `<` | copy the highlighted entry to the other side — a file or a whole subtree |
-| `]` / `[` | sync the whole tree one way; never deletes, confirms first |
+| `]` / `[` | (folders) sync the whole tree one way; never deletes, confirms first |
 | `w` | save the comparison as an HTML or Markdown report (the extension picks) |
-| `x` | ask the AI what changed |
+| `x` | (files) ask the AI what changed |
 
 - **`:duplicate`** finds byte-identical files under this pane and offers them as a checklist; one per group is kept, the rest go through the normal delete confirm.
 - **`:renamepattern`** renames the marked files by a template (`report_{n3}.{ext}`) or a substitution (`s/IMG/photo/i`), with an `old → new` review. No AI, no network.
@@ -308,13 +306,13 @@ Bare text is literal, with nothing to escape; slashes make it a regex ([Rust `re
 | `:count` | count files, lines and source steps |
 | `:log` | what this build is, which config it reads and from where, what the terminal can do (`:where` still answers the config half on its own) |
 
-**Bundling.** `:zip` / `:tar` / `:targz` pack the marked files, `:zip -e` makes an encrypted zip, and `:unzip` (right-click **▸ Extract here**) unpacks the file under the cursor into a fresh sub-folder. A locked zip still lists its members on F3, and asks for the password before extracting.
+**Bundling.** `:zip` / `:tar` / `:targz` pack the marked files, `:zip -e` makes an encrypted zip, and `:unzip` (right-click **Archive ▸** → **Extract here**) unpacks the file under the cursor into a fresh sub-folder. A locked zip still lists its members on F3, and asks for the password before extracting.
 
-The status line always shows free space on the active pane's drive — amber past 80 % used, red past 95 %.
+The status line always shows free space on the active pane's drive — yellow from 80 % used, red from 95 %.
 
-**git and svn just work.** Each entry gets a badge (`●` staged, `✚` modified, `?` untracked, `‼` conflict), the status line shows the branch (or `svn r123`), and F3 marks changed lines against HEAD. `B` in the viewer gives blame. All of it is under right-click **Git ▸** / **SVN ▸** as well. cian shells out to your own `git` / `svn`.
+**git and svn just work.** Each entry gets a badge (`●` staged, `✚` modified, `?` untracked, `‼` conflict), the status line shows the branch (or `svn r123`), and F3 marks changed lines against HEAD. `:blame` in the viewer shows who last changed each line. All of it is under right-click **Git ▸** / **SVN ▸** as well. cian shells out to your own `git` / `svn`.
 
-**One name per action.** The directory already knows which repository it is in, so `:stage` `:unstage` `:discard` `:commit` do the right thing in either (older spellings like `:svnadd` still work; they are just not listed). Only the two that show you something carry the name: `:gitlog` / `:svnlog`, `:gitdiff` / `:svndiff`. `:update` and `:resolve` are svn's alone and say so in a git checkout — git's `update` would be a pull, which merges, and that stays in your own git.
+**One name per action.** The directory already knows which repository it is in, so `:stage` `:discard` `:commit` do the right thing in either (`:unstage` is git's alone, since svn has no staging area; older spellings like `:svnadd` still work; they are just not listed). Only the two that show you something carry the name: `:gitlog` / `:svnlog`, `:gitdiff` / `:svndiff`. `:update` and `:resolve` are svn's alone and say so in a git checkout — the git equivalent is `pull`, which merges, so cian leaves that to your own git.
 
 **`:commit` is the one word whose consequences differ.** git records it on this machine; svn has it on the server the moment it succeeds. So the prompt says which: "commits to the repository here" for git, "committing sends it to the server" for svn.
 
@@ -375,7 +373,7 @@ The bottom panel is a real shell (your `$SHELL`). **`Shift+J`**, a click or `:sh
 |---|---|
 | `F1`–`F8` | switch to shell tab 1–8 |
 | `F9` / `F10` | new tab / close tab |
-| `Shift+F1` / `Shift+F2` | focus next / previous split pane |
+| `Shift+F1` / `Shift+F2` | focus previous / next split pane |
 | `Shift+F8` / `Shift+F9` | split side by side / stacked |
 | `Shift+F10` | close the split (asks first) |
 | `F12` / `Shift+F12` | zoom the whole surface / just the split |
@@ -429,7 +427,7 @@ return {
 }
 ```
 
-`cx` has **query** (`dir`, `other`, `marked`, `cursor`, `list`, `glob`), **operations** (`copy`, `move`, `delete`, `rename`, `mkdir`, `zip`, `read`, `write`), **subprocess** (`sh("cmd")` → `{ code, out, err }`), **paths** (`basename`, `stem`, `ext`, `join`, `exists`, `isdir`, `size`) and `message`. A dozen worked samples are in [`examples/macro/Escript.en.lua`](examples/macro/Escript.en.lua).
+`cx` has **query** (`dir`, `other`, `marked`, `cursor`, `list`, `glob`), **operations** (`copy`, `move`, `delete`, `rename`, `mkdir`, `zip`, `read`, `write`), **subprocess** (`sh("cmd")` → `{ code, out, err }`), **paths** (`basename`, `stem`, `ext`, `join`, `exists`, `isdir`, `size`) and `message`. Ten worked samples are in [`examples/macro/Escript.en.lua`](examples/macro/Escript.en.lua).
 
 `cian-tui --macro thing.lua` runs one at startup (so a `.lua` associated with `cian-tui.exe` runs on double-click); `--macro-name "…"` runs one from your config.
 
@@ -439,28 +437,25 @@ return {
 
 ## AI (optional)
 
-Off unless `cian.ai{…}` is set, and always in the loop — nothing runs or deletes without your say-so.
+Off unless `cian.ai{…}` is set, and you stay in the loop — nothing runs or deletes without your say-so.
 
-**Two ways in** (down from six on 2026-09-20): `:ai` asks, `:aicmd` writes shell.
+**Two ways in**: `:ai` asks, `:aicmd` writes a shell command.
 
 | Command | You get |
 |---|---|
-| `:ai <question>` | a chat. the question is typed into it, and sent when you press Enter |
+| `:ai <question>` | a chat. The question is typed into it, and sent when you press Enter |
 | `:ai commit` | a commit message from the staged diff |
 | `:ai error` | explain the last shell error |
 | `:ai diff` | explain the diff on screen (also `x` in the diff view) |
 | `:ai log` | triage the selected log: errors, timeline, likely cause |
 | `:aicmd <what you want>` | a shell command for the shell you are in, local or the server you are SSH'd into — drafted for review, never run for you |
-| `S` in F3 | summarise the file being read |
+| `:summary` | summarise the file being read |
 
 The older spellings (`:aicommit` `:aierror` `:aidiff` `:ailog`) still work; they are simply not listed. **On a machine with no `cian.ai{…}`, none of this appears in the command palette or the right-click menu** — typing it still answers "not configured", so nothing is closed off.
 
-**The conversation carries, in both builds** — the window has a chat now, and
-all six doors (`:ai`, summarise, explain the error, explain the diff, triage
-the log, the three over a selection) land in it. `Ctrl+R` reopens a past one,
-`Esc` stops an answer that is taking too long, and an image pastes straight in.
-**The history is one `ai_history.json` for both builds**: finding what you
-asked before should not require remembering which one you were in. It sends what has been said so far, so "the one you just mentioned" means something. When it grows long the oldest turns are dropped **whole** — half a turn is a sentence with no speaker — and the newest one is always sent however heavy it is, because it is what the next question is about. There used to be structured requests here too — junk candidates, a folder layout, bulk renames, semantic search — and they were dropped on 2026-09-06. Each of them *proposed operations on files*, doing unreliably what `:duplicate`, `:renamepattern` and `:renamelist` already do deterministically and offline. What is left is the half that answers a question.
+**The conversation carries on.** cian sends what has been said so far along with each question, so "the one you just mentioned" means something. When it grows long, the oldest turns are dropped whole; the newest one is always sent, however long it is, because it is what the next question is usually about.
+
+**In the chat**, `Ctrl+R` reopens a past conversation, `Esc` stops an answer that is taking too long, and an image can be pasted straight in. The history is one `ai_history.json`, shared by the window and terminal builds.
 
 **Give it context.** `cian.ai_context("…")` records facts about your setup — the OS, the deployment target, house rules — and cian prepends them to every prompt. Per-server facts go on the host (`notes = "RHEL 8; Oracle 19c; …"`) and are handed over when the shell is logged into it.
 
@@ -508,6 +503,7 @@ end)
 ```
 
 - **A broken config never blocks startup** — cian reports the error and falls back to defaults for whatever did not apply. `:reload` re-reads it live (keymaps, options, SSH hosts, open handlers; theme and borders need a restart).
+
 **Font size — `Ctrl+-` / `Ctrl++`.** A program inside a terminal cannot resize that terminal's font: the font belongs to the emulator and there is no portable escape sequence for it. What cian does is own the keys, remember the level between sessions, and run the command your terminal understands:
 
 ```lua
@@ -529,7 +525,7 @@ cian.font{ face = "JetBrainsMono Nerd Font" }
 **The bundled face stays.** A name here only moves to the front of the queue;
 every fallback behind it is still there, so a character the chosen face has no
 glyph for — Japanese in a Latin-only Nerd Font, say — does not fall through to
-whatever the machine calls its default, which on Japanese Windows is 明朝.
+whatever the machine calls its default, which on Japanese Windows is a proportional Mincho.
 This is a program that draws in columns, and a proportional face has none.
 
 **A face that is not installed is walked past in silence** — indistinguishable
@@ -554,30 +550,31 @@ cargo build --release
 ```
 
 Stable Rust and nothing else — cargo fetches the rest. The window is Electron
-and is not built by cargo: `gui/run.sh` (macOS / Linux) or `gui/run.bat`
+and is not built by cargo: `gui/run.sh` (macOS) or `gui/run.bat`
 (Windows). The bundled Japanese Nerd Font is picked up by `node gui/vendor.js`
 from `vendor-font/cian.ttf`.
 
-**Building where there is no network.** `cian-source-offline.zip` on the
-releases page is the same source with every crate it depends on already
+**Building where there is no network.** `cian-source-offline.zip`
+(not attached to ordinary releases — run the `release` workflow by hand with
+`everything = true`) is the same source with every crate it depends on already
 downloaded into `vendor/`, so `cargo build --release --offline` works on a
 machine that has never reached crates.io. Three of the dependencies compile C
 of their own, so that machine also needs a C toolchain — on Windows, Visual
 Studio Build Tools, CMake and NASM. The zip carries the instructions for
-installing those offline as well. Each release is checked by building the
-bundle on a Windows runner with cargo cut off from the network, so the claim
-is tested rather than asserted.
+installing those offline as well. Whenever the zip is made, it is checked by building the
+bundle on a Windows runner with cargo cut off from the network.
 
 ---
 
 ## How it fits together
 
-A cargo workspace of seven crates. One main loop owns all UI and drawing; anything that could block — search, diff, transfer, AI — runs on a worker thread whose result is polled back each frame, so the UI never freezes.
+A cargo workspace of eight crates. In the terminal build, one main loop owns all UI and drawing; anything that could block — search, diff, transfer, AI — runs on a worker thread whose result is polled back each frame, so the UI never freezes.
 
 | Crate | Role |
 |---|---|
 | `cian-core` | Pure logic: file ops, marks, sorting, search, diff, dedup, git |
 | `cian-tui` | Rendering and input (ratatui + crossterm), layout, popups, mouse |
+| `cian-server` | The engine behind the window build |
 | `cian-pty` | The embedded shell (portable-pty + vt100) |
 | `cian-scp` | Built-in SFTP/SCP transfer (pure-Rust russh) |
 | `cian-ai` | Optional AI helper (Azure OpenAI via a bundled Python script) |
@@ -627,15 +624,15 @@ flowchart TD
 
 ## Install on Windows (offline)
 
-What has to be carried across is 13MB. On a machine with a network, take `cian-src-win.zip` (10MB) and `cian-server-win-x64.exe.zip` (3MB) from the [releases](https://github.com/taketan9/cian/releases), check them against `SHA256SUMS`, and carry them over:
+What has to be carried across is about 24MB. On a machine with a network, take `cian-src-win.zip` (about 20MB) and `cian-server-win-x64.exe.zip` (about 4MB) from the [releases](https://github.com/taketan9/cian/releases), check them against `SHA256SUMS`, and carry them over:
 
 ```powershell
 Get-FileHash cian-src-win.zip -Algorithm SHA256
 ```
 
-The far machine has to supply Node and Electron itself (247MB) — the assumption is that it already has both. If it does not have Electron, take `electron-v38.x.x-win32-x64.zip` from [electron/electron's releases](https://github.com/electron/electron/releases). No Rust and no compiler: the front end is JavaScript and the engine arrives as an exe.
+The target machine has to supply Node and Electron itself (247MB) — the assumption is that it already has both. If it does not have Electron, take `electron-v38.x.x-win32-x64.zip` from [electron/electron's releases](https://github.com/electron/electron/releases). No Rust and no compiler: the front end is JavaScript and the engine arrives as an exe.
 
-**Unblock the zip before unpacking it.** Right-click → Properties → tick **Unblock** if "This file came from another computer" is there. Leave it on and every unpacked file keeps the mark, and `cian-server.exe` will not start — which shows up as a window with nothing in it. Unpacking with `tar -xf` does not copy the mark at all.
+**Unblock the zip before unpacking it.** Right-click → Properties → tick **Unblock** if "This file came from another computer" is there. Leave it on and every unpacked file keeps the mark, and depending on the Windows policy `cian-server.exe` may not start — which shows up as a window with nothing in it. Unpacking with `tar -xf` does not copy the mark at all.
 
 Then one line (the whole procedure is in `packaging\windows\SRC.ja.txt` inside the zip):
 
@@ -647,7 +644,7 @@ node gui\pack.js --out dist --platform win32 `
 
 That leaves `dist\cian\cian.exe`, and `dist\cian-win-x64.zip` beside it is what you hand out — the people who get it unpack it and double-click `cian.exe`, Electron included. How to lay it out on a shared machine and how to update it are in `START.ja.txt` and `DEPLOY.ja.txt` inside the zip.
 
-For the terminal build, carry `cian-tui-win-x64.exe.zip` (5MB) across too. One executable, no Electron and no font to install.
+For the terminal build, carry `cian-tui-win-x64.exe.zip` (about 6MB) across too. One executable, no Electron and no font to install.
 
 ---
 
@@ -657,7 +654,7 @@ For the terminal build, carry `cian-tui-win-x64.exe.zip` (5MB) across too. One e
 - **Border corners** default to square in the legacy Windows console and rounded elsewhere. Force it with `cian.set_option("borders", "rounded")` (or `"plain"`).
 - **A key that does nothing?** The terminal may be keeping it — a Mac terminal takes Ctrl+F for its find bar, Ctrl+Q for the system zoom — and a key that never arrives cannot be handled. **`:key`** reports each keystroke as cian received it and names the keyboard mode in effect; `CIAN_LEGACY_KEYS=1` starts without the enhanced-keyboard request. Move the binding somewhere your machine will deliver (`cian.set_keymap("alt+g", "grep_recursive")`), or use the command: the Ctrl-only shortcuts all answer to `:w`, `:q`, `:grep`, `:block`.
 - **Screen scrambled?** `:redraw` repaints from nothing, for when a stray control character leaves text cian never drew.
-- **Copies refused even though cian is running as administrator (shared hosts, UNC).** Being in the Administrators group and being granted access by a folder's ACL are two different things. If the ACL does not name you, elevating again lands the same token against the same wall.
+- **Copies refused even though cian is running as administrator (shared hosts, UNC).** Being in the Administrators group and being granted access by a folder's ACL are two different things. If the ACL does not name you, elevating again changes nothing: the same account meets the same restriction.
 
   What an administrator does hold is `SeBackupPrivilege` / `SeRestorePrivilege` — the right to read and write **past** an ACL. When `c` / `m` is refused, cian asks: **"Retry by running robocopy with administrator privileges?"** Answering **yes** runs `robocopy /B`, and **no permissions are changed**: if Explorer asks the same question every time and the folder's permissions are the same afterwards, that is this. Only if robocopy is refused too does a second question appear, offering elevation — the one thing it fixes (cian not running as administrator) is what robocopy will have just told you.
 

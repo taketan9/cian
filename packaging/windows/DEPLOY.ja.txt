@@ -1,130 +1,150 @@
-cian-gui を全員に配る（AVD / 共有マシン）
+cian のウィンドウ版を全員に配布する手順（AVD・共有マシン）
 =========================================
 
-Program Files に置いて、共通デスクトップの run.bat から全員が起動する。
-という配り方の手順です。**インストーラは要りません。**
-
-なぜ要らないか、は最後に書きます。先に、**これだけは避けてほしい失敗**から。
+Program Files に cian を置き、共通デスクトップのショートカットから全員が
+起動する構成の手順です。インストーラは使いません。
 
 
-避けてほしい失敗
-==================
+設定ファイルの置き場所の注意
+============================
 
-**exe の隣に init.lua を置かないでください。**
+**エンジン（cian-server.exe）と同じフォルダに、init.lua・shortcuts.lua・
+macro.lua を置かないでください。**
 
-cian の設定は「持ち歩ける」ことを優先していて、**exe の隣にある設定が
-~/.config/cian より優先されます。読みだけでなく、書きも**です。
+cian は、エンジンの隣にある設定ファイルを、利用者の
+`%USERPROFILE%\.config\cian` にあるものより優先します。3つのファイルのうち
+1つでも隣にあると、設定の書き込み先もエンジンのフォルダに変わります。
 
-つまり Program Files の cian-gui フォルダに init.lua を1つ置くと:
+Program Files には一般の利用者が書き込めないため、全員がブックマーク
+（shortcuts.lua）などを保存できなくなります。
 
-  ・全員がそれを読む                       ← 配りたかったこと
-  ・**しおり（shortcuts.lua）の保存先も** そこになる
-  ・Program Files は一般ユーザが書けない   ← 全員のしおりが保存できない
-
-配りたかったものの代わりに、壊したくなかったものが壊れます。しかも静かに。
-
-判定は `crates/cian-lua/src/lib.rs` の `config_write_path` です。exe の隣に
-`init.lua` / `shortcuts.lua` / `macro.lua` のどれかがあると、書き込み先が
-そちらに切り替わります。
-
-**確かめ方**: cian の中で `:where` を叩くと、いま読んでいるファイルと、
-書くとしたらどこかを両方出します。配布後に一度これを見てください。
+全員に配布する設定は、default-config\ に置いてください。配布したあとは、
+cian の中で `:where` を実行し、「書き込み先」が利用者のフォルダになっている
+ことを確認します。
 
 
-置きかた
-========
+配置（cian.exe を配布する場合）
+===============================
+
+社内で `node gui\pack.js --zip` を実行して作成した cian-win-x64.zip を使います。
+作成の手順は SRC.ja.txt にあります。
 
   C:\Program Files\cian\
-      electron\                      ← Electron を展開したもの
-      gui\                           ← cian-src-win.zip の中の gui\
+      cian.exe
+      resources\app\                 cian 本体
+      default-config\                全員に配布する設定
+          init.lua
+          keymap.lua
+          ssh.lua
+  C:\Users\Public\Desktop\cian.lnk   cian.exe へのショートカット
+
+  1. cian-win-x64.zip を展開します。
+  2. 展開した cian フォルダを C:\Program Files\ に置きます。
+  3. 配布する設定ファイルを default-config\ に置きます。
+  4. cian.exe へのショートカットを、C:\Users\Public\Desktop\ に作成します。
+
+
+配置（社内の Electron を共用する場合）
+======================================
+
+cian-src-win.zip の中の gui\ を使います。
+
+  C:\Program Files\cian\
+      electron\                      Electron を展開したもの
+      gui\                           cian-src-win.zip の中の gui\
           run.bat
           cian-server.exe
-          electron.txt               ← 1行だけ: C:\Program Files\cian\electron
-          default-config\            ← ここが配布したい設定
-              init.lua               ← 無い人にだけ配る（あとは本人のもの）
-              keymap.lua             ←    〃
-              ssh.lua                ←    〃
+          electron.txt               1行だけ：C:\Program Files\cian\electron
+          default-config\            全員に配布する設定
+              init.lua
+              keymap.lua
+              ssh.lua
+  C:\Users\Public\Desktop\cian.lnk   gui\run.bat へのショートカット
 
-  C:\Users\Public\Desktop\cian.lnk   ← gui\run.bat へのショートカット
+  1. Electron を C:\Program Files\cian\electron\ に展開します。
+  2. cian-src-win.zip の中の gui\ を、C:\Program Files\cian\ に置きます。
+  3. cian-server-win-x64.exe.zip を展開し、中のファイルを cian-server.exe
+     という名前で gui\ の中に置きます。
+  4. gui\ に electron.txt を作成し、Electron のフォルダのパスを1行で入力します。
+  5. gui\ に default-config\ を作成し、配布する設定ファイルを置きます。
+  6. gui\run.bat へのショートカットを、C:\Users\Public\Desktop\ に作成します。
 
-**Electron 同梱版（社内で `node gui\pack.js --zip` が作る cian-win-x64.zip）を
-配るときは、もっと短くなります。**
 
-  C:\Program Files\cian\
-      cian.exe                       ← 共通デスクトップのショートカットはこれ
-      resources\app\                cian 本体
-      default-config\                ← 同じ。初回だけ配られる
-          init.lua  keymap.lua  ssh.lua
+設定が配布される条件
+====================
 
-Electron を置く場所も `electron.txt` も要りません。**初回に配る仕事は
-`run.bat` ではなく cian 自身（`gui/main.js` の `seedConfig`）がやります**。
-`cian.exe` を直に叩くと run.bat を通らないので、入口ごとに書くのをやめて
-中に1つ置きました。どちらの配り方でも、配られるものと規則は同じです。
+cian は、起動するたびに default-config\ の .lua を確認し、
+**利用者のフォルダに無いファイルだけ**をコピーします。どちらの配置でも同じです。
+既にあるファイルは上書きしません。利用者が ssh.lua に追加した接続先などが、
+消えないようにするためです。
 
-規則は**1つだけ**です:
-
-  **その人がまだ持っていないファイルだけを配る。**
-  一度配ったら、それはその人のもの。次の起動で上書きしません。
-
-ssh.lua も同じです。**使っている人の設定ファイルを、使っている最中に書き換え
-ない。** サーバの一覧を渡されて最初にやることは、たいてい「足りない1台を
-足す」ことで、それが次の起動で消えるツールは信用できません。
-
-  init.lua      表示・AI・git など          → 初回だけ配る
-  keymap.lua    キー割り当て                → 初回だけ配る
-  ssh.lua       接続先のサーバ              → 初回だけ配る
-  shortcuts.lua しおり                      → **配らない**（本人のもの）
-  macro.lua     マクロ                      → 配ってもよい
+  ファイル        内容                    配布
+  init.lua        表示・AI・git など      する
+  keymap.lua      キーの割り当て          する
+  ssh.lua         接続先のサーバー        する
+  macro.lua       マクロ                  必要な場合だけする
+  shortcuts.lua   ブックマーク            しない（利用者が作成するもの）
 
 
 パスワードについて
 ==================
 
-`ssh.lua` に平文の `password` を書いて全員に配ると、**全員がそれを読めます。**
-共有マシンでは特に。次のどちらかにしてください:
+ssh.lua に平文の `password` を書いて配布すると、全員がパスワードを読めます。
+次のどちらかの方法を使ってください。
 
-  ・`key = "~/.ssh/id_ed25519"`  … 鍵で入る（1.2.0 から使えます）
-  ・`password_cmd = "..."`        … その標準出力を使うので、秘密は
-                                    Windows の資格情報マネージャに置けます
+  ・`key = "~/.ssh/id_ed25519"`
+        利用者ごとの秘密鍵で認証します。
+  ・`password_cmd = "..."`
+        指定したコマンドの標準出力を、パスワードとして使います。
+        パスワードを、Windows の資格情報マネージャーなどに保管できます。
 
-cian は、パスワードを含む設定ファイルが誰でも読める権限だと起動時に警告します。
-
-
-更新のしかた
-============
-
-  ・cian を上げる      … `gui\` を新しい zip の中身で置き換える
-                         （`electron.txt` と `default-config\` は zip に
-                          入っていないので残ります）
-  ・`default-config\` を直す
-                       … **これから初めて使う人にだけ**届きます。
-                          すでに使っている人のファイルはその人のものなので、
-                          触りません
-
-**すでに配った設定を、あとから全員に押し込む方法はありません。** 意図してそう
-してあります（上の規則の裏返しです）。新しいサーバを全員に行き渡らせたいなら、
-やり方は2つ:
-
-  ・その1行を配る    … 「ssh.lua にこれを足してください」と伝える。
-                       一番静かで、相手の設定を壊しません
-  ・配り直させる      … 「`~/.config/cian\ssh.lua` を消して起動し直して」と
-                       伝える。**その人が足した分も消えます**ので、
-                       そう言ってから
+注意：Windows では、ほかの利用者が設定ファイルを読める状態でも、cian は
+警告を表示しません。
 
 
-インストーラを作るべきか
-========================
+cian を更新する場合
+===================
 
-**いまは要らない**と考えています。理由:
+cian.exe を配布している場合
+  1. default-config\ を、別の場所にコピーします。新しい zip の
+     default-config\ は空のためです。
+  2. C:\Program Files\cian\ を、新しい zip の cian フォルダに置き換えます。
+  3. 手順1でコピーした設定ファイルを、default-config\ に戻します。
 
-  ・欲しいのは「Program Files に置く」「デスクトップにショートカット」
-    「初回に設定を配る」の3つで、上の手順が3つとも満たします
-  ・バッチは中身が読めて、戻せます。何が起きるか、動かす前に分かる
-  ・社内の管理された Windows では、インストーラは署名と、更新のたびの
-    管理者権限がついて回ります
+社内の Electron を共用している場合
+  1. 新しい cian-src-win.zip の中の gui\ を、今の gui\ に上書きコピーします。
+     electron.txt と default-config\ は zip に入っていないため、残ります。
+  2. 新しい cian-server-win-x64.exe.zip を展開し、gui\cian-server.exe に
+     上書きします。
 
-作る価値が出るのは、次のどれかが必要になったときです:
+どちらの場合も、利用者の設定は `%USERPROFILE%\.config\cian` にあるため、
+変わりません。
 
-  ・ユーザごとのアンインストール
-  ・スタートメニューへの登録、拡張子の関連付け
+
+配布した設定を変更する場合
+==========================
+
+default-config\ のファイルを変更しても、同じ名前のファイルを既に持っている
+利用者には反映されません。全員に反映する場合は、次のどちらかを案内してください。
+
+  ・追加する行を案内する
+        「ssh.lua に次の行を追加してください」のように伝えます。
+        利用者が追加した内容は残ります。
+  ・設定ファイルを削除して、起動し直してもらう
+        `%USERPROFILE%\.config\cian\ssh.lua` を削除して起動し直すと、
+        新しい設定がコピーされます。**利用者が追加した内容も消えるため、
+        案内するときに伝えてください。**
+
+
+インストーラを使わない理由
+==========================
+
+「Program Files に置く」「デスクトップにショートカットを作成する」
+「初回に設定を配布する」の3つは、上の手順で完了します。インストーラを使うと、
+署名と、更新のたびに管理者の権限が必要になります。
+
+次の機能が必要になった場合は、インストーラの作成を検討します。
+
+  ・利用者ごとのアンインストール
+  ・スタートメニューへの登録と、拡張子の関連付け
   ・自動更新

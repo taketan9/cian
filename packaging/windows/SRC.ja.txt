@@ -1,79 +1,106 @@
-cian — ソース一式（社内で組み立てる） Windows x64
+cian：ソース一式（社内での組み立て用） Windows x64
 ===================================
 
-社内で cian.exe を組み立てるための一式です。crmaine の crmaine-src と
-同じ考え方で、持ち込むのはこの zip とエンジン 1 個だけです。
+社内で cian.exe（ウィンドウ版）を組み立てるための一式です。社内に
+持ち込むものは、次の2つです。
 
-  cian-src-win.zip           この一式（約 18MB）
-  cian-server-win-x64.exe.zip  エンジン。別の資材として置いてあります
-                             （展開すると cian-server-win-x64.exe が出ます）
+  cian-src-win.zip             この一式（約20MB）
+  cian-server-win-x64.exe.zip  エンジン（約4MB）。展開すると
+                               cian-server-win-x64.exe ができます
 
-エンジンだけは社内で作れません（Rust と C コンパイラが要ります）。
-前面は JavaScript なので、Node があれば組み立てられます。
+エンジンの作成には Rust と C コンパイラが必要なため、ダウンロードした
+ものを使います。画面のプログラムは JavaScript のため、Node があれば
+組み立てられます。
 
 同梱しているもの
-  gui\                       前面一式と vendor\（Monaco・monaco-vim・
-                             mermaid・同梱フォント）。npm install は要りません
-  vim\                       端末版の vim（約 21MB、展開後）。:vim で使います
+  gui\                       画面のプログラム一式と vendor\（Monaco・
+                             monaco-vim・mermaid・同梱フォント）。
+                             npm install は不要です
+  vim\                       端末で動作する vim（展開後は約21MB）。
+                             :vim で使います
   examples\init.lua          設定の見本
-  packaging\windows\         この読み物一式
-  Cargo.toml                 版番号をここから読みます
+  packaging\windows\         この手順書と、配布・確認の手順書
+  Cargo.toml                 組み立てるときに、版の番号を読み取ります
 
-同梱していないもの
-  Electron 本体。社内にあるものを使ってください。
-  rcedit.exe。exe のアイコンを焼くだけで、無くても動きます。
-    https://github.com/electron/rcedit/releases から 1 個落とせます。
+別に用意するもの
+  Node.js     組み立てのコマンドの実行に使います。
+  Electron    社内にあるものを使ってください。無い場合は、
+              https://github.com/electron/electron/releases から
+              electron-v38.x.x-win32-x64.zip をダウンロードして展開します。
+  rcedit.exe  cian.exe のアイコンを cian のものに変える場合だけ必要です。
+              無くても cian は動作します。入手先は
+              https://github.com/electron/rcedit/releases です。
 
 組み立て
-  1. 好きな場所に展開する
+  1. コマンドプロンプトを開き、展開先のフォルダを作成します。
+       mkdir C:\work
+  2. この一式を展開します。zip のパスは、実際の場所に置き換えてください。
        tar -xf cian-src-win.zip -C C:\work
-  2. その中で 1 行
+  3. エンジンを展開します。
+       tar -xf cian-server-win-x64.exe.zip -C C:\work
+  4. 展開したフォルダに移動します。
        cd C:\work\cian-src-win
+  5. 次のコマンドを実行します。C:\ で始まるパスは、実際の場所に
+     置き換えてください。rcedit.exe を使わない場合は、--rcedit の行を
+     除きます。
        node gui\pack.js --out dist --platform win32 ^
          --electron C:\electron\electron-v38.0.0-win32-x64 ^
-         --engine C:\落とした場所\cian-server-win-x64.exe ^
-         --rcedit C:\ツール\rcedit.exe --zip
+         --engine C:\work\cian-server-win-x64.exe ^
+         --rcedit C:\tools\rcedit.exe --zip
+  6. 「できました」と表示されたら完了です。dist\cian\cian.exe と
+     dist\cian-win-x64.zip ができます。
+  7. ほかの利用者には、dist\cian-win-x64.zip を渡します。
 
-  dist\cian\cian.exe ができます。--zip を付けると
-  dist\cian-win-x64.zip も並びます。配るのはそちらです。
+  --electron には、electron.exe のあるフォルダを指定します。
+  --engine には、エンジンのファイルを指定します。ファイル名を変える必要は
+  ありません。組み立てるときに、cian-server.exe という名前でコピーします。
 
-  --electron はフォルダを指します（中に electron.exe があるもの）。
-  --engine は落とした名前のまま渡して構いません。中で cian-server.exe に
-  改名します。
-
-  何を入れるかだけ見たいときは
+  組み立てずに、入れるファイルの一覧だけを表示するコマンド
        node gui\pack.js --where --platform win32
 
 同梱の vim について
-  vim が入っていないパソコンでも :vim が使えるように、端末版の vim を
-  一緒に運んでいます。組み立てると cian.exe の隣に vim\ が並びます。
+  vim が入っていないパソコンでも :vim を使えるように、vim を同梱して
+  います。組み立てると、cian.exe の隣に vim\ が置かれます。
 
-  自分で入れた vim が PATH にあれば、そちらが優先されます。自分の _vimrc が
-  読まれるほうを使いたいはずだからです。同梱のものは、他に何も無いときだけ
-  使われます。
+  PATH に vim がある場合は、PATH の vim を優先します。利用者が使っている
+  _vimrc の設定を、そのまま適用するためです。同梱の vim は、PATH に vim が
+  無い場合だけ使います。
 
-  cian-tui.exe（端末版）も同じ vim を使えます。cian.exe と同じフォルダに
-  置いてください。
+  cian-tui.exe（端末版）も、同梱の vim を使えます。cian.exe と同じ
+  フォルダに置いてください。
 
-  入れ替えたいときは vim\ の中身を差し替えて構いません。フォルダの名前
-  （vim92 など）は見ていないので、新しい版をそのまま置けます。
+  vim を新しい版に変える場合は、vim\ の中身を差し替えます。vim92 などの
+  フォルダの名前は、変わっても問題ありません。
 
-  GUI 版の gvim・:help・翻訳メッセージ・綴り辞書は入れていません
-  （3 つで 25MB あり、無くても vim は動きます）。
+  GUI 版の gvim・:help の文書・翻訳メッセージ・スペルチェックの辞書は
+  入っていません。
 
-うまくいかないとき
-  「cian-server not found」   --engine を渡していないか、綴りが違います
-  一覧の字が等幅にならない   gui\vendor\fonts\cian.ttf が欠けています。
-                             zip を展開し直してください
-  「vim\ が無い」            この一式ではなく git の作業ツリーから叩いて
-                             います。zip を展開し直すか、ネットワークの
-                             ある場所で python3 scripts\fetch-vim.py を
-                             一度叩いてください
-  版が 0.0.0 になる          Cargo.toml と同じ階層で叩いていません
+うまくいかない場合
+  「エンジンが見つかりません」と表示される
+    --engine に指定したパスに、ファイルがありません。コマンドの下に
+    表示される原因の一覧を確認し、パスを直してください。
+  「エンジン（cian-server.exe）が無い」と表示される
+    --engine を指定していません。手順5のコマンドに追加してください。
+  「win32 の Electron が見つかりません」と表示される
+    --electron に指定したフォルダに electron.exe がありません。
+    electron.exe のあるフォルダを指定してください。
+  「vim/ が無い」と表示される
+    この一式ではなく、git の作業ツリーで実行しています。
+    cian-src-win.zip を展開したフォルダで実行してください。または、
+    ネットワークに接続できる場所で python3 scripts\fetch-vim.py を
+    一度実行してください。
+  「Cargo.toml」を開けないというエラーが表示される
+    gui\ だけを別の場所に移しています。zip を展開したままの配置で
+    実行してください。
+  起動した画面で、一覧の文字の幅がそろわない
+    gui\vendor\fonts\cian.ttf がありません。zip を展開し直し、
+    もう一度組み立ててください。
 
-エンジンも社内で作りたいとき
-  この一式に Rust のソースは入っていません。必要なら
-  cian-source-offline.zip（約 180MB）を使ってください。Actions から
-  release を everything = true で手動実行すると並びます。そちらは
-  vendor 済みで、ネットワーク無しで cargo build が通ります。
-  作り方は同梱の packaging\offline\README.txt にあります。
+エンジンも社内で作成する場合
+  この一式に、Rust のソースは入っていません。
+  cian-source-offline.zip（約180MB）を使ってください。依存する部品が
+  すべて入っているため、ネットワークに接続せずに cargo build を
+  実行できます。通常のリリースには付いていません。GitHub Actions の
+  release を everything を有効にして手動で実行すると、実行結果の
+  成果物（Artifacts）からダウンロードできます。
+  作成の手順は、cian-source-offline.zip の中の README.txt にあります。
