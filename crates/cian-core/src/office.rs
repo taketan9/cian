@@ -138,6 +138,29 @@ pub fn url_shortcut(url: &str) -> String {
     format!("[InternetShortcut]\r\nURL={url}\r\n")
 }
 
+/// `url` を指すショートカットを `dir` に新しく作り、作ったパスを返す。
+/// `stem.url` が既にあれば、上書きせずに、[`crate::archive::unique_dir`] と同じく `-1`・`-2`… を付ける。
+pub fn create_url_shortcut(dir: &Path, stem: &str, url: &str) -> std::io::Result<PathBuf> {
+    let mut n = 0u32;
+    loop {
+        let name = if n == 0 { format!("{stem}.url") } else { format!("{stem}-{n}.url") };
+        let at = dir.join(name);
+        // `create_new` で開く。空きを確かめた直後に別のファイルが作られても、上書きしないためである。
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&at) {
+            Ok(mut f) => {
+                let wrote = std::io::Write::write_all(&mut f, url_shortcut(url).as_bytes());
+                if wrote.is_err() {
+                    // 途中まで書いたショートカットは開けないため、残さない。
+                    let _ = std::fs::remove_file(&at);
+                }
+                return wrote.map(|()| at);
+            }
+            Err(_) if at.symlink_metadata().is_ok() => n += 1,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// PDF を読む大きさの上限である。PDF は非常に大きい場合があり、プレビューには一部で足りる。
 const PDF_READ_LIMIT: u64 = 48 * 1024 * 1024;
 /// 取り出す行数の上限である。巨大な表でも、ビューアが応答しなくならないようにするためである。
@@ -751,7 +774,48 @@ mod tests {
         assert!(s.ends_with("\r\n"), "CRLF, as Windows writes them");
     }
 
-        use std::io::Write;
+    use std::io::Write;
+
+    /// 同じ名前のショートカットがある場合に、中身を変えず、番号を付けて新しく作ることを確かめる。
+    #[test]
+    fn a_shortcut_never_overwrites_a_file_that_is_there() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("plan.url"), "元からある中身").unwrap();
+        std::fs::create_dir(d.path().join("plan-1.url")).unwrap();
+        let at = create_url_shortcut(d.path(), "plan", "https://example.invalid/a").unwrap();
+        assert_eq!(at, d.path().join("plan-2.url"));
+        assert_eq!(std::fs::read_to_string(&at).unwrap(), url_shortcut("https://example.invalid/a"));
+        assert_eq!(std::fs::read_to_string(d.path().join("plan.url")).unwrap(), "元からある中身");
+        let missing = create_url_shortcut(&d.path().join("no-such-dir"), "plan", "x");
+        assert!(missing.is_err(), "作成できない場合に、番号を増やし続けずにエラーを返す");
+    }
+
+    /// 同時に作っても、互いのショートカットを上書きしないことを確かめる。
+    #[test]
+    fn shortcuts_made_at_the_same_time_do_not_overwrite_each_other() {
+        let d = tempfile::tempdir().unwrap();
+        let start = std::sync::Barrier::new(8);
+        let mut made: Vec<(String, PathBuf)> = std::thread::scope(|s| {
+            let running: Vec<_> = (0..8)
+                .map(|i| {
+                    let (dir, start) = (d.path(), &start);
+                    s.spawn(move || {
+                        let url = format!("https://example.invalid/{i}");
+                        start.wait();
+                        let at = create_url_shortcut(dir, "plan", &url).unwrap();
+                        (url, at)
+                    })
+                })
+                .collect();
+            running.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        for (url, at) in &made {
+            assert_eq!(std::fs::read_to_string(at).unwrap(), url_shortcut(url));
+        }
+        made.sort_by(|a, b| a.1.cmp(&b.1));
+        made.dedup_by(|a, b| a.1 == b.1);
+        assert_eq!(made.len(), 8, "同じ名前を2回使っている");
+    }
 
     /// 指定した（名前、中身）の項目を持つ、最小の zip を書く。
     fn make_zip(path: &Path, members: &[(&str, &str)]) {

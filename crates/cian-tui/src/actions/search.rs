@@ -94,11 +94,10 @@ impl App {
         let dest = self
             .opposite_pane_cwd()
             .or_else(|| path.parent().map(|p| p.to_path_buf()))
-            .unwrap_or_default()
-            .join(format!("{stem}.url"));
-        match std::fs::write(&dest, cian_core::office::url_shortcut(&url)) {
-            Ok(()) => {
-                self.message = Some(format!("{}", dest.display()));
+            .unwrap_or_default();
+        match cian_core::office::create_url_shortcut(&dest, &stem, &url) {
+            Ok(made) => {
+                self.message = Some(format!("{}", made.display()));
                 self.reload_both();
             }
             Err(e) => self.message = Some(if self.lang == Lang::Ja {

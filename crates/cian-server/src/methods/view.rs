@@ -295,19 +295,7 @@ impl Session {
             anyhow::bail!("{name} のクラウドのアドレスが分かりません（init.lua の cian.sharepoint{{…}} で設定できます）");
         };
         if req.method == "officelink" {
-            let at = path.with_extension("url");
-            let existed = at.exists();
-            std::fs::write(&at, cian_core::office::url_shortcut(&url))?;
-            // 元からあるショートカットは、取り消しで消さないように記録しない。
-            if !existed {
-                self.did(Undo::Created { path: at.clone() });
-            }
-            let pane = self.pane_mut(&which)?;
-            pane.reload()?;
-            let mut reply = self.view(&which)?;
-            reply["made"] = serde_json::json!(
-                at.file_name().map(|s| s.to_string_lossy().into_owned()));
-            return Ok(reply);
+            return self.write_office_link(&which, &path, &url);
         }
         // アプリの URI がある場合は、URI を使う。ブラウザではなく、Word などのアプリで開くためである。
         let target = cian_core::office::classify(&path)
@@ -315,6 +303,18 @@ impl Session {
             .unwrap_or_else(|| url.clone());
         cian_core::proc::open_with_desktop(&target)?;
         Ok(serde_json::json!({ "opened": name, "url": url }))
+    }
+
+    /// 文書と同じ場所に、`url` を指すショートカットを作る。返事の `made` は、番号を付けた場合も含めて、実際に付いた名前である。
+    fn write_office_link(&mut self, which: &str, path: &std::path::Path, url: &str) -> anyhow::Result<serde_json::Value> {
+        let dir = path.parent().unwrap_or(path);
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let at = cian_core::office::create_url_shortcut(dir, &stem, url)?;
+        self.did(Undo::Created { path: at.clone() });
+        self.pane_mut(which)?.reload()?;
+        let mut reply = self.view(which)?;
+        reply["made"] = serde_json::json!(at.file_name().map(|s| s.to_string_lossy().into_owned()));
+        Ok(reply)
     }
 
     // `init.lua` を読み直す。再起動しないと適用されない設定は、適用できなかったことを返す。
@@ -638,5 +638,25 @@ impl Session {
             },
         };
         Ok(serde_json::json!({ "html": cian_core::markdown::to_html(&lines) }))
+    }
+}
+
+#[cfg(test)]
+mod office_link_tests {
+    use super::*;
+
+    /// 既にある `.url` を変えずに番号を付けて作り、付いた名前を返し、取り消しで新しい方だけを片付けることを確かめる。
+    #[test]
+    fn an_office_link_keeps_the_shortcut_that_is_there() {
+        let d = tempfile::tempdir().unwrap();
+        let old = d.path().join("plan.url");
+        std::fs::write(&old, "元からある中身").unwrap();
+        let mut s = Session::new(d.path().to_path_buf(), Out::piped().0).unwrap();
+        let r = s.write_office_link("left", &d.path().join("plan.docx"), "https://example.invalid/p").unwrap();
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "元からある中身");
+        assert_eq!(r["made"], "plan-1.url");
+        assert!(d.path().join("plan-1.url").is_file());
+        s.on_undo(&Request { id: 1, method: "undo".into(), params: serde_json::json!({}) }).unwrap();
+        assert!(old.is_file() && !d.path().join("plan-1.url").exists());
     }
 }

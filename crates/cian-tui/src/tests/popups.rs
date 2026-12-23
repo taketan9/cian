@@ -2026,6 +2026,23 @@ use super::*;
         }
     }
 
+    /// `:officelink` が、既にある `.url` を変えずに番号を付けて作り、付いた名前を表示することを確かめる。
+    #[test]
+    fn an_office_link_keeps_the_shortcut_that_is_there() {
+        let (d, mut app) = app_with(&["plan.docx"]);
+        let old = d.path().join("plan.url");
+        std::fs::write(&old, "mine").unwrap();
+        let library = app.active_pane().unwrap().cwd.display().to_string();
+        app.config.sharepoint = vec![(library, "https://example.invalid/lib".into())];
+        let pane = app.active_pane_mut().unwrap();
+        pane.cursor = pane.entries.iter().position(|e| e.name == "plan.docx").unwrap();
+        app.write_office_link();
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "mine");
+        let made = std::fs::read_to_string(d.path().join("plan-1.url")).expect("番号を付けて作っていない");
+        assert!(made.contains("https://example.invalid/lib/plan.docx"), "{made}");
+        assert!(app.message.as_deref().unwrap_or("").ends_with("plan-1.url"), "{:?}", app.message);
+    }
+
     #[test]
     fn menu_lang_overrides_lang_for_menu_and_manual() {
         let d = tempfile::tempdir().unwrap();

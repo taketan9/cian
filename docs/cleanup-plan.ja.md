@@ -439,12 +439,12 @@ Windows の画面は、確かめていません。Windows の実行ファイル�
 - 配布物を起動するときに渡したフォルダを開かず、ホームを開く
 - `password_cmd` に複数のコマンドを書くと、時間の上限を過ぎても待ち続ける
 - 切り替えのメニューで変えたエディタのキー操作が、開いているファイルに適用されない
+- `:officelink` が、同じ名前の `.url` があっても、確認せずに上書きする
 
 次の不具合は、直していません。直す前に利用者の確認を取ります。
 
 | 不具合 | 場所 |
 | --- | --- |
-| `:officelink` が、同じ名前の `.url` があっても、確認せずに上書きする | `crates/cian-server/src/methods/view.rs`・`crates/cian-tui/src/actions/search.rs` |
 | 名前の変更を取り消せなかった場合も、取り消しの記録から外れ、やり直しの記録に入る | `crates/cian-server/src/methods/files.rs`・`crates/cian-tui/src/actions/jobs.rs` |
 | ビューアの `:` と `/` の入力欄で、Ctrl+V を押下しても貼り付けられない | `crates/cian-tui/src/viewer/keys.rs` |
 | ウィンドウ版で権限の無いファイルを開くと、開けない理由が表示されない | `crates/cian-server/src/wire.rs` |
