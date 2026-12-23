@@ -59,118 +59,131 @@
 | `done` | その操作が終わったとき。中止した場合は `cancelled` が true になります | 進捗バーを消し、結果を状態行に表示します |
 | `connected` | SFTP の接続と認証が終わったとき（接続は、要求の処理とは別のスレッドで進めます） | `connectdone` を送り、ペインにサーバーの一覧を表示します。`host_key` が付いている場合は、ホスト鍵が記録と違います。確認の画面を出し、利用者が認めたら `hostkeyaccept` を送って接続し直します |
 | `ai` | AI の答えの一部が届くたび | 会話のパネルの返事に書き足します |
+| `started` | 順番を待っていた操作と、チェックサムの計算が始まったとき | 今は何もしません |
+| `hash` | チェックサムの計算が終わったとき。中止した場合は `cancelled` が true になり、計算できた分だけが届きます | 結果をパネルに一覧で表示します |
+| `finding` | ファイルを探している途中。見つけた件数が付きます | 件数を表示します |
+| `found` | ファイルを探し終えたとき。件数の上限で打ち切った場合は `capped` が true になります | 入力した文字で絞り込み直します |
+| `shell` | シェルの画面が変わったとき | シェルパネルを描き直します |
+| `shellnote` | 指定のシェルを起動できず、別のシェルを起動したとき。理由の文が付きます | 理由を状態行に表示します |
+| `shellexit` | シェルが終了したとき | 終了したシェルのペインを閉じます |
 
 ## 方法の一覧
 
 エンジンが受け付ける要求の名前です。ウィンドウ版は、このうちの1つを `ask()` に渡します。
 名前を変えるときは、エンジン・ウィンドウ版・この表の3か所を直してください。
+表は、要求を処理するファイル（`crates/cian-server/src/methods/` の下）ごとに分けてあります。
 
-**ペインと移動**（19 件）
-
-| | | | |
-| --- | --- | --- | --- |
-| `back` | `bookmark` | `enter` | `forward` |
-| `history` | `leaveflat` | `list` | `mirror` |
-| `panelize` | `parent` | `peekdir` | `reload` |
-| `remember` | `state` | `tabclose` | `tabgo` |
-| `tabnew` | `viewpath` | `where` |  |
-
-**選ぶ・絞る**（16 件）
+**ペイン（一覧・マーク・タブ・履歴・絞り込み・並べ替え）**（32 件。`panes.rs`）
 
 | | | | |
 | --- | --- | --- | --- |
-| `complete` | `each` | `filter` | `find` |
-| `hidden` | `invert` | `limit` | `mark` |
-| `markall` | `markglob` | `mask` | `rank` |
-| `search` | `setmarks` | `sort` | `unmarkall` |
+| `back` | `cancel` | `complete` | `enter` |
+| `filter` | `find` | `forward` | `hidden` |
+| `history` | `invert` | `leaveflat` | `limit` |
+| `list` | `mark` | `markall` | `markglob` |
+| `mask` | `mirror` | `parent` | `peek` |
+| `peekdir` | `queue` | `rank` | `reveal` |
+| `setmarks` | `sort` | `state` | `switches` |
+| `tabclose` | `tabgo` | `tabnew` | `unmarkall` |
 
-**ファイルの操作**（25 件）
-
-| | | | |
-| --- | --- | --- | --- |
-| `cancel` | `chmod` | `clip` | `clipfiles` |
-| `copy` | `copyone` | `copyto` | `create` |
-| `delete` | `drop` | `elevate` | `move` |
-| `moveto` | `paste` | `queue` | `readonly` |
-| `redo` | `rename` | `renameapply` | `renameplan` |
-| `savepair` | `touchnow` | `undo` | `uploadclip` |
-| `uploadpaths` |  |  |  |
-
-**中身を見る・書き戻す**（27 件）
+**ファイル操作**（33 件。`files.rs`）
 
 | | | | |
 | --- | --- | --- | --- |
-| `attr` | `block` | `bytes` | `editexternal` |
+| `attr` | `chmod` | `clip` | `clipfiles` |
+| `combine` | `copy` | `copyone` | `copyto` |
+| `count` | `create` | `dedup` | `delete` |
+| `df` | `drop` | `du` | `elevate` |
+| `grepdel` | `hash` | `move` | `moveto` |
+| `paste` | `readonly` | `redo` | `rename` |
+| `renameapply` | `renameplan` | `stat` | `touchnow` |
+| `transferas` | `transferplan` | `undo` | `wc` |
+| `writefile` |  |  |  |
+
+**閲覧と編集**（28 件。`view.rs`）
+
+| | | | |
+| --- | --- | --- | --- |
+| `block` | `bytes` | `check` | `editexternal` |
 | `encoding` | `eol` | `hexsave` | `hexset` |
 | `markdown` | `mermaid` | `nobom` | `office` |
-| `officelink` | `open` | `openurl` | `openwith` |
-| `outline` | `peek` | `properties` | `reveal` |
-| `revealos` | `save` | `saveas` | `stat` |
-| `view` | `whichedit` | `writefile` |  |
+| `officelink` | `open` | `outline` | `reload` |
+| `replaceapply` | `replaceplan` | `save` | `saveas` |
+| `savepair` | `snippets` | `substitute` | `textop` |
+| `twofiles` | `view` | `viewpath` | `whichedit` |
 
-**数える・比べる**（16 件）
+**検索と比較**（4 件。`search.rs`）
 
 | | | | |
 | --- | --- | --- | --- |
-| `check` | `combine` | `compare` | `count` |
-| `dedup` | `df` | `diskdiff` | `du` |
-| `grepdel` | `hash` | `replaceapply` | `replaceplan` |
-| `substitute` | `textop` | `twofiles` | `wc` |
+| `compare` | `diskdiff` | `panelize` | `search` |
 
-**書庫**（8 件）
+**書庫**（8 件。`archive.rs`）
 
 | | | | |
 | --- | --- | --- | --- |
 | `archiveedit` | `archivelist` | `archivesave` | `archiveview` |
 | `compress` | `enterarchive` | `extract` | `zipadd` |
 
-**リモート（SFTP）**（14 件）
+**リモート（SFTP）**（13 件。`remote.rs`）
 
 | | | | |
 | --- | --- | --- | --- |
 | `connect` | `connectdone` | `disconnect` | `dropfetched` |
 | `hostkeyaccept` | `remotelist` | `remoteop` | `remotesave` |
-| `remoteview` | `sshhosts` | `sshshell` | `transfer` |
-| `transferas` | `transferplan` |  |  |
+| `remoteview` | `sshhosts` | `transfer` | `uploadclip` |
+| `uploadpaths` |  |  |  |
 
-**シェル**（20 件）
+**シェル**（21 件。`shell.rs`）
 
 | | | | |
 | --- | --- | --- | --- |
-| `diag` | `run` | `shellclose` | `shellfilter` |
+| `each` | `run` | `shellclose` | `shellfilter` |
 | `shellfocus` | `shellgo` | `shellinput` | `shelllog` |
 | `shellopen` | `shellpaneclose` | `shellpanezoom` | `shellrename` |
 | `shellresize` | `shellresizepane` | `shellscroll` | `shellsetratio` |
 | `shellsplit` | `shellsync` | `shellsyncmember` | `shelltab` |
+| `sshshell` |  |  |  |
 
-**バージョン管理**（10 件）
-
-| | | | |
-| --- | --- | --- | --- |
-| `blame` | `branch` | `commit` | `discard` |
-| `log` | `stage` | `svn` | `unstage` |
-| `vcs` | `vcsdiff` |  |  |
-
-**AI**（4 件）
+**git と svn**（11 件。`vcs.rs`）
 
 | | | | |
 | --- | --- | --- | --- |
-| `ai` | `aicommit` | `aierror` | `aihistory` |
+| `aicommit` | `blame` | `branch` | `commit` |
+| `discard` | `log` | `stage` | `svn` |
+| `unstage` | `vcs` | `vcsdiff` |  |
 
-**設定と画面**（17 件）
+**AI**（3 件。`ai.rs`）
 
 | | | | |
 | --- | --- | --- | --- |
-| `ime` | `macrorun` | `macros` | `settings` |
-| `settings_hosts_read` | `settings_hosts_write` | `settings_keys_read` | `settings_keys_write` |
-| `settings_read` | `settings_snips_read` | `settings_snips_write` | `settings_write` |
-| `shortcutedit` | `shortcuts` | `snippets` | `switches` |
-| `themes` |  |  |  |
+| `ai` | `aierror` | `aihistory` |  |
+
+**設定**（19 件。`settings.rs`）
+
+| | | | |
+| --- | --- | --- | --- |
+| `bookmark` | `diag` | `ime` | `macrorun` |
+| `macros` | `remember` | `settings` | `settings_hosts_read` |
+| `settings_hosts_write` | `settings_keys_read` | `settings_keys_write` | `settings_read` |
+| `settings_snips_read` | `settings_snips_write` | `settings_write` | `shortcutedit` |
+| `shortcuts` | `themes` | `where` |  |
+
+**OS との連携**（4 件。`desktop.rs`）
+
+| | | | |
+| --- | --- | --- | --- |
+| `openurl` | `openwith` | `properties` | `revealos` |
 
 ## 通知の一覧
 
-`ai` ・ `connected` ・ `done` ・ `progress` の4つです。いつ届くかは、
-「3. エンジンが自分から送る通知」の表に書いてあります。
+次の11個です。いつ届くかは、「3. エンジンが自分から送る通知」の表に書いてあります。
+
+| | | | |
+| --- | --- | --- | --- |
+| `ai` | `connected` | `done` | `finding` |
+| `found` | `hash` | `progress` | `shell` |
+| `shellexit` | `shellnote` | `started` |  |
 
 ## 端末版はここに出てこない
 

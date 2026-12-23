@@ -23,7 +23,7 @@ LEAST_EVENTS = 10
 
 # ウィンドウ版の `onEvent` が処理しない通知と、文書の表に無い通知の、件数の上限である。減らしたら上限も下げる。
 NO_CASE_CEILING = 1
-DOC_EVENT_CEILING = 7
+DOC_EVENT_CEILING = 0
 
 # ウィンドウ版が変数に入れて `ask(method, …)` で渡すため、`ask('x')` の形では見つからない方法の名前である。
 # 値には、名前を変数に入れるウィンドウ版の関数を書く。
@@ -48,11 +48,13 @@ ASK_BY_VARIABLE = {
 
 def engine_methods() -> set[str]:
     """エンジンが受け付ける要求の名前を、methods/ の各ファイルの METHODS の表から読む。"""
-    out: set[str] = set()
-    for path in sorted(METHODS.glob("*.rs")):
-        src = path.read_text(encoding="utf-8")
-        out |= set(re.findall(r'^\s*\("([a-z][a-z0-9_]*)",\s*Session::on_\w+\),', src, re.M))
-    return out
+    return set().union(*(methods_in(path) for path in METHODS.glob("*.rs")))
+
+
+def methods_in(path: Path) -> set[str]:
+    """1つのファイルの METHODS にある、要求の名前を返す。"""
+    src = path.read_text(encoding="utf-8")
+    return set(re.findall(r'^\s*\("([a-z][a-z0-9_]*)",\s*Session::on_\w+\),', src, re.M))
 
 
 def engine_events() -> set[str]:
@@ -78,6 +80,22 @@ def renderer_event_cases() -> set[str]:
     r = guisrc.renderer_text()
     k = r.index("onEvent(")
     return set(re.findall(r"case '([a-z][a-zA-Z0-9_]*)':", r[k : k + 9000]))
+
+
+def misplaced() -> list[str]:
+    """文書の方法の表のうち、書いてあるファイルの METHODS と、名前か件数が違うものを文で返す。
+    文書だけを読んで、要求を処理するファイルを開けるようにするためである。"""
+    text = DOC.read_text(encoding="utf-8") if DOC.exists() else ""
+    found = re.findall(r"\*\*（(\d+) 件。`(\w+)\.rs`）\n(.*?)(?=\n\*\*|\n## )", text, re.S)
+    out = [f"{p.name} の表が文書にありません" for p in sorted(METHODS.glob("*.rs"))
+           if p.name != "mod.rs" and p.stem not in {f for _, f, _ in found}]
+    for count, stem, table in found:
+        path = METHODS / f"{stem}.rs"
+        real = methods_in(path) if path.exists() else set()
+        listed = set(re.findall(r"`([a-z][a-z0-9_]*)`", table))
+        if listed != real or int(count) != len(real):
+            out.append(f"{stem}.rs の表が、METHODS と違います: {' '.join(sorted(listed ^ real)) or '件数'}")
+    return out
 
 
 def doc_names() -> tuple[set[str], set[str]]:
@@ -154,6 +172,7 @@ def main(show: bool) -> int:
         bad.append(f"文書に書いた方法 `{m}` が、エンジンにありません")
     for m in doc_missing_m:
         bad.append(f"エンジンの方法 `{m}` が、文書の表にありません")
+    bad.extend(misplaced())
     for e in doc_extra_e:
         bad.append(f"文書に書いた通知 `{e}` が、エンジンにありません")
     if len(doc_missing_e) > DOC_EVENT_CEILING:
