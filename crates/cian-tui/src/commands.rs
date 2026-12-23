@@ -672,8 +672,16 @@ impl App {
         let Some(cwd) = self.cwd() else { return };
         let mut n = 0;
         for name in &names {
+            // 元からあるファイルは、取り消しの記録に入れない。入れると、取り消したときに中身ごと消える。
+            // リンク先の無いシンボリックリンクも、元からあるものとして扱う。
+            let new = std::fs::symlink_metadata(cwd.join(name)).is_err();
             match cian_core::ops::touch(&cwd, name) {
-                Ok(_) => n += 1,
+                Ok(path) => {
+                    n += 1;
+                    if new {
+                        self.record_undo(UndoAction::Created { path });
+                    }
+                }
                 Err(e) => {
                     self.message = Some(format!("touch: {}", e));
                     break;

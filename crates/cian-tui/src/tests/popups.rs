@@ -2013,6 +2013,24 @@ use super::*;
         }
     }
 
+    /// `:touch` で作ったファイルだけを取り消せて、元からあるファイルは残ることを確かめる。
+    #[test]
+    fn a_touched_file_can_be_undone_but_one_that_was_there_stays() {
+        let (d, mut app) = app_with(&["mine.txt"]);
+        std::fs::write(d.path().join("mine.txt"), "元からある中身").unwrap();
+        app.cmd_touch(&["mine.txt"]);
+        app.undo_last();
+        assert_eq!(app.message.as_deref(), Some("nothing to undo"));
+        app.cmd_touch(&["one.txt", "mine.txt", "two.txt"]);
+        assert!(d.path().join("one.txt").is_file() && d.path().join("two.txt").is_file());
+        for gone in ["two.txt", "one.txt"] {
+            app.undo_last();
+            assert!(!d.path().join(gone).exists(), "{gone} が残っている: {:?}", app.message);
+        }
+        app.undo_last();
+        assert_eq!(std::fs::read_to_string(d.path().join("mine.txt")).unwrap(), "元からある中身");
+    }
+
     /// `:officelink` が、既にある `.url` を変えずに番号を付けて作り、付いた名前を表示することを確かめる。
     #[test]
     fn an_office_link_keeps_the_shortcut_that_is_there() {
