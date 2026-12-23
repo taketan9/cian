@@ -1,62 +1,62 @@
-# フォルダの地図：何が要って、何が消してよいか
+# フォルダの役割：何が必要で、何を消してよいか
 
-**消してよいか迷ったときに見る一枚です。** 大きさの目安は変わるので、
-いまの数は `du -sh <フォルダ>` で取ってください。
+フォルダやファイルを消してよいか迷ったときに参照する文書です。大きさの目安は変わるため、
+今の値は `du -sh <フォルダ>` で確かめてください。
 
-- 機能からコードを引くときは [feature-map.ja.md](feature-map.ja.md) です
-- エンジンとウィンドウ版の受け渡しは [engine-protocol.ja.md](engine-protocol.ja.md) です
-- 設定の一覧は [config-reference.ja.md](config-reference.ja.md) です
+- 機能からコードを探すときは [feature-map.ja.md](feature-map.ja.md) を参照してください
+- エンジンとウィンドウ版の受け渡しは [engine-protocol.ja.md](engine-protocol.ja.md) を参照してください
+- 設定の一覧は [config-reference.ja.md](config-reference.ja.md) を参照してください
 
 ---
 
 ## 消してよいもの（作り直せます）
 
-| | 大きさの目安 | 作り直し方 |
+| フォルダ・ファイル | 大きさの目安 | 作り直し方 |
 | --- | --- | --- |
-| `target/` | 10GB 近くまで育ちます | `cargo build`。**マイルストーンで `cargo clean` します**（コミットと push が済み、検査が全部通っているとき） |
-| `gui/node_modules/` | 500MB 台 | `npm install --prefix gui`（**ネットワークが要ります**） |
-| `gui/vendor/` | 30MB 弱 | `node gui/vendor.js`（同上。エディタの実行時部分を削って置き直します） |
-| `vendor-font/` | 12MB | `release.yml` と同じ HackGen の zip から `vendor-font/cian.ttf` に置きます（同上） |
-| `vim/` | 25MB | `python3 scripts/fetch-vim.py`（同上。`node gui/pack.js` を手元で試すときだけ要ります） |
-| `dist/` | 作ったもの次第です | `node gui/pack.js --out dist` |
-| `__pycache__/` | 数MB | Python が勝手に作ります |
-| `.DS_Store` | — | macOS が勝手に作ります |
+| `target/` | 10GB 近くまで育ちます | `cargo build`。作業の区切りで `cargo clean` を実行します（コミットと push が済み、検査が全部通っている場合） |
+| `gui/node_modules/` | 500MB 台 | `npm install --prefix gui`（**ネットワークが必要です**） |
+| `gui/vendor/` | 30MB 弱 | `node gui/vendor.js`（ネットワークが必要です。エディタの資材から、動作に必要な分だけを置き直します） |
+| `vendor-font/` | 12MB | `release.yml` と同じ HackGen の zip をダウンロードし、書体のファイルを `vendor-font/cian.ttf` に置きます（ネットワークが必要です） |
+| `vim/` | 25MB | `python3 scripts/fetch-vim.py`（ネットワークが必要です。`node gui/pack.js` を手元で試すときだけ使います） |
+| `dist/` | 作った資材によって変わります | `node gui/pack.js --out dist` |
+| `__pycache__/` | 数MB | Python が自動で作ります |
+| `.DS_Store` | — | macOS が自動で作ります |
 
-**ネットワークが要るものは、つながらない日に消さないでください。** 消した瞬間は困りませんが、
-組み立てようとした日に止まります。
+**ネットワークが必要なものは、ネットワークにつながらない環境では消さないでください。** 作り直せず、
+次にビルドや梱包を実行したときに失敗します。
 
 ## 消してはいけないもの
 
-| | なぜ |
+| フォルダ・ファイル | 理由 |
 | --- | --- |
-| `.git` | 言うまでもありません。**`git fsck` に出る dangling object も消しません** |
-| `あふ/` | あふの同梱ドキュメント（CP932）です。cian の仕様書そのもので、**gitignore なので GitHub には無く、手元にしかありません** |
-| `gui/electron.txt` | この機械が Electron をどこに置いているかの1行です。`run.bat` が読みます。**資材には入れません**（次の版が上書きしてしまうため、`run.bat` を書き換えずに済ませる仕組みです） |
+| `.git` | リポジトリの履歴がすべて失われます。**`git fsck` が表示する dangling object も消しません** |
+| `あふ/` | あふの同梱ドキュメント（CP932）です。cian の仕様書として使っています。**`.gitignore` の対象のため GitHub には無く、手元にしかありません** |
+| `gui/electron.txt` | この PC で Electron を置いた場所を書く、1行のファイルです。`run.bat` が読むため、`run.bat` を書き換えずに場所を指定できます。**資材には入れません。** 入れると、次の版を展開したときに上書きされるためです |
 | `cian.ico` / `cian.png` | Windows の実行ファイルとウィンドウのアイコンです |
 
 ## 残すもの（GitHub の側）
 
-**タグとリリースページは消しません。** 消すのは Taketan が言ってからです。
+**タグとリリースページは消しません。** 資材を消すのは、Taketan の指示があった場合だけです。
 
-| | 決まり |
+| 対象 | 決まり |
 | --- | --- |
 | タグ | 全部残します。中身は `git archive` で作り直せます |
 | リリースページ | 全部残します |
-| リリースの資材 | **ひとつ前の版は残します**（戻る先が要るためです）。それより古いものは消してよいです |
-| run の資材と cache | 掃除してよいですが、**直近2つの release run は残します**。Mac の資材はリリースに付かないので、そこからしか取れません |
+| リリースの資材 | **1つ前の版は残します**（不具合が出たときに戻すためです）。それより古い版の資材は消せます |
+| run の資材と cache | 消せますが、**直近2つの release run は残します**。Mac の資材はリリースに付かず、release run からしか取れないためです |
 
 ## フォルダごとの役割
 
-| | 中身 |
+| フォルダ | 中身 |
 | --- | --- |
 | `crates/cian-core/` | I/O と UI に依存しない純ロジックです。**`cian-tui → cian-core` の片方向依存を保ちます** |
-| `crates/cian-tui/` | 端末版です。**こちらが正で**、ウィンドウ版はここのキー表を見て同じ割り当てにします |
-| `crates/cian-server/` | ウィンドウ版が話す相手（エンジン）です。要求を1件ずつ処理します |
+| `crates/cian-tui/` | 端末版です。**2つの前端のうち、端末版を正とします。** ウィンドウ版のキーの割り当ては、端末版のキーの表に合わせます |
+| `crates/cian-server/` | エンジンです。ウィンドウ版の要求を1件ずつ処理します |
 | `crates/cian-lua/` | 設定（`init.lua`）の読み書きと、設定画面の項目の表です |
-| `crates/cian-scp/` | SFTP です。`crates/cian-pty/` は端末の擬似端末です |
+| `crates/cian-scp/` | SFTP の通信です。`crates/cian-pty/` は、シェルパネルが使う疑似端末です |
 | `gui/` | Electron 版です。`gui/renderer/` が画面の部品（`index.html` が順に読み込み、最後に `renderer.js` が最初の描画を行います）、`engine.js` がエンジンとの受け渡し、`pack.js` が梱包、`drive.js` が自動操作です |
-| `scripts/` | 検査とツールです。一覧は `python3 scripts/verify.py` が持ちます |
-| `skills/` | リリース前に通す手順です（`itsumono-check` と `massara-check`） |
-| `packaging/` | 配るときに添える説明と、Mac の `.app` を作る手順です |
-| `examples/` | 同梱する `init.lua` の見本です。**全部コメントアウトしてあります** |
-| `docs/` | 設計書です。索引は [README.ja.md](README.ja.md) です |
+| `scripts/` | 検査とツールです。検査の一覧は `python3 scripts/verify.py --list` で表示できます |
+| `skills/` | リリース前に行う点検の手順です（`itsumono-check` と `massara-check`） |
+| `packaging/` | 配布物に添える説明と、Mac の `.app` を作る手順です |
+| `examples/` | 同梱する `init.lua` の見本です。設定の行は、すべてコメントアウトしてあります |
+| `docs/` | 設計書です。どれを読むかは [README.ja.md](README.ja.md) に書いてあります |
