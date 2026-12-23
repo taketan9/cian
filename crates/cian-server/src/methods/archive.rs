@@ -60,7 +60,10 @@ impl Session {
             _ => cian_core::archive::create_zip(
                 &paths, &dest, req.params["password"].as_str(), ctl),
         });
-        self.did(Undo::Created { path: dest.clone() });
+        // 作成に失敗して書庫が残っていない場合は、取り消すものが無いため記録しない。
+        if dest.exists() {
+            self.did(Undo::Created { path: dest.clone() });
+        }
         let pane = self.pane_mut(&which)?;
         pane.reload()?;
         Ok(serde_json::json!({

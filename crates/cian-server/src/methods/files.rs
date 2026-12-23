@@ -784,23 +784,27 @@ impl Session {
         let pane = self.pane_mut(&which)?;
         let at = pane.cwd.clone();
         let made = if dir && req.params["deep"].as_bool().unwrap_or(false) {
-            // `:mkdir -p a/b/c` の取り消しのために、新しく作ったディレクトリのうち、一番上のものを記録する。消せば、中の階層も消えるためである。
+            // `:mkdir -p a/b/c` の取り消しのために、作る前には無かったディレクトリのうち、一番上のものを記録する。
+            // 元からあるディレクトリを記録すると、取り消したときに消える。
             let full = at.join(&name);
+            let top = full.ancestors().take_while(|p| !p.exists()).last().map(|p| p.to_path_buf());
             std::fs::create_dir_all(&full)?;
-            let first = name.split(['/', '\\']).next().unwrap_or(&name);
-            at.join(first)
+            top
         } else if dir {
-            cian_core::ops::create_dir(&at, &name)?
+            Some(cian_core::ops::create_dir(&at, &name)?)
         } else if req.params["touch"].as_bool().unwrap_or(false) && at.join(&name).exists() {
             // 既にあるファイルに `:touch` を実行した場合は、コマンドの touch と同じく、失敗にせず更新時刻を今にする。
             let full = at.join(&name);
             std::fs::OpenOptions::new().append(true).open(&full)?;
             filetime_now(&full)?;
-            full
+            // 作っていないため、取り消しの記録に入れない。入れると、取り消したときに元からあるファイルが消える。
+            None
         } else {
-            cian_core::ops::create_file(&at, &name)?
+            Some(cian_core::ops::create_file(&at, &name)?)
         };
-        self.did(Undo::Created { path: made });
+        if let Some(path) = made {
+            self.did(Undo::Created { path });
+        }
         let pane = self.pane_mut(&which)?;
         pane.reload()?;
         self.view(&which)
@@ -947,5 +951,51 @@ mod rename_tests {
         for dir in ["one", "two"] {
             assert_eq!(std::fs::read_to_string(d.path().join(dir).join("a.txt")).unwrap(), dir);
         }
+    }
+}
+
+#[cfg(test)]
+mod undo_create_tests {
+    use super::*;
+
+    /// 一時フォルダを左右のペインに開いた Session を作る。
+    fn session() -> (tempfile::TempDir, Session) {
+        let d = tempfile::tempdir().unwrap();
+        let s = Session::new(d.path().to_path_buf(), Out::piped().0).unwrap();
+        (d, s)
+    }
+
+    fn create(s: &mut Session, params: serde_json::Value) {
+        s.on_create(&Request { id: 1, method: "create".into(), params }).unwrap();
+    }
+
+    fn undo(s: &mut Session) -> Result<String, String> {
+        let req = Request { id: 2, method: "undo".into(), params: serde_json::json!({}) };
+        s.on_undo(&req).map(|r| r["said"].as_str().unwrap().to_string()).map_err(|e| e.to_string())
+    }
+
+    /// 既にあるファイルに `:touch` を実行して取り消しても、ファイルと中身が残ることを確かめる。
+    #[test]
+    fn undoing_a_touch_keeps_a_file_that_was_already_there() {
+        let (d, mut s) = session();
+        let file = d.path().join("mine.txt");
+        std::fs::write(&file, "元からある中身").unwrap();
+        create(&mut s, serde_json::json!({ "name": "mine.txt", "touch": true }));
+        let _ = undo(&mut s);
+        assert_eq!(std::fs::read_to_string(&file).ok().as_deref(), Some("元からある中身"));
+    }
+
+    /// `:mkdir -p` の取り消しが、元からあるディレクトリを残し、新しく作った階層だけを片付けることを確かめる。
+    #[test]
+    fn undoing_mkdir_p_keeps_directories_that_were_already_there() {
+        let (d, mut s) = session();
+        std::fs::create_dir(d.path().join("old")).unwrap();
+        create(&mut s, serde_json::json!({ "name": "old", "dir": true, "deep": true }));
+        let _ = undo(&mut s);
+        assert!(d.path().join("old").is_dir(), "元からある空のディレクトリが消えている");
+
+        create(&mut s, serde_json::json!({ "name": "old/new/deep", "dir": true, "deep": true }));
+        let _ = undo(&mut s);
+        assert!(d.path().join("old").is_dir(), "元からある親のディレクトリが消えている");
     }
 }

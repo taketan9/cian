@@ -296,8 +296,12 @@ impl Session {
         };
         if req.method == "officelink" {
             let at = path.with_extension("url");
+            let existed = at.exists();
             std::fs::write(&at, cian_core::office::url_shortcut(&url))?;
-            self.did(Undo::Created { path: at.clone() });
+            // 元からあるショートカットは、取り消しで消さないように記録しない。
+            if !existed {
+                self.did(Undo::Created { path: at.clone() });
+            }
             let pane = self.pane_mut(&which)?;
             pane.reload()?;
             let mut reply = self.view(&which)?;
