@@ -2,15 +2,18 @@
 
 use crate::*;
 
+/// 利用者の設定からキーの割り当て表を作る。無効な操作名は読み飛ばし、`run` が別に検査して報告する。
+fn keymap_of(config: &Config) -> HashMap<(char, KeyModifiers), Action> {
+    let pairs = config.keymaps.iter();
+    pairs.filter_map(|(spec, name)| Some((crate::theme::parse_key_spec(spec)?, action_from_name(name)?))).collect()
+}
+
 impl App {
     pub fn new(left: PathBuf, right: PathBuf, config: Config) -> Result<Self> {
-        // 利用者の設定からキーの割り当て表を作る。無効な操作名は読み飛ばし、`run` が別に検査して報告する。
-        let mut keymap: HashMap<(char, KeyModifiers), Action> = HashMap::new();
-        for (spec, name) in &config.keymaps {
-            if let (Some(k), Some(a)) = (crate::theme::parse_key_spec(spec), action_from_name(name)) {
-                keymap.insert(k, a);
-            }
-        }
+        // 試験が消すファイルを、利用者のゴミ箱に入れないためである。
+        #[cfg(test)]
+        cian_core::test_trash::install();
+        let keymap = keymap_of(&config);
         let shell_cmd = config
             .options
             .shell

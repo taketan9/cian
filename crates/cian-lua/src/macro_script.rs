@@ -40,6 +40,9 @@ struct Shared {
 
 /// マクロのファイル `source` から `macro_name` のスクリプトマクロを探し、`ctx` のペインに対して実行する。
 pub fn run(source: &str, macro_name: &str, ctx: Ctx) -> Outcome {
+    // 試験が消すファイルを、利用者のゴミ箱に入れないためである。
+    #[cfg(test)]
+    cian_core::test_trash::install();
     let lua = Lua::new();
     let shared = Rc::new(RefCell::new(Shared { ctx, messages: Vec::new(), touched: false }));
 
@@ -495,6 +498,8 @@ mod tests {
         assert_eq!(out.messages, vec!["found 2".to_string()]);
         assert!(d.path().join("logs.zip").is_file(), "zip was created");
         assert!(!d.path().join("a.log").exists(), "logs were removed");
+        let kept = cian_core::test_trash::moved_to(&d.path().join("a.log")).expect("ゴミ箱へ移していない");
+        assert_eq!(std::fs::read(kept).unwrap(), b"one");
         assert!(d.path().join("keep.txt").exists(), "the non-log stayed");
     }
 

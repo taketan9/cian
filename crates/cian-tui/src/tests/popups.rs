@@ -2002,8 +2002,7 @@ use super::*;
         assert!(!dst.path().join("f.txt").exists());
     }
 
-    /// 作成したファイルに書き込んだ後の取り消しが、ゴミ箱へ移すか、残して理由を表示することを確かめる。
-    /// 失敗すると、書いた内容を戻せない。ゴミ箱を使えない環境でも同じ試験を実行できるよう、両方の結果を認める。
+    /// 作成したファイルに書き込んだ後の取り消しが、ゴミ箱へ移すことと、移せない場合は残して理由を表示することを確かめる。
     #[test]
     fn undoing_a_create_never_destroys_what_was_written() {
         let (d, mut app) = app_with(&["other.txt"]);
@@ -2012,8 +2011,19 @@ use super::*;
         app.record_undo(crate::UndoAction::Created { path: made.clone() });
         app.undo_last();
         let said = app.message.clone().unwrap_or_default();
-        assert_eq!(made.exists(), !said.contains("moved to the trash"), "{said}");
-        assert!(made.exists() == said.contains("undo failed"), "{said}");
+        assert!(!made.exists() && said.contains("moved to the trash"), "{said}");
+        let kept = cian_core::test_trash::moved_to(&made).expect("ゴミ箱へ移していない");
+        assert_eq!(std::fs::read_to_string(kept).unwrap(), "written later");
+
+        let stuck = d.path().join(cian_core::test_trash::REFUSED);
+        std::fs::write(&stuck, "written later").unwrap();
+        app.record_undo(crate::UndoAction::Created { path: stuck.clone() });
+        for again in ["1回目", "2回目"] {
+            app.undo_last();
+            let said = app.message.clone().unwrap_or_default();
+            assert!(said.contains("undo failed"), "{again}: {said}");
+            assert_eq!(std::fs::read_to_string(&stuck).unwrap(), "written later", "{again}");
+        }
     }
 
     #[test]

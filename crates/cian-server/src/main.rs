@@ -244,6 +244,9 @@ impl Session {
     }
 
     fn new(dir: std::path::PathBuf, out: Out) -> anyhow::Result<Self> {
+        // 試験が消すファイルを、利用者のゴミ箱に入れないためである。
+        #[cfg(test)]
+        cian_core::test_trash::install();
         Ok(Session {
             // 転送の操作の番号は大きな値から始める。ウィンドウ版は番号で進捗バーを引くため、ジョブの列の番号と重ならないようにする。
             transfer_op: 1_000_000,

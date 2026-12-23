@@ -45,6 +45,7 @@ pub mod sharepoint;
 pub mod shellwhere;
 pub mod stamp;
 pub mod substitute;
+pub mod test_trash;
 pub mod textops;
 pub mod svn;
 pub mod theme;

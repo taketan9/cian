@@ -231,7 +231,8 @@ pub enum DeleteMode {
 
 pub fn delete_one(src: &Path, mode: DeleteMode) -> Result<()> {
     match mode {
-        DeleteMode::Trash => trash::delete(src)
+        DeleteMode::Trash => crate::test_trash::send(src)
+            .unwrap_or_else(|| Ok(trash::delete(src)?))
             .with_context(|| format!("move to trash: {}", src.display()))?,
         DeleteMode::Permanent => {
             if src.is_dir() {

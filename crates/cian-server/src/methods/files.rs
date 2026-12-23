@@ -960,6 +960,7 @@ mod rename_tests {
 #[cfg(test)]
 mod undo_create_tests {
     use super::*;
+    use cian_core::test_trash::{moved_to, REFUSED};
 
     /// 一時フォルダを左右のペインに開いた Session を作る。
     fn session() -> (tempfile::TempDir, Session) {
@@ -1000,19 +1001,11 @@ mod undo_create_tests {
         create(&mut s, serde_json::json!({ "name": "old/new/deep", "dir": true, "deep": true }));
         let r = undo(&mut s);
         assert!(d.path().join("old").is_dir(), "元からある親のディレクトリが消えている");
-        assert!(gone_to_trash_or_kept(&d.path().join("old").join("new"), &r), "{r:?}");
+        let new = d.path().join("old").join("new");
+        assert!(r.is_ok() && !new.exists() && moved_to(&new).is_some(), "{r:?}");
     }
 
-    /// 取り消しの結果が「ゴミ箱へ移した」か「残してエラーを出した」のどちらかなら true を返す。
-    /// ゴミ箱を使えない環境（CI など）でも同じ試験を実行するためである。
-    fn gone_to_trash_or_kept(path: &std::path::Path, r: &Result<String, String>) -> bool {
-        match r {
-            Ok(said) => !path.exists() && said.contains("ゴミ箱"),
-            Err(_) => path.exists(),
-        }
-    }
-
-    /// 作成した後に編集したファイルが、作成の取り消しで完全には消えないことを確かめる。
+    /// 作成した後に編集したファイルを、作成の取り消しがゴミ箱へ移すことと、移せない場合は残すことを確かめる。
     #[test]
     fn undoing_a_create_never_destroys_what_was_written() {
         let (d, mut s) = session();
@@ -1020,6 +1013,17 @@ mod undo_create_tests {
         let file = d.path().join("cian-undo-test.txt");
         std::fs::write(&file, "後から書いた中身").unwrap();
         let r = undo(&mut s);
-        assert!(gone_to_trash_or_kept(&file, &r), "{r:?}");
+        assert!(r.as_ref().is_ok_and(|said| said.contains("ゴミ箱")) && !file.exists(), "{r:?}");
+        let kept = moved_to(&file).expect("ゴミ箱へ移していない");
+        assert_eq!(std::fs::read_to_string(kept).unwrap(), "後から書いた中身");
+
+        create(&mut s, serde_json::json!({ "name": REFUSED }));
+        let stuck = d.path().join(REFUSED);
+        std::fs::write(&stuck, "後から書いた中身").unwrap();
+        for again in ["1回目", "2回目"] {
+            let r = undo(&mut s);
+            assert!(r.as_ref().is_err_and(|why| why.contains("残しました")), "{again}: {r:?}");
+            assert_eq!(std::fs::read_to_string(&stuck).unwrap(), "後から書いた中身", "{again}");
+        }
     }
 }

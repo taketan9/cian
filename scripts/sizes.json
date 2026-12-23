@@ -2,7 +2,7 @@
  "duplicates": 0,
  "files": {},
  "functions": {
-  "crates/cian-tui/src/app_new.rs::new": 221,
+  "crates/cian-tui/src/app_new.rs::new": 218,
   "crates/cian-tui/src/menu_item.rs::label": 141
  }
 }
