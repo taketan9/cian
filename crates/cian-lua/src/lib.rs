@@ -733,7 +733,7 @@ fn api_set_keymap(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>)
     Ok(())
 }
 
-/// cian.sharepoint { { local = "/path", url = "https://…" }, … }
+/// cian.sharepoint { { path = "/path", url = "https://…" }, … }
 fn api_sharepoint(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
     let b = builder.clone();
     cian.set(
@@ -745,14 +745,16 @@ fn api_sharepoint(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>)
                     bm.errors.push("sharepoint: each entry must be a table".into());
                     continue;
                 };
-                let local: Option<String> = t.get("local").ok();
+                // 予約語を文字列の鍵で書いた `["local"] = …` も受け付ける。`local = …` は Lua の構文エラーになる。
+                let local: Option<String> =
+                    t.get("path").ok().or_else(|| t.get("local").ok());
                 let url: Option<String> = t.get("url").ok();
                 match (local, url) {
                     (Some(l), Some(u)) if !l.is_empty() && !u.is_empty() => {
                         bm.sharepoint.push((l, u))
                     }
                     _ => bm.errors.push(
-                        "sharepoint: each entry needs local = \"…\" and url = \"…\"".into(),
+                        "sharepoint: each entry needs path = \"…\" and url = \"…\"".into(),
                     ),
                 }
             }
@@ -1293,6 +1295,36 @@ mod tests {
         std::fs::write(dir.path().join("init.lua"), "cian.font{ face = \"   \" }\n").unwrap();
         let cfg = load_from(&dir.path().join("init.lua"));
         assert_eq!(cfg.font.expect("cian.font ran").face, None);
+    }
+
+    /// README に書いた `cian.sharepoint` の例が、そのまま動くことを確かめる。
+    /// 例に Lua の予約語があると、`init.lua` の全体が構文エラーになり、ほかの設定も読み込まれない。
+    #[test]
+    fn the_sharepoint_line_in_the_readme_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().join("init.lua");
+        let read = |line: &str| {
+            std::fs::write(&at, format!("cian.set_option(\"lang\", \"ja\")\n{line}\n")).unwrap();
+            let cfg = load_from(&at);
+            assert!(cfg.errors.is_empty(), "{line}: {:?}", cfg.errors);
+            assert_eq!(cfg.options.lang.as_deref(), Some("ja"), "{line}: ほかの設定が読み込まれていない");
+            cfg.sharepoint
+        };
+        let want = vec![("/lib".to_string(), "/lib".to_string())];
+        for (name, text) in [
+            ("README.md", include_str!("../../../README.md")),
+            ("README.ja.md", include_str!("../../../README.ja.md")),
+        ] {
+            let from = text.find("cian.sharepoint{").unwrap_or_else(|| panic!("{name} に例が無い"));
+            let line = text[from..].split('`').next().unwrap().replace('…', "\"/lib\"");
+            assert_eq!(read(&line), want, "{name}: {line}");
+        }
+        // 予約語を文字列の鍵で書いた設定も、引き続き受け付ける。
+        assert_eq!(read(r#"cian.sharepoint{ { ["local"] = "/lib", url = "/lib" } }"#), want);
+        // 足りない場合の文には、書ける名前を出す。
+        std::fs::write(&at, r#"cian.sharepoint{ { url = "/lib" } }"#).unwrap();
+        let errors = load_from(&at).errors;
+        assert!(errors[0].contains("path = ") && !errors[0].contains("local"), "{errors:?}");
     }
 
     #[test]
