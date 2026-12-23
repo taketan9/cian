@@ -253,6 +253,7 @@ fn manual_marks() -> ManualSection {
             entry(":update", None, "svn update the working copy. svn only (also right-click SVN ▸)", "svn update で作業コピーを更新。svn のみ（右クリック SVN ▸ でも）"),
             entry(":resolve", None, "svn resolve --accept working. svn only (mark conflicts resolved)", "svn resolve --accept working。svn のみ（競合を解決済みにする）"),
             entry("right-click", None, "upload/download to a configured host (SFTP or SCP)", "設定したホストへアップ／ダウンロード（SFTP/SCP）"),
+            entry("  host key", None, "recorded on the first SFTP connection. if it changes later, cian asks first (y accepts, Enter refuses)", "SFTP の初回にホスト鍵を記録。変わった場合は接続前に確認（y 接続、Enter 接続しない）"),
             entry("M / Shift+Enter", Some(Menu), "context menu for the entry (also :menu)", "エントリのコンテキストメニュー（:menu でも）"),
         ],
     )

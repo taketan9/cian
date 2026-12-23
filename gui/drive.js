@@ -1081,6 +1081,22 @@ function roundGrepAndDiff(sand) {
 // アクティブでない側のペインの、一覧の名前を読む式である。
 const OTHER_NAMES = "(state[state.focus === 'left' ? 'right' : 'left'].entries||[]).map((e)=>e.name)";
 
+// ホスト鍵の確認の画面で、Enter が「接続しない」になり、`y` だけが鍵を記録しに行くことを確かめる手順を返す。
+// 鍵が変わったサーバーへの接続そのものは、`scripts/remote.py` が一時的な sshd で確かめる。
+function roundHostKey() {
+    const open = 'read:(()=>{window.__hk=undefined;trustHostKey({host:"web1",port:22,key:"読めない鍵",recorded:["ssh-ed25519 SHA256:OLD"],now:"ssh-ed25519 SHA256:NEW"}).then((v)=>{window.__hk=v});return "確認の画面を開きました"})()';
+    return [
+        [open, ''], ['wait:300', ''],
+        ['want:!el.ask.hidden && /web1:22[^]*SHA256:OLD[^]*SHA256:NEW/.test(el.ask.textContent)', '接続先と、2つの鍵の指紋を表示する'],
+        ['want:document.activeElement.dataset.answer === "no" && /Enter/.test(document.activeElement.textContent)', '初めに選ばれているのは「接続しない」である'],
+        ['Enter', '読まずに Enter を押す'], ['wait:300', ''],
+        ['want:el.ask.hidden && window.__hk === false', 'Enter では接続しない'],
+        [open, ''], ['wait:300', ''], ['y', '認める'], ['wait:500', ''],
+        ['want:el.ask.hidden && /ホスト鍵を読めません/.test(status.msg)', '`y` では、鍵をエンジンに送る'],
+        ['want:/実行  \\(Enter\\)/.test(el.ask.textContent) && /キャンセル  \\(Esc\\)/.test(el.ask.textContent)', 'ほかの確認の画面では、ボタンの名前が元に戻る'],
+    ];
+}
+
 // 引数の無い試験のうち、アーカイブの中の移動・zip への追加・シェルの選択・全角の後のカーソルを確かめる手順を返す。
 function roundArchiveAndWidth(sand) {
     return [
@@ -1227,7 +1243,8 @@ function roundRedoCopy(sand) {
 function defaultRound(sand) {
     return [...roundMenusAndToggles(sand), ...roundShellAndPanels(sand), ...roundAfterCopy(sand), ...roundDockedPanels(sand),
         ...roundKeysMoveAndFind(sand), ...roundKeysTabsShellEditor(sand), ...roundEditorFilter(sand), ...roundEditorObjects(sand),
-        ...roundGrepAndDiff(sand), ...roundArchiveAndWidth(sand), ...roundWideAndZoom(sand), ...roundRedoCopy(sand)];
+        ...roundGrepAndDiff(sand), ...roundArchiveAndWidth(sand), ...roundWideAndZoom(sand), ...roundRedoCopy(sand),
+        ...roundHostKey()];
 }
 
 // 引数に合わせて、実行する手順を選ぶ。引数がキーの並びの場合は、書かれたキーだけを順に送る。

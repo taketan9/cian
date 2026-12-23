@@ -7,6 +7,7 @@ pub(super) const METHODS: &[(&str, super::Handler)] = &[
     ("sshhosts", Session::on_sshhosts),
     ("connect", Session::on_connect),
     ("connectdone", Session::on_connectdone),
+    ("hostkeyaccept", Session::on_hostkeyaccept),
     ("remotelist", Session::on_remotelist),
     ("transfer", Session::on_transfer),
     ("remoteop", Session::on_remoteop),
@@ -39,6 +40,7 @@ impl Session {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         // ペインの指定が正しいかを、接続の前に確かめる。接続を待った後でエラーにしないためである。
         self.pane_mut(&which)?;
+        let host_keys = cian_scp::HostKeyStore(cian_lua::host_key_files());
         // 接続先は、入力された値か、設定のホストの番号で受け取る。設定のホストのパスワードは、ウィンドウ版に渡さずにエンジンが読む。
         let (base, secret) = if let Some(hi) = req.params["preset_host"].as_u64() {
             let cfg = cian_lua::load();
@@ -67,6 +69,7 @@ impl Session {
                     password: String::new(),
                     key: u.key_path(),
                     key_pass: u.key_pass.clone(),
+                    host_keys: host_keys.clone(),
                 },
                 secret,
             )
@@ -80,6 +83,7 @@ impl Session {
                     // 接続先を入力した場合は、鍵のパスも入力された値を使う。
                     key: req.params["key"].as_str().map(std::path::PathBuf::from),
                     key_pass: req.params["key_pass"].as_str().map(str::to_string),
+                    host_keys,
                 },
                 Secret::Given(req.params["password"].as_str().unwrap_or("").to_string()),
             )
@@ -100,6 +104,22 @@ impl Session {
             self.out.clone(),
         );
         Ok(serde_json::json!({ "connecting": true, "op": op, "who": label }))
+    }
+
+    // 利用者が認めたホスト鍵で、記録を置き換える。ウィンドウ版は、確認の画面に出した鍵をそのまま送り返す。
+    pub(super) fn on_hostkeyaccept(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
+        let text = |k: &str| req.params[k].as_str().unwrap_or("").to_string();
+        let port = req.params["port"].as_u64().and_then(|p| u16::try_from(p).ok());
+        let Some(port) = port else { anyhow::bail!("ポートは 0 から 65535 の数字で指定してください") };
+        let changed = cian_scp::HostKeyChanged {
+            host: text("host"),
+            port,
+            recorded: Vec::new(),
+            now: String::new(),
+            key: text("key"),
+        };
+        cian_scp::HostKeyStore(cian_lua::host_key_files()).accept(&changed)?;
+        Ok(serde_json::json!({ "accepted": true }))
     }
 
     // ワーカーが終えた接続を、ウィンドウ版が `connectdone` を送った場合だけペインに設定する。

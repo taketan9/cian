@@ -45,12 +45,22 @@ class Server:
         self.proc = None
         self.key = os.path.join(home, "id")
 
+    def new_host_key(self):
+        """ホスト鍵を作る。既にある場合は作り直す。"""
+        at = os.path.join(self.home, "hostkey")
+        for p in (at, at + ".pub"):
+            if os.path.exists(p):
+                os.remove(p)
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-f", at, "-N", "", "-C", "host"],
+                       check=True, capture_output=True)
+        os.chmod(at, 0o600)
+
     def start(self):
         run = lambda *a: subprocess.run(a, check=True, capture_output=True)
-        run("ssh-keygen", "-q", "-t", "ed25519", "-f", os.path.join(self.home, "hostkey"), "-N", "", "-C", "host")
+        self.new_host_key()
         run("ssh-keygen", "-q", "-t", "ed25519", "-f", self.key, "-N", "", "-C", "client")
         shutil.copy(self.key + ".pub", os.path.join(self.home, "authorized_keys"))
-        for f in ("hostkey", "id", "authorized_keys"):
+        for f in ("id", "authorized_keys"):
             os.chmod(os.path.join(self.home, f), 0o600)
         cfg = os.path.join(self.home, "sshd_config")
         with open(cfg, "w") as f:
@@ -66,7 +76,12 @@ KbdInteractiveAuthentication no
 PubkeyAuthentication yes
 Subsystem sftp {sftp_server_path()}
 """)
-        log = open(os.path.join(self.home, "sshd.log"), "w")
+        self.launch()
+
+    def launch(self):
+        """設定ファイルと鍵が既にある sshd を起動する。ホスト鍵を作り直した後の再起動にも使う。"""
+        cfg = os.path.join(self.home, "sshd_config")
+        log = open(os.path.join(self.home, "sshd.log"), "a")
         self.proc = subprocess.Popen(["/usr/sbin/sshd", "-f", cfg, "-D", "-e"], stdout=log, stderr=log)
         # sshd に接続できるまで、最大で約5秒待つ。
         for _ in range(50):
@@ -256,6 +271,7 @@ class Rig:
     }})
     """)
         self.home, self.root, self.local, self.other, self.server = home, root, local, other, server
+        self.host_keys = os.path.join(conf, "known_hosts")
         self.e = Engine(config_dir=conf)
         self.bad = []
 
@@ -516,6 +532,53 @@ def check_compare(rig: "Rig") -> None:
           glob.glob(os.path.join(tempfile.gettempdir(), f"cian-compare-{e.p.pid}", "*")), [])
 
 
+def refused(e, method, **params):
+    """要求 method が断られた理由の文を返す。断られずに返事が来た場合は、返事を文字列にして返す。"""
+    try:
+        return str(e.call(method, **params))
+    except RuntimeError as why:
+        return str(why)
+
+
+def check_host_key(rig: "Rig") -> None:
+    """ホスト鍵の記録と照合を確かめる。鍵を作り直した sshd に、転送・一覧・接続のどれも通らず、認めた後だけ接続できる。"""
+    e, root, check = rig.e, rig.root, rig.check
+    own = os.path.expanduser("~/.ssh/known_hosts")
+    before = os.stat(own).st_mtime_ns if os.path.exists(own) else None
+    print("ホスト鍵を記録して照合する")
+    first = open(rig.host_keys, encoding="utf-8").read()
+    check("何度接続しても、記録は1行である", len(first.splitlines()), 1)
+
+    rig.server.stop()
+    rig.server.new_host_key()
+    rig.server.launch()
+    said = refused(e, "remotelist", pane="right", path=root)
+    check("接続中のペインの一覧も、鍵が変わると止まる", "ホスト鍵が記録と違う" in said, True)
+    e.call("list", pane="left", path=rig.local)
+    said = refused(e, "remoteop", pane="right", what="mkdir", name="never")
+    check("サーバーを変える操作も止まる", "ホスト鍵が記録と違う" in said, True)
+    check("止まった操作は、サーバーに何も作らない", "never" in rig.here(root), False)
+
+    nope = rig.connect("right", root)
+    k = nope.get("host_key") or {}
+    check("接続先と、2つの鍵の指紋が届く",
+          [k.get("host"), k.get("port"), len(k.get("recorded", [])), "SHA256:" in k.get("now", "")],
+          ["127.0.0.1", PORT, 1, True])
+    check("画面を持たない前端のために、理由の文も届く", bool(nope.get("error")), True)
+    check("認めるまで、記録は変わらない", open(rig.host_keys, encoding="utf-8").read(), first)
+    e.call("hostkeyaccept", host=k["host"], port=k["port"], key=k["key"])
+    check("認めた後は接続できる", "pane" in rig.connect("right", root), True)
+    second = open(rig.host_keys, encoding="utf-8").read()
+    check("記録が新しい鍵に置き換わる", [len(second.splitlines()), second != first], [1, True])
+
+    with open(rig.host_keys, "a", encoding="utf-8") as f:
+        f.write("壊れた行\n")
+    why = rig.connect("right", root).get("error") or ""
+    check("記録が壊れていると、照合を省かずに理由を言って止まる", "2 行目" in why, True)
+    after = os.stat(own).st_mtime_ns if os.path.exists(own) else None
+    check("~/.ssh/known_hosts は変わらない", after, before)
+
+
 def cannot_run():
     """試験を実行できない場合は理由の文字列を、実行できる場合は None を返す。verify.py が「飛ばす」の表示に使う。"""
     if sftp_server_path() is None or not os.path.exists("/usr/sbin/sshd"):
@@ -531,7 +594,8 @@ def main():
     keep = "--keep" in sys.argv
     rig = Rig()
     try:
-        for step in (check_connect, check_transfers, check_relay_and_limit, check_edit, check_compare):
+        for step in (check_connect, check_transfers, check_relay_and_limit, check_edit, check_compare,
+                     check_host_key):
             step(rig)
     finally:
         rig.e.close()

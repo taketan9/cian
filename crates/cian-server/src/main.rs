@@ -1021,6 +1021,23 @@ fn connect_in_background(
                 );
             }
             Err(e) => {
+                // ホスト鍵が変わった場合は、確認に使う鍵の内容も送る。`error` も付けるのは、確認の画面を持たない
+                // 前端が、待ち続けずに失敗として扱えるようにするためである。
+                if let Some(c) = cian_scp::host_key_changed(&e) {
+                    out.event(
+                        "connected",
+                        serde_json::json!({
+                            "op": op,
+                            "who": label,
+                            "error": format!("{label} に接続できません: {c}"),
+                            "host_key": {
+                                "host": c.host, "port": c.port, "key": c.key,
+                                "recorded": c.recorded, "now": c.now,
+                            },
+                        }),
+                    );
+                    return;
+                }
                 // サーバが鍵を拒否した場合は、失敗にせず鍵の名前を返す。ウィンドウ版が、パスワードの入力を求めるためである。
                 match cian_scp::key_refused(&e).map(|k| k.key.clone()) {
                     Some(key) => out.event(

@@ -97,6 +97,7 @@ function helpRowsMoveAndFind() {
 function helpRowsServersAiShell() {
   return [
     [tr("Servers (SFTP)", 'サーバ（SFTP）'), [
+        [tr("host key", 'ホスト鍵'), tr("recorded on the first connection. if it changes later, cian asks before connecting (Enter refuses)", '初めての接続で記録。変わった場合は、接続する前に確認します（Enter は接続しない）')],
         ['Shift+S', tr("the SSH picker. the hosts in init.lua\u2019s cian.ssh", 'SSHピッカー。init.lua の cian.ssh から選ぶ')],
         [':remote  /  :ssh', tr("or type one. user@host[:port][:/path]", '接続先を入力する場合。user@host[:port][:/path]')],
         ['Enter / Backspace', tr("move around on the server", 'サーバの中を移動')],

@@ -345,6 +345,7 @@ impl App {
             Popup::ConfirmClose { .. } => self.confirm_close_key(key),
             Popup::ConfirmNewTab { .. } => self.confirm_new_tab_key(key),
             Popup::ConfirmRetry { .. } => self.confirm_retry_key(key),
+            Popup::ConfirmHostKey { .. } => self.confirm_host_key_key(key),
             Popup::AiShellConfirm { .. } => self.ai_shell_confirm_key(key),
             Popup::CommitMessage { .. } => self.commit_message_key(key),
             Popup::DupeReview { .. } => self.dupe_review_key(key),
@@ -1635,6 +1636,16 @@ impl App {
                 RetryHow::Elevate => self.run_elevated_transfer(),
             },
             KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => self.popup = Popup::None,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// ホスト鍵の確認では、Enter も「接続しない」である。読まずに Enter を押した場合に、なりすましを認めないためである。
+    fn confirm_host_key_key(&mut self, key: KeyEvent) -> Result<()> {
+        match key.code {
+            KeyCode::Char('y') => self.answer_host_key(true),
+            KeyCode::Char('n') | KeyCode::Enter | KeyCode::Esc => self.answer_host_key(false),
             _ => {}
         }
         Ok(())

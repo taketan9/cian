@@ -189,7 +189,7 @@ pub struct ShellPane {
 
 /// サーバーのディレクトリ一覧を別スレッドから受け取る経路。
 /// 成功すると `(現在のディレクトリ, 一覧)`、失敗するとエラーの文が届く。
-type RemoteLsRx = std::sync::mpsc::Receiver<Result<(String, Vec<cian_scp::RemoteEntry>), String>>;
+type RemoteLsRx = std::sync::mpsc::Receiver<anyhow::Result<(String, Vec<cian_scp::RemoteEntry>)>>;
 
 /// 別スレッドで起動中のシェル1つと、起動した後に置く場所。
 struct PendingSpawn {
@@ -330,6 +330,12 @@ enum Popup {
     ConfirmFetchDiff { name: String, mb: f64 },
     /// ファイル操作の待ち行列（`:queue`）。実行中の操作と、待っている操作を並べる。
     OpQueue { cursor: usize },
+    /// ホスト鍵が記録と違うサーバーに接続するかの確認。`browser` は、確認の間だけ閉じた転送先の画面である。
+    ConfirmHostKey {
+        changed: Box<cian_scp::HostKeyChanged>,
+        retry: ssh::HostKeyRetry,
+        browser: Option<Box<Popup>>,
+    },
     /// UTF-8 の BOM を取り除くファイルの確認（`:nobom`）。
     ConfirmNoBom { targets: Vec<PathBuf> },
     /// 反対のペインで開いている zip へ、ファイルを追加する前の確認。
@@ -1877,7 +1883,7 @@ pub struct App {
     #[allow(clippy::type_complexity)]
     remote_mut: Option<(FocusedPane, std::sync::mpsc::Receiver<Result<String, String>>)>,
     /// 取得中のサーバーの一覧と、一覧を表示するペイン。
-    remote_pane_ls: Option<(FocusedPane, RemoteLsRx)>,
+    remote_pane_ls: Option<(FocusedPane, String, RemoteLsRx)>,
     /// F3 で表示するために、一時ファイルへ受け取っているサーバーのファイル。
     remote_view: Option<RemoteView>,
     /// 比べるために受け取っている2つのファイル。
@@ -1905,7 +1911,7 @@ pub struct App {
     /// 受け取るファイルを選んでいるサーバーの接続。一覧の取得と転送の両方で使う。
     scp_target: Option<(cian_scp::Target, String)>,
     /// 待っているサーバーの一覧。別スレッドが `(ディレクトリ, 一覧)` かエラーの文を送る。
-    remote_ls: Option<RemoteLsRx>,
+    remote_ls: Option<(String, RemoteLsRx)>,
     /// ファイルペインを最後に左クリックした時刻と行。ダブルクリックを判定するために使う。
     last_click: Option<(Instant, u16)>,
     /// シェルのペインで選択している文字の範囲。

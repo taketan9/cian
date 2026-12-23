@@ -1,11 +1,15 @@
 //! russh で、SSH の接続越しにファイルを転送する。1つの認証済みの接続で SFTP を先に試し、使えなければ SCP を使う。
-//! サーバーのホスト鍵は照合せずに受け入れる（[`BlindClient`]）。照合は未実装である。
+//! サーバーのホスト鍵は、接続のたびに記録と照合する（[`hostkeys`]）。すべての転送が [`connect`] を通る。
+
+mod hostkeys;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{anyhow, Context, Result};
-use russh::client::{self, AuthResult, Handler};
+use hostkeys::Verifier;
+pub use hostkeys::{host_key_changed, HostKeyChanged, HostKeyStore};
+use russh::client::{self, AuthResult};
 use russh_sftp::client::SftpSession;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -25,6 +29,8 @@ pub struct Target {
     pub key: Option<std::path::PathBuf>,
     /// 秘密鍵のパスフレーズである。無ければ `None` である。
     pub key_pass: Option<String>,
+    /// ホスト鍵を記録し、照合するファイルである。空の場合は、照合できないため接続しない。
+    pub host_keys: HostKeyStore,
 }
 
 /// 設定の鍵が断られ、代わりに使うパスワードも無かったことを表すエラーである。
@@ -100,20 +106,6 @@ impl Transport {
 
 /// 1回の読み書きで送る大きさである。転送が遅くならず、進捗の更新と取り消しも遅れない大きさにしてある。
 const CHUNK: usize = 64 * 1024;
-
-/// サーバーのホスト鍵を照合せずに受け入れる。照合する場合は、`BlindClient` に処理を足す。
-struct BlindClient;
-
-impl Handler for BlindClient {
-    type Error = russh::Error;
-
-    async fn check_server_key(
-        &mut self,
-        _key: &russh::keys::ssh_key::PublicKey,
-    ) -> Result<bool, Self::Error> {
-        Ok(true)
-    }
-}
 
 /// 手元のファイル `local` をサーバーの `remote_path` へアップロードし、使ったプロトコルを返す。
 /// SFTP を先に試し、使えなければ SCP を使う。`mode`（`0o777` などの権限）があれば、ファイルに設定する。
@@ -668,7 +660,7 @@ fn shell_quote(s: &str) -> String {
 }
 
 async fn scp_upload(
-    handle: &client::Handle<BlindClient>,
+    handle: &client::Handle<Verifier>,
     local: &Path,
     remote_path: &str,
     total: u64,
@@ -724,7 +716,7 @@ where
 }
 
 async fn scp_download(
-    handle: &client::Handle<BlindClient>,
+    handle: &client::Handle<Verifier>,
     remote_path: &str,
     local: &Path,
     ctl: &mut Ctl<'_>,
@@ -836,7 +828,7 @@ where
 const HANDSHAKE: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// 接続して認証する。[`HANDSHAKE`] を過ぎたら中止する。
-async fn connect(target: &Target) -> Result<client::Handle<BlindClient>> {
+async fn connect(target: &Target) -> Result<client::Handle<Verifier>> {
     match tokio::time::timeout(HANDSHAKE, connect_now(target)).await {
         Ok(r) => r,
         Err(_) => Err(anyhow!(
@@ -849,11 +841,26 @@ async fn connect(target: &Target) -> Result<client::Handle<BlindClient>> {
 }
 
 /// 接続して認証する。返したハンドルが SSH の接続を持つため、転送が終わるまで破棄しない。
-async fn connect_now(target: &Target) -> Result<client::Handle<BlindClient>> {
-    let config = std::sync::Arc::new(client::Config::default());
-    let mut handle = client::connect(config, (target.host.as_str(), target.port), BlindClient)
+async fn connect_now(target: &Target) -> Result<client::Handle<Verifier>> {
+    // 記録してある種類の鍵を先に求める。鍵を複数持つサーバーが、別の種類の鍵を送るのを防ぐためである。
+    let preferred = russh::Preferred {
+        key: target.host_keys.preferred(&target.host, target.port)?.into(),
+        ..Default::default()
+    };
+    let config = std::sync::Arc::new(client::Config { preferred, ..Default::default() });
+    let verifier = Verifier::new(target);
+    let checked = verifier.checked.clone();
+    let mut handle = client::connect(config, (target.host.as_str(), target.port), verifier)
         .await
-        .with_context(|| format!("connect {}:{}", target.host, target.port))?;
+        .map_err(|e| match host_key_changed(&e) {
+            // 前端がそのまま表示するため、`connect …` の説明を付けない。
+            Some(_) => e,
+            None => e.context(format!("connect {}:{}", target.host, target.port)),
+        })?;
+    // 照合を通らずに鍵交換が終わった場合は、認証の情報を送らずに止める。
+    if !checked.load(Ordering::SeqCst) {
+        return Err(anyhow!("サーバーがホスト鍵を送らなかったため、接続しません"));
+    }
 
     // 鍵があれば鍵を先に、パスワードを後に試す（`ssh` と同じ順）。鍵が断られてもパスワードを試す。
     // 鍵が断られる理由の多くは、接続先のサーバーに鍵を登録していないことである。
@@ -891,7 +898,7 @@ async fn connect_now(target: &Target) -> Result<client::Handle<BlindClient>> {
 }
 
 /// 認証済みの接続で SFTP のセッションを開く。サーバーに SFTP が無ければ失敗し、呼び出し側は SCP を使う。
-async fn open_sftp(handle: &client::Handle<BlindClient>) -> Result<SftpSession> {
+async fn open_sftp(handle: &client::Handle<Verifier>) -> Result<SftpSession> {
     let channel = handle.channel_open_session().await.context("open channel")?;
     channel.request_subsystem(true, "sftp").await.context("request sftp subsystem")?;
     let sftp = SftpSession::new(channel.into_stream()).await.context("start sftp")?;

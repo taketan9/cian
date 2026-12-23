@@ -41,3 +41,4 @@ filetime = "0.2"
 # The transfer plans are worked out from a real directory tree, so the tests
 # need one to point at.
 tempfile = "3.27.0"
+tokio = { version = "1", features = ["rt-multi-thread"] }

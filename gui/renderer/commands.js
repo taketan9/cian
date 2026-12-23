@@ -822,8 +822,34 @@ async function connectThrough(pane, who, params) {
     });
     if (!ev) return null;
     if (ev.need_password) return ev;
+    if (ev.host_key) {
+        if (!await trustHostKey(ev.host_key)) {
+            say(tr(`${who} is not connected. its host key has changed`, `${who} に接続していません。ホスト鍵が記録と違います`), true);
+            return null;
+        }
+        return connectThrough(pane, who, params);
+    }
     if (ev.error) { say(ev.error, true); return null; }
     return ask('connectdone', { pane, op: started.op });
+}
+
+/// ホスト鍵が変わったサーバーに接続するかを確認し、認めた場合だけ、記録を置き換えて true を返す。
+/// Enter は「接続しない」にする。読まずに Enter を押した場合に、なりすましたサーバーを認めないためである。
+async function trustHostKey(k) {
+    const body = [
+        `${k.host}:${k.port}`, '',
+        tr('this server\u2019s host key is not the one recorded last time', 'サーバのホスト鍵が、前回の接続で記録した鍵と違います'),
+        tr('it may have been rebuilt, or something may be standing in for it', 'サーバを入れ替えた場合のほか、別のサーバがなりすましている場合にも表示されます'),
+        tr('check the new fingerprint with whoever runs it before you connect', '接続する前に、今の鍵の指紋をサーバの管理者に確かめてください'), '',
+        tr('recorded:', '記録した鍵:'), ...k.recorded.map((x) => `  ${x}`),
+        tr('now:', '今の鍵:'), `  ${k.now}`,
+    ].join('\n');
+    const yes = await confirm(tr('The host key has changed', 'ホスト鍵が変わりました'), body, {
+        yes: tr('Trust the new key', '新しい鍵を記録して接続'),
+        refuse: tr('Do not connect', '接続しない'),
+    });
+    if (yes !== true) return false;
+    return Boolean(await ask('hostkeyaccept', { host: k.host, port: k.port, key: k.key }));
 }
 
 /// 選んだホストの行で `pane` を接続し、`connect` の答えを返す。パスワードも鍵も設定が無い場合だけ、先にパスワードを入力させる。

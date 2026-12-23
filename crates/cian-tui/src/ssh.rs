@@ -10,6 +10,20 @@ pub(crate) enum RemoteMut {
     Remove { path: String, is_dir: bool },
 }
 
+/// ホスト鍵の記録の置き場所を、設定の場所から作る。端末版のすべての接続が使う。
+fn host_key_store() -> cian_scp::HostKeyStore {
+    cian_scp::HostKeyStore(cian_lua::host_key_files())
+}
+
+/// ホスト鍵の確認のために止めた接続である。利用者が認めた場合に、同じ一覧をもう一度取得する。
+#[derive(Debug, Clone)]
+pub(crate) enum HostKeyRetry {
+    /// リモートペインの一覧である。
+    Pane { side: FocusedPane, path: String },
+    /// 転送先を選ぶ画面の一覧である。
+    Browser { path: String },
+}
+
 impl App {
     /// 選択画面の絞り込みに一致するホストを `(番号, ホスト)` で返す。
     pub(crate) fn ssh_matches(&self, filter: &str) -> Vec<(usize, &cian_lua::SshHost)> {
@@ -116,6 +130,7 @@ impl App {
             password,
             key: u.key_path(),
             key_pass: u.key_pass.clone(),
+            host_keys: host_key_store(),
         };
         let label = format!("{}@{}", u.name, h.name);
         self.scp_dispatch(target, label);
@@ -176,8 +191,15 @@ impl App {
                 return;
             }
             // 手入力の接続では鍵を使わない。鍵の場所は `init.lua` に書く。
-            let target =
-                cian_scp::Target { host, port, user, password, key: None, key_pass: None };
+            let target = cian_scp::Target {
+                host,
+                port,
+                user,
+                password,
+                key: None,
+                key_pass: None,
+                host_keys: host_key_store(),
+            };
             self.scp_dispatch(target, label);
             return;
         }
@@ -218,18 +240,19 @@ impl App {
     /// サーバーのディレクトリ `path` の一覧を別スレッドで取得する。結果は [`App::poll_remote_ls`] が受け取る。
     fn remote_ls_spawn(&mut self, path: String) {
         let Some((target, _)) = self.scp_target.clone() else { return };
+        let asked = path.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             // `list_dir` は `path` の絶対パスも返す。一覧の場所を絶対パスで持つと、親をたどって "/" まで上がれる。
-            let res = cian_scp::list_dir(&target, &path).map_err(|e| e.to_string());
-            let _ = tx.send(res);
+            let _ = tx.send(cian_scp::list_dir(&target, &path));
         });
-        self.remote_ls = Some(rx);
+        self.remote_ls = Some((asked, rx));
     }
 
     /// 取得できたサーバーの一覧を画面に入れる。変化があった場合は true を返し、呼び出し元が描き直す。
     pub(crate) fn poll_remote_ls(&mut self) -> bool {
-        let Some(rx) = &self.remote_ls else { return false };
+        let Some((asked, rx)) = &self.remote_ls else { return false };
+        let asked = asked.clone();
         match rx.try_recv() {
             Ok(result) => {
                 self.remote_ls = None;
@@ -251,6 +274,9 @@ impl App {
                         }
                     }
                     Err(e) => {
+                        if self.ask_about_host_key(&e, HostKeyRetry::Browser { path: asked }) {
+                            return true;
+                        }
                         self.popup = Popup::None;
                         self.scp_target = None;
                         self.message = Some(if self.lang == Lang::Ja {
@@ -266,6 +292,56 @@ impl App {
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 self.remote_ls = None;
                 true
+            }
+        }
+    }
+
+    /// `e` がホスト鍵の変更なら、確認のダイアログを開いて true を返す。認証の情報はまだ送っていない。
+    fn ask_about_host_key(&mut self, e: &anyhow::Error, retry: HostKeyRetry) -> bool {
+        let Some(changed) = cian_scp::host_key_changed(e) else { return false };
+        let changed = Box::new(changed.clone());
+        // 転送先を選ぶ画面は、確認の間だけ閉じる。接続する場合に、同じ画面を開き直すためである。
+        let browser = match std::mem::replace(&mut self.popup, Popup::None) {
+            p @ Popup::RemoteBrowser { .. } => Some(Box::new(p)),
+            other => {
+                self.popup = other;
+                None
+            }
+        };
+        self.open_popup(Popup::ConfirmHostKey { changed, retry, browser });
+        true
+    }
+
+    /// ホスト鍵の確認に答える。`accept` が真なら、記録を新しい鍵に置き換えて、止めた接続をやり直す。
+    pub(crate) fn answer_host_key(&mut self, accept: bool) {
+        let Popup::ConfirmHostKey { changed, retry, browser } =
+            std::mem::replace(&mut self.popup, Popup::None)
+        else {
+            return;
+        };
+        let target = match &retry {
+            HostKeyRetry::Pane { side, .. } => self.remote_targets[Self::side_idx(*side)].as_ref().map(|(t, _)| t),
+            HostKeyRetry::Browser { .. } => self.scp_target.as_ref().map(|(t, _)| t),
+        };
+        let refused = if !accept {
+            Some(tr(self.lang, "not connected. the host key has changed", "接続していません。ホスト鍵が記録と違います").to_string())
+        } else {
+            target.and_then(|t| t.host_keys.accept(&changed).err()).map(|e| format!("✖ {e:#}"))
+        };
+        if let Some(why) = refused {
+            if matches!(retry, HostKeyRetry::Browser { .. }) {
+                self.scp_target = None;
+            }
+            self.message = Some(why);
+            return;
+        }
+        match retry {
+            HostKeyRetry::Pane { side, path } => self.remote_pane_ls_spawn(side, path),
+            HostKeyRetry::Browser { path } => {
+                if let Some(p) = browser {
+                    self.popup = *p;
+                }
+                self.remote_ls_spawn(path);
             }
         }
     }
@@ -362,17 +438,18 @@ impl App {
     /// 結果は [`App::poll_remote_pane_ls`] が受け取る。
     pub(crate) fn remote_pane_ls_spawn(&mut self, side: FocusedPane, path: String) {
         let Some((target, _)) = self.remote_targets[Self::side_idx(side)].clone() else { return };
+        let asked = path.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(cian_scp::list_dir(&target, &path).map_err(|e| e.to_string()));
+            let _ = tx.send(cian_scp::list_dir(&target, &path));
         });
-        self.remote_pane_ls = Some((side, rx));
+        self.remote_pane_ls = Some((side, asked, rx));
     }
 
     /// 取得できた一覧をリモートペインに入れる。描き直しが要る場合は true を返す。
     pub(crate) fn poll_remote_pane_ls(&mut self) -> bool {
-        let Some((side, rx)) = &self.remote_pane_ls else { return false };
-        let side = *side;
+        let Some((side, asked, rx)) = &self.remote_pane_ls else { return false };
+        let (side, asked) = (*side, asked.clone());
         match rx.try_recv() {
             Ok(result) => {
                 self.remote_pane_ls = None;
@@ -399,6 +476,10 @@ impl App {
                         ).into());
                     }
                     Err(e) => {
+                        if self.ask_about_host_key(&e, HostKeyRetry::Pane { side, path: asked }) {
+                            return true;
+                        }
+                        let e = e.to_string();
                         // 一覧を取得できなくても接続先は残す。接続先を消すと、ペインは表示されたまま全部のキーに反応しなくなる。
                         let first = e.lines().next().unwrap_or_default().to_string();
                         self.message = Some(format!("✖ {first}"));

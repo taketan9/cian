@@ -415,8 +415,11 @@ pub fn is_portable() -> bool {
         .unwrap_or(false)
 }
 
+/// SFTP と SCP の接続先のホスト鍵を記録するファイルである。利用者は編集しない。
+const HOST_KEYS_FILE: &str = "known_hosts";
+
 /// cian が設定を読むファイルの一覧を、表示する順に並べる。両前端の `:log` が、同じ一覧で読み込み元を表示するため、1か所に置く。
-pub const CONFIG_FILES: [&str; 7] = [
+pub const CONFIG_FILES: [&str; 8] = [
     "init.lua",
     "ssh.lua",
     "keymap.lua",
@@ -424,6 +427,7 @@ pub const CONFIG_FILES: [&str; 7] = [
     "macro.lua",
     "count.lua",
     "state.toml",
+    HOST_KEYS_FILE,
 ];
 
 /// 設定ファイル `name` を読む場所を返す。実行ファイルの隣にコピーがあれば隣を、無ければ利用者の設定ディレクトリを返す。
@@ -435,6 +439,15 @@ pub fn config_read_path(name: &str) -> Option<PathBuf> {
 /// ポータブルで作ったブックマークやマクロを、実行ファイルと一緒に持ち運べるようにするためである。
 pub fn config_write_path(name: &str) -> Option<PathBuf> {
     write_path_in(exe_dir().as_deref(), user_config_dir().as_deref(), name)
+}
+
+/// SFTP と SCP のホスト鍵を記録するファイルの場所を、使う順に返す。初めの場所は、ほかの設定と同じ決め方である。
+/// 実行ファイルの隣に書けない共用のマシンでも記録できるように、利用者の設定ディレクトリを後に置く。
+pub fn host_key_files() -> Vec<PathBuf> {
+    let mut at: Vec<PathBuf> = config_write_path(HOST_KEYS_FILE).into_iter().collect();
+    at.extend(user_config_dir().map(|d| d.join(HOST_KEYS_FILE)));
+    at.dedup();
+    at
 }
 
 /// 読む場所を決める処理である。実際のディレクトリで試験できるように、実行ファイルの場所を探す処理から分けてある。

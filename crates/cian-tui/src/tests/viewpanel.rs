@@ -1345,6 +1345,20 @@ mod every_popup_behaves {
             ("AiHistory", Popup::AiHistory { cursor: 0 }),
             ("Toggles", Popup::Toggles { cursor: 0 }),
             (
+                "ConfirmHostKey",
+                Popup::ConfirmHostKey {
+                    changed: Box::new(cian_scp::HostKeyChanged {
+                        host: "web1".into(),
+                        port: 22,
+                        recorded: vec!["ssh-ed25519 SHA256:old".into()],
+                        now: "ssh-ed25519 SHA256:new".into(),
+                        key: String::new(),
+                    }),
+                    retry: crate::ssh::HostKeyRetry::Browser { path: ".".into() },
+                    browser: None,
+                },
+            ),
+            (
                 "ConfirmRetry",
                 Popup::ConfirmRetry {
                     op: PendingOp::Copy,

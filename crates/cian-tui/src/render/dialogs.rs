@@ -235,7 +235,7 @@ pub(super) fn draw_popup(
         | Popup::ConfirmDirSync { .. } | Popup::ConfirmRemoteDelete { .. }
         | Popup::ConfirmRemoteMove { .. } | Popup::TextInput { .. } | Popup::Notice { .. }
         | Popup::ImageView { .. } | Popup::ConfirmSnippet { .. } | Popup::Search { .. }
-        | Popup::ConfirmQuit | Popup::ConfirmClose { .. } | Popup::ConfirmNewTab { .. }
+        | Popup::ConfirmHostKey { .. } | Popup::ConfirmQuit | Popup::ConfirmClose { .. } | Popup::ConfirmNewTab { .. }
         | Popup::AiShellConfirm { .. } | Popup::AiChat { .. } | Popup::AiHistory { .. }
         | Popup::Toggles { .. } | Popup::ConfirmRetry { .. } | Popup::CommitMessage { .. }
         | Popup::RenameReview { .. } | Popup::ConfirmDiscard { .. } | Popup::DupeReview { .. } => {
@@ -356,6 +356,7 @@ fn simple_dialog_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
         Popup::ConfirmRemoteMove { .. } => remote_move_text(popup, lang),
         Popup::ConfirmSnippet { .. } => snippet_text(popup, lang),
         Popup::ConfirmRetry { .. } => retry_text(popup, lang),
+        Popup::ConfirmHostKey { .. } => host_key_text(popup, lang),
         // ほかの種類は、それぞれ専用の関数が描く。
         _ => None,
     }
@@ -708,6 +709,32 @@ fn dir_sync_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     ))
 }
 
+/// ホスト鍵が変わったサーバーに接続するかを確認する文を返す。2つの鍵の指紋を並べて表示する。
+fn host_key_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
+    let Popup::ConfirmHostKey { changed, .. } = popup else { return None };
+    let mut lines = vec![
+        format!("{}:{}", changed.host, changed.port),
+        String::new(),
+        tr(lang, "this server's host key is not the one recorded last time",
+            "サーバのホスト鍵が、前回の接続で記録した鍵と違います").to_string(),
+        tr(lang, "it may have been rebuilt, or something may be standing in for it",
+            "サーバを入れ替えた場合のほか、別のサーバがなりすましている場合にも表示されます").to_string(),
+        tr(lang, "check the new fingerprint with whoever runs it before you connect",
+            "接続する前に、今の鍵の指紋をサーバの管理者に確かめてください").to_string(),
+        String::new(),
+        tr(lang, "recorded:", "記録した鍵:").to_string(),
+    ];
+    lines.extend(changed.recorded.iter().map(|k| format!("  {k}")));
+    lines.push(tr(lang, "now:", "今の鍵:").to_string());
+    lines.push(format!("  {}", changed.now));
+    Some((
+        tr(lang, " the host key has changed ", " ホスト鍵が変わりました ").to_string(),
+        lines,
+        tr(lang, " Enter/n/Esc = do not connect   y = trust the new key and connect ",
+            " Enter/n/Esc = 接続しない   y = 新しい鍵を記録して接続 ").to_string(),
+    ))
+}
+
 /// サーバー上のファイルを削除するかを確認する文を返す。
 fn remote_delete_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     let Popup::ConfirmRemoteDelete { name, is_dir, .. } = popup else { return None };
@@ -871,6 +898,10 @@ fn dialog_buttons(popup: &Popup, lang: Lang) -> Vec<(&'static str, ZoneKind)> {
         Popup::Search { .. } => vec![(tr(lang, "Jump", "ジャンプ"), ZoneKind::Enter), cancel],
         Popup::ConfirmQuit | Popup::ConfirmClose { .. } | Popup::ConfirmNewTab { .. } => yes_no,
         Popup::ConfirmRetry { .. } => yes_no,
+        Popup::ConfirmHostKey { .. } => vec![
+            (tr(lang, "Do not connect", "接続しない"), ZoneKind::Enter),
+            (tr(lang, "Trust the new key", "新しい鍵を記録して接続"), ZoneKind::Char('y')),
+        ],
         Popup::AiShellConfirm { .. } => vec![
             (tr(lang, "Insert", "入力"), ZoneKind::Enter),
             (tr(lang, "Try again", "やり直す"), ZoneKind::Char('r')),

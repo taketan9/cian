@@ -323,6 +323,7 @@ use super::*;
                 password: String::new(),
                 key: None,
                 key_pass: None,
+                host_keys: Default::default(),
             },
             "/srv".into(),
         ));
@@ -384,6 +385,7 @@ mod remote_pane_opens {
                 password: String::new(),
             key: None,
             key_pass: None,
+            host_keys: Default::default(),
             },
             "srv".into(),
         ));
@@ -523,3 +525,65 @@ mod the_server_browser_scrolls {
         assert!(!showing(&mut short).contains('█'), "and none when everything fits");
     }
 }
+
+    /// 記録と違うホスト鍵の、確認の画面を開いた App を作る。返したパスは、鍵を記録するファイルである。
+    fn host_key_question() -> (tempfile::TempDir, App, std::path::PathBuf) {
+        let (d, mut app) = app_with(&["a.txt"]);
+        let file = d.path().join("known_hosts");
+        app.remote_targets[0] = Some((
+            cian_scp::Target {
+                // 何も待ち受けていないポートである。やり直した接続は、すぐに失敗する。
+                host: "127.0.0.1".into(),
+                port: 1,
+                user: "u".into(),
+                password: "p".into(),
+                key: None,
+                key_pass: None,
+                host_keys: cian_scp::HostKeyStore(vec![file.clone()]),
+            },
+            "u@web1".into(),
+        ));
+        let changed = cian_scp::HostKeyChanged {
+            host: "127.0.0.1".into(),
+            port: 1,
+            recorded: vec!["ssh-ed25519 SHA256:OLD".into()],
+            now: "ssh-ed25519 SHA256:NEW".into(),
+            key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJdD7y3aLq454yWBdwLWbieU1ebz9/cu7/QEXn9OIeZJ".into(),
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Err(anyhow::Error::new(changed))).unwrap();
+        app.remote_pane_ls = Some((FocusedPane::Left, ".".into(), rx));
+        app.poll_remote_pane_ls();
+        assert!(matches!(app.popup, Popup::ConfirmHostKey { .. }), "it asks: {:?}", app.popup);
+        (d, app, file)
+    }
+
+    /// ホスト鍵が変わった場合に、接続先と2つの指紋を表示し、Enter では接続しないことを確かめる。
+    /// 失敗すると、読まずに Enter を押した利用者が、なりすましたサーバーを認めてしまう。
+    #[test]
+    fn a_changed_host_key_is_shown_and_enter_refuses_it() {
+        for (what, answer) in [("Enter", KeyCode::Enter), ("Esc", KeyCode::Esc), ("n", KeyCode::Char('n'))] {
+            let (_d, mut app, file) = host_key_question();
+            let shown = render(&mut app, 120, 30).join("\n");
+            for part in ["127.0.0.1:1", "SHA256:OLD", "SHA256:NEW", "Do not connect"] {
+                assert!(shown.contains(part), "{part} is on screen:\n{shown}");
+            }
+            app.handle_key(code(answer)).unwrap();
+            assert!(matches!(app.popup, Popup::None), "{what}");
+            assert!(!file.exists(), "{what}: the new key was not recorded");
+            assert!(app.remote_pane_ls.is_none(), "{what}: nothing is connecting");
+            assert!(app.message.clone().unwrap_or_default().contains("not connected"), "{what}");
+        }
+    }
+
+    /// `y` で認めた場合だけ、新しい鍵を記録し、止めた接続をやり直すことを確かめる。
+    #[test]
+    fn y_records_the_new_host_key_and_connects_again() {
+        let (_d, mut app, file) = host_key_question();
+        app.handle_key(key('y')).unwrap();
+        let recorded = std::fs::read_to_string(&file).unwrap();
+        assert!(recorded.starts_with("127.0.0.1 1 ssh-ed25519 AAAA"), "{recorded}");
+        let again = app.remote_pane_ls.as_ref().map(|(side, path, _)| (*side, path.clone()));
+        assert_eq!(again, Some((FocusedPane::Left, ".".into())), "the same listing is asked for again");
+    }
+

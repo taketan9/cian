@@ -57,7 +57,7 @@
 | --- | --- | --- |
 | `progress` | コピー・移動・削除・チェックサムの途中。件数とバイト数が付きます | 進捗バーを描き直します |
 | `done` | その操作が終わったとき。中止した場合は `cancelled` が true になります | 進捗バーを消し、結果を状態行に表示します |
-| `connected` | SFTP の接続と認証が終わったとき（接続は、要求の処理とは別のスレッドで進めます） | `connectdone` を送り、ペインにサーバーの一覧を表示します |
+| `connected` | SFTP の接続と認証が終わったとき（接続は、要求の処理とは別のスレッドで進めます） | `connectdone` を送り、ペインにサーバーの一覧を表示します。`host_key` が付いている場合は、ホスト鍵が記録と違います。確認の画面を出し、利用者が認めたら `hostkeyaccept` を送って接続し直します |
 | `ai` | AI の答えの一部が届くたび | 会話のパネルの返事に書き足します |
 
 ## 方法の一覧
@@ -124,14 +124,14 @@
 | `archiveedit` | `archivelist` | `archivesave` | `archiveview` |
 | `compress` | `enterarchive` | `extract` | `zipadd` |
 
-**リモート（SFTP）**（13 件）
+**リモート（SFTP）**（14 件）
 
 | | | | |
 | --- | --- | --- | --- |
 | `connect` | `connectdone` | `disconnect` | `dropfetched` |
-| `remotelist` | `remoteop` | `remotesave` | `remoteview` |
-| `sshhosts` | `sshshell` | `transfer` | `transferas` |
-| `transferplan` |  |  |  |
+| `hostkeyaccept` | `remotelist` | `remoteop` | `remotesave` |
+| `remoteview` | `sshhosts` | `sshshell` | `transfer` |
+| `transferas` | `transferplan` |  |  |
 
 **シェル**（20 件）
 

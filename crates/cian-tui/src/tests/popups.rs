@@ -1135,6 +1135,7 @@ use super::*;
                 password: "p".into(),
             key: None,
             key_pass: None,
+            host_keys: Default::default(),
             },
             label: "u@h".into(),
             locals: vec![

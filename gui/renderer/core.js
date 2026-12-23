@@ -104,14 +104,21 @@ const el = {
 let running = null;
 
 /// 実行の前に確認する。利用者が明示的に実行を選んだ場合だけ true を返す。
-/// ディスクを変える操作は、すべてこの関数を通す。操作の誤りで何も失わないようにするためである。
+/// ディスクを変える操作は、すべてこの関数を通す。`choices.refuse` に断る側の名前を渡すと、Enter は「断る」になる。
 function confirm(head, body, choices = {}) {
     el.ask.querySelector('.head').textContent = head;
     el.ask.querySelector('.body').textContent = body;
     const yesBtn = el.ask.querySelector('[data-answer="yes"]');
     // 通常の答えの名前は質問ごとに変えられる（転送の Enter は「既存を飛ばす」、削除の Enter は「ゴミ箱へ」）。
     // 強い答えは端末版と同じく別の文字に割り当てる（`a` は上書き、`r` は名前を変えて実行）。
-    yesBtn.textContent = tr(`${choices.yes ?? 'Do it'}  (Enter)`, `${choices.yes ?? '実行'}  (Enter)`);
+    const noBtn = el.ask.querySelector('[data-answer="no"]');
+    const noText = noBtn.textContent;
+    const yesKey = choices.refuse ? 'y' : 'Enter';
+    yesBtn.textContent = tr(`${choices.yes ?? 'Do it'}  (${yesKey})`, `${choices.yes ?? '実行'}  (${yesKey})`);
+    if (choices.refuse) noBtn.textContent = `${choices.refuse}  (Enter)`;
+    // 強調の色は、Enter で選ばれるボタンに付ける。
+    yesBtn.classList.toggle('go', !choices.refuse);
+    noBtn.classList.toggle('go', Boolean(choices.refuse));
     const extras = choices.extras ?? [];
     for (const x of extras) {
         const b = document.createElement('button');
@@ -120,8 +127,8 @@ function confirm(head, body, choices = {}) {
         yesBtn.before(b);
     }
     el.ask.hidden = false;
-    // フォーカスを「実行」のボタンに置く。Enter はフォーカスに関係なく実行を選ぶため、「キャンセル」に置くと表示と動作が食い違う。
-    yesBtn.focus();
+    // フォーカスは、Enter で選ばれるボタンに置く。Enter はフォーカスに関係なく決まるため、別のボタンに置くと表示と食い違う。
+    (choices.refuse ? noBtn : yesBtn).focus();
     return new Promise((resolve) => {
         const done = (answer) => {
             el.ask.hidden = true;
@@ -131,6 +138,9 @@ function confirm(head, body, choices = {}) {
                 if (b.dataset.answer !== 'yes' && b.dataset.answer !== 'no') b.remove();
             }
             yesBtn.textContent = tr('Do it  (Enter)', '実行  (Enter)');
+            noBtn.textContent = noText;
+            yesBtn.classList.add('go');
+            noBtn.classList.remove('go');
             resolve(answer);
         };
         const onClick = (e) => {
@@ -141,7 +151,8 @@ function confirm(head, body, choices = {}) {
         };
         const onKey = (e) => {
             if (e.key === 'Escape' || e.key === 'n') { e.stopPropagation(); done(false); }
-            else if (e.key === 'Enter' || e.key === 'y') { e.stopPropagation(); done(true); }
+            else if (e.key === 'Enter') { e.stopPropagation(); done(!choices.refuse); }
+            else if (e.key === 'y') { e.stopPropagation(); done(true); }
             else if (extras.some((x) => x.key === e.key)) { e.stopPropagation(); done(e.key); }
             else if (e.key !== 'Tab') { e.stopPropagation(); }
         };

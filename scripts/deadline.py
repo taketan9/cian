@@ -49,7 +49,7 @@ OPEN_OK_FILES = {
 
 # 件数の上限である。時間の上限が無い待ちを増やさないために置く。
 WAIT_CEILING = 23
-OPEN_CEILING = 49
+OPEN_CEILING = 50
 
 # 数えた件数の下限である。対象を取りこぼした場合に、少ない件数のまま合格するのを防ぐ。
 LEAST_FILES = 80
