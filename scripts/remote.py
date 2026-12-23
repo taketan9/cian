@@ -516,9 +516,17 @@ def check_compare(rig: "Rig") -> None:
           glob.glob(os.path.join(tempfile.gettempdir(), f"cian-compare-{e.p.pid}", "*")), [])
 
 
-def main():
+def cannot_run():
+    """試験を実行できない場合は理由の文字列を、実行できる場合は None を返す。verify.py が「飛ばす」の表示に使う。"""
     if sftp_server_path() is None or not os.path.exists("/usr/sbin/sshd"):
-        print("sshd か sftp-server が無いため、リモートの試験を実行せずに終わります（Windows では実行できません）")
+        return "sshd か sftp-server がありません（Windows では実行できません）"
+    return None
+
+
+def main():
+    why = cannot_run()
+    if why:
+        print(f"リモートの試験を実行せずに終わります。{why}")
         return 0
     keep = "--keep" in sys.argv
     rig = Rig()

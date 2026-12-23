@@ -1,5 +1,5 @@
-"""コンパイラが検知しない未使用のコード・重複・名前の不統一・JS の誤りを、毎回同じ基準で候補として出す（判断は人がする）。
-使い方は `python3 scripts/audit.py [dead|dup|naming|js]` である。名前を指定しない場合は全部を実行する。"""
+"""コンパイラが検知しない未使用のコード・重複・名前の不統一・JS の誤りを、毎回同じ基準で候補として出し、件数が上限を超えたら失敗にする。
+使い方は `python3 scripts/audit.py [dead|reach|dup|naming|js]` である。名前を指定しない場合は全部を実行する。"""
 from __future__ import annotations
 
 import collections
@@ -12,6 +12,13 @@ import sys
 import guisrc
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# 項目ごとの候補の件数の上限である。候補を減らしたら、上限も同じ数まで下げる。
+CEILING = {'dead': 0, 'menu': 0, 'command': 3, 'dup': 1, 'naming': 2, 'js': 12}
+# 読み取れた件数の下限である。書き方や置き場が変わって取りこぼした場合に、検査を失敗させる。
+LEAST_MENU_ITEMS = 105
+LEAST_ARMS = 115
+
 
 def _members() -> list:
     """ワークスペースのクレートを、Cargo.toml の members から全部返す。
@@ -126,27 +133,54 @@ def dead() -> int:
             print(f'    ★ {_rel(p)}:{line} → {what}')
             found += 1
 
-    # (c) どのメニューにも無い項目と、文書に載っていないコマンドを探す。
-    #     関数が残っていても、呼び出す手段が分からなければ利用者は使えないためである。
-    print('  ■ メニューに無い項目・文書に無いコマンド')
-    lib = stripped.get(os.path.join(ROOT, 'crates', 'cian-tui', 'src', 'lib.rs'), '')
-    menu = _body(lib, lib.find('enum MenuItem'))
-    reachable = '\n'.join(v for k, v in stripped.items() if not k.endswith('lib.rs'))
-    for m in re.finditer(r'^\s*([A-Z][A-Za-z0-9]*)[,({]', menu, re.M):
-        name = m.group(1)
-        if not re.search(r'MenuItem::' + re.escape(name) + r'\b', reachable):
-            print(f'    ★ MenuItem::{name}（どのメニューにも入っていない）')
-            found += 1
+    print(f'  → {found} 件' if found else '  なし')
+    return found
 
-    # match の分岐ごとに見て、どの名前も文書に載っていない分岐だけを出す。
-    # 別名（`:cp | :copy` の `:copy`）は文書に載らなくてよいためである。
-    pal = set(re.findall(r'^\s*\("([a-z][a-z0-9]*)",',
-                         _read(os.path.join(ROOT, 'crates', 'cian-tui', 'src',
-                                            'palette.rs')), re.M))
-    manual = _read(os.path.join(ROOT, 'crates', 'cian-tui', 'src', 'lib.rs'))
+
+#: メニューの項目の並びを作る関数である。項目を実行する分岐は数えず、並びに入れる箇所だけを読む。
+MENU_BUILDERS = ('open_viewer_menu', 'open_context_menu', 'submenu_children', 'context_submenu')
+
+
+def _tui(name: str) -> str:
+    return _read(os.path.join(ROOT, 'crates', 'cian-tui', 'src', name))
+
+
+def menu() -> int:
+    """どのメニューにも入っていない項目を探す。実行する処理が残っていても、利用者が選べないためである。"""
+    print('  ■ メニューに無い項目')
+    src = _strip(_tui('menu_item.rs'))
+    at = src.find('enum MenuItem')
+    items = re.findall(r'^\s*([A-Z][A-Za-z0-9]*)[,({]', _body(src, at), re.M) if at >= 0 else []
+    if len(items) < LEAST_MENU_ITEMS:
+        raise SystemExit(f'audit: menu_item.rs から項目を {len(items)} 個しか読めません（下限 {LEAST_MENU_ITEMS}）')
+    built = _strip(_tui('menu.rs'))
+    placed = set()
+    for fn in MENU_BUILDERS:
+        at = built.find(f'fn {fn}(')
+        if at < 0:
+            raise SystemExit(f'audit: menu.rs に関数 {fn} がありません。MENU_BUILDERS を直してください')
+        # `MenuItem::GitMenu => …` のような match の分岐は、並びに入れる箇所ではないため除く。
+        placed |= set(re.findall(r'MenuItem::(\w+)\b(?!\s*(?:=>|\|))', _body(built, at)))
+    lost = [name for name in items if name not in placed]
+    for name in lost:
+        print(f'    ★ MenuItem::{name}（どのメニューにも入っていない）')
+    print(f'  → {len(lost)} 件' if lost else f'  なし（{len(items)} 項目を調べた）')
+    return len(lost)
+
+
+def command() -> int:
+    """どの名前も文書に載っていないコマンドを、match の分岐ごとに探す。
+    別名（`:cp | :copy` の `:copy`）は文書に載らなくてよいため、名前が1つでも載っていれば数えない。"""
+    print('  ■ 文書に無いコマンド')
+    found = 0
+    pal = set(re.findall(r'^\s*\("([a-z][a-z0-9]*)",', _tui('palette.rs'), re.M))
+    manual = _tui('manual.rs')
     readme = _read(os.path.join(ROOT, 'README.md')) + _read(
         os.path.join(ROOT, 'README.ja.md'))
-    for arm in _arms():
+    arms = _arms()
+    if len(arms) < LEAST_ARMS:
+        raise SystemExit(f'audit: コマンドを {len(arms)} 個しか読めません（下限 {LEAST_ARMS}）')
+    for arm in arms:
         if any(v in pal or f':{v}' in readme
                or re.search(r'[:`]' + re.escape(v) + r'\b', manual) for v in arm):
             continue
@@ -565,22 +599,27 @@ def js() -> int:
 
 def main() -> int:
     which = sys.argv[1] if len(sys.argv) > 1 else 'all'
-    n = 0
-    if which in ('all', 'dead'):
-        n += dead()
-    if which in ('all', 'dup'):
-        n += dup()
-    if which in ('all', 'naming'):
-        n += naming()
-    if which in ('all', 'js'):
-        n += js()
+    groups = {'dead': [('dead', dead)], 'reach': [('menu', menu), ('command', command)],
+              'dup': [('dup', dup)], 'naming': [('naming', naming)], 'js': [('js', js)]}
+    if which != 'all' and which not in groups:
+        print(f'項目 {which} はありません。{"・".join(groups)} のどれかを指定してください')
+        return 1
+    counts = {name: check() for key, checks in groups.items() if which in ('all', key)
+              for name, check in checks}
+    n = sum(counts.values())
     print()
     print('=' * 72)
     print(f'候補は合計 {n} 件です' if n else '候補はありません')
     print('候補は、必ず直す誤りとは限りません。意図して残す場合は、scripts/audit.py の')
     print('DUP_OK・LINE_OK・DEAD_OK・TERM_OK・PLURAL_OK のどれかに、理由と一緒に書いてください')
+    over = [f'{name} が {got} 件に増えました（上限 {CEILING[name]}）'
+            for name, got in counts.items() if got > CEILING[name]]
+    for one in over:
+        print(f'  ✗ {one}')
+    if not over and n < sum(CEILING[name] for name in counts):
+        print('  候補が減っています。scripts/audit.py の CEILING も同じ数まで下げてください')
     print('=' * 72)
-    return 0
+    return 1 if over else 0
 
 
 if __name__ == '__main__':

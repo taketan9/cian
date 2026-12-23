@@ -19,6 +19,11 @@ td = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(td)
 
 
+# 読み取れた数の下限である。ソースの書き方や置き場が変わって取りこぼした場合に、試験を失敗させる。
+LEAST_VERBS = 170
+LEAST_KEYS = 95
+
+
 def verbs() -> list[str]:
     """`commands.rs` の match の分岐から、コマンド名を `parity.py` と同じ方法で読み取って返す。
     一覧を手で書くと、足したコマンドが試験から漏れるためである。"""
@@ -28,6 +33,9 @@ def verbs() -> list[str]:
         r'^\s{12}((?:"[a-zA-Z0-9_!-]+"\s*\|\s*)*"[a-zA-Z0-9_!-]+")\s*(?:if [^=]*)?=>', text, re.M
     ):
         out |= set(re.findall(r'"([^"]+)"', m.group(1)))
+    if len(out) < LEAST_VERBS:
+        raise SystemExit(f"commands.rs からコマンドを {len(out)} 個しか読み取れません（下限 {LEAST_VERBS}）。"
+                         "verbs() の正規表現を直してください")
     return sorted(out)
 
 
@@ -321,7 +329,8 @@ def encode(spec: str):
 
 
 def manual_keys() -> list[str]:
-    text = (ROOT / "crates/cian-tui/src/lib.rs").read_text(encoding="utf-8")
+    """マニュアル（manual.rs）の `entry("…")` の1列目に書いたキーを、書いた順に返す。"""
+    text = (ROOT / "crates/cian-tui/src/manual.rs").read_text(encoding="utf-8")
     out: list[str] = []
     for k in re.findall(r'entry\(\s*"([^"]+)"', text):
         if k != k.lstrip() or k.startswith(":"):
@@ -330,6 +339,9 @@ def manual_keys() -> list[str]:
             alt = alt.strip()
             if alt and not alt.startswith(":") and alt not in out:
                 out.append(alt)
+    if len(out) < LEAST_KEYS:
+        raise SystemExit(f"マニュアルからキーを {len(out)} 個しか読み取れません（下限 {LEAST_KEYS}）。"
+                         "manual_keys() の読み取り方を直してください")
     return out
 
 

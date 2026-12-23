@@ -537,11 +537,7 @@ mod tests {
     fn shipped_sample_macros_load_as_scripts_and_run() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/macro/Escript.lua");
-        if !path.exists() {
-            eprintln!("sample macros not found; skipping");
-            return;
-        }
-        let src = std::fs::read_to_string(&path).unwrap();
+        let src = std::fs::read_to_string(&path).expect("examples/macro/Escript.lua");
         // 見本はどれも、`run` 関数を持つスクリプトマクロとして読める。
         let macros = crate::macros::parse(&src).expect("Escript.lua parses");
         assert!(macros.len() >= 8, "a good handful of samples");

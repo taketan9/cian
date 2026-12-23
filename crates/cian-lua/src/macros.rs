@@ -286,11 +286,7 @@ mod tests {
     fn shipped_grid6_macro_parses() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/macro/Cgrid6.lua");
-        if !path.exists() {
-            eprintln!("example macro not found; skipping");
-            return;
-        }
-        let ms = parse(&std::fs::read_to_string(&path).unwrap()).expect("Cgrid6.lua parses");
+        let ms = parse(&std::fs::read_to_string(&path).expect("examples/macro/Cgrid6.lua")).expect("Cgrid6.lua parses");
         let m = &ms[0];
         assert_eq!(m.panes.len(), 6, "six panes");
         assert!(!m.sync && m.zoom);
@@ -307,11 +303,7 @@ mod tests {
         // どのペインも expect と send の組でログインする。
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/macro/Cgrid4.lua");
-        if !path.exists() {
-            eprintln!("example macro not found; skipping");
-            return;
-        }
-        let src = std::fs::read_to_string(&path).unwrap();
+        let src = std::fs::read_to_string(&path).expect("examples/macro/Cgrid4.lua");
         let ms = parse(&src).expect("Cgrid4.lua parses");
         let m = &ms[0];
         assert_eq!(m.panes.len(), 4, "four panes");

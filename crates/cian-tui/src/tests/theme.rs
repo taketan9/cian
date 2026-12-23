@@ -261,17 +261,15 @@ use super::*;
         (d, app)
     }
 
-    /// 状態行・タブ・列の見出し・ビューアの案内などの文字を、暗いテーマ1つと明るいテーマ2つで読めることを確かめる。
+    /// 状態行・タブ・列の見出し・ビューアの案内などの文字を、一覧にある全部のテーマで読めることを確かめる。
     /// 暗い背景に合わせた固定の色を使うと、明るいテーマで文字が背景に溶け込み、読めなくなる。
     #[test]
     fn the_chrome_reads_on_every_theme() {
-        use crate::theme::{set_theme, ResolvedTheme};
+        use crate::theme::{set_theme, theme_preset, ResolvedTheme, THEME_NAMES};
         let _g = THEME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 
-        for t in
-            [ResolvedTheme::DARK, ResolvedTheme::GITHUB_LIGHT, ResolvedTheme::SOLARIZED_LIGHT]
-        {
-            set_theme(t);
+        for name in THEME_NAMES {
+            set_theme(theme_preset(name).unwrap());
             // stage 0 はペインと下の行、1 はビューア（2ファイルのためタブも出る）、2 は `:` の入力中である。
             for stage in 0..3 {
                 let (_d, mut app) = chrome_app(stage);
@@ -324,8 +322,7 @@ use super::*;
                         let cr = crate::render::contrast_ratio(c.fg, c.bg);
                         assert!(
                             cr >= 4.0,
-                            "{:?} stage{stage}: {:?} at ({x},{y}) — {:?} on {:?} is {cr:.2}:1",
-                            t.accent,
+                            "{name} stage{stage}: {:?} at ({x},{y}) — {:?} on {:?} is {cr:.2}:1",
                             c.symbol(),
                             c.fg,
                             c.bg,
@@ -368,6 +365,7 @@ use super::*;
         set_theme(ResolvedTheme::DARK);
     }
 
+    /// `:theme <名前>` で選んだテーマが画面に適用され、次の起動で読むファイルにも残ることを確かめる。
     #[test]
     fn theme_set_by_name_sticks() {
         let _g = THEME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -378,6 +376,8 @@ use super::*;
         app.set_theme_by_name("dracula");
         assert_eq!(crate::theme::theme(), crate::theme::ResolvedTheme::DRACULA);
         assert_eq!(app.theme_name, "dracula");
+        assert!(cfg.path().join("state.toml").is_file(), "written to the config directory");
+        assert_eq!(crate::load_saved_theme().as_deref(), Some("dracula"), "the next start reads it");
         // ほかの試験に影響しないよう、全体のテーマを既定に戻す。
         crate::theme::set_theme(crate::theme::ResolvedTheme::DARK);
         std::env::remove_var("CIAN_CONFIG_DIR");

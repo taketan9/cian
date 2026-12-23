@@ -155,16 +155,14 @@ pub fn chat(cfg: &AiConfig, system: &str, user: &str, images: &[String]) -> Resu
     chat_with(cfg, system, &[], user, images)
 }
 
-/// 会話の履歴 `prior`（古い順。いまの質問は含まない）を添えて質問する。
-/// 名前の変更や検索のように答えを解析する呼び出し側は、履歴を渡さない。
-pub fn chat_with(
-    cfg: &AiConfig,
-    system: &str,
-    prior: &[Turn],
-    user: &str,
-    images: &[String],
-) -> Result<String> {
-    let script = script_path()?;
+/// 補助プログラムに渡す依頼を作る。発言は、システムの指示・会話の履歴・いまの質問の順に並べる。
+fn request<'a>(
+    cfg: &'a AiConfig,
+    system: &'a str,
+    prior: &'a [Turn],
+    user: &'a str,
+    images: &'a [String],
+) -> ChatRequest<'a> {
     let mut messages = Vec::new();
     if !system.is_empty() {
         messages.push(Message { role: "system", content: system });
@@ -176,7 +174,7 @@ pub fn chat_with(
         });
     }
     messages.push(Message { role: "user", content: user });
-    let req = ChatRequest {
+    ChatRequest {
         messages,
         model: &cfg.model,
         endpoint: &cfg.endpoint,
@@ -186,8 +184,20 @@ pub fn chat_with(
         api_base_url: &cfg.api_base_url,
         max_tokens: 1024,
         images,
-    };
-    let body = serde_json::to_vec(&req)?;
+    }
+}
+
+/// 会話の履歴 `prior`（古い順。いまの質問は含まない）を添えて質問する。
+/// 名前の変更や検索のように答えを解析する呼び出し側は、履歴を渡さない。
+pub fn chat_with(
+    cfg: &AiConfig,
+    system: &str,
+    prior: &[Turn],
+    user: &str,
+    images: &[String],
+) -> Result<String> {
+    let script = script_path()?;
+    let body = serde_json::to_vec(&request(cfg, system, prior, user, images))?;
 
     let mut child = cian_core::proc::quiet(&cfg.python)
         .arg(&script)
@@ -229,17 +239,26 @@ impl AiConfig {
 mod tests {
     use super::*;
 
-    fn have_python() -> bool {
-        cian_core::proc::quiet("python3").arg("--version").output().map(|o| o.status.success()).unwrap_or(false)
+    /// Python 3 で補助プログラムを動かし、質問をそのまま返す設定を返す。Python 3 が無い場合は `None` を返す。
+    /// Windows には `python3` という名前が無い場合があるため、`python` も試す。CI では、無い場合に失敗させる。
+    fn mock_config() -> Option<AiConfig> {
+        let runs = |name: &str| {
+            cian_core::proc::quiet(name)
+                .arg("--version")
+                .output()
+                .is_ok_and(|o| o.status.success() && o.stdout.starts_with(b"Python 3"))
+        };
+        let Some(python) = ["python3", "python"].into_iter().find(|n| runs(n)) else {
+            assert!(std::env::var_os("CI").is_none(), "Python 3 が無いため、試験を実行できない");
+            eprintln!("Python 3 が無いため、試験を飛ばす");
+            return None;
+        };
+        Some(AiConfig { python: python.into(), auth_mode: "mock".into(), ..Default::default() })
     }
 
     #[test]
     fn mock_chat_round_trips_through_python() {
-        if !have_python() {
-            eprintln!("no python3; skipping");
-            return;
-        }
-        let cfg = AiConfig { python: "python3".into(), auth_mode: "mock".into(), ..Default::default() };
+        let Some(cfg) = mock_config() else { return };
         assert!(available(&cfg), "mock check passes");
         let reply = chat(&cfg, "you are terse", "hello there", &[]).unwrap();
         assert_eq!(reply, "[mock] hello there", "the helper echoed the last message");
@@ -249,11 +268,7 @@ mod tests {
     /// 送る途中で履歴が欠けても、Rust の側だけを見る試験では検知できないためである。
     #[test]
     fn the_conversation_so_far_reaches_the_helper() {
-        if !have_python() {
-            eprintln!("no python3; skipping");
-            return;
-        }
-        let cfg = AiConfig { python: "python3".into(), auth_mode: "mock".into(), ..Default::default() };
+        let Some(cfg) = mock_config() else { return };
         let prior = vec![
             Turn { user: true, text: "what is in this folder".into() },
             Turn { user: false, text: "three text files".into() },
@@ -302,6 +317,15 @@ mod tests {
     /// 履歴が無い場合は、答えを解析する呼び出し側が使う1回だけの質問になる。
     #[test]
     fn no_prior_turns_is_the_request_it_always_was() {
-        assert!(carried(&[]).is_empty());
+        let cfg = AiConfig::default();
+        let sent = serde_json::to_value(request(&cfg, "you are terse", &[], "hello", &[])).unwrap();
+        assert_eq!(
+            sent["messages"],
+            serde_json::json!([
+                { "role": "system", "content": "you are terse" },
+                { "role": "user", "content": "hello" },
+            ])
+        );
+        assert!(sent.get("images").is_none(), "画像が無い依頼に images を書いている");
     }
 }

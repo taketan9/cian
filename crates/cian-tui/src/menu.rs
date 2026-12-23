@@ -691,8 +691,29 @@ impl App {
             MenuItem::CompressZip => self.prompt_compress(CompressKind::Zip),
             MenuItem::CompressZipEnc => self.prompt_compress(CompressKind::ZipEnc),
             MenuItem::CompressTarGz => self.prompt_compress(CompressKind::TarGz),
-            // グループの見出しと「戻る」は、`run_menu_item` の先頭で処理する。
-            _ => {}
+            // 下の項目は `run_menu_item` が先に処理する。`_` にしないのは、項目を足したときの書き忘れを
+            // コンパイラに検知させるためである。
+            MenuItem::Background | MenuItem::ThemePick | MenuItem::ThemePickPane
+            | MenuItem::OsMenu | MenuItem::HiddenToggle | MenuItem::StartLog | MenuItem::StopLog
+            | MenuItem::Encoding | MenuItem::Lang | MenuItem::RevealInPane | MenuItem::AiWriting
+            | MenuItem::AiCommandHelp | MenuItem::AiCodeFix | MenuItem::ViewerSummary
+            | MenuItem::ViewerBlame | MenuItem::ViewerEncoding | MenuItem::ViewerMermaid
+            | MenuItem::ViewerLineMenu | MenuItem::ViewerSort | MenuItem::ViewerRsort
+            | MenuItem::ViewerUniq | MenuItem::ViewerSubstitute | MenuItem::ViewerHan
+            | MenuItem::ViewerZen | MenuItem::ViewerExpand | MenuItem::ViewerUnexpand
+            | MenuItem::ViewerReindent | MenuItem::ViewerLf | MenuItem::ViewerCrlf
+            | MenuItem::ViewerEdit | MenuItem::ViewerSave | MenuItem::ViewerEditStyle
+            | MenuItem::TogglesMenu | MenuItem::ViewerCloseDiscard | MenuItem::GitMenu
+            | MenuItem::GitStage | MenuItem::GitUnstage | MenuItem::GitDiscard
+            | MenuItem::GitHistory | MenuItem::GitDiff | MenuItem::GitCommit | MenuItem::SvnMenu
+            | MenuItem::SvnAdd | MenuItem::SvnRevert | MenuItem::SvnResolve | MenuItem::SvnDiff
+            | MenuItem::SvnLog | MenuItem::SvnUpdate | MenuItem::SvnCommit
+            | MenuItem::CompressMenu | MenuItem::AiMenu | MenuItem::SendMenu
+            | MenuItem::WindowMenu | MenuItem::FileMenu | MenuItem::ArchiveMenu
+            | MenuItem::InspectMenu | MenuItem::ViewMenu | MenuItem::SessionMenu
+            | MenuItem::ShellSplitLR | MenuItem::ShellSplitTB | MenuItem::ShellNewTab
+            | MenuItem::ShellCloseSplit | MenuItem::ShellCloseTab | MenuItem::ShellZoom
+            | MenuItem::SyncStart | MenuItem::SyncStop | MenuItem::SyncMember | MenuItem::Back => {}
         }
         Ok(())
     }

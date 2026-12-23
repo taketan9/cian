@@ -170,6 +170,24 @@ use crate::ai::StoredChatExt;
         render_buf(app, w, h)
     }
 
+    /// 画像のプレビューが出るまで描画を繰り返し、シェルパネルの範囲にある半角ブロックの数を返す。
+    /// 上限の約10秒までに画像が出なければ、0 を返す。
+    fn picture_cells(app: &mut App) -> usize {
+        for _ in 0..500 {
+            let buf = render_buf(app, 100, 30);
+            let sh = app.layout_rects.shell;
+            let cells = (sh.y..sh.y + sh.height)
+                .flat_map(|y| (sh.x..sh.x + sh.width).map(move |x| (x, y)))
+                .filter(|(x, y)| buf[(*x, *y)].symbol() == "▀")
+                .count();
+            if cells > 0 {
+                return cells;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        0
+    }
+
     /// ファイルの走査を、主ループと同じ呼び方で終わるまで進める。
     fn drain_file_scan(app: &mut App) {
         for _ in 0..2000 {

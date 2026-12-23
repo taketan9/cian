@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ウィンドウ版のヘルプに書いたキーのうち、`gui/drive.js` が一度も入力していないキーを数えて表示する。
+"""ウィンドウ版のヘルプに書いたキーのうち、`gui/drive.js` が一度も入力していないキーを数え、上限を超えたら失敗にする。
 使い方は `python3 scripts/keycover.py [--list]` である。--list を付けると、入力していないキーを全部表示する。"""
 
 from __future__ import annotations
@@ -34,12 +34,17 @@ NOT_DRIVEN = {
     "←→",
     "Shift+←→",
     "+/−",
+    # 修飾キーだけかを判定する配列（`['Shift', 'Control', …]`）を、ヘルプの行として読み取ったものである。
+    "Shift",
 }
+
+# 一度も入力していないキーの種類の上限である。
+MISSING_CEILING = 0
 
 
 # ヘルプから読み取るキーの種類の下限である。ヘルプの行の書き方が変わって正規表現が
 # 取りこぼした場合に、残りのキーだけで割合を計算せず、検査を失敗させるためである。
-FLOOR = 40
+FLOOR = 70
 
 
 def documented() -> set[str]:
@@ -128,6 +133,9 @@ def main() -> int:
         )
     elif missing:
         print("\n--list を付けると、一覧を表示します")
+    if len(missing) > MISSING_CEILING:
+        print(f"\n  ✗ 一度も入力していないキーが {len(missing)} 種に増えました（上限 {MISSING_CEILING}）")
+        return 1
     return 0
 
 

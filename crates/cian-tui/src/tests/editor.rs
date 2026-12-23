@@ -323,30 +323,37 @@ use super::*;
         assert!(!matches!(app.popup, Popup::ConfirmClose { .. }), "with nothing asked");
     }
 
-    /// 切り替えのメニューでエディタのキー操作を選ぶと、開いているファイルにも適用されることを確かめる。
-    /// 今のキー操作の名前が画面に出ることも確かめる。
+    /// 切り替えのメニューで選んだキー操作が、次に開くファイルに適用され、名前が画面に出ることを確かめる。
+    /// 開いているファイルへの適用は、`:notepad` で確かめる。
     #[test]
     fn the_toggles_menu_switches_the_editor_grammar() {
-        let (_d, mut app) = viewer_on("alpha\n");
-        assert!(matches!(app.popup, Popup::Viewer { editing: false, .. }), "vim opens reading");
+        let (d, mut app) = app_with(&["note.txt"]);
+        std::fs::write(d.path().join("note.txt"), "alpha\n").unwrap();
         let row = app
             .toggle_rows()
             .into_iter()
             .position(|(id, ..)| id == crate::toggles::ToggleId::EditStyle)
             .expect("the switch is in the menu");
-
-        // 切り替えは、開いているファイルにも適用される。
-        app.popup = Popup::Toggles { cursor: row };
-        app.toggles_apply();
+        app.start_toggles();
+        for _ in 0..row {
+            app.handle_key(key('j')).unwrap();
+        }
+        app.handle_key(code(KeyCode::Enter)).unwrap();
         assert_eq!(app.edit_style, EditStyle::Notepad);
-        app.restore_viewer();
-        app.popup = Popup::None;
-        let (_d2, mut app2) = viewer_on("alpha\n");
-        app2.edit_style = EditStyle::Notepad;
-        app2.sync_edit_style();
-        assert!(matches!(app2.popup, Popup::Viewer { editing: true, .. }), "notepad takes text");
-        let screen = render(&mut app2, 100, 30).join("\n");
+        app.handle_key(code(KeyCode::Esc)).unwrap();
+
+        cursor_on(&mut app, "note.txt");
+        app.handle_key(code(KeyCode::Enter)).unwrap();
+        assert!(matches!(app.popup, Popup::Viewer { editing: true, .. }), "notepad takes text");
+        app.handle_key(code(KeyCode::F(12))).unwrap();
+        let screen = render(&mut app, 100, 30).join("\n");
         assert!(screen.contains("NOTEPAD"), "the badge names the grammar:\n{screen}");
+
+        let (_d2, mut app) = viewer_on("alpha\n");
+        assert!(matches!(app.popup, Popup::Viewer { editing: false, .. }), "vim opens reading");
+        vkeys(&mut app, ":notepad");
+        app.handle_key(code(KeyCode::Enter)).unwrap();
+        assert!(matches!(app.popup, Popup::Viewer { editing: true, .. }), "the open file follows");
     }
 
     /// 編集中の Ctrl+X が行を切り取り、`d` の文字を入力しないことを確かめる。
@@ -371,6 +378,7 @@ use super::*;
     fn a_paste_goes_to_the_prompt_over_the_file_not_into_it() {
         // `:` の入力欄では、Ctrl+V が後ろのファイルを書き換えない。
         let (_d, mut app) = viewer_on("alpha\nbravo\n");
+        app.yank = Some("zulu\n".into()); // 貼り付ける文が無いと、貼り付け先を誤っても検知できない。
         let before = viewer_lines(&app);
         app.handle_key(key(':')).unwrap();
         assert!(matches!(&app.popup, Popup::Viewer { sub_input: Some(_), .. }));
@@ -380,6 +388,13 @@ use super::*;
             matches!(&app.popup, Popup::Viewer { sub_input: Some(_), .. }),
             "and the prompt is still open",
         );
+        // 端末から届いた貼り付けは、改行を除いて入力欄に入る。
+        app.insert_into_active_text("zulu\n");
+        match &app.popup {
+            Popup::Viewer { sub_input: Some(s), .. } => assert!(s.ends_with("zulu"), "got {s:?}"),
+            other => panic!("the prompt should be open, got {other:?}"),
+        }
+        assert_eq!(viewer_lines(&app), before, "and still not in the file");
 
         // 置換の入力欄では、カーソルのある欄に貼り付ける。ファイルには入れない。
         let (_d, mut app) = viewer_on("alpha\nbravo\n");
@@ -813,21 +828,22 @@ use super::*;
         // コピーした文字は cian の中にも持つ。SSH 先の機械にはクリップボードが無いことが多く、
         // 持たないと、ファイルの中の貼り付けもできないためである。
         assert_eq!(app.yank.as_deref(), Some("one\n"), "the yank carries its newline");
-        app.handle_key(key('p')).unwrap();
-        assert_eq!(lines(&app), ["one", "one", "two", "three"], "below the cursor");
-        app.handle_key(key('u')).unwrap();
+        // 別の行に移ってから貼り付ける。コピーした行の上では、`p` と `P` の結果が同じになるためである。
+        vkeys(&mut app, "ggjp");
+        assert_eq!(lines(&app), ["one", "two", "one", "three"], "below the cursor");
+        vkeys(&mut app, "uggj");
         app.handle_key(KeyEvent::new(KeyCode::Char('P'), KeyModifiers::SHIFT)).unwrap();
-        assert_eq!(lines(&app), ["one", "one", "two", "three"], "above it, same result at line 0");
+        assert_eq!(lines(&app), ["one", "one", "two", "three"], "above it");
 
         // 文字単位では、`p` がカーソルの字の後ろに入れる。
         let (_d2, mut app) = viewer_on("abc\n");
         app.handle_key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE)).unwrap();
         app.handle_key(key('y')).unwrap(); // 「a」をコピーする
-        app.handle_key(key('p')).unwrap();
-        assert_eq!(lines(&app), ["aabc"], "after the cursor");
-        app.handle_key(key('u')).unwrap();
+        vkeys(&mut app, "0lp");
+        assert_eq!(lines(&app), ["abac"], "after the cursor");
+        vkeys(&mut app, "u0l");
         app.handle_key(KeyEvent::new(KeyCode::Char('P'), KeyModifiers::SHIFT)).unwrap();
-        assert_eq!(lines(&app), ["aabc"], "before it, same result at column 0");
+        assert_eq!(lines(&app), ["aabc"], "before it");
     }
 
     /// zip の中のファイルを F3 で開いて保存すると、zip の中に書き戻ることを確かめる。
@@ -2412,6 +2428,7 @@ use super::*;
         std::fs::write(d.path().join("a.txt"), "one\ntwo\nthree\nfour\n").unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
+        app.clipboard = None; // OS のクリップボードを使わず、cian の中のコピーを確かめる。
         app.handle_key(code(KeyCode::F(3))).unwrap();
         let _ = render(&mut app, 100, 30); // カーソルの移動に使う `viewer_rect` の大きさを決める
 
@@ -2425,6 +2442,7 @@ use super::*;
         );
         app.handle_key(key('y')).unwrap();
         assert_eq!(app.message.as_deref(), Some("copied"));
+        assert_eq!(app.yank.as_deref(), Some("two\nthree\n"), "the two selected lines");
         // コピーすると選択は終わり、ビューアは開いたままになる。
         assert!(matches!(app.popup, Popup::Viewer { visual: None, .. }));
     }
@@ -2435,6 +2453,7 @@ use super::*;
         std::fs::write(d.path().join("a.txt"), "hello world\nsecond\n").unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
+        app.clipboard = None; // OS のクリップボードを使わず、cian の中のコピーを確かめる。
         app.handle_key(code(KeyCode::F(3))).unwrap();
         let _ = render(&mut app, 100, 30);
 
@@ -2452,6 +2471,7 @@ use super::*;
         // `y` は選択をコピーして、選択を終える。
         app.handle_key(key('y')).unwrap();
         assert_eq!(app.message.as_deref(), Some("copied"));
+        assert_eq!(app.yank.as_deref(), Some("hell"), "up to and including the cursor");
         assert!(matches!(app.popup, Popup::Viewer { visual: None, .. }));
     }
 
@@ -2542,6 +2562,7 @@ use super::*;
         std::fs::write(d.path().join("a.txt"), "abcd\nefgh\n").unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
+        app.clipboard = None; // OS のクリップボードを使わず、cian の中のコピーを確かめる。
         app.handle_key(code(KeyCode::F(3))).unwrap();
         let _ = render(&mut app, 100, 30);
         // 1行目の「b」から2行目の「f」までを選択すると、「bcd\nef」になる。
@@ -2549,13 +2570,7 @@ use super::*;
         app.handle_key(key('v')).unwrap();
         app.handle_key(key('j')).unwrap();
         // カーソルの桁は、行を移っても元の桁（1）を保つ。
-        let text = if let Popup::Viewer { view, line, col, visual, anchor, .. } = &app.popup {
-            assert_eq!((*line, *col), (1, 1));
-            let (s, e) = order_pos(*anchor, (*line, *col));
-            assert!(visual.is_some());
-            viewer_charwise(&view.lines, s, e)
-        } else {
-            panic!("viewer")
-        };
-        assert_eq!(text, "bcd\nef");
+        assert!(matches!(app.popup, Popup::Viewer { line: 1, col: 1, visual: Some(_), .. }));
+        app.handle_key(key('y')).unwrap();
+        assert_eq!(app.yank.as_deref(), Some("bcd\nef"));
     }

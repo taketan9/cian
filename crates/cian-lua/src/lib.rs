@@ -1350,17 +1350,47 @@ mod tests {
         assert_eq!(cfg.ssh_hosts[1].notes, None);
     }
 
+    /// 見本 `src` のコメントになっている設定を有効にした Lua と、設定の件数を返す。
+    /// `cian.名前` の直後が `(`・`{`・`"` の行を設定の始まりとし、波括弧が閉じる行までを1件とする。
+    fn uncommented(src: &str) -> (String, usize) {
+        let (mut out, mut count, mut depth) = (String::new(), 0, 0i32);
+        for line in src.lines() {
+            let Some(body) = line.strip_prefix("--") else { continue };
+            let starts = body.trim_start().strip_prefix("cian.").is_some_and(|rest| {
+                rest.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_')
+                    .trim_start()
+                    .starts_with(['(', '{', '"'])
+            });
+            if depth == 0 && !starts {
+                continue;
+            }
+            count += usize::from(depth == 0);
+            depth += body.matches('{').count() as i32 - body.matches('}').count() as i32;
+            out.push_str(body);
+            out.push('\n');
+        }
+        (out, count)
+    }
+
+    /// 利用者がコピーして使う見本を、そのままでも、設定をすべて有効にしても、エラー無しで読めることを確かめる。
     #[test]
     fn shipped_example_init_parses_cleanly() {
-        // 利用者がコピーして使う見本を、エラー無しで読めることを確かめる。
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/init.lua");
-        if !path.exists() {
-            eprintln!("example init.lua not found at {}; skipping", path.display());
-            return;
-        }
-        let cfg = load_from(&path);
-        assert!(cfg.errors.is_empty(), "{:?}", cfg.errors);
+        let src = std::fs::read_to_string(&path).expect("examples/init.lua");
+        assert_eq!(load_from(&path).errors, Vec::<String>::new());
+
+        let (live, count) = uncommented(&src);
+        assert!(count >= 60, "見本の設定を {count} 件しか読み取れていない");
+        // スペースキーは割り当てを変更できず、見本の行も「変更不可」と説明しているため除く。
+        let live: String =
+            live.lines().filter(|l| !l.contains("set_keymap(\" \"")).map(|l| format!("{l}\n")).collect();
+        let dir = tempfile::tempdir().unwrap();
+        let init = dir.path().join("init.lua");
+        std::fs::write(&init, live).unwrap();
+        let cfg = load_from(&init);
+        assert_eq!(cfg.errors, Vec::<String>::new());
+        assert!(cfg.ai.is_some() && !cfg.ssh_hosts.is_empty() && !cfg.snippets.is_empty());
     }
 
     #[test]
@@ -1457,12 +1487,12 @@ ls]] },
     /// Windows のパスを引用符の中に貼った場合のエラーに、書き方の助言を添えることを確かめる。
     #[test]
     fn an_invalid_escape_gets_a_windows_path_hint() {
-        let msg = r#"syntax error: [string "init.lua"]:1: invalid escape sequence near '"C:\W'"#;
-        let hint = escape_hint(msg);
-        assert!(!hint.is_empty(), "should explain the backslash problem");
-        let joined = hint.join("\n");
+        let dir = tempfile::tempdir().unwrap();
+        let init = dir.path().join("init.lua");
+        std::fs::write(&init, r#"cian.set_option("shell", "C:\Windows\cmd.exe")"#).unwrap();
+        let joined = load_from(&init).errors.join("\n");
         assert!(joined.contains("[[...]]"), "should show the fix: {}", joined);
-        assert!(joined.contains("escape sequence"), "should name the cause");
+        assert!(joined.contains("a backslash starts an escape sequence"), "should name the cause: {joined}");
     }
 
     #[test]

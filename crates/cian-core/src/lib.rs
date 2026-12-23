@@ -1267,6 +1267,37 @@ mod tests {
     }
 }
 
+/// cian-core の試験が共用する補助の関数を置く。
+#[cfg(test)]
+pub(crate) mod testkit {
+    /// 試験に要る物（git など）が無い場合に呼ぶ。CI では試験を失敗させる。
+    /// CI でも飛ばすと、何も確かめない試験が合格として数えられるためである。
+    pub(crate) fn missing(what: &str) {
+        assert!(std::env::var_os("CI").is_none(), "{what} を使えないため、試験を実行できない");
+        eprintln!("{what} を使えないため、試験を飛ばす");
+    }
+
+    /// `dir` を読めない権限にする。権限を無視する root で実行した場合は、元に戻して false を返す。
+    #[cfg(unix)]
+    pub(crate) fn lock_dir(dir: &std::path::Path) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let locked = std::fs::read_dir(dir).is_err();
+        if !locked {
+            unlock_dir(dir);
+            missing("読めないフォルダ");
+        }
+        locked
+    }
+
+    /// [`lock_dir`] で変えた権限を戻す。戻さないと、一時ディレクトリを削除できない。
+    #[cfg(unix)]
+    pub(crate) fn unlock_dir(dir: &std::path::Path) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
 #[cfg(test)]
 mod format_tests {
     use super::*;
@@ -1305,6 +1336,28 @@ mod format_tests {
         if offset_secs == 9 * 3600 {
             assert_eq!(s, "2021-01-01 09:00", "JST should be UTC+9");
         }
+    }
+
+    /// 時差が 0 の機械でも UTC のままの表示を検知するため、`TZ` を日本時間にした子プロセスで確かめる。
+    /// Windows では chrono が `TZ` を読まないため、Unix でだけ試験する。
+    #[cfg(unix)]
+    #[test]
+    fn format_time_follows_the_zone_the_process_runs_in() {
+        const CHILD: &str = "CIAN_TEST_JST_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let t = UNIX_EPOCH + Duration::from_secs(1_609_459_200);
+            assert_eq!(format_time(t), "2021-01-01 09:00");
+            return;
+        }
+        let out = crate::proc::quiet(std::env::current_exe().unwrap())
+            .args(["--exact", "format_tests::format_time_follows_the_zone_the_process_runs_in"])
+            .env("TZ", "JST-9")
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        // 試験の名前が変わると、子プロセスは0件で成功するため、1件を実行したことも確かめる。
+        assert!(out.status.success() && said.contains("1 passed"), "{said}");
     }
 
     #[test]
@@ -1388,10 +1441,23 @@ mod log_destination_tests {
         assert!(body.contains("after :log on"), "the line landed: {body:?}");
         assert!(body.contains("--- log started ---"), "and the file says when: {body:?}");
 
-        // ログを止め、起動時の設定に戻す。
-        // 残りの試験が、起動時と同じ状態で動くようにするためである。
         assert_eq!(crate::log::stop(), Some(asked), "stop says where it had been going");
         assert!(!crate::log::enabled(), "off is off");
+
+        // 指定した場所に書けない場合は、同じ名前で一時ディレクトリに書き、実際の書き先を返す。
+        // 普通のファイルの下のパスは、どの OS でも作れない。
+        let plain = d.path().join("plain");
+        std::fs::write(&plain, "x").unwrap();
+        let name = format!("cian-log-fallback-{}.log", std::process::id());
+        let got = crate::log::start(Some(&plain.join(&name))).expect("一時ディレクトリに書ける");
+        crate::log::log("a line that had to go elsewhere");
+        let body = std::fs::read_to_string(&got);
+        assert_eq!(crate::log::stop(), Some(got.clone()));
+        let _ = std::fs::remove_file(&got);
+        assert_eq!(got, std::env::temp_dir().join(&name));
+        assert!(body.unwrap().contains("had to go elsewhere"), "一時ディレクトリに書いていない");
+
+        // 残りの試験が起動時と同じ状態で動くように、起動時の設定に戻す。
         if let Some(p) = started_with {
             crate::log::start(Some(&p)).unwrap();
         }

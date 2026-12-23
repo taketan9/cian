@@ -414,12 +414,18 @@ use super::*;
     fn a_click_without_movement_is_not_a_drag() {
         let (_l, _r, mut app) = app_two_dirs(&["doc.txt"], &[]);
         let _ = render(&mut app, 100, 40);
-        let left = app.layout_rects.left;
+        let (left, right) = (app.layout_rects.left, app.layout_rects.right);
 
-        app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), left.x + 5, left.y + 1));
-        app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), left.x + 5, left.y + 1));
-        assert!(matches!(app.popup, Popup::None), "a click must not start a transfer");
-        assert!(app.file_drag.is_none());
+        // 上の枠線・列の見出し・`..` の下が doc.txt の行である。
+        // 離した位置が反対のペインでも、動いた通知が届いていなければ、ドラッグとして扱わない。
+        for up_x in [left.x + 5, right.x + 5] {
+            app.last_click = None; // 2回目の押下を、ダブルクリックとして扱わせない。
+            app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), left.x + 5, left.y + 3));
+            assert!(app.file_drag.is_some(), "the press landed on the file");
+            app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), up_x, left.y + 3));
+            assert!(matches!(app.popup, Popup::None), "a click must not start a transfer");
+            assert!(app.file_drag.is_none());
+        }
     }
 
     #[test]
@@ -427,11 +433,16 @@ use super::*;
         let (_l, _r, mut app) = app_two_dirs(&["a.txt", "b.txt"], &[]);
         let _ = render(&mut app, 100, 40);
         let left = app.layout_rects.left;
+        app.message = None;
 
-        app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), left.x + 5, left.y + 1));
-        app.handle_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), left.x + 5, left.y + 2));
-        app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), left.x + 5, left.y + 2));
-        assert!(matches!(app.popup, Popup::None));
+        // 上の枠線・列の見出し・`..` の下が a.txt の行で、次が b.txt の行である。
+        app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), left.x + 5, left.y + 3));
+        app.handle_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), left.x + 5, left.y + 4));
+        assert!(app.file_drag.as_ref().is_some_and(|d| d.moved), "a.txt is being dragged");
+        app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), left.x + 5, left.y + 4));
+        assert!(app.file_drag.is_none(), "the drag is over");
+        assert!(matches!(app.popup, Popup::None), "no transfer to confirm");
+        assert!(app.message.is_none(), "and nothing to report: {:?}", app.message);
     }
 
     #[test]

@@ -32,6 +32,8 @@ use super::*;
     /// 読んでしまうと、カーソルを置いただけでダウンロードが始まる。
     #[test]
     fn preview_refuses_a_cloud_placeholder() {
+        // クラウドの設定は全部の試験で共用するため、書き換える試験を同時に動かさない。
+        let _g = super::popups::CLOUD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (_d, mut app) = app_with(&["cloudy.txt"]);
         std::fs::write(_d.path().join("cloudy.txt"), "secret contents here\n").unwrap();
         {
@@ -131,28 +133,24 @@ use super::*;
             .unwrap();
         let p = dir.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
-        let pane = app.active_pane_mut().unwrap();
-        pane.cursor = pane.entries.iter().position(|e| e.name == "big.png").unwrap();
+        cursor_on(&mut app, "big.png");
+        app.preview_on = true; // プレビューは初期設定でオフのため、オンにする。
 
-        // カーソルが止まった後の描画が、展開を別スレッドに渡す。小さい画像は次の描画までに終わる場合があるため、
-        // 展開が続いている場合だけ、空の画面ではなく読み込み中と表示することを確かめる。
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        let _ = render(&mut app, 100, 30);
-        if app.preview_decode.is_some() {
-            let out = render(&mut app, 100, 30).join("\n");
-            assert!(
-                out.contains("reading") || out.contains("読み込み"),
-                "the panel says what it is doing:\n{out}",
-            );
+        // カーソルが止まった後の描画が、展開を別スレッドに渡す。渡した描画は結果を待たずに戻り、
+        // 空の画面ではなく読み込み中と表示する。
+        let mut out = String::new();
+        for _ in 0..500 {
+            out = render(&mut app, 100, 30).join("\n");
+            if app.preview_decode.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        assert!(app.preview_decode.is_some(), "the drawing handed the decoding over:\n{out}");
+        assert!(out.contains("reading the picture"), "the panel says what it is doing:\n{out}");
 
         // 展開が終わると画像を描き、同じファイルを2回展開しない。
-        let buf = settled(&mut app, 100, 30);
-        let sh = app.layout_rects.shell;
-        let painted = (sh.y + 1..sh.y + sh.height - 1)
-            .flat_map(|y| (sh.x + 1..sh.x + sh.width - 1).map(move |x| (x, y)))
-            .filter(|(x, y)| !buf[(*x, *y)].symbol().trim().is_empty())
-            .count();
+        let painted = picture_cells(&mut app);
         assert!(painted > 20, "the picture is drawn: {painted} cells");
         let _ = render(&mut app, 100, 30);
         assert!(app.preview_decode.is_none(), "and it is not read a second time");
@@ -162,6 +160,11 @@ use super::*;
     /// 画像が出ない場合に、利用者が別の方式を選ぶ手段である。
     #[test]
     fn image_walks_the_ways_of_drawing_a_picture() {
+        // 選んだ方式は state.toml に保存される。利用者のファイルを変えないように、設定の場所を一時フォルダにする。
+        // 環境変数を使うほかの試験と同時に動かないように、先に `THEME_LOCK` を取る。
+        let _g = THEME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let cfg = tempfile::tempdir().unwrap();
+        std::env::set_var("CIAN_CONFIG_DIR", cfg.path());
         let dir = tempfile::tempdir().unwrap();
         image::RgbImage::from_pixel(8, 8, image::Rgb([200, 40, 40]))
             .save(dir.path().join("shot.png"))
@@ -169,35 +172,26 @@ use super::*;
         let p = dir.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
         cursor_on(&mut app, "shot.png");
+        app.preview_on = true; // プレビューは初期設定でオフのため、オンにする。
+        let first = picture_cells(&mut app);
 
-        // 端末がどの方式を答えても、画像を描く。
-        let painted = |app: &mut App| {
-            let buf = settled(app, 100, 30);
-            let sh = app.layout_rects.shell;
-            (sh.y + 1..sh.y + sh.height - 1)
-                .flat_map(|y| (sh.x + 1..sh.x + sh.width - 1).map(move |x| (x, y)))
-                .filter(|(x, y)| !buf[(*x, *y)].symbol().trim().is_empty())
-                .count()
-        };
-        assert!(painted(&mut app) > 20, "a picture to begin with");
-
-        // 自動・iTerm2・Kitty・Sixel・半角ブロックの順に切り替わり、自動へ戻る。
-        // 選んだ方式は、試験を実行した人の状態ファイルに保存されるため、終わった後に元の値へ戻す。
-        let before = crate::state_get("images");
-        let mut seen = Vec::new();
+        let mut chosen = Vec::new();
+        let mut said = Vec::new();
+        let mut painted = Vec::new();
         for _ in 0..5 {
-            app.command_buffer = "image".into();
-            app.run_command();
-            seen.push(app.message.clone().unwrap_or_default());
-            // 試験の環境には端末の画像の機能が無いため、どの方式でも半角ブロックで描く。
-            assert!(painted(&mut app) > 20, "still a picture: {:?}", app.message);
+            run_cmd(&mut app, "image");
+            chosen.push(crate::state_get("images").unwrap_or_default());
+            said.push(app.message.clone().unwrap_or_default());
+            // 端末で試験を実行すると端末の方式が入るため外し、どの環境でも半角ブロックで描かせる。
+            app.gfx_picker = None;
+            painted.push(picture_cells(&mut app));
         }
-        let _ = crate::state_set("images", before.as_deref().unwrap_or("auto"));
-        assert_eq!(seen.len(), 5);
-        assert!(
-            seen.iter().any(|m| m.contains("half-block") || m.contains("半角")),
-            "half-blocks are one of the stops: {seen:?}",
-        );
+        std::env::remove_var("CIAN_CONFIG_DIR");
+
+        assert_eq!(chosen, ["iterm2", "kitty", "sixel", "blocks", "auto"], "the order, and back");
+        assert!(said[3].contains("half-block"), "and it says which one: {said:?}");
+        assert!(first > 20, "a picture to begin with: {first} cells");
+        assert!(painted.iter().all(|n| *n > 20), "still a picture each time: {painted:?}");
     }
 
     /// 長い日本語を入力しても、入力欄に全体が表示されることを確かめる。
@@ -663,7 +657,7 @@ use super::*;
     }
 
     #[test]
-    fn the_status_and_hints_default_to_english_and_switch_to_japanese() {
+    fn the_status_and_hints_follow_the_lang_setting() {
         // `app_with` の設定は英語である。
         let (_d, mut app) = app_with(&["a.txt"]);
         let en = render(&mut app, 110, 40).join("\n");
@@ -799,9 +793,12 @@ use super::*;
 
         // ビジュアルモードでは、別の短い案内を出す。
         app.visual_start();
-        let visual = render(&mut app, 110, 40).join("\n");
-        assert!(visual.contains("extend"), "visual hints missing:\n{}", visual);
-        assert!(!visual.contains("rename"), "normal-mode hints should be gone");
+        let visual = render(&mut app, 110, 40);
+        let bar = visual.iter().find(|r| r.contains("extend"));
+        let bar = bar.unwrap_or_else(|| panic!("visual hints missing:\n{}", visual.join("\n")));
+        for gone in ["filter", "sort", "mark"] {
+            assert!(!bar.contains(gone), "the normal-mode hint {gone:?} should be gone: {bar}");
+        }
     }
 
     #[test]
@@ -1024,45 +1021,43 @@ use super::*;
         assert!(!screen.contains('↑'), "nothing to mark");
     }
 
-    /// 画素で描いた画像から離れるときだけ、端末の画面全体を消すことを確かめる。
-    /// 端末の画像はセルの外に描かれるため、消さないと次のファイルの表示に画像が重なって残る。
+    /// セルの外に画像を描く方式（Kitty など）の画像から離れるときだけ、端末の画面全体を消すことを確かめる。
+    /// 消さないと、次のファイルの表示に画像が重なって残る。
     #[test]
     fn leaving_an_image_preview_clears_only_when_it_drew_pixels() {
+        use ratatui_image::picker::{Picker, ProtocolType};
         let d = tempfile::tempdir().unwrap();
-        // 2x2 の PNG と、次に移るテキストのファイルを置く。
-        let png: &[u8] = &[0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A,0,0,0,0x0D,0x49,0x48,0x44,0x52,
-            0,0,0,2,0,0,0,2,8,2,0,0,0,0xFD,0xD4,0x9A,0x73,0,0,0,0x16,0x49,0x44,0x41,0x54,
-            0x78,0x9C,0x62,0xF8,0xCF,0xC0,0,0,0x03,0x01,0x01,0,0x18,0xDD,0x8D,0xB0,
-            0,0,0,0,0x49,0x45,0x4E,0x44,0xAE,0x42,0x60,0x82];
-        std::fs::write(d.path().join("pic.png"), png).unwrap();
+        image::RgbImage::from_pixel(8, 8, image::Rgb([200, 40, 40]))
+            .save(d.path().join("pic.png"))
+            .unwrap();
         std::fs::write(d.path().join("after.txt"), "plain text after the picture\n").unwrap();
-        let p = d.path().to_path_buf();
-        let mut app = App::new(p.clone(), p, en_config()).unwrap();
-        app.preview_on = true;   // プレビューは初期設定でオフのため、オンにする。
-
-        let go = |app: &mut App, name: &str| {
-            let pane = app.active_pane_mut().unwrap();
-            pane.cursor = pane.entries.iter().position(|e| e.name == name).unwrap();
-        };
-        go(&mut app, "pic.png");
-        let _ = render(&mut app, 100, 30);
-        app.full_clear = false; // 最初の描画が立てた値を消す。
 
         // 半角ブロックは普通のセルのため、画面全体を消さなくても次の描画で置き換わる。
         // 消すと、画像のフォルダを1つ進むたびに画面全体を描き直し、黒くちらつく。
-        go(&mut app, "after.txt");
-        let out = render(&mut app, 100, 30).join("\n");
-        assert_eq!(
-            app.full_clear,
-            app.gfx_picker.is_some(),
-            "a wipe only when pixels were drawn",
-        );
-        assert!(out.contains("plain text after"), "and the text is drawn: {out}");
+        for (protocol, wipes) in [(None, false), (Some(ProtocolType::Kitty), true)] {
+            let p = d.path().to_path_buf();
+            let mut app = App::new(p.clone(), p, en_config()).unwrap();
+            app.preview_on = true; // プレビューは初期設定でオフのため、オンにする。
+            app.gfx_picker = protocol.map(|t| {
+                let mut picker = Picker::halfblocks();
+                picker.set_protocol_type(t);
+                picker
+            });
+            cursor_on(&mut app, "pic.png");
+            let _ = settled(&mut app, 100, 30);
+            assert_eq!(app.preview_gfx.is_some(), wipes, "{protocol:?} drew the picture its own way");
+            app.full_clear = false; // 最初の描画が立てた値を消す。
 
-        // テキストのプレビューを続けて描く間は、画面を消さない。
-        app.full_clear = false;
-        let _ = render(&mut app, 100, 30);
-        assert!(!app.full_clear, "a steady text preview asks for no clears");
+            cursor_on(&mut app, "after.txt");
+            let out = render(&mut app, 100, 30).join("\n");
+            assert_eq!(app.full_clear, wipes, "a wipe only when pixels were drawn: {protocol:?}");
+            assert!(out.contains("plain text after"), "and the text is drawn: {out}");
+
+            // テキストのプレビューを続けて描く間は、画面を消さない。
+            app.full_clear = false;
+            let _ = render(&mut app, 100, 30);
+            assert!(!app.full_clear, "a steady text preview asks for no clears");
+        }
     }
 
     /// カーソルがディレクトリにある場合に、中の一覧をプレビューすることを確かめる。

@@ -227,7 +227,20 @@ pub(super) fn draw_popup(
         Popup::SortPicker { .. } => draw_sort_picker(f, area, popup, zones, lang),
         Popup::EncodingPicker { .. } => draw_encoding_picker(f, area, popup, zones, lang),
         Popup::ColorPicker { .. } => draw_color_picker(f, area, popup, zones, lang),
-        _ => draw_simple_dialog(f, area, popup, zones, lang),
+        // `_` で受けないのは、画面を足したときの書き忘れをコンパイラに検知させるためである。
+        Popup::None | Popup::ConfirmDelete { .. } | Popup::ConfirmFetchDiff { .. }
+        | Popup::OpQueue { .. } | Popup::ConfirmNoBom { .. } | Popup::ConfirmZipAdd { .. }
+        | Popup::ConfirmZipDelete { .. } | Popup::ConfirmTransfer { .. }
+        | Popup::ConfirmDiffCopy { .. } | Popup::ConfirmShortcutDelete { .. }
+        | Popup::ConfirmDirSync { .. } | Popup::ConfirmRemoteDelete { .. }
+        | Popup::ConfirmRemoteMove { .. } | Popup::TextInput { .. } | Popup::Notice { .. }
+        | Popup::ImageView { .. } | Popup::ConfirmSnippet { .. } | Popup::Search { .. }
+        | Popup::ConfirmQuit | Popup::ConfirmClose { .. } | Popup::ConfirmNewTab { .. }
+        | Popup::AiShellConfirm { .. } | Popup::AiChat { .. } | Popup::AiHistory { .. }
+        | Popup::Toggles { .. } | Popup::ConfirmRetry { .. } | Popup::CommitMessage { .. }
+        | Popup::RenameReview { .. } | Popup::ConfirmDiscard { .. } | Popup::DupeReview { .. } => {
+            draw_simple_dialog(f, area, popup, zones, lang)
+        }
     }
 }
 

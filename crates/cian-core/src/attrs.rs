@@ -363,16 +363,15 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn hashing_refuses_what_never_ends() {
+        let cancel = AtomicBool::new(false);
+        // `hash_file` が返ること自体を確かめる。処理が止まる場合は、試験が終わらない。
+        assert!(hash_file(Path::new("/dev/zero"), HashKind::Sha256, &cancel).is_err());
+
         let d = tempfile::tempdir().unwrap();
         let fifo = d.path().join("pipe");
         let made = std::process::Command::new("mkfifo").arg(&fifo).status();
-        if !made.map(|s| s.success()).unwrap_or(false) {
-            return; // mkfifo が無い環境では測れない
-        }
-        let cancel = AtomicBool::new(false);
-        // `hash_file` が返ること自体を確かめる。処理が止まる場合は、試験が終わらない。
+        assert!(made.is_ok_and(|s| s.success()), "mkfifo で名前付きパイプを作れない");
         assert!(hash_file(&fifo, HashKind::Sha256, &cancel).is_err());
-        assert!(hash_file(Path::new("/dev/zero"), HashKind::Sha256, &cancel).is_err());
     }
 
     #[test]

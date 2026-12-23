@@ -312,7 +312,8 @@ impl App {
     }
 
     pub(crate) fn handle_popup_key(&mut self, key: KeyEvent) -> Result<()> {
-        // 専用のキー操作を持つ画面は、それぞれの処理へ渡す。残りの確認と通知のダイアログは、共通の処理で扱う。
+        // 専用のキー操作を持つ画面は、それぞれの処理へ渡す。確認のダイアログは、共通の処理で扱う。
+        // `_` で受けないのは、画面を足したときの書き忘れをコンパイラに検知させるためである。
         match self.popup {
             Popup::Palette { .. } => self.palette_key(key),
             Popup::AiChat { .. } => self.ai_chat_key(key),
@@ -354,7 +355,13 @@ impl App {
             Popup::Notice { .. } => self.notice_key(key),
             Popup::EncodingPicker { .. } => self.encoding_picker_key(key),
             Popup::History { .. } => self.history_key(key),
-            _ => self.confirm_dialog_key(key),
+            Popup::None | Popup::ConfirmDelete { .. } | Popup::ConfirmFetchDiff { .. }
+            | Popup::ConfirmNoBom { .. } | Popup::ConfirmZipAdd { .. }
+            | Popup::ConfirmZipDelete { .. } | Popup::ConfirmTransfer { .. }
+            | Popup::ConfirmDiffCopy { .. } | Popup::ConfirmShortcutDelete { .. }
+            | Popup::ConfirmDirSync { .. } | Popup::ConfirmRemoteDelete { .. }
+            | Popup::ConfirmRemoteMove { .. } | Popup::ConfirmSnippet { .. } | Popup::ConfirmQuit
+            | Popup::ConfirmDiscard { .. } => self.confirm_dialog_key(key),
         }
     }
 
@@ -2501,7 +2508,8 @@ impl App {
             Action::Manual => self.open_manual(),
             Action::Nop => {}
             // カーソルの移動と出入りは `execute_action` が処理する。
-            _ => {}
+            Action::CursorDown | Action::CursorUp | Action::CursorTop | Action::CursorBottom
+            | Action::PageUp | Action::PageDown | Action::Parent | Action::EnterDir => {}
         }
         Ok(())
     }

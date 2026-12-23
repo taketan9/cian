@@ -632,21 +632,32 @@ mod renaming {
         assert!(!ro.join("moved.txt").exists(), "変更後の名前のファイルが作られている");
         let said = format!("{err:#}");
         assert!(
-            !said.contains("already exists"),
+            !said.contains("既にあります"),
             "権限の失敗を名前の衝突として報告している: {said}"
         );
+
+        // 権限の失敗だと判定できないと、呼び出し側が管理者権限でのやり直しを案内できない。
+        assert!(crate::elevate::is_permission_denied(&err), "権限の失敗と判定できない: {said}");
 
         // 一時ディレクトリを削除できるように、権限を戻す。
         fs::set_permissions(&ro, fs::Permissions::from_mode(0o700)).unwrap();
     }
 
+    /// 大文字と小文字だけを変える改名で、一覧に出る名前が変わることを確かめる。
+    /// macOS と Windows では、名前が変わらなくても新しい名前で開けるため、一覧の名前を比べる。
     #[test]
     fn only_the_case_can_change() {
         let d = tempfile::tempdir().unwrap();
         fs::write(d.path().join("Report.txt"), "r").unwrap();
         let to = rename_in_place(&d.path().join("Report.txt"), "report.txt").unwrap();
         assert_eq!(fs::read_to_string(to).unwrap(), "r");
+        let names: Vec<String> = fs::read_dir(d.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["report.txt"]);
     }
+
     /// 一括リネームで `a↔b` の入れ替えが通ることを確かめる。
     /// 名前だけでは入れ替わったか分からないため、中身まで比べる。
     #[test]

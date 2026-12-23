@@ -377,20 +377,19 @@ mod peek_refuses {
     #[test]
     fn peeking_refuses_what_never_opens() {
         if cfg!(windows) {
-            return;
+            return; // Windows には名前付きパイプのファイルも `/dev/zero` も無い
         }
+        assert!(peek(Path::new("/dev/zero"), End::Head, 5).is_err());
+
         let dir = std::env::temp_dir().join(format!("cian-peek-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let fifo = dir.join("pipe");
         let made = std::process::Command::new("mkfifo").arg(&fifo).status();
-        if !matches!(made, Ok(s) if s.success()) {
-            return;
-        }
+        assert!(made.is_ok_and(|s| s.success()), "mkfifo で名前付きパイプを作れない");
         for end in [End::Head, End::Tail] {
             let e = peek(&fifo, end, 5).unwrap_err().to_string();
             assert!(e.contains("Fifo"), "it says what it is: {e}");
         }
-        assert!(peek(Path::new("/dev/zero"), End::Head, 5).is_err());
         fs::remove_dir_all(&dir).ok();
     }
 }

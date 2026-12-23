@@ -285,30 +285,37 @@ use super::*;
         assert!(app.chat_attachments.is_empty(), "a new chat starts empty");
     }
 
+    /// 会話のコピーが、選択した行を使い、選択が無ければ最後の答えを使うことを確かめる。
+    /// コピーした文字列は OS のクリップボードにしか入らないため、空の側だけが断られることで見分ける。
     #[test]
     fn ai_chat_copy_uses_selection_then_last_reply() {
         let (_d, mut app) = app_with(&["a.txt"]);
-        app.popup = Popup::AiChat {
+        app.clipboard = None; // 開発者のクリップボードを書き換えない。
+        // 行の一覧は、描画が作るものと同じ形で入れる。1行目だけを空にする。
+        app.ai_lines = vec!["one".into(), "".into(), "three".into()];
+        let chat = |sel: Option<(usize, usize)>, replies: [&str; 2]| Popup::AiChat {
             input: String::new(),
-            log: vec![
-                ChatMsg::you("hi"),
-                ChatMsg::ai("the answer\nline two"),
-            ],
+            log: vec![ChatMsg::ai(replies[0]), ChatMsg::you("hi"), ChatMsg::ai(replies[1])],
             scroll: 0,
             pending: false,
-            sel: Some((0, 1)),
+            sel,
             mode: ChatMode::Ai,
             skin: ChatSkin::of(ChatMode::Ai),
         };
-        // 選択した行をコピーする。行の一覧は、描画が作るものと同じ形で入れる。
-        app.ai_lines = vec!["one".into(), "two".into(), "three".into()];
-        app.copy_ai_text();
-        assert_eq!(app.message.as_deref(), Some("copied"));
-        assert!(matches!(app.popup, Popup::AiChat { sel: None, .. }), "selection cleared");
-
-        // 選択が無い場合は、最後の答えをコピーする。
-        app.copy_ai_text();
-        assert_eq!(app.message.as_deref(), Some("copied"));
+        for (sel, replies, said, why) in [
+            (Some((1, 1)), ["first", "last"], "nothing to copy", "the selected line is empty"),
+            (Some((0, 1)), ["", ""], "copied", "the selected lines have text"),
+            (Some((2, 1)), ["", ""], "copied", "selected upwards"),
+            (None, ["first", ""], "nothing to copy", "the last reply is empty"),
+            (None, ["", "the answer\nline two"], "copied", "the last reply has text"),
+        ] {
+            app.popup = chat(sel, replies);
+            app.copy_ai_text();
+            assert_eq!(app.message.as_deref(), Some(said), "{why}");
+            if said == "copied" {
+                assert!(matches!(app.popup, Popup::AiChat { sel: None, .. }), "selection cleared");
+            }
+        }
     }
 
     #[test]
@@ -326,11 +333,14 @@ use super::*;
         // 上限より長い1行は、文字の境目で切る。
         let long = "x".repeat(5000);
         let out = truncate_text_for_ai(&long, 100);
-        assert!(out.len() < long.len() && out.contains("truncated"));
+        assert!(out.contains("truncated"), "marks the cut: {out:?}");
+        let kept = |out: &str| out.split("\n[").next().unwrap().to_string();
+        assert_eq!(kept(&out), "x".repeat(100), "cut at the limit");
         // 日本語でも、1文字の途中では切らない。
         let multi = "あ".repeat(2000);
         let out = truncate_text_for_ai(&multi, 100);
-        assert!(out.starts_with("あ") && out.contains("truncated"));
+        assert!(out.contains("truncated"), "marks the cut: {out:?}");
+        assert_eq!(kept(&out), "あ".repeat(33), "3 bytes each, so 99 of the 100");
     }
 
     #[test]
@@ -347,8 +357,9 @@ use super::*;
         assert!(out.len() < big.len());
         assert!(out.contains("truncated"), "marks the cut: {out:?}");
         // 切った印の前には、途中で切れた行を残さない。
-        let before_marker = out.split("\n\n[").next().unwrap();
-        assert!(before_marker.split('\n').all(|l| l.is_empty() || big.contains(l)));
+        let kept = out.split("\n[").next().unwrap();
+        assert!(kept.starts_with("line one\n") && kept.len() <= 40, "within the limit: {kept:?}");
+        assert!(kept.lines().all(|l| big.lines().any(|b| b == l)), "whole lines only: {kept:?}");
     }
 
     /// コミットメッセージの流れを、使い捨てのリポジトリで確かめる。下書き・編集・コミットの順に行う。

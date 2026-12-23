@@ -6,15 +6,25 @@ use super::*;
     /// 待避しないと、一覧の隣で開いているファイルが、保存していない編集ごと失われる。
     #[test]
     fn a_popup_never_writes_over_an_open_panel() {
-        for open in [
-            ("the manual", "man"),
-            ("the switches", "toggle"),
-            ("the queue", "queue"),
-            ("the sort picker", "sort"),
-            ("bookmarks", "bookmark"),
-        ] {
-            let (label, verb) = open;
+        type Case = (&'static str, fn(&mut App), fn(&Popup) -> bool);
+        // `:sort` はビューアの行を並べ替えるため、並べ替えの一覧は `,` のキーで開く。
+        let cases: [Case; 5] = [
+            ("the manual", |a| run_cmd(a, "man"), |p| matches!(p, Popup::Manual { .. })),
+            ("the switches", |a| run_cmd(a, "toggle"), |p| matches!(p, Popup::Toggles { .. })),
+            ("the queue", |a| run_cmd(a, "queue"), |p| matches!(p, Popup::OpQueue { .. })),
+            ("the sort picker", |a| a.handle_key(key(',')).unwrap(), |p| {
+                matches!(p, Popup::SortPicker { .. })
+            }),
+            ("bookmarks", |a| run_cmd(a, "bookmark"), |p| matches!(p, Popup::Shortcuts { .. })),
+        ];
+        for (label, open, opened) in cases {
             let (_d, mut app) = viewer_on("alpha\nbravo\n");
+            // 待っている操作を1つ入れる。操作が無いと、`:queue` は一覧を開かない。
+            app.op_queue.push_back(crate::QueuedOp {
+                label: "waiting",
+                work: Box::new(|_| Default::default()),
+                retries: 0,
+            });
             app.handle_key(code(KeyCode::F(12))).unwrap();
             app.handle_key(key('x')).unwrap();
             assert!(matches!(app.popup, Popup::Viewer { dirty: true, .. }), "{label}: edited");
@@ -25,13 +35,10 @@ use super::*;
             });
             let _ = render(&mut app, 160, 30);
 
-            run_cmd(&mut app, verb);
-            if matches!(app.popup, Popup::Viewer { .. } | Popup::None) {
-                // 待ち行列が空などの理由で、ポップアップが開かない場合もある。ビューアは残っているため、次を試す。
-                continue;
-            }
+            open(&mut app);
+            assert!(opened(&app.popup), "{label} did not open: {:?}", app.popup);
             assert!(
-                app.viewer_return.is_some(),
+                matches!(app.viewer_return.as_deref(), Some(Popup::Viewer { dirty: true, .. })),
                 "{label} wrote over the panel instead of standing it aside",
             );
         }
@@ -979,19 +986,15 @@ use super::*;
     /// ウィンドウ版は `:` の入力欄が1つで、一覧からも打てる。端末版でも同じ名前を同じ場所で打てるようにする。
     #[test]
     fn the_listing_colon_reaches_the_viewers_verbs_too() {
-        // ビューアが処理しない語が表にあると、受け付けたのに何も起きないため、表の語がソースにあることを確かめる。
-        // 表の部分は除いてから探す。残すと、表に足した誤った語が表自身と一致し、試験が通るためである。
-        let whole = concat!(include_str!("../viewer/mod.rs"), include_str!("../viewer/keys.rs"), include_str!("../viewer/tabs.rs"), include_str!("../viewer/textops.rs"), include_str!("../viewer/editing.rs"), include_str!("../viewer/saving.rs"), include_str!("../viewer/vimkeys.rs"), include_str!("../viewer/replacebar.rs"));
-        let table_at = whole.find("pub(crate) const VIEWER_VERBS").expect("VIEWER_VERBS の表が見つかりません");
-        let table_end = whole[table_at..].find("\n];").expect("VIEWER_VERBS の表の終わりが見つかりません") + table_at;
-        let src = format!("{}{}", &whole[..table_at], &whole[table_end..]);
-        for group in crate::viewer::VIEWER_VERBS {
-            for verb in *group {
-                assert!(
-                    src.contains(&format!("\"{verb}\"")),
-                    "VIEWER_VERBS の :{verb} が、ビューアのソースにありません",
-                );
-            }
+        // ビューアが処理しない語が表にあると、受け付けたのに何も起きない。表の語を1つずつ実行して確かめる。
+        for verb in crate::viewer::VIEWER_VERBS.iter().flat_map(|group| group.iter()) {
+            let (_d, mut app) = viewer_on("c\nb\na\n");
+            run_cmd(&mut app, verb);
+            let said = app.message.clone().unwrap_or_default();
+            assert!(
+                !said.contains("no such command") && !said.contains("unknown command"),
+                "VIEWER_VERBS の :{verb} を、ビューアが処理していない: {said:?}",
+            );
         }
 
         let (_d, mut app) = viewer_on("c\nb\na\n");
@@ -1444,25 +1447,23 @@ mod every_popup_behaves {
         // 同時に動く色の試験の途中で配色が変わると、1つの画面に2つの配色が混ざる。
         let _g = THEME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let was = crate::theme::theme();
-        for icons in [false, true] {
-            let (_d, mut app) = a_pane_of_files();
-            let dir = app.active_pane().unwrap().cwd.clone();
-            for (name, popup) in all(&dir) {
-                app.popup = popup;
-                let _ = render(&mut app, 140, 40);
-                let before = std::mem::discriminant(&app.popup);
-                app.handle_mouse(MouseEvent {
-                    kind: MouseEventKind::Down(MouseButton::Left),
-                    column: 139,
-                    row: 39,
-                    modifiers: KeyModifiers::NONE,
-                });
-                assert_ne!(
-                    std::mem::discriminant(&app.popup),
-                    before,
-                    "icon_view={icons}: {name} is still open after a click off it",
-                );
-            }
+        let (_d, mut app) = a_pane_of_files();
+        let dir = app.active_pane().unwrap().cwd.clone();
+        for (name, popup) in all(&dir) {
+            app.popup = popup;
+            let _ = render(&mut app, 140, 40);
+            let before = std::mem::discriminant(&app.popup);
+            app.handle_mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: 139,
+                row: 39,
+                modifiers: KeyModifiers::NONE,
+            });
+            assert_ne!(
+                std::mem::discriminant(&app.popup),
+                before,
+                "{name} is still open after a click off it",
+            );
         }
         crate::theme::set_theme(was);
     }
@@ -1591,23 +1592,40 @@ mod the_panel_moves_the_focus_like_a_listing_does {
     /// 分割したビューアでは、同じキーが分割した側の間を移り、ペインのフォーカスは動かないことを確かめる。
     #[test]
     fn but_in_a_split_they_belong_to_the_split() {
-        let (_d, mut app) = app_with(&["a.txt"]);
+        let (d, mut app) = app_with(&["a.txt", "b.txt"]);
+        std::fs::write(d.path().join("a.txt"), b"AAA\n").unwrap();
+        std::fs::write(d.path().join("b.txt"), b"BBB\n").unwrap();
+        app.reload_both();
+        // 2つのファイルに印を付けて開くと、分割の左右に別のファイルが出る。
+        let pane = app.active_pane_mut().unwrap();
+        for i in 0..pane.entries.len() {
+            pane.toggle_mark_at(i);
+        }
         docked(&mut app);
         app.split_viewer(true);
         assert!(app.viewer_split.is_some());
+        assert_eq!(viewer_lines(&app), ["AAA"], "reading the left half");
         app.handle_key(shift('L')).unwrap();
+        assert_eq!(viewer_lines(&app), ["BBB"], "Shift+L crosses to the right half");
+        assert_eq!(app.focused, FocusedPane::Left, "the focus stayed in the panel");
+        app.handle_key(shift('H')).unwrap();
+        assert_eq!(viewer_lines(&app), ["AAA"], "and Shift+H comes back");
         assert_eq!(app.focused, FocusedPane::Left, "the focus stayed in the panel");
     }
 
     /// 編集中の `H` と `L` は、文字として入力されることを確かめる。
     #[test]
     fn and_while_editing_they_are_letters() {
-        let (_d, mut app) = app_with(&["a.txt"]);
+        let (d, mut app) = app_with(&["a.txt"]);
+        std::fs::write(d.path().join("a.txt"), b"one\n").unwrap();
+        app.reload_both();
         docked(&mut app);
         app.handle_key(key('i')).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { editing: true, .. }), "typing now");
+        app.handle_key(shift('H')).unwrap();
         app.handle_key(shift('L')).unwrap();
         assert_eq!(app.focused, FocusedPane::Left, "the focus did not move");
+        assert_eq!(viewer_lines(&app), ["HLone"], "both letters went into the file");
     }
 }
 
@@ -1661,7 +1679,7 @@ mod the_panel_answers_a_capital_letter {
         app.handle_key(key('g')).unwrap();
         app.handle_key(windowed('J')).unwrap();
         assert_eq!(app.focused, FocusedPane::Left, "the focus did not move");
-        assert!(matches!(app.popup, Popup::Viewer { .. }), "still in the file");
+        assert_eq!(viewer_lines(&app), ["onetwo"], "gJ joined the lines without a space");
     }
 
     /// Shift の状態が付いて届いた場合も、同じく動作することを確かめる。

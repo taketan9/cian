@@ -246,13 +246,14 @@ cian.set_keymap(\"l\", \"enter\")   -- 入る
     #[test]
     fn what_the_key_capture_produces_round_trips() {
         let mut out = String::new();
-        for (key, action) in [("j", "cursor_down"), ("alt+g", "jump_path"), ("\"", "search")] {
+        let written = [("j", "cursor_down"), ("alt+g", "jump_path"), ("\"", "search")];
+        for (key, action) in written {
             out = set_keymap_in(&out, action, Some(key));
             assert_eq!(crate::settings_edit::syntax_error(&out), None, "{out}");
         }
         let got = keymaps_in(&out);
-        assert_eq!(got.len(), 3, "{out}");
-        assert!(got.iter().any(|(k, a)| k == "alt+g" && a == "jump_path"), "{got:?}");
+        let got: Vec<(&str, &str)> = got.iter().map(|(k, a)| (k.as_str(), a.as_str())).collect();
+        assert_eq!(got, written, "{out}");
     }
 
     /// 書き込む先のファイルを、`ssh.lua` と同じ3つの規則で選ぶ。

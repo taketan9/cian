@@ -501,7 +501,9 @@ def without_dictionary(rel: str, text: str) -> str:
 # COINED の語は入れない。入れると、同じ語を使った行がすべて対象外になる。
 COINED_OK_LINE = ("ベル", "bell", "語の引用")
 
-COINED_FILES = (".rs", ".py", ".js", ".md", ".txt", ".html", ".lua")
+COINED_FILES = (".rs", ".py", ".js", ".md", ".txt", ".html", ".lua", ".yml", ".sh")
+# 検査の対象のファイルの数の下限である。git の一覧を取りこぼした場合に、検査を失敗させる。
+LEAST_TEXT_FILES = 270
 
 # ファイルの種類ごとの、件数の上限である。
 COINED_CEILING = {"rs": 0, "py": 0, "js": 0, "doc": 0, "other": 0}
@@ -516,7 +518,12 @@ def tracked_text_files() -> list[str]:
     """
     args = ["git", "ls-files", "--cached", "--others", "--exclude-standard"]
     out = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
+    if out.returncode != 0:
+        raise SystemExit(f"git ls-files が失敗し、検査の対象を読み取れません: {out.stderr.strip()}")
     seen = dict.fromkeys(f for f in out.stdout.split() if f.endswith(COINED_FILES))
+    if len(seen) < LEAST_TEXT_FILES:
+        raise SystemExit(f"検査の対象のファイルが {len(seen)} 個しかありません（下限 {LEAST_TEXT_FILES}）。"
+                         "tracked_text_files() の読み取り方を確認してください")
     return list(seen)
 
 
@@ -852,7 +859,7 @@ def check_coined_and_prose_dashes(listing: bool) -> list:
         g = coined_group(rel)
         by[g] = by.get(g, 0) + 1
     print(f"\n  ⑤ 作った言い回し           " + "  ".join(
-        f"{g} {by.get(g, 0)} 件（上限 {COINED_CEILING[g]}）" for g in ("rs", "py", "js", "doc")))
+        f"{g} {by.get(g, 0)} 件（上限 {COINED_CEILING[g]}）" for g in ("rs", "py", "js", "doc", "other")))
     print("     辞書 COINED の語（たとえ・擬人化・経験談）です。`→` の右の言葉に直してください")
     if coined:
         for rel, n, line, better in (coined if listing else coined[:20]):
@@ -871,7 +878,7 @@ def check_coined_and_prose_dashes(listing: bool) -> list:
         g = coined_group(rel)
         pby[g] = pby.get(g, 0) + 1
     print("\n  ⑥ コメントと文書のダッシュ " + "  ".join(
-        f"{g} {pby.get(g, 0)} 件（上限 {PROSE_DASH_CEILING[g]}）" for g in ("rs", "py", "js", "doc")))
+        f"{g} {pby.get(g, 0)} 件（上限 {PROSE_DASH_CEILING[g]}）" for g in ("rs", "py", "js", "doc", "other")))
     print("     文を分けるか、「〜ため」「つまり」で関係を書いてください。見出しの長い罫線も数えます")
     if prose and listing:
         for rel, n, line in prose:

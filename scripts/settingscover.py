@@ -20,11 +20,7 @@ METHODS = ROOT / "crates" / "cian-server" / "src" / "methods"
 
 # 設定画面に出さない API と、出さない理由の表である。
 API_OK = {
-    "set_option": "設定画面の各項目で変更できる",
-    "ai": "設定画面の AI の項目で変更できる",
-    "ssh": "設定画面の SSH の項目で変更できる",
-    "set_keymap": "設定画面のキー割当の項目で変更できる",
-    "snippets": "設定画面のスニペットの項目で変更できる",
+    # 設定画面で変更できる API は書かない。書くと、設定画面から機能が消えても検知できないためである。
     # 次の API は、別の手段で設定するか、入力欄に収まらない形のため、設定画面に出さない。
     "set_theme": "`:theme` の一覧で、見た目を確かめながら選ぶ",
     "font": "`cian.font{ face }` はウィンドウ版だけの設定で、書体の一覧を表示する画面が無い",
@@ -68,19 +64,19 @@ def named_in_screen() -> set[str]:
 
 
 def screen_touches() -> set[str]:
-    """設定画面から変更できる API の名前を返す。エンジンに読み書きの処理があるかで判断する。"""
+    """設定画面から変更できる API の名前を返す。エンジンに読む処理と書く処理の両方があるかで判断する。"""
     text = "\n".join(p.read_text(encoding="utf-8")
                      for p in [SERVER, *sorted(METHODS.glob("*.rs"))])
     out = set()
     if "settings_read" in text and "settings_schema::fields" in text:
         out.add("set_option")
-    if 'get_field_in(&text, "ai"' in text or 'set_field_in(&out, "ai"' in text:
+    if 'get_field_in(&text, "ai"' in text and 'set_field_in(&out, "ai"' in text:
         out.add("ai")
-    if "settings_ssh::set_host_in" in text or "settings_hosts_read" in text:
+    if "settings_ssh::set_host_in" in text and "settings_hosts_read" in text:
         out.add("ssh")
-    if "settings_keymap::set_keymap_in" in text or "settings_keys_read" in text:
+    if "settings_keymap::set_keymap_in" in text and "settings_keys_read" in text:
         out.add("set_keymap")
-    if "settings_snips::set_snip_in" in text or "settings_snips_read" in text:
+    if "settings_snips::set_snip_in" in text and "settings_snips_read" in text:
         out.add("snippets")
     return out
 
@@ -105,6 +101,8 @@ def main() -> int:
 
     api_gap = [a for a in api if a not in touched and a not in API_OK]
     file_gap = [f for f in files if f not in named and f not in FILE_OK]
+    # 設定画面で変更できるのに、出さない理由も書いてある API である。残すと、機能が消えたときに検知できない。
+    doubled = [a for a in API_OK if a in touched]
     # API_OK に理由を書いたのに、cian.set が登録しなくなった API である。免除が古いことを表す。
     stale = [a for a in API_OK if a not in api]
 
@@ -140,6 +138,10 @@ def main() -> int:
         bad = True
         print()
         print(f"  ✗ `API_OK` に、cian-lua に無い API が残っています。行を消してください: {' '.join(stale)}")
+    if doubled:
+        bad = True
+        print()
+        print(f"  ✗ 設定画面で変更できる API が `API_OK` にあります。行を消してください: {' '.join(doubled)}")
     print("=" * 72)
     if bad:
         return 1

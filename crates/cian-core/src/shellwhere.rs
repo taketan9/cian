@@ -192,7 +192,7 @@ mod tests {
 
 
     /// コマンドを実行させる改行は `ENTER` だけで決める。`\n` を送ると、PowerShell は `>>` で待つ。
-    /// コマンドの行は画面に表示されたまま実行されず、利用者には原因が分からない。
+    /// 送る処理は前端にあり、cian-core からは呼べない。そのため、コメントを除いたソースの書き方を調べる。
     #[test]
     fn every_path_that_sends_a_command_uses_the_same_enter() {
         assert_eq!(ENTER, b"\r".as_slice(), "コマンドを実行させる改行は CR である");
@@ -201,12 +201,19 @@ mod tests {
             "crates/cian-tui/src/actions/shellrun.rs",
             "crates/cian-tui/src/macro_run.rs",
             "crates/cian-server/src/main.rs",
+            "crates/cian-server/src/methods/settings.rs",
         ];
+        let code = |path: &std::path::Path| -> String {
+            std::fs::read_to_string(path)
+                .unwrap_or_else(|e| panic!("{} を読めません: {e}", path.display()))
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
         for rel in senders {
-            let src = std::fs::read_to_string(root.join(rel))
-                .unwrap_or_else(|e| panic!("{rel} を読めません: {e}"));
             assert!(
-                src.contains("shellwhere::ENTER"),
+                code(&root.join(rel)).contains("shellwhere::ENTER"),
                 "{rel} が `shellwhere::ENTER` を使っていません（コマンドを実行させる改行に使ってください）"
             );
         }
@@ -221,11 +228,18 @@ mod tests {
             assert!(found.len() >= 5, "{dir} の中のファイルを読めていません");
             files.extend(found);
         }
+        // 変数の名前によらず、1つの値に LF を付ける書き方と、LF だけを送る書き方を探す。
+        let bad = regex::Regex::new(
+            r#"format!\("\{\w*\}(\\r)?\\n"|(cmd|line)\.push(_str)?\(['"]\\n|(write|write_input|extend_from_slice)\(b"\\n"\)"#,
+        )
+        .unwrap();
+        for wrong in [r#"format!("{text}\n", text = t)"#, r"cmd.push('\n')", r#"sh.write(b"\n")"#] {
+            assert!(bad.is_match(wrong), "{wrong} を検知できません");
+        }
         for path in files {
-            let src = std::fs::read_to_string(&path).unwrap();
-            for bad in ["format!(\"{line}\\n\")", "format!(\"{cmd}\\n\")", "cmd.push('\\n')"] {
-                assert!(!src.contains(bad), "{} に {bad} があります", path.display());
-            }
+            let src = code(&path);
+            let found = bad.find(&src).map(|m| m.as_str());
+            assert_eq!(found, None, "{} が LF を送っています", path.display());
         }
     }
 

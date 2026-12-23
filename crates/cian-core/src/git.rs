@@ -563,18 +563,29 @@ mod tests {
             .unwrap_or(false)
     }
 
-    /// 使い捨ての本物のリポジトリで試す。git が無ければ飛ばす。
-    /// コミットは作者と署名の設定に左右されるため実行せず、`git add` した状態と未追跡の状態だけを試す。
-    #[test]
-    fn status_of_a_real_repo() {
+    /// 作者と改行の扱いを設定した、使い捨てのリポジトリを作る。実行環境の git の設定に頼らないためである。
+    /// git が無い場合は `None` を返す（CI では失敗させる）。
+    fn repo() -> Option<(tempfile::TempDir, PathBuf)> {
         let d = tempfile::tempdir().unwrap();
         // パスを `git rev-parse --show-toplevel` と一致させるため、canonicalize する。
         // git はシンボリックリンクを解決した最上位のパスを返すためである。
-        let dir = &std::fs::canonicalize(d.path()).unwrap();
-        if !git_init(dir) {
-            eprintln!("git not available; skipping");
-            return;
+        let dir = std::fs::canonicalize(d.path()).unwrap();
+        if !git_init(&dir) {
+            crate::testkit::missing("git");
+            return None;
         }
+        for kv in [["user.email", "t@e.com"], ["user.name", "Alice"], ["core.autocrlf", "false"]] {
+            let _ = crate::proc::quiet("git").arg("-C").arg(&dir).args(["config", kv[0], kv[1]]).status();
+        }
+        Some((d, dir))
+    }
+
+    /// 使い捨ての本物のリポジトリで試す。
+    /// コミットは作者と署名の設定に左右されるため実行せず、`git add` した状態と未追跡の状態だけを試す。
+    #[test]
+    fn status_of_a_real_repo() {
+        let Some((_d, dir)) = repo() else { return };
+        let dir = &dir;
         std::fs::write(dir.join("staged.txt"), "x\n").unwrap();
         std::fs::write(dir.join("untracked.txt"), "y\n").unwrap();
         assert!(stage(dir, &[dir.join("staged.txt")]).is_ok(), "git add");
@@ -593,17 +604,8 @@ mod tests {
     /// F3 のビューアの git の表示に使う、HEAD に対する行ごとの変更を確かめる。
     #[test]
     fn line_changes_classify_added_modified_and_deletions() {
-        let d = tempfile::tempdir().unwrap();
-        let dir = &std::fs::canonicalize(d.path()).unwrap();
-        let init_ok = crate::proc::quiet("git").arg("-C").arg(dir).args(["init", "-q"]).status()
-            .map(|s| s.success()).unwrap_or(false);
-        if !init_ok {
-            eprintln!("git not available; skipping");
-            return;
-        }
-        for kv in [["user.email", "t@e.com"], ["user.name", "T"], ["core.autocrlf", "false"]] {
-            let _ = crate::proc::quiet("git").arg("-C").arg(dir).args(["config", kv[0], kv[1]]).status();
-        }
+        let Some((_d, dir)) = repo() else { return };
+        let dir = &dir;
         let f = dir.join("f.txt");
         std::fs::write(&f, "a\nb\nc\nd\n").unwrap();
         crate::proc::quiet("git").arg("-C").arg(dir).args(["add", "."]).status().unwrap();
@@ -614,6 +616,7 @@ mod tests {
         let m = line_changes(dir, &f).expect("in a repo");
         assert_eq!(m.get(&0), None, "line 1 unchanged");
         assert_eq!(m.get(&1), Some(&LineChange::Modified), "line 2 modified");
+        assert_eq!(m.get(&2), Some(&LineChange::DeletedBefore), "3行目の削除が、次の行に付いていない");
         assert_eq!(m.get(&3), Some(&LineChange::Added), "the appended line is new");
         // 未追跡の新しいファイルは、全行が追加になる。
         let n = dir.join("new.txt");
@@ -625,17 +628,8 @@ mod tests {
 
     #[test]
     fn log_blame_and_file_diff() {
-        let d = tempfile::tempdir().unwrap();
-        let dir = &std::fs::canonicalize(d.path()).unwrap();
-        let init_ok = crate::proc::quiet("git").arg("-C").arg(dir).args(["init", "-q"]).status()
-            .map(|s| s.success()).unwrap_or(false);
-        if !init_ok {
-            eprintln!("git not available; skipping");
-            return;
-        }
-        for kv in [["user.email", "t@e.com"], ["user.name", "Alice"], ["core.autocrlf", "false"]] {
-            let _ = crate::proc::quiet("git").arg("-C").arg(dir).args(["config", kv[0], kv[1]]).status();
-        }
+        let Some((_d, dir)) = repo() else { return };
+        let dir = &dir;
         let f = dir.join("f.txt");
         std::fs::write(&f, "one\ntwo\n").unwrap();
         crate::proc::quiet("git").arg("-C").arg(dir).args(["add", "."]).status().unwrap();
@@ -664,19 +658,10 @@ mod tests {
     }
 
     /// AI がコミットのメッセージを作るときに読むステージ済みの差分が、コミットの後に空になることを確かめる。
-    /// 実行環境の設定に頼らないように、作者をリポジトリの中で設定する。
     #[test]
     fn staged_diff_and_commit_round_trip() {
-        let d = tempfile::tempdir().unwrap();
-        let dir = &std::fs::canonicalize(d.path()).unwrap();
-        if !git_init(dir) {
-            eprintln!("git not available; skipping");
-            return;
-        }
-        // `commit` が全体の設定に頼らないように、リポジトリの中だけの作者を設定する。
-        for kv in [["user.email", "t@example.com"], ["user.name", "Test"]] {
-            let _ = crate::proc::quiet("git").arg("-C").arg(dir).args(["config", kv[0], kv[1]]).status();
-        }
+        let Some((_d, dir)) = repo() else { return };
+        let dir = &dir;
 
         // まだ何もステージしていないため、空の（ただし Some の）差分を返す。
         assert_eq!(staged_diff(dir).as_deref(), Some(""));

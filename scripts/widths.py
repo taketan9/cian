@@ -38,9 +38,6 @@ WAIVED = {
     # 選択範囲の長さを求める行である。`sel_cols` には、何文字目かを渡す。
     "let len = l.chars().count();",
     "if marks && len == l.chars().count() {",
-    # 桁の目盛りを作る行である。中身は数字と `|` だけのため、文字数と桁数が一致する。
-    "while scale.chars().count() < avail {",
-    "let c = scale.chars().count() + 1; // 1-based, as the corner reads",
     'let badge = format!("{:<6} ", c.mode().badge());',  # badge() は "simple" だけ
     'format!("{:<7} {} ", shown_hash, pad_to(&shown_who, 11)),',  # git のハッシュ
     'format!("{:08x}  {:<49}|{}|", index * 16, hex, ascii)',      # 16進ダンプ
@@ -68,6 +65,19 @@ DRAW_SUSPECT = re.compile(r"chars\(\)\.count\(\)|chars\(\)\.take\(")
 JS_SUSPECT = re.compile(
     r"\.padEnd\(|\.padStart\(|\.length\s*(?:<=|<|>=|>)\s*(?:max|width|cols)\b"
 )
+
+
+# 調べるファイルの数の下限である。フォルダの場所が変わって読めなくなった場合に、検査を失敗させる。
+LEAST_RUST = 150
+LEAST_DRAW = 11
+
+
+def stale_waivers() -> list[str]:
+    """WAIVED のうち、ソースに無い行を返す。残すと、後で同じ文の行を足した場合に、調べないまま除かれる。"""
+    lines = set()
+    for path in [*RUST, *guisrc.renderer_files()]:
+        lines |= {x.strip() for x in path.read_text(encoding="utf-8").splitlines()}
+    return sorted(w for w in WAIVED if w not in lines)
 
 
 def hits():
@@ -102,9 +112,21 @@ def hits():
 
 
 def main() -> int:
+    print("=" * 72)
+    if len(RUST) < LEAST_RUST or len(DRAW) < LEAST_DRAW:
+        print(f"  ✗ 調べるファイルが足りません。Rust {len(RUST)} 個（下限 {LEAST_RUST}）"
+              f" / 描画のフォルダ {len(DRAW)} 個（下限 {LEAST_DRAW}）")
+        print("=" * 72)
+        return 1
+    stale = stale_waivers()
+    if stale:
+        print("  ✗ WAIVED に、ソースに無い行が残っています。scripts/widths.py から消してください")
+        for one in stale:
+            print(f"      {one}")
+        print("=" * 72)
+        return 1
     found = hits()
     listing = "--list" in sys.argv
-    print("=" * 72)
     if not found:
         print("  画面の幅を文字数で測っている箇所はありません"
               f"（WAIVED に書いて除いた行は {len(WAIVED)} 行）")

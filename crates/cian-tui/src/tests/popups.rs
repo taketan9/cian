@@ -213,12 +213,17 @@ use super::*;
         assert!(matches!(app.popup, Popup::OpQueue { cursor: 1 }), "clamped: {:?}", app.popup);
     }
 
+    /// クラウドの設定は、プロセス全体で1つの変数にある。設定を変える試験と、設定で結果が変わる試験は、
+    /// 先に `CLOUD_LOCK` を取る。取らないと、並行して走る試験が設定を変え、結果が変わる。
+    pub(super) static CLOUD_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// トグルの全部の項目が、切り替えの結果をメッセージに出すことを確かめる。
     /// 出さないと、切り替えを断られた場合に、キーが反応しないのと区別できない。
     #[test]
     fn every_switch_says_what_it_did() {
+        let _g = CLOUD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (_d, mut app) = app_with(&["a.txt"]);
-        // クラウドの設定はプロセス全体で共用する。並行して動くほかの試験に影響しないよう、終わりに元の値へ戻す。
+        // クラウドの設定はプロセス全体で共用するため、終わりに元の値へ戻す。
         let cloud_was = cian_core::cloud::include();
         let rows = app.toggle_rows();
         for (i, (id, label, ..)) in rows.iter().enumerate() {
@@ -500,22 +505,24 @@ use super::*;
         );
     }
 
+    /// `:count` が、印を付けた項目のうち対象の拡張子だけを数え、件数とステップ数を表示することを確かめる。
     #[test]
     fn count_reports_files_and_steps() {
         let (d, mut app) = app_with(&[]);
         std::fs::write(d.path().join("a.rs"), "fn main() {}\n\n// note\nlet x = 1;\n").unwrap();
         std::fs::write(d.path().join("b.rs"), "let y = 2;\n").unwrap();
+        std::fs::write(d.path().join("unmarked.rs"), "let z = 3;\n").unwrap();
         std::fs::write(d.path().join("skip.txt"), "not counted\n").unwrap();
         app.count_opts = cian_core::count::Options {
             extensions: vec!["rs".into()],
             ..Default::default()
         };
-        // `.rs` の2つに印を付ける。`:count` はフォルダ全体ではなく、印を付けた項目だけを数える。
+        // `unmarked.rs` のほかに印を付ける。`:count` は、印の無い項目と対象外の拡張子を数えない。
         app.reload_both();
         {
             let p = app.active_pane_mut().unwrap();
             for i in 0..p.entries.len() {
-                if p.entries[i].name.ends_with(".rs") {
+                if p.entries[i].name != "unmarked.rs" {
                     p.toggle_mark_at(i);
                 }
             }
@@ -532,10 +539,17 @@ use super::*;
         }
         match &app.popup {
             Popup::Notice { lines } => {
-                let text = lines.join("\n");
-                assert!(text.contains("2"), "two rs files: {text}");
-                assert!(text.to_lowercase().contains("step"), "shows a step line: {text}");
-                assert!(!text.contains("not counted"), "txt excluded");
+                // 行の最初の語が見出しで、最後の語が数である。
+                let value = |label: &str| {
+                    lines
+                        .iter()
+                        .map(|l| l.split_whitespace().collect::<Vec<_>>())
+                        .find(|w| w.first() == Some(&label))
+                        .and_then(|w| w.last().map(|n| n.to_string()))
+                        .unwrap_or_default()
+                };
+                let shown = ["files", "lines", "blank", "comment", "STEPS"].map(value);
+                assert_eq!(shown, ["2", "5", "1", "1", "3"], "{lines:?}");
             }
             _ => panic!("no count notice: {:?}", app.popup),
         }
@@ -588,62 +602,77 @@ use super::*;
         }
     }
 
-    /// マニュアル・パレット・README にある `:コマンド` が、全部実在することを確かめる。
+    /// `:` のコマンドの名前を、名前で処理を分ける行だけから集める。
+    /// 名前の分岐は字下げが12桁にそろう。深い分岐はコマンドの引数のため、集めない。
+    fn command_names_in_source() -> std::collections::HashSet<String> {
+        let between = |src: &'static str, from: &str, to: &str| -> &'static str {
+            let at = src.find(from).unwrap_or_else(|| panic!("{from} is not in the source"));
+            let end = src[at..].find(to).unwrap_or_else(|| panic!("{to} is not in the source"));
+            &src[at..at + end]
+        };
+        // 1つ目は一覧の `:` の処理、2つ目はビューアの `:` の処理である。
+        let listing = between(include_str!("../commands.rs"), "fn run_app_verb", "fn seed_prompt");
+        let viewer =
+            between(include_str!("../viewer/textops.rs"), "fn run_substitute", "fn substitute_in_viewer");
+
+        let mut known = std::collections::HashSet::new();
+        for line in listing.lines().chain(viewer.lines()) {
+            let code = line.trim_start();
+            let arm = line.len() - code.len() == 12
+                && ["\"", "| \"", "Some(\""].iter().any(|p| code.starts_with(p));
+            let test = code.starts_with("if matches!(cmd, \"") || code.starts_with("if cmd == \"");
+            if !arm && !test {
+                continue;
+            }
+            // `=>` より前を引用符で区切ると、奇数番目が引用符の中の語である。
+            let names = code.split("=>").next().unwrap_or("");
+            known.extend(names.split('"').skip(1).step_by(2).map(str::to_string));
+        }
+        known
+    }
+
+    /// 文の中から `:名前` を取り出す。英語と日本語のどちらの文にも使う。
+    fn named_commands(text: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let b: Vec<char> = text.chars().collect();
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == ':' {
+                let start = i + 1;
+                let mut end = start;
+                while end < b.len() && (b[end].is_ascii_lowercase() || b[end] == '.') {
+                    end += 1;
+                }
+                // `:` だけの場合と `http:` は、コマンドの名前として扱わない。点だけの場合も除く。
+                // `:.!date` の点は vi で今の行を表す範囲のためである。`:tar.gz` のような名前の中の点は残す。
+                let is_range = b[start..end].iter().all(|c| *c == '.');
+                if end > start && !is_range && (i == 0 || b[i - 1] != '/') {
+                    out.push(b[start..end].iter().collect());
+                }
+                i = end;
+            } else {
+                i += 1;
+            }
+        }
+        out
+    }
+
+    /// 全体とビューアのマニュアル・パレット・README にある `:コマンド` が、全部実在することを確かめる。
     /// 無い名前が載っていると、利用者には「unknown command」と表示される。名前は処理のソースから集める。
     #[test]
     fn the_manual_never_names_a_command_that_does_not_exist() {
-        // コマンドの処理は、cian 全体のものと、ファイルを開いている間にビューアが受けるものに分かれる。
-        let src = concat!(include_str!("../commands.rs"), include_str!("../viewer/mod.rs"), include_str!("../viewer/keys.rs"), include_str!("../viewer/tabs.rs"), include_str!("../viewer/textops.rs"), include_str!("../viewer/editing.rs"), include_str!("../viewer/saving.rs"), include_str!("../viewer/vimkeys.rs"), include_str!("../viewer/replacebar.rs"));
-        // ソースの引用符の中の英小文字の語を全部集める。コマンド以外の語も含むが、有無を調べるには足りる。
-        let mut known: std::collections::HashSet<String> = std::collections::HashSet::new();
-        let mut rest = src;
-        while let Some(i) = rest.find('"') {
-            rest = &rest[i + 1..];
-            let Some(j) = rest.find('"') else { break };
-            let word = &rest[..j];
-            if !word.is_empty()
-                && word.chars().all(|c| c.is_ascii_lowercase() || c == '.' || c.is_ascii_digit())
-            {
-                known.insert(word.to_string());
-            }
-            rest = &rest[j + 1..];
-        }
-        // 引用符の中に名前が無く、別の経路で処理されるコマンドである。
-        for extra in ["notepad", "vim"] {
-            known.insert(extra.to_string());
-        }
-
-        // 文の中から `:名前` を取り出す。英語と日本語のどちらの文にも使う。
-        let named = |text: &str| -> Vec<String> {
-            let mut out = Vec::new();
-            let b: Vec<char> = text.chars().collect();
-            let mut i = 0;
-            while i < b.len() {
-                if b[i] == ':' {
-                    let start = i + 1;
-                    let mut end = start;
-                    while end < b.len() && (b[end].is_ascii_lowercase() || b[end] == '.') {
-                        end += 1;
-                    }
-                    // `:` だけの場合と `http:` は、コマンドの名前として扱わない。点だけの場合も除く。
-                    // `:.!date` の点は vi で今の行を表す範囲のためである。`:tar.gz` のような名前の中の点は残す。
-                    let is_range = b[start..end].iter().all(|c| *c == '.');
-                    if end > start && !is_range && (i == 0 || b[i - 1] != '/') {
-                        out.push(b[start..end].iter().collect());
-                    }
-                    i = end;
-                } else {
-                    i += 1;
-                }
-            }
-            out
-        };
+        let known = command_names_in_source();
+        // 名前を取りこぼすと誤って失敗し、コマンドではない語を集めると誤って成功する。両方を先に調べる。
+        assert!(known.len() > 150, "only {} commands were read from the source", known.len());
+        assert!(!known.contains("on") && !known.contains("error"), "an argument was read as a command");
 
         let mut missing: Vec<String> = Vec::new();
-        for line in crate::manual_lines(&HashMap::new(), Lang::En) {
-            for name in named(&line) {
+        for lang in [Lang::En, Lang::Ja] {
+            let mut lines = crate::manual_lines(&HashMap::new(), lang);
+            lines.extend(crate::manual::viewer_manual_lines(lang));
+            for name in lines.iter().flat_map(|l| named_commands(l)) {
                 if !known.contains(&name) {
-                    missing.push(format!("manual: :{name}"));
+                    missing.push(format!("manual ({lang:?}): :{name}"));
                 }
             }
         }
@@ -659,7 +688,7 @@ use super::*;
             .expect("the workspace root");
         for doc in ["README.md", "README.ja.md"] {
             let text = std::fs::read_to_string(root.join(doc)).expect("a readme");
-            for name in named(&text) {
+            for name in named_commands(&text) {
                 // `:s/…`・`:g/…`・`:v/…` は、名前ではなく書式で処理されるため除く。
                 // `:cq` は利用者が vim に入力するコマンドで、cian は終了コードだけを受け取るため除く。
                 if matches!(name.as_str(), "s" | "g" | "v" | "cq") {
@@ -756,18 +785,34 @@ use super::*;
     fn arriving_rows_do_not_move_the_cursor() {
         let (d, mut app) = app_with(&["a.txt"]);
         for i in 0..40 {
-            std::fs::write(d.path().join(format!("f{i}.txt")), b"").unwrap();
+            std::fs::write(d.path().join(format!("xlog{i}.txt")), b"").unwrap();
         }
         app.start_file_finder();
         drain_file_scan(&mut app);
-        // カーソルを先頭ではない行に置く。
-        let Popup::Palette { shown, cursor, .. } = &mut app.popup else { panic!("no picker") };
-        assert!(shown.len() > 3, "enough rows to move within");
-        *cursor = 3;
-        let on = shown[3];
-        app.palette_refilter_keeping_cursor();
-        let Popup::Palette { shown, cursor, .. } = &app.popup else { panic!("no picker") };
-        assert_eq!(shown.get(*cursor).copied(), Some(on), "still on the same row");
+        // 「log」で絞り込み、カーソルを先頭ではない行に置く。
+        for c in "log".chars() {
+            app.handle_key(key(c)).unwrap();
+        }
+        for _ in 0..3 {
+            app.handle_key(code(KeyCode::Down)).unwrap();
+        }
+        let rows = |app: &App| match &app.popup {
+            Popup::Palette { items, shown, cursor, .. } => {
+                (shown.iter().map(|&i| items[i].label.clone()).collect::<Vec<_>>(), *cursor)
+            }
+            other => panic!("no picker: {other:?}"),
+        };
+        let (before, at) = rows(&app);
+        assert_eq!((before.len(), at), (40, 3), "enough rows to move within");
+
+        // 先頭が「log」の名前は、途中に「log」がある名前より前に並ぶ。
+        let more = tempfile::tempdir().unwrap();
+        std::fs::write(more.path().join("log.txt"), b"").unwrap();
+        app.start_file_scan_for_test(more.path().to_path_buf(), 100);
+        drain_file_scan(&mut app);
+        let (after, now) = rows(&app);
+        assert_eq!(after.first().map(String::as_str), Some("log.txt"), "the new row went in above");
+        assert_eq!(after.get(now), before.get(at), "still on the same row");
     }
 
     /// ファイル検索を閉じてすぐ `:recent` を開いても、検索の結果が混ざらないことを確かめる。
@@ -970,8 +1015,9 @@ use super::*;
         assert!(text.contains("Alt+g"), "a modified binding is named in full:\n{}", text);
     }
 
+    /// 画面の言語とマニュアルの言語が、設定の `lang` に従うことを確かめる。
     #[test]
-    fn the_manual_defaults_to_english_and_switches_to_japanese() {
+    fn the_manual_follows_the_lang_setting() {
         let keymap = HashMap::new();
         let en = manual_lines(&keymap, Lang::En).join("\n");
         assert!(en.contains("key manual"), "English header");
@@ -981,10 +1027,13 @@ use super::*;
         assert!(ja.contains("削除（ゴミ箱へ）"), "Japanese description present");
 
         // 設定の `lang` で、表示する言語が決まる。
-        let (_d, app_en) = app_with(&["a.rs"]);
-        assert_eq!(app_en.lang, Lang::En, "default is English");
-        let (_d2, app_ja) = app_with_lang(&["a.rs"], "ja");
-        assert_eq!(app_ja.lang, Lang::Ja, "lang=ja switches to Japanese");
+        for (set, lang, header) in [("en", Lang::En, "key manual"), ("ja", Lang::Ja, "キー一覧")] {
+            let (_d, mut app) = app_with_lang(&["a.rs"], set);
+            assert_eq!(app.lang, lang, "lang={set}");
+            app.open_manual();
+            let Popup::Manual { lines, .. } = &app.popup else { panic!("no manual: {:?}", app.popup) };
+            assert!(lines[0].contains(header), "lang={set} opened {:?}", lines[0]);
+        }
     }
 
     #[test]
@@ -1237,6 +1286,7 @@ use super::*;
         }
     }
 
+    /// `,` で開いた並べ替えの一覧から、Enter でも割り当ての文字でも並べ替えられることを確かめる。
     #[test]
     fn comma_opens_the_sort_picker_and_enter_applies_it() {
         let (_d, mut app) = app_with(&["b.rs", "a.rs", "c.md"]);
@@ -1249,6 +1299,13 @@ use super::*;
         let p = app.active_pane().unwrap();
         assert_eq!(p.sort.key, SortKey::Extension);
         assert!(!p.sort.reverse);
+
+        // 一覧は今の並び順の行で開く。1行上へ動かして Enter を押下すると、日時の順になる。
+        app.handle_key(key(',')).unwrap();
+        app.handle_key(key('k')).unwrap();
+        app.handle_key(code(KeyCode::Enter)).unwrap();
+        assert!(matches!(app.popup, Popup::None), "{:?}", app.popup);
+        assert_eq!(app.active_pane().unwrap().sort.key, SortKey::Modified);
     }
 
     #[test]
@@ -2027,12 +2084,17 @@ use super::*;
 
         // 名前が変わらない書式では、一覧を開かずにメッセージを出す。
         app.popup = Popup::None;
+        app.message = None;
         app.build_bulk_rename(&targets, "{name}.{ext}");
         assert!(matches!(app.popup, Popup::None), "no-op does not open a review");
+        assert_eq!(app.message.as_deref(), Some("the pattern changed no names"));
 
         // 書式に誤りがある場合も、一覧を開かずにメッセージを出す。
+        app.message = None;
         app.build_bulk_rename(&targets, "s/[/x/");
         assert!(matches!(app.popup, Popup::None), "bad pattern does not open a review");
+        let said = app.message.clone().unwrap_or_default();
+        assert!(said.starts_with("rename pattern: "), "and it says why: {said:?}");
     }
 
     /// `:` の入力欄で、カーソルの移動・実行の履歴・Tab の補完が使えることを確かめる。
@@ -2230,9 +2292,14 @@ mod input_select_all {
         // 矢印のキーで選択が外れ、次の文字は置き換えではなく挿入になる。
         let (_d, mut app) = app_with(&["a.txt"]);
         open(&mut app);
+        let mut want = text(&app);
+        let last = want.pop().expect("the prompt opens seeded with the path");
         press(&mut app, 'a', true);
         app.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE)).unwrap();
         assert!(!is_selected(&app));
+        press(&mut app, '#', false);
+        want.extend(['#', last]);
+        assert_eq!(text(&app), want, "the letter went in before the last one, and the rest stayed");
     }
 
     #[test]

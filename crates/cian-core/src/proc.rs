@@ -174,12 +174,19 @@ mod tests {
         if cfg!(windows) {
             return;
         }
+        let d = tempfile::tempdir().unwrap();
+        let pid_file = d.path().join("pid");
         let mut cmd = quiet("sh");
-        cmd.args(["-c", "sleep 60"]);
+        // `exec` で `sleep` に置き換え、書き出した PID が `sleep` 自身のものになるようにする。
+        cmd.args(["-c", "echo $$ > \"$1\"; exec sleep 60", "sh"]).arg(&pid_file);
         let at = std::time::Instant::now();
         let e = output_within(cmd, 1).unwrap_err().to_string();
         assert!(at.elapsed().as_secs() < 10, "it gave up: {:?}", at.elapsed());
         assert!(e.contains("1 秒"), "it says how long it waited: {e}");
+        // `kill -0` は、プロセスが残っている場合だけ成功する。
+        let pid = std::fs::read_to_string(&pid_file).unwrap();
+        let alive = quiet("kill").args(["-0", pid.trim()]).output().unwrap().status.success();
+        assert!(!alive, "時間の上限を過ぎたコマンドが残っている");
     }
 
     #[test]

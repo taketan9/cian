@@ -498,37 +498,42 @@ use super::*;
         assert_eq!(app.shell.count(), before + 1, "a fresh tab opened for the editor");
     }
 
-    /// 分割した2つのペインが、別々の背景の色を持てることを確かめる。
+    /// 分割した2つのペインに、色の一覧で別々の背景の色を付けられることを確かめる。
     /// 色をパネル全体で1つだけ持つと、片方で選んだ色がもう片方にも付いてしまう。
     #[test]
     fn split_panes_hold_separate_backgrounds() {
-        let dir = tempfile::tempdir().unwrap();
+        let (d, mut app) = app_with(&["a.txt"]);
         let sh = cian_pty::default_shell();
-        let mk = || cian_pty::PtySession::new(dir.path(), &sh, 24, 80).unwrap();
-
-        let mut tab = ShellTab::new(mk());
-        let first = tab.active;
-        tab.split(SplitDir::LeftRight, mk());
-        let second = tab.active;
+        let mk = || cian_pty::PtySession::new(d.path(), &sh, 24, 80).unwrap();
+        app.shell.tabs.push(ShellTab::new(mk()));
+        app.shell.active = 0;
+        let first = app.shell.tabs[0].active;
+        app.shell.tabs[0].split(SplitDir::LeftRight, mk());
+        let second = app.shell.tabs[0].active;
         assert_ne!(first, second, "split should make a second leaf");
+        app.focus(FocusedPane::Shell);
 
-        let set = |t: &mut ShellTab, leaf: usize, c: Color| {
-            if let Some(Node::Leaf { bg, .. }) = t.nodes.get_mut(leaf).and_then(|n| n.as_mut()) {
-                *bg = Some(c);
+        // 色の一覧を開き、「既定」から `steps` 行だけ下の色を選ぶ。
+        let pick = |app: &mut App, steps: usize| {
+            app.run_menu_item(MenuItem::Background).unwrap();
+            assert!(matches!(app.popup, Popup::ColorPicker { cursor: 0, .. }), "{:?}", app.popup);
+            for _ in 0..steps {
+                app.handle_key(key('j')).unwrap();
             }
+            app.handle_key(code(KeyCode::Enter)).unwrap();
         };
-        let get = |t: &ShellTab, leaf: usize| match t.nodes.get(leaf).and_then(|n| n.as_ref()) {
-            Some(Node::Leaf { bg, .. }) => *bg,
-            _ => None,
-        };
+        let (one, two) = (crate::pane_bg_presets()[1].1, crate::pane_bg_presets()[2].1);
+        assert!(one.is_some() && two.is_some() && one != two, "two different colours to pick");
 
-        set(&mut tab, first, Color::Rgb(17, 45, 87));
-        assert_eq!(get(&tab, first), Some(Color::Rgb(17, 45, 87)));
-        assert_eq!(get(&tab, second), None, "the sibling must stay on the default");
+        pick(&mut app, 1);
+        assert_eq!(app.shell.active_pane_bg(), one, "the active pane took the colour");
+        app.shell.tabs[0].active = first;
+        assert_eq!(app.shell.active_pane_bg(), None, "the sibling must stay on the default");
 
-        set(&mut tab, second, Color::Rgb(87, 29, 17));
-        assert_eq!(get(&tab, first), Some(Color::Rgb(17, 45, 87)), "unchanged by its sibling");
-        assert_eq!(get(&tab, second), Some(Color::Rgb(87, 29, 17)));
+        pick(&mut app, 2);
+        assert_eq!(app.shell.active_pane_bg(), two);
+        app.shell.tabs[0].active = second;
+        assert_eq!(app.shell.active_pane_bg(), one, "unchanged by its sibling");
     }
 
     /// 今と同じ並べ替えをもう一度選ぶと、列の見出しのクリックと同じく、昇順と降順が入れ替わることを確かめる。
@@ -674,19 +679,44 @@ use super::*;
         );
     }
 
+    /// 最初に開くフォルダを、設定の `home`・デスクトップ・ホーム・今のフォルダの順に選ぶことを確かめる。
+    /// 環境変数はほかの試験と共用するため、HOME を変えた子プロセスで、同じ試験をもう一度動かす。
     #[test]
     fn the_default_home_prefers_config_then_desktop() {
-        // 設定の `home` のフォルダがあれば、最初に開くフォルダとして使う。
-        let d = tempfile::tempdir().unwrap();
-        let mut config = en_config();
-        config.options.home = Some(d.path().display().to_string());
-        assert_eq!(default_home(&config), d.path());
-
-        // 設定の `home` のフォルダが無い場合は、デスクトップ・ホーム・今のフォルダの順に使う。
+        const WANT: &str = "CIAN_TEST_WANT_HOME";
         let mut config = en_config();
         config.options.home = Some("/definitely/not/here".into());
-        let fallback = default_home(&config);
-        assert_ne!(fallback, PathBuf::from("/definitely/not/here"));
+        if let Some(want) = std::env::var_os(WANT) {
+            assert_eq!(default_home(&config), PathBuf::from(want));
+            return;
+        }
+
+        let desk = tempfile::tempdir().unwrap();
+        std::fs::create_dir(desk.path().join("Desktop")).unwrap();
+        let bare = tempfile::tempdir().unwrap();
+        let cases = [
+            (desk.path().to_path_buf(), desk.path().join("Desktop")),
+            (bare.path().to_path_buf(), bare.path().to_path_buf()),
+            (bare.path().join("missing"), PathBuf::from(".")),
+        ];
+        let module = module_path!().split_once("::").expect("a module under the crate").1;
+        let name = format!("{module}::the_default_home_prefers_config_then_desktop");
+        for (home, want) in cases {
+            let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+            cmd.args(["--exact", name.as_str()]).env(WANT, &want);
+            cmd.env("HOME", &home).env("USERPROFILE", &home);
+            for var in ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"] {
+                cmd.env_remove(var);
+            }
+            let out = cian_core::proc::output_within(cmd, 60).unwrap();
+            let said = String::from_utf8_lossy(&out.stdout);
+            // 名前が合わないと、子プロセスは試験を1つも動かさずに成功するため、動いた数も調べる。
+            assert!(out.status.success() && said.contains("1 passed"), "want {want:?}: {said}");
+        }
+
+        // 設定の `home` のフォルダがある場合は、デスクトップより先に使う。
+        config.options.home = Some(bare.path().display().to_string());
+        assert_eq!(default_home(&config), bare.path());
     }
 
     #[test]
@@ -987,7 +1017,7 @@ mod ctrl_r_redoes {
         assert!(!dst.path().join("f.txt").exists(), "u takes back the redone copy too");
     }
 
-    /// 一覧の更新が F5 で動くことを確かめる。Ctrl+R はやり直しに使う。
+    /// 一覧の更新が F5 だけで動き、Ctrl+R では動かないことを確かめる。Ctrl+R はやり直しに使う。
     #[test]
     fn refresh_is_f5_and_no_longer_ctrl_r() {
         let (d, mut app) = app_with(&["a.txt"]);
@@ -995,6 +1025,11 @@ mod ctrl_r_redoes {
         assert!(
             !app.active_pane().unwrap().entries.iter().any(|e| e.name == "new.txt"),
             "not seen yet",
+        );
+        app.handle_key(ctrl('r')).unwrap();
+        assert!(
+            !app.active_pane().unwrap().entries.iter().any(|e| e.name == "new.txt"),
+            "Ctrl+R does not refresh",
         );
         app.handle_key(code(KeyCode::F(5))).unwrap();
         assert!(app.active_pane().unwrap().entries.iter().any(|e| e.name == "new.txt"), "F5 sees it");

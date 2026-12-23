@@ -470,6 +470,12 @@ mod tests {
         highlight(&lines, lang)
     }
 
+    /// 1行 `src` を色付けし、`word` が最初に現れる位置の文字の種類を返す。`src` は ASCII だけで書く。
+    fn cats_of(src: &str, lang: Lang, word: &str) -> Vec<Category> {
+        let at = src.find(word).expect("src に word が無い");
+        cats(src, lang)[0][at..at + word.len()].to_vec()
+    }
+
     #[test]
     fn detects_by_extension() {
         assert_eq!(detect(Path::new("a.rs")), Some(Lang::Rust));
@@ -500,17 +506,33 @@ mod tests {
 
     #[test]
     fn html_tags_and_attributes() {
-        let c = &cats("<a href=\"x\">t</a>", Lang::Html)[0];
-        assert_eq!(c[0], Category::Tag, "`<` starts a tag");
-        assert!(c.contains(&Category::Attr), "href is an attribute");
-        assert!(c.contains(&Category::Str), "the value is a string");
+        let src = "<a href=\"x\">t</a>";
+        for (word, want) in [
+            ("<a", Category::Tag),
+            ("href", Category::Attr),
+            ("=", Category::Plain),
+            ("\"x\"", Category::Str),
+            (">", Category::Tag),
+            ("t", Category::Plain),
+            ("</a>", Category::Tag),
+        ] {
+            assert_eq!(cats_of(src, Lang::Html, word), vec![want; word.len()], "{word}");
+        }
     }
 
     #[test]
     fn json_numbers_and_literals() {
-        let c = &cats("{\"n\": 42, \"ok\": true}", Lang::Json)[0];
-        assert!(c.contains(&Category::Number), "42 is a number");
-        assert!(c.contains(&Category::Keyword), "true is a literal");
-        assert!(c.contains(&Category::Str), "keys are strings");
+        let src = "{\"n\": 42, \"ok\": true}";
+        for (word, want) in [
+            ("{", Category::Plain),
+            ("\"n\"", Category::Str),
+            (": ", Category::Plain),
+            ("42", Category::Number),
+            ("\"ok\"", Category::Str),
+            ("true", Category::Keyword),
+            ("}", Category::Plain),
+        ] {
+            assert_eq!(cats_of(src, Lang::Json, word), vec![want; word.len()], "{word}");
+        }
     }
 }

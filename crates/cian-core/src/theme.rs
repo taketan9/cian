@@ -264,10 +264,11 @@ pub fn pane_bg(name: &str) -> Option<u32> {
 mod tests {
     use super::*;
 
+    /// どの名前からも、一覧の同じ行の配色が返ることを確かめる。名前が重複すると、後の配色を選べなくなる。
     #[test]
     fn every_name_resolves() {
-        for (name, _) in PRESETS {
-            assert!(by_name(name).is_some(), "{name}");
+        for (name, spec) in PRESETS {
+            assert_eq!(by_name(name), Some(*spec), "{name}");
         }
     }
 

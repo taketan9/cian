@@ -630,6 +630,16 @@ mod tests {
         let md = to_markdown(&d, "a", "b");
         assert!(md.starts_with("# diff: a \u{2194} b"), "titled: {}", md);
         assert!(md.contains("| # | a | # | b |"), "two numbered columns");
+        // 印・行番号・中身の組み合わせを、行ごとに比べる。
+        let rows: Vec<&str> = md.lines().skip_while(|l| !l.starts_with("|:-:")).skip(1).collect();
+        assert_eq!(
+            rows,
+            [
+                "|   | 1 | `same` | 1 | `same` |",
+                "| ~ | 2 | `gone` | 2 | `new` |",
+                "| + |  |   | 3 | `extra` |",
+            ]
+        );
         // 中身の `|` は、表が崩れないようにエスケープする。
         let dp = diff_lines(&["a|b".to_string()], &["a|c".to_string()]);
         let mdp = to_markdown(&dp, "l", "r");

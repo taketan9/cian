@@ -287,13 +287,13 @@ ROUND = [
     ("T", "トグル"), ("Esc", "閉じる"), ("C-S-Right", "境界を右へ"),
     ("C-S-Left", "戻す"), ("C-S-Down", "境界を下へ"), ("C-S-Up", "戻す"),
     ("J", "シェルへ"), ("C-S-Right", "シェルから境界を右へ"),
-    ("C-S-Left", "戻す"), ("Esc", "ファイルへ"), ("Esc", ""),
+    ("C-S-Left", "戻す"), ("Esc", "ファイルへ"), ("Esc", "マークを外す"),
 ]
 
 
 def check_round(d, bad, show_screen):
-    """④ ROUND のキーを順に送り、画面が変わらなかったキーの数を表示する。途中で端末版が終了した場合だけ失敗にする。
-    閉じるものが無いときの `Esc` のように、変わらなくてよいキーもあるため、数は判定に使わない。"""
+    """④ ROUND のキーを順に送り、どのキーでも画面が変わるかと、端末版が終了しないかを確かめる。
+    最後の `Esc` も、マークを外すため画面が変わる。"""
     t = start(d)
     t.pump(3.0)
     t.send("Esc", 0.6)
@@ -301,10 +301,13 @@ def check_round(d, bad, show_screen):
     for key, what in ROUND:
         before = t.text()
         t.send(key, 0.55)
-        if t.text() == before:
-            quiet.append(key)
+        # 描画が遅れた場合に備えて、変わっていなければ1秒だけ待って見直す。
+        if t.text() == before and t.pump(1.0).text() == before:
+            quiet.append(f"{key}（{what}）" if what else key)
     print(f"④ 一巡          : キー {len(ROUND)} 回のうち、画面が変わらなかったもの {len(quiet)} 件"
           + (f"  {quiet}" if quiet else ""))
+    if quiet:
+        bad.append(f"④ で、入力しても画面が変わらないキーがあります: {' '.join(quiet)}")
     if t.dead:
         bad.append("④ のキーを送っている途中で、端末版が終了しました")
     if show_screen:
@@ -315,7 +318,7 @@ def check_round(d, bad, show_screen):
 
 def check_shell_selection(d, bad):
     """⑤ シェルパネルで Shift+← を入力すると選択範囲が広がることを、反転したセルの数で確かめる。
-    Esc を1回入力すると、選択が解除されることも確かめる。"""
+    Esc の1回目は選択だけを解除してシェルに留まり、2回目で一覧へ戻ることも確かめる。"""
     t = start(d)
     t.pump(3.0)
     t.send("Esc", 0.5)
@@ -336,12 +339,20 @@ def check_shell_selection(d, bad):
 
     t.send("Esc", 0.6)
     after_esc = t.reversed_cells()
-    still_shell = "シェル" in t.status() or "ファイルへ" in t.status() or "解除" in t.status()
-    ok_esc = after_esc <= base
-    print(f"⑤ Esc で解除    : 反転 {three - base} → {after_esc - base} セル"
+    # 状態行の先頭の文字は、キーの入力先を表す。シェルは S、左の一覧は L である。
+    still_shell = t.status().startswith("S ")
+    t.send("Esc", 0.6)
+    back = t.status().startswith("L ")
+    ok_esc = after_esc <= base and still_shell and back
+    print(f"⑤ Esc で解除    : 反転 {three - base} → {after_esc - base} セル / "
+          f"1回目でシェルに{'留まる' if still_shell else '留まらない'} / 2回目で一覧へ{'戻る' if back else '戻らない'}"
           + ("  ✓" if ok_esc else "  ✗"))
-    if not ok_esc:
+    if after_esc > base:
         bad.append("シェルパネルの選択が、Esc で解除されません")
+    if not still_shell:
+        bad.append("シェルパネルの選択を解除する Esc で、キーの入力先がシェルから外れます")
+    if not back:
+        bad.append("シェルパネルで Esc を2回入力しても、キーの入力先が一覧へ戻りません")
     t.close()
 
 

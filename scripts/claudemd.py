@@ -59,22 +59,36 @@ def rust_test_names() -> set[str]:
     return names
 
 
+def workflows() -> str:
+    """CI のワークフローの `run:` のうち、コメントを除いた行をつないで返す。"""
+    return "\n".join(line for p in sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+                     for line in p.read_text(encoding="utf-8").splitlines()
+                     if not line.lstrip().startswith("#"))
+
+
 def gate_exists(gate: str, tests: set[str]) -> tuple[bool, str]:
-    """検査の列から `scripts/x.py`（ファイル）と `` `name` ``（Rust の関数）を拾い、実在を確かめる。
-    `cargo …` は CI が同じコマンドを実行するため、確かめずに合格とする。"""
+    """検査の列から `scripts/x.py`（ファイル）と `` `name` ``（Rust の関数）を全部拾い、実在を確かめる。
+    `cargo …` は、CI のワークフローが同じコマンドを実行するかを確かめる。名前が1つでも実在しなければ失敗にする。"""
+    found = []
     for tok in re.findall(r"`([^`]+)`", gate):
         tok = tok.strip()
         if tok.startswith("cargo "):
-            return True, f"cargo: {tok.split()[1]}"
-        if "/" in tok or tok.endswith(".py"):
-            p = ROOT / tok
-            if not p.exists():
+            if tok not in workflows():
+                return False, f"CI のワークフローが実行していません: {tok}"
+            found.append(tok)
+        elif " " in tok:
+            continue  # 作り直しの手順など、検査の名前ではないコマンドである。
+        elif "/" in tok or tok.endswith(".py"):
+            # `buildstamp.py` のように、フォルダを省いた名前は scripts/ の中を探す。
+            if not (ROOT / tok).exists() and not (ROOT / "scripts" / tok).exists():
                 return False, f"ファイルがありません: {tok}"
-            return True, tok
-        if re.fullmatch(r"[a-z_0-9]+", tok):
+            found.append(tok)
+        elif re.fullmatch(r"[a-z_0-9]+", tok):
             if tok not in tests:
                 return False, f"テストの関数がありません: {tok}"
-            return True, f"{tok}()"
+            found.append(f"{tok}()")
+    if found:
+        return True, "・".join(found)
     if any(gate.startswith(p) for p in PROSE):
         return True, "手順（検査なし）"
     return False, "検査の欄に、ファイル名もテストの関数名も書かれていません"

@@ -72,9 +72,10 @@ def axes() -> list[Axis]:
         Axis("閲覧", [("gg", 0.5), ("j", 0.4), ("F3", 1.8)],
              lambda t: "—" in right_head(t),
              "開いていたファイルと、読んでいた位置が失われます"),
-        # 入力した文字 X が画面にあるかで判定する。
+        # 見出しの「変更あり」の丸と、入力した文字 X で判定する。
+        # 本文の1行では判定しない。別の状態を開くキーも文字として入り、本文の形が変わるためである。
         Axis("未保存の編集", [("gg", 0.5), ("j", 0.4), ("F3", 1.8), ("i", 0.7), ("X", 0.7)],
-             lambda t: "Xone two three" in t.text(),
+             lambda t: "●" in right_head(t) and "X" in right_head(t),
              "保存していない入力が失われます"),
         Axis("シェルに焦点", [("J", 2.0)],
              lambda t: t.status().startswith("S "),
@@ -92,6 +93,9 @@ def axes() -> list[Axis]:
 # キーの (A, B) は、A の状態で B を開くと A が消えることを表す。
 FINE = {
     ("Visual", "マーク"): "Space は、選択した範囲をマークして Visual を終えます",
+    ("Visual", "フィルタ"): "Visual の Enter は、選択した範囲をマークして Visual を終えます",
+    ("Visual", "書庫の中"): "Visual の Enter は、選択した範囲をマークして Visual を終えます",
+    ("ヘルプ", "書庫の中"): "ヘルプの Enter は、Esc と同じくヘルプを閉じます",
     ("マーク", "書庫の中"):
         "書庫へ入ると一覧の中身が変わるため、外のファイルのマークを外します"
         "（フォルダを移動したときと同じ動作です）",
@@ -124,19 +128,24 @@ def measure_pair(d, a, b):
     a_on = a.mark(t)
     status = t.status()[:70]
     # A が見えなくなった場合は、B を閉じて A が戻るかを見る。戻れば、B に覆われただけで、消えてはいない。
+    # B を開けなかった場合も同じように見る。開こうとしたキーが、A を消していることがあるためである。
     covered = False
-    if b_on and not a_on:
+    if not a_on:
         for _ in range(2):
             t.send("Esc", 0.6)
         covered = a.mark(t)
     t.close()
+    return (verdict(a_on, b_on, covered), status)
+
+
+def verdict(a_on: bool, b_on: bool, covered: bool) -> str:
+    """A と B が残っているかと、B を閉じて A が戻ったかから、組の分類を返す。
+    A が消えた組は、B を開けなかった場合も lost にする。blocked にすると、失われたものを検知できない。"""
+    if not a_on and not covered:
+        return "lost"
     if not b_on:
-        return ("blocked", "")
-    if a_on:
-        return ("kept", "")
-    if covered:
-        return ("hidden", "")
-    return ("lost", status)
+        return "blocked"
+    return "kept" if a_on else "hidden"
 
 
 def print_pairs(show: bool, lost: list, blocked: list, inside: list, hidden: list) -> None:

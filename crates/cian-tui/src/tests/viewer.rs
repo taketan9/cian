@@ -12,10 +12,13 @@ use super::*;
             *sub_input = Some("version".into());
         }
         app.handle_key(code(KeyCode::Enter)).unwrap();
-        assert!(
-            !matches!(app.popup, Popup::Viewer { .. }) || app.message.is_some(),
-            "it answered rather than returning in silence",
-        );
+        match &app.popup {
+            Popup::Notice { lines } => assert!(
+                lines.iter().any(|l| l.contains(env!("CARGO_PKG_VERSION"))),
+                "it names the build: {lines:?}",
+            ),
+            other => panic!("expected the version, got {other:?}"),
+        }
 
         // `:rm` は名前を受け取らないため、別のファイルの削除に進まず、理由を表示する。
         // `:cp` と `:mv` は名前を受け取るので、利用者は `:rm` にも名前を付けて入力しやすい。
@@ -265,7 +268,7 @@ use super::*;
         assert!(app.message.as_deref().unwrap_or("").contains("outline"));
     }
 
-    /// 桁の目盛りとカーソルの桁の番号が、本文の位置と一致し、`:ruler` で両方とも消せることを確かめる。
+    /// 桁の目盛りとカーソルの桁の番号が、本文の位置と一致し、`:ruler` で目盛りを消せることを確かめる。
     #[test]
     fn the_viewer_shows_a_column_scale_and_where_the_cursor_is() {
         let (_d, mut app) = viewer_on("abcdefghijklmnopqrstuvwxyz\nsecond line\n");
@@ -308,8 +311,9 @@ use super::*;
             );
         }
 
-        // `:ruler` は目盛りと桁の表示を消し、空いた1行を本文が使う。
-        let rows_with = render(&mut app, 120, 20).iter().filter(|r| r.contains("second line")).count();
+        // `:ruler` は目盛りを消し、空いた1行を本文が使う。右下の桁の番号は残る。
+        let text_row = |rows: &[String]| rows.iter().position(|r| r.contains('あ')).expect("the text");
+        let before = (text_row(&render(&mut app, 120, 20)), app.viewer_rect.height);
         app.handle_key(key(':')).unwrap();
         if let Popup::Viewer { sub_input, .. } = &mut app.popup {
             *sub_input = Some("ruler".into());
@@ -318,10 +322,25 @@ use super::*;
         let screen = render(&mut app, 120, 20);
         assert!(!screen.iter().any(|r| r.contains("····+····1")), "the scale is gone");
         assert_eq!(
-            screen.iter().filter(|r| r.contains("second line")).count(),
-            rows_with,
-            "the text is still all there",
+            (text_row(&screen), app.viewer_rect.height),
+            (before.0 - 1, before.1 + 1),
+            "the text moved up into the freed row",
         );
+    }
+
+    /// `.txt` を開く処理を `cian.on_open` で登録した設定を返す。
+    /// 登録が無いと、アプリの起動を確かめる試験が、実行した機械で本物のアプリを起動するためである。
+    fn config_opening_txt_with_lua() -> cian_lua::Config {
+        // 設定の場所を環境変数で変えるため、同じ変数を使うほかの試験と同時に動かないようにする。
+        let _g = THEME_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let cfg = tempfile::tempdir().unwrap();
+        std::fs::write(cfg.path().join("init.lua"), "cian.on_open(\"txt\", function(path) end)\n")
+            .unwrap();
+        std::env::set_var("CIAN_CONFIG_DIR", cfg.path());
+        let config = cian_lua::load();
+        std::env::remove_var("CIAN_CONFIG_DIR");
+        assert!(config.has_ext_open("txt"), "the handler is registered");
+        config
     }
 
     /// Enter でファイルがペインの中に開き、ディレクトリでは中へ移動することを確かめる。アプリの起動は Ctrl+Enter で行う。
@@ -329,15 +348,20 @@ use super::*;
     #[test]
     fn enter_reads_the_file_and_ctrl_enter_launches_it() {
         let (_d, mut app) = app_with(&["note.txt"]);
-        app.active_pane_mut().unwrap().cursor =
-            app.active_pane().unwrap().entries.iter().position(|e| e.name == "note.txt").unwrap();
+        app.config = config_opening_txt_with_lua();
+        cursor_on(&mut app, "note.txt");
+        let launched = |app: &App| {
+            app.message.as_deref().is_some_and(|m| m.starts_with("opened via lua"))
+        };
         app.handle_key(code(KeyCode::Enter)).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { .. }), "Enter opened the viewer");
         assert_eq!(app.viewer_dock, Some(FocusedPane::Left), "docked in the pane it came from");
-        for k in [':', 'q'] {
-            app.handle_key(key(k)).unwrap();
-        }
-        app.handle_key(code(KeyCode::Enter)).unwrap();
+        assert!(!launched(&app), "and launched nothing");
+        quit_viewer(&mut app);
+
+        app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL)).unwrap();
+        assert!(launched(&app), "Ctrl+Enter launched it: {:?}", app.message);
+        assert!(matches!(app.popup, Popup::None), "without opening the viewer");
 
         // ディレクトリの上で Enter を押した場合は、ディレクトリの中へ移動する。
         let d2 = tempfile::tempdir().unwrap();
@@ -1423,10 +1447,10 @@ use super::*;
     fn f3_syntax_highlights_recognised_code() {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join("a.rs"), "fn main() {\n    let x = 1; // hi\n}\n").unwrap();
+        std::fs::write(d.path().join("b.txt"), "plain\n").unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
-        app.active_pane_mut().unwrap().cursor =
-            app.active_pane().unwrap().entries.iter().position(|e| e.name == "a.rs").unwrap();
+        cursor_on(&mut app, "a.rs");
         app.handle_key(code(KeyCode::F(3))).unwrap();
         assert!(matches!(&app.popup, Popup::Viewer { hl_lang: Some(_), .. }), "rust detected");
         // 描画の際に、1文字ごとの強調の色を計算して保存する。
@@ -1442,8 +1466,11 @@ use super::*;
             _ => panic!("not a viewer"),
         }
         // .txt のファイルには構文の色を付けない。
-        std::fs::write(d.path().join("b.txt"), "plain\n").unwrap();
-        app.handle_key(code(KeyCode::Esc)).unwrap();
+        quit_viewer(&mut app);
+        cursor_on(&mut app, "b.txt");
+        app.handle_key(code(KeyCode::F(3))).unwrap();
+        assert_eq!(viewer_lines(&app), ["plain"], "the text file is open");
+        assert!(matches!(&app.popup, Popup::Viewer { hl_lang: None, .. }), "no language for text");
     }
 
     #[test]
@@ -1650,14 +1677,20 @@ use super::*;
 
     #[test]
     fn cancelling_the_encoding_picker_restores_the_viewer_unchanged() {
-        let d = tempfile::tempdir().unwrap();
-        std::fs::write(d.path().join("s.txt"), b"plain\n").unwrap();
-        let p = d.path().to_path_buf();
-        let mut app = App::new(p.clone(), p, en_config()).unwrap();
-        app.handle_key(code(KeyCode::F(3))).unwrap();
-        app.handle_key(key('e')).unwrap();
+        let (_d, mut app) = viewer_on("こんにちは\n");
+        vkeys(&mut app, ":enc");
+        app.handle_key(code(KeyCode::Enter)).unwrap();
+        assert!(matches!(app.popup, Popup::EncodingPicker { .. }), ":enc opens the picker");
+        // 別の文字コードにカーソルを移してから取り消す。
+        app.handle_key(key('j')).unwrap();
         app.handle_key(code(KeyCode::Esc)).unwrap();
-        assert!(matches!(app.popup, Popup::Viewer { .. }), "Esc returns to the viewer");
+        match &app.popup {
+            Popup::Viewer { view, .. } => {
+                assert_eq!(view.encoding, cian_core::viewer::TextEncoding::Utf8);
+                assert_eq!(view.lines, ["こんにちは"], "the text was not read again");
+            }
+            other => panic!("Esc returns to the viewer, got {other:?}"),
+        }
     }
 
     #[test]

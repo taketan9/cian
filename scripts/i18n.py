@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ウィンドウ版と端末版の画面の文字列のうち、日本語しか無いものを数える（`--list [件数]` で一覧を表示する）。
+"""ウィンドウ版と端末版の画面の文字列のうち、日本語しか無いものを数え、上限を超えたら失敗にする（`--list [件数]` で一覧を表示する）。
 `tr()` の外に書いた文字列は、言語を切り替えても変わらず、句点の検査の対象にもならないためである。
 """
 
@@ -11,8 +11,12 @@ import guisrc
 
 ROOT = Path(__file__).resolve().parent.parent
 JA = re.compile(r"[぀-ヿ一-鿿]")
-# `'…'`・`"…"`・`` `…` `` の文字列に一致する。改行をまたぐ単引用符は、文字列とみなさない。
-LIT = re.compile(r"'((?:[^'\\\n]|\\.)*)'|\"((?:[^\"\\\n]|\\.)*)\"|`((?:[^`\\]|\\.)*)`")
+# `'…'` と `"…"` の文字列に一致する。改行をまたぐ引用符は、文字列とみなさない。
+QUOTED = re.compile(r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"")
+# ウィンドウ版で日本語しか持たない文字列の件数の上限である。上限を超えたら失敗にする。
+GUI_CEILING = 0
+# ウィンドウ版の `tr()` の数の下限である。画面のソースを読み取れなくなった場合に、検査を失敗させる。
+LEAST_TR = 1400
 
 
 def source_without_comments(text):
@@ -59,6 +63,39 @@ KEEP = {
 }
 
 
+def scan(text, i, out, inside=False):
+    """位置 `i` から JS を読み、文字列を (位置, 中身) で `out` に足す。`${…}` の中のコードも読み、`}` の次の位置を返す。
+    テンプレートの中身から `${…}` を除くのは、`${tr(en, ja)}` の日本語を、訳の無い文字列と数えないためである。"""
+    depth = 0
+    while i < len(text):
+        c = text[i]
+        if c in "'\"":
+            m = QUOTED.match(text, i)
+            if m:
+                out.append((i, m.group(0)[1:-1]))
+            i = m.end() if m else i + 1
+        elif c == "`":
+            start, plain, i = i, [], i + 1
+            while i < len(text) and text[i] != "`":
+                if text.startswith("${", i):
+                    i = scan(text, i + 2, out, True)
+                    continue
+                step = 2 if text[i] == "\\" else 1
+                plain.append(text[i : i + step])
+                i += step
+            out.append((start, "".join(plain)))
+            i += 1
+        elif c == "/" and text.startswith("//", i) and text[i - 1].isspace():
+            end = text.find("\n", i)
+            i = len(text) if end < 0 else end
+        elif inside and c == "}" and depth == 0:
+            return i + 1
+        else:
+            depth += (c == "{") - (c == "}")
+            i += 1
+    return i
+
+
 def untranslated(path):
     text = source_without_comments((ROOT / path).read_text(encoding="utf-8"))
     inside = spans_inside_tr(text)
@@ -67,10 +104,11 @@ def untranslated(path):
         return any(a <= at < b for a, b in inside)
 
     out = []
-    for m in LIT.finditer(text):
-        v = m.group(1) or m.group(2) or m.group(3) or ""
-        if JA.search(v) and not covered(m.start()) and v not in KEEP:
-            out.append((text[: m.start()].count("\n") + 1, v))
+    found = []
+    scan(text, 0, found)
+    for at, v in sorted(found):
+        if JA.search(v) and not covered(at) and v not in KEEP:
+            out.append((text[:at].count("\n") + 1, v))
     return out
 
 
@@ -186,8 +224,15 @@ def main():
     if bad or stuck:
         print()
     print(f"  ウィンドウ版: 日本語と英語の両方がある文字列 {done} / {total}（{pct}%）"
-          f"（日本語だけ {len(left)} 件）"
+          f"（日本語だけ {len(left)} 件、上限 {GUI_CEILING}）"
           + (f"（訳さないと決めたもの {len(KEEP)} 件は除く）" if not left else ""))
+    if done < LEAST_TR:
+        print(f"  ✗ ウィンドウ版の tr() が {done} 件しか見つかりません（下限 {LEAST_TR}）")
+    gui_over = len(left) > GUI_CEILING
+    if gui_over:
+        print(f"  ✗ ウィンドウ版の日本語だけの文字列が、上限 {GUI_CEILING} 件を超えています")
+        for f, n, v in [] if "--list" in sys.argv else left[:20]:
+            print(f"    {f}:{n}  {v[:88]}")
     over = len(tui) > TUI_CEILING
     print(f"  端末版: 日本語だけの文字列 {len(tui)} 件"
           + ("（上限 %d を超えています）" % TUI_CEILING if over else f"（上限 {TUI_CEILING}）"))
@@ -195,7 +240,7 @@ def main():
         for name, n, line in tui:
             print(f"    {name}:{n}  {line[:88]}")
     print("=" * 72)
-    return 1 if (bad or stuck or over) else 0
+    return 1 if (bad or stuck or over or gui_over or done < LEAST_TR) else 0
 
 
 if __name__ == "__main__":

@@ -690,7 +690,7 @@ cian.ai {
         assert!(out.contains("  api_key = \"sk-xxx\","), "{out}");
     }
 
-    /// 同梱の見本に AI の設定を書き込んでも、もとの行は1行も消えない。
+    /// 同梱の見本に AI の設定を書き込むと、3つの値を読み直せて、もとの行は1行も消えない。
     #[test]
     fn the_shipped_sample_survives_block_edits() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -699,18 +699,21 @@ cian.ai {
             .expect("the workspace root")
             .join("examples/init.lua");
         let before = std::fs::read_to_string(&path).expect("the sample init.lua");
-        let mut after = before.clone();
-        for (key, v) in [
+        let written = [
             ("endpoint", "\"https://x/llmaoai\""),
             ("model", "\"gpt-5-mini\""),
             ("auth_mode", "\"broker\""),
-        ] {
+        ];
+        let mut after = before.clone();
+        for (key, v) in written {
             after = set_field_in(&after, "ai", key, Some(v));
         }
         for line in before.lines() {
             assert!(after.contains(line), "消えた: {line}");
         }
-        assert!(after.contains("cian.ai {"), "{}", &after[after.len() - 200..]);
+        for (key, v) in written {
+            assert_eq!(get_field_in(&after, "ai", key).as_deref(), Some(v), "{key}");
+        }
     }
 
     /// 同梱の見本の設定を書き換えたり戻したりしても、説明の行は1行も消えない。

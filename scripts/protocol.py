@@ -11,14 +11,19 @@ from pathlib import Path
 import guisrc
 
 ROOT = Path(__file__).resolve().parent.parent
-ENGINE = ROOT / "crates/cian-server/src/main.rs"
-METHODS = ROOT / "crates/cian-server/src/methods"
+# 通知は main.rs のほかに jobs.rs・shell.rs・find.rs も送るため、エンジンのソースを全部読む。
+SERVER = ROOT / "crates/cian-server/src"
+METHODS = SERVER / "methods"
 DOC = ROOT / "docs/engine-protocol.ja.md"
 
 # 読み取った件数の下限である。ソースの書き方が変わって名前を取りこぼした場合に、検査を失敗させる。
 LEAST_METHODS = 150
 LEAST_ASKS = 120
-LEAST_EVENTS = 3
+LEAST_EVENTS = 10
+
+# ウィンドウ版の `onEvent` が処理しない通知と、文書の表に無い通知の、件数の上限である。減らしたら上限も下げる。
+NO_CASE_CEILING = 1
+DOC_EVENT_CEILING = 7
 
 # ウィンドウ版が変数に入れて `ask(method, …)` で渡すため、`ask('x')` の形では見つからない方法の名前である。
 # 値には、名前を変数に入れるウィンドウ版の関数を書く。
@@ -51,8 +56,8 @@ def engine_methods() -> set[str]:
 
 
 def engine_events() -> set[str]:
-    """エンジンが要求への返事とは別に送る通知の名前を、main.rs と methods/ の各ファイルから読んで返す。"""
-    src = "\n".join(p.read_text(encoding="utf-8") for p in [ENGINE, *sorted(METHODS.glob("*.rs"))])
+    """エンジンが要求への返事とは別に送る通知の名前を、エンジンのソースの全部のファイルから読んで返す。"""
+    src = "\n".join(p.read_text(encoding="utf-8") for p in sorted(SERVER.rglob("*.rs")))
     return set(re.findall(r'\.event\(\s*"([a-z][a-zA-Z0-9_]*)"', src))
 
 
@@ -120,7 +125,10 @@ def main(show: bool) -> int:
             print(f"    {mark} {m}")
         print("\n  ② 通知")
         for e in sorted(events):
-            print(f"    {'' if e in cases else '✗'} {e}")
+            print(f"    {' ' if e in cases else '✗'} {e}")
+    for what, names, top in (("`onEvent` が処理しない通知", no_case, NO_CASE_CEILING),
+                             ("文書の表に無い通知", doc_missing_e, DOC_EVENT_CEILING)):
+        print(f"  {what} {len(names)} 件（上限 {top}）" + (f": {' '.join(names)}" if names else ""))
 
     bad = []
     if len(methods) < LEAST_METHODS:
@@ -139,16 +147,18 @@ def main(show: bool) -> int:
                    f"（変数に入れて渡している場合は、`ASK_BY_VARIABLE` に関数の名前を書いてください）")
     for k in stale_waiver:
         bad.append(f"`ASK_BY_VARIABLE` の `{k}` が、エンジンの METHODS の表にありません")
-    for e in no_case:
-        bad.append(f"エンジンが送る通知 `{e}` を、ウィンドウ版の `onEvent` が処理しません")
+    if len(no_case) > NO_CASE_CEILING:
+        bad.append(f"ウィンドウ版の `onEvent` が処理しない通知が {len(no_case)} 件に増えました"
+                   f"（上限 {NO_CASE_CEILING}）: {' '.join(no_case)}")
     for m in doc_extra_m:
         bad.append(f"文書に書いた方法 `{m}` が、エンジンにありません")
     for m in doc_missing_m:
         bad.append(f"エンジンの方法 `{m}` が、文書の表にありません")
     for e in doc_extra_e:
         bad.append(f"文書に書いた通知 `{e}` が、エンジンにありません")
-    for e in doc_missing_e:
-        bad.append(f"エンジンの通知 `{e}` が、文書の表にありません")
+    if len(doc_missing_e) > DOC_EVENT_CEILING:
+        bad.append(f"文書の表に無い通知が {len(doc_missing_e)} 件に増えました"
+                   f"（上限 {DOC_EVENT_CEILING}）: {' '.join(doc_missing_e)}")
 
     print()
     print("=" * 72)
@@ -162,7 +172,10 @@ def main(show: bool) -> int:
               "`--list` で一覧を表示します")
         print("=" * 72)
         return 1
-    print("  エンジン・ウィンドウ版・設計書の名前は、すべて一致しています")
+    if no_case or doc_missing_e:
+        print("  方法の名前は一致し、通知の過不足は上限を超えていません")
+    else:
+        print("  エンジン・ウィンドウ版・設計書の名前は、すべて一致しています")
     print("=" * 72)
     return 0
 

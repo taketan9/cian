@@ -218,7 +218,8 @@ def longest(d: Path) -> Path:
 
 
 def cases(d: Path, port: int) -> list[dict]:
-    """エンジンに送る要求と、期待する結果の一覧を返す。`wrong` には、断る理由が誤りの場合に一致する正規表現を書く。"""
+    """エンジンに送る要求と、期待する結果の一覧を返す。`wrong` には、断る理由が誤りの場合に一致する正規表現を書く。
+    `refuse` には断る理由が一致する正規表現を、`expect` には返事の中身が正しいかを返す関数を書く。"""
     return [
         {"name": "fifo", "what": "名前付きパイプを読む",
          "method": "viewpath", "params": {"path": str(d / "fifo.txt")},
@@ -240,39 +241,49 @@ def cases(d: Path, port: int) -> list[dict]:
          "method": "hash", "params": {"pane": "left"}, "cursor_on": "fifo.txt",
          "background": "hash", "want_row": r"名前付きパイプ"},
         {"name": "zero", "what": "/dev/zero を読む",
-         "method": "viewpath", "params": {"path": "/dev/zero"}},
+         "method": "viewpath", "params": {"path": "/dev/zero"},
+         "refuse": r"デバイス"},
         {"name": "zero-hash", "what": "/dev/zero のチェックサム（リンク経由）",
          "method": "hash", "params": {"pane": "left"}, "cursor_on": "zero-link",
          "background": "hash", "want_row": r"デバイス"},
         {"name": "denied", "what": "権限の無いファイルを読む",
-         "method": "viewpath", "params": {"path": str(d / "denied.txt")}},
+         "method": "viewpath", "params": {"path": str(d / "denied.txt")},
+         "refuse": r"denied\.txt"},
         {"name": "huge", "what": "2GB の疎ファイルを読む",
-         "method": "viewpath", "params": {"path": str(d / "huge.txt")}},
+         "method": "viewpath", "params": {"path": str(d / "huge.txt")},
+         "expect": lambda ok: ok.get("truncated") is True and ok.get("bytes") == 2 * 1024 ** 3},
         # チェックサムは裏で計算し、要求の返事はすぐに届く。計算中にエンジンがほかの要求に
         # 答えるかと、計算が実際に進むかの2つを確かめる。
         {"name": "huge-hash", "what": "2GB の疎ファイルのチェックサム",
          "method": "hash", "params": {"pane": "left"}, "cursor_on": "huge.txt",
          "background": "hash", "stoppable": True},
         {"name": "loop", "what": "自分を指すリンクの容量",
-         "method": "du", "params": {"pane": "left"}, "cursor_on": "loop"},
+         "method": "du", "params": {"pane": "left"}, "cursor_on": "loop",
+         "expect": lambda ok: "loop" in names_in(ok, "rows")},
         # 会社の共有フォルダにあるような、長いパスを使う2件である。
         {"name": "long-path", "what": "約 400 字のパスの一覧",
-         "method": "list", "params": {"pane": "left", "path": str(longest(d))}},
+         "method": "list", "params": {"pane": "left", "path": str(longest(d))},
+         "expect": lambda ok: "deep.txt" in names_in(ok, "entries")},
         {"name": "long-view", "what": "約 400 字のパスのファイルを開く",
-         "method": "viewpath", "params": {"path": str(longest(d) / "deep.txt")}},
+         "method": "viewpath", "params": {"path": str(longest(d) / "deep.txt")},
+         "expect": lambda ok: ok.get("lines") == ["deep"]},
         # UNC の形のパスは Windows 以外では開けない。断る理由が実態と合うかを確かめる。
         {"name": "unc", "what": "UNC の形のパスを一覧",
-         "method": "list", "params": {"pane": "left", "path": r"\\server\share\dir"}},
+         "method": "list", "params": {"pane": "left", "path": r"\\server\share\dir"},
+         "refuse": r"ディレクトリではありません"},
         {"name": "readonly-rename", "what": "書けないフォルダでリネーム",
          "method": "rename", "params": {"pane": "left", "name": "moved.txt"},
          # 新しい名前のファイルは無いため、「既にあります」という理由は誤りである。
          # 正しい理由は権限である。会社の共有フォルダでは、ACL の権限で断られる場合が多い。
          "wrong": r"名前が空|対象がありません|既にあります|すでにあります",
+         "refuse": r"Permission denied",
          "cursor_on": "stay.txt", "cd": "readonly"},
         {"name": "many-list", "what": "5万件の一覧",
-         "method": "list", "params": {"pane": "left", "path": str(d / "many")}},
+         "method": "list", "params": {"pane": "left", "path": str(d / "many")},
+         "expect": lambda ok: len(names_in(ok, "entries")) >= 50_000},
         {"name": "many-du", "what": "5万件の容量",
-         "method": "du", "params": {"pane": "left"}, "cursor_on": "many"},
+         "method": "du", "params": {"pane": "left"}, "cursor_on": "many",
+         "expect": lambda ok: "many" in names_in(ok, "rows")},
         # 接続は裏で進め、結果は `connected` の通知で届く。サーバーの応答を待つ上限は、
         # `cian-scp` の `HANDSHAKE` の 20 秒で、待つ間もウィンドウは操作できる。
         {"name": "sftp-dead", "what": "応答しない相手へ SFTP で接続",
@@ -287,6 +298,31 @@ def cases(d: Path, port: int) -> list[dict]:
          "params": {"pane": "left", "preset_host": 0, "preset_user": 0, "path": "."},
          "config": "slow"},
     ]
+
+
+def names_in(ok: dict, key: str) -> list[str]:
+    """返事の `key` の一覧から、名前だけを返す。"""
+    return [e.get("name") for e in ok.get(key) or []]
+
+
+def judge(c: dict, reply: dict) -> tuple[str, str, list[str]]:
+    """返事の中身が期待どおりかを調べ、(印, 説明, 失敗の一覧) を返す。
+    返事が来たことだけを見ると、断るべき要求に答えた場合や、結果が空の場合も合格になる。"""
+    err = reply.get("error")
+    if err and c.get("wrong") and re.search(c["wrong"], err):
+        return "✗", f"断る理由が誤りです: {err}", [f"{c['name']}: 断る理由が実際と合いません: {err}"]
+    if c.get("refuse"):
+        if not err:
+            return "✗", "断られませんでした", [f"{c['name']}: 断るべき要求に答えました"]
+        if not re.search(c["refuse"], err):
+            return "✗", f"理由が期待と違います: {err}", [
+                f"{c['name']}: 断る理由が「{err}」です（{c['refuse']} を期待）"]
+    if c.get("expect"):
+        if err:
+            return "✗", f"断られました: {err}", [f"{c['name']}: 答えるべき要求を断りました: {err}"]
+        if not c["expect"](reply.get("ok") or {}):
+            return "✗", "返事の中身が期待と違います", [f"{c['name']}: 返事の中身が期待と違います"]
+    return "✓", f"断りました: {err}" if err else "返事が来ました", []
 
 
 def in_the_background(eng: Engine, c: dict, reply: dict) -> tuple[str, str, list[str]]:
@@ -366,6 +402,10 @@ def stopped_halfway(eng: Engine, c: dict, op: int, busy: float) -> tuple[str, st
 def main() -> int:
     pick = [a for a in sys.argv[1:] if not a.startswith("--")]
     keep = "--keep" in sys.argv
+    unknown = sorted(set(pick) - {c["name"] for c in cases(Path("/"), 0)})
+    if unknown:
+        print(f"✗ {'・'.join(unknown)} という名前の項目はありません。名前は scripts/inject.py の cases() にあります")
+        return 1
     print("=" * 72)
     print("  時間のかかる要求をエンジンに送り、5秒以内に返事が来るかを確かめます")
     print("=" * 72)
@@ -397,18 +437,14 @@ def main() -> int:
                                "待つ処理に時間の上限を付けるか、裏で実行してください")
                     continue
                 err = reply.get("error")
-                mark = "✓"
-                note = f"断りました: {err}" if err else "返事が来ました"
+                mark, note, more = judge(c, reply)
+                bad.extend(more)
                 # 返事が来ても、5秒を超えた要求は報告する。
                 # エンジンは要求を1つずつ処理するため、待つ間はウィンドウ版を操作できない。
                 if took > DEADLINE:
-                    mark = "△"
+                    mark = "△" if mark == "✓" else mark
                     note = f"{note}（ウィンドウ版は {took:.0f} 秒止まります）"
                     slowly.append(f"{c['name']}: {took:.1f} 秒かかります（5秒を超えています）")
-                if err and c.get("wrong") and re.search(c["wrong"], err):
-                    mark = "✗"
-                    note = f"断る理由が誤りです: {err}"
-                    bad.append(f"{c['name']}: 断る理由が実際と合いません: {err}")
                 # 裏で実行する処理は、返事の速さだけでは判定できない。
                 if c.get("background") and not err and mark == "✓":
                     mark, note, more = in_the_background(eng, c, reply)

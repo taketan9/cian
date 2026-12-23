@@ -21,14 +21,14 @@ LOGS = Path.home() / ".cache" / "cian-verify"
 
 # ソースと文書を読んで調べる検査である。②の段階で、引数を付けずに実行する。
 GATES = {
-    "audit.py": "使われていないコード・重複・名前の不統一の候補（表示するだけです）",
+    "audit.py": "使われていないコード・重複・名前の不統一の候補が増えていないか",
     "claudemd.py": "CLAUDE.md の規則の表に書いた検査が実在するか",
     "comments.py": "ソースのコメントの指摘が、ファイルごとの上限より増えていないか",
     "configcover.py": "エンジンが送る init.lua の設定を、ウィンドウ版が読んでいるか",
     "deadline.py": "時間の上限が無い待ちが増えていないか",
     "designdoc.py": "設計書に書いた関数・パス・リンクが実在するか",
     "i18n.py": "画面の文言に、日本語と英語の両方があるか",
-    "keycover.py": "ヘルプに書いたキーを、drive.js が入力しているか（割合の表示）",
+    "keycover.py": "ヘルプに書いたキーを、drive.js が入力しているか",
     "kotoba.py": "画面の文言・文書・コメントが、言葉の決まりに従っているか",
     "names.py": "両前端が、同じ機能を同じコマンド名で受け付けるか",
     "parity.py": "両前端が、同じ機能を同じ言葉で表示しているか",
@@ -153,6 +153,16 @@ def ollama_here() -> str | None:
         return "Ollama が応答しません。`ollama serve` を実行してください"
 
 
+def script(name: str):
+    """scripts/ のファイルをモジュールとして読み込んで返す。"""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def git_head() -> str:
     out = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
                          capture_output=True, text=True)
@@ -162,11 +172,7 @@ def git_head() -> str:
 def stale_stamps() -> list[str]:
     """target/debug の実行ファイルが、いまの HEAD からビルドしたものかを調べ、違うものの説明を返す。`-dirty` は許す。
     古い実行ファイルを使うと、変更した部分を確かめないまま全部の段が合格するためである。"""
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location("buildstamp", ROOT / "scripts" / "buildstamp.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = script("buildstamp")
     head, out = git_head(), []
     for name in ("cian-tui", "cian-server"):
         at = ROOT / "target" / "debug" / name
@@ -269,7 +275,8 @@ def plan() -> list[tuple[str, list[Step]]]:
         Step("詰まらせる", "エンジンが止まらず、理由が正しいか",
              [sys.executable, "scripts/inject.py"], timeout=900),
         Step("リモート", "一時的な sshd と SFTP で通信",
-             [sys.executable, "scripts/remote.py"], timeout=900),
+             [sys.executable, "scripts/remote.py"], timeout=900,
+             when=lambda: script("remote").cannot_run()),
         Step("ウィンドウ版 一巡", "キーとクリックを送る（例外 0 件）",
              ["node", "gui/drive.js"], timeout=900),
         Step("ウィンドウ版 コマンド", "パレットのコマンドを1つずつ実行",
@@ -296,6 +303,11 @@ def plan() -> list[tuple[str, list[Step]]]:
     return [("① ビルドと試験", build),
             ("② ソースと文書の検査", machine),
             ("③ 実際に動かす試験", real)]
+
+
+def picked(step: Step, words: list[str]) -> bool:
+    """段の名前か説明に、words のどれかが含まれるかを返す。"""
+    return any(k in step.name or k in step.what for k in words)
 
 
 def main() -> int:
@@ -338,6 +350,10 @@ def main() -> int:
             print(f"  ・{pad(what, 24)} {how}")
         return 0
 
+    if a.pick and not any(picked(s, a.pick) for _, steps in groups for s in steps):
+        print(f"\n✗ {'・'.join(a.pick)} に一致する段がありません。段の名前は --list で表示します")
+        return 1
+
     print("\n準備")
     missing = prepare()
     if a.prepare:
@@ -345,7 +361,7 @@ def main() -> int:
 
     bad, late, skipped, ran = [], [], [], 0
     for title, steps in groups:
-        shown = [s for s in steps if not a.pick or any(k in s.name or k in s.what for k in a.pick)]
+        shown = [s for s in steps if not a.pick or picked(s, a.pick)]
         if not shown:
             continue
         print(f"\n{title}")

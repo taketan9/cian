@@ -808,23 +808,27 @@ mod tests {
         assert!(jobs.cancel(hash), "a checksum can be called off");
 
         // 2つの通知を届いた順に受け取る。1つずつ待つと、先に届いたもう一方の通知を読み落とし、ジョブの速さで結果が変わるためである。
-        let (mut said_hash, mut said_copy) = (false, false);
+        let (mut said_hash, mut said_copy) = (None, false);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while (!said_hash || !said_copy) && std::time::Instant::now() < deadline {
+        while (said_hash.is_none() || !said_copy) && std::time::Instant::now() < deadline {
             match rx.recv_timeout(std::time::Duration::from_secs(30)) {
                 Ok(line) => {
                     let v: serde_json::Value = serde_json::from_str(&line).unwrap();
-                    if v["event"] == "hash" {
-                        said_hash = true;
-                    }
                     if v["event"] == "done" && v["op"] == copy {
                         said_copy = true;
+                    }
+                    if v["event"] == "hash" {
+                        said_hash = Some(v);
                     }
                 }
                 Err(_) => break,
             }
         }
-        assert!(said_hash, "the checksum reported its end");
+        let hash = said_hash.expect("the checksum reported its end");
+        assert_eq!(hash["cancelled"], true);
+        // `cancelled` は、取り消しを無視して最後まで計算した場合も true になる。計算した件数も確かめる。
+        let summed = hash["rows"].as_array().unwrap().len();
+        assert!(summed < big.len(), "取り消した後も、{summed} 件すべてを計算している");
         assert!(said_copy, "and so did the copy it ran beside");
         std::fs::remove_dir_all(&root).ok();
     }

@@ -436,6 +436,7 @@ const NASTY = [
 
 // `--commands` の手順を返す。コマンドの一覧にある名前を1つずつ実行し、例外が起きないことだけを確かめる。
 // コマンドの動作は、端末版の `scripts/sweep.py` と、言葉を比べる `parity.py` で確かめる。
+const LEAST_COMMANDS = 195;
 const commandRound = () => {
     const src = screenSource();
     const names = new Set();
@@ -443,6 +444,10 @@ const commandRound = () => {
         names.add(m[1]);
         const al = /alias:\s*\[([^\]]*)\]/.exec(m[2]);
         if (al) for (const a of al[1].matchAll(/'([^']+)'/g)) names.add(a[1]);
+    }
+    // コマンドの書き方が変わって名前を読み取れない場合に、手順が無いまま合格するのを防ぐ。
+    if (names.size < LEAST_COMMANDS) {
+        throw new Error(`画面のソースからコマンドを ${names.size} 個しか読み取れません（下限 ${LEAST_COMMANDS}）`);
     }
     // 実行しないコマンドである。ウィンドウが閉じるか、別のアプリや接続先のサーバーが要るため、drive.js では確かめられない。
     const skip = new Set([
@@ -463,12 +468,12 @@ const commandRound = () => {
     return out;
 };
 // `--values` の手順を返す。設定画面の4つの欄に NASTY の値を1つずつ入れて保存し、読み直した値と比べる。
-// 保存を断られた場合も ✗ と表示する。
+// 値が違う場合と、保存を断られた場合は、失敗に数える。
 const valueRound = () => {
     const out = [[':', ''], ['type:settings', ''], ['Enter', ''], ['wait:1200', '']];
     for (const [name, value] of NASTY) {
         const v = JSON.stringify(value);
-        out.push(['read:' + `(async () => {
+        out.push(['must:' + `(async () => {
             const one = ${v};
             const r = [];
             // ① スニペットのコマンド（複数行が入る欄）
@@ -526,8 +531,8 @@ const valueRound = () => {
             cmp('設定の欄', opt, true);
             cmp('AI の欄', ai, true);
             if (refused) r.push('保存を断られました: ' + refused.slice(0, 70));
-            return ${JSON.stringify(name)} + ': ' + (r.length ? '✗ ' + r.join(' / ') : 'ok');
-        })()`, '']);
+            return r.length ? r.join(' / ') : true;
+        })()`, `${name}を保存し、読み直した値が同じ`]);
     }
     return out;
 };
@@ -600,8 +605,9 @@ function roundMenusAndToggles(sand) {
         ['Esc', ''], ['wait:300', ''],
         // 配色を変えると、ウィンドウの枠の色も変わることを確かめる。タイトルバーは OS が描くため、CSS では変えられない。
         ['read:\'枠の色を OS に伝える関数がある: \' + (window.cian && typeof window.cian.frame === \'function\')', ''],
-        // init.lua に書いた値が、画面まで届いているかを表示する。
+        // init.lua に書いた値が、画面まで届いているかを確かめる。CIAN_CONFIG_DIR を指定した場合は、値を書かないため確かめない。
         ['read:\'init.lua の notify_min_secs: \' + (notifyAfterMs / 1000)', ''],
+        ...(process.env.CIAN_CONFIG_DIR ? [] : [['want:notifyAfterMs === 7000', 'init.lua の値が画面に届いている']]),
         ['read:(()=>{setLook(1, false);return \'配色を陰翳にしました\';})()', ''], ['wait:500', ''],
         ['read:\'陰翳の ground=\' + getComputedStyle(document.documentElement).getPropertyValue(\'--bg\').trim()', ''],
         ['read:(async()=>\'OS に伝えた: \' + await tellFrame())()', ''],
@@ -839,12 +845,14 @@ function roundKeysTabsShellEditor(sand) {
         // シェルのキー
         ['Shift+J', 'シェルへ'], ['wait:1200', ''],
         // シェルを分割する前に、パネルの境界が上下左右に動くことを確かめる。分割した後は、分割の境界が動く。
-        ['read:"境界の前: main="+layout.main+" panes="+layout.panes', ''],
+        ['read:(()=>{window.__lay={...layout};return "境界の前: main="+layout.main+" panes="+layout.panes;})()', ''],
         ['Ctrl+Shift+ArrowUp', 'シェルを広げる'], ['wait:500', ''],
         ['Ctrl+Shift+ArrowRight', '左ペインを広げる'], ['wait:500', ''],
-        ['read:"境界の後: main="+layout.main+" panes="+layout.panes+"（2つの値が、前から変わっていれば正しい）"', ''],
+        ['read:"境界の後: main="+layout.main+" panes="+layout.panes', ''],
+        ['want:layout.main < window.__lay.main && layout.panes > window.__lay.panes', 'シェルと左のペインが広がる'],
         ['Ctrl+Shift+ArrowDown', '戻す'], ['wait:500', ''],
         ['Ctrl+Shift+ArrowLeft', '戻す'], ['wait:500', ''],
+        ['want:layout.main === window.__lay.main && layout.panes === window.__lay.panes', '逆向きのキーで、境界が元の位置に戻る'],
         ['Shift+F8', '左右に分割'], ['wait:800', ''],
         ['Shift+F9', '上下に分割'], ['wait:800', ''],
         ['Shift+F1', '前のペイン'], ['wait:400', ''],
@@ -867,10 +875,11 @@ function roundKeysTabsShellEditor(sand) {
         ['top:#view', 'エディタが最前面'],
         ['Ctrl+e', 'プレビュー'], ['wait:1200', ''],
         ['Ctrl+e', 'ソースへ'], ['wait:800', ''],
-        // 開いているファイルをシェルの `date` で書き換え、cian で保存しようとしたときの結果を表示する。上書きせずに断るのが正しい動作である。
+        // 開いているファイルをシェルの `date` で書き換え、cian で保存しようとすると、上書きせずに断ることを確かめる。
         ['read:(async()=>{await window.cian.call("shellinput",{text:"date > "+viewer.path+"\\n"});return "シェルからファイルを書き換えました";})()', ''],
         ['wait:1800', ''],
-        ['read:(async()=>{const r=await window.cian.call(\'save\',{lines:[\'こちらの編集\']});return \'保存 → \'+(r.conflict?\'断られました: \'+r.conflict:\'断られずに上書きしました（誤り）\');})()', ''],
+        ['read:(async()=>{const r=await window.cian.call(\'save\',{lines:[\'こちらの編集\']});window.__save=r;return \'保存 → \'+(r.conflict?\'断られました: \'+r.conflict:\'断られずに上書きしました\');})()', ''],
+        ['must:!!window.__save.conflict', '外から書き換えられたファイルへの保存を断る'],
         // 1行を足し、保存前の変更を示す行の左の印の数を表示する。
         ['read:(()=>{const p=viewer.ed.getPosition();viewer.ed.executeEdits(\'t\',[{range:new monaco.Range(1,1,1,1),text:\'GUTTER TEST\\n\'}]);return \'1行を足しました\';})()', ''],
         ['wait:1200', ''],
@@ -999,6 +1008,9 @@ function roundEditorObjects(sand) {
     ];
 }
 
+// 差分エディタの右側の、カーソルの行番号を読む式である。
+const DIFF_LINE = '(pair.ed.getModifiedEditor().getPosition()||{}).lineNumber';
+
 // 引数の無い試験のうち、grep の結果の移動・差分の移動・2つのファイルを並べた画面を確かめる手順を返す。
 function roundGrepAndDiff(sand) {
     return [
@@ -1027,12 +1039,16 @@ function roundGrepAndDiff(sand) {
         ['read:\'比較: pair=\' + pair.on', ''],
         // 差分の移動では状態行が変わらないため、差分エディタのカーソルの行を表示する。
         ['read:\'差分 \' + pair.ed.getLineChanges().length + \' か所\'', ''],
+        [`read:(()=>{window.__f7=[${DIFF_LINE}];return '前の行: '+window.__f7[0];})()`, ''],
         ['F7', '次の差分'], ['wait:700', ''],
         ['read:\'F7 → \' + (pair.ed.getModifiedEditor().getPosition()||{}).lineNumber + \' 行目\'', ''],
+        [`must:(()=>{window.__f7.push(${DIFF_LINE});return window.__f7[1] > window.__f7[0];})()`, 'F7 で、下の差分へ移る'],
         ['F7', 'さらに次'], ['wait:700', ''],
         ['read:\'F7 → \' + (pair.ed.getModifiedEditor().getPosition()||{}).lineNumber + \' 行目\'', ''],
+        [`must:(()=>{window.__f7.push(${DIFF_LINE});return window.__f7[2] > window.__f7[1];})()`, 'F7 をもう一度入力すると、さらに下の差分へ移る'],
         ['Shift+F7', '前の差分'], ['wait:700', ''],
         ['read:\'Shift+F7 → \' + (pair.ed.getModifiedEditor().getPosition()||{}).lineNumber + \' 行目\'', ''],
+        [`must:${DIFF_LINE} === window.__f7[1]`, 'Shift+F7 で、1つ前の差分へ戻る'],
         ['Esc', '比較を閉じる'], ['wait:800', ''],
 
         // 並べた画面で編集と保存ができ、Esc は、挿入モードでは vim の操作になり、それ以外では画面を閉じることを確かめる。
@@ -1062,6 +1078,9 @@ function roundGrepAndDiff(sand) {
     ];
 }
 
+// アクティブでない側のペインの、一覧の名前を読む式である。
+const OTHER_NAMES = "(state[state.focus === 'left' ? 'right' : 'left'].entries||[]).map((e)=>e.name)";
+
 // 引数の無い試験のうち、アーカイブの中の移動・zip への追加・シェルの選択・全角の後のカーソルを確かめる手順を返す。
 function roundArchiveAndWidth(sand) {
     return [
@@ -1082,8 +1101,10 @@ function roundArchiveAndWidth(sand) {
         ['Bksp', 'zip の最上位へ'], ['wait:800', ''],
         ['Tab', '反対ペインへ'],
         ['land:k.rs', 'k.rs の行へ'],
+        [`want:!${OTHER_NAMES}.includes('k.rs')`, '追加する前の zip の最上位に k.rs は無い'],
         ['c', 'zip へ追加'], ['wait:700', ''], ['Enter', 'はい'], ['wait:2000', ''],
         ['read:\'zip の中: \' + (state[state.focus === \'left\' ? \'right\' : \'left\'].entries||[]).map(e=>e.name).join(\' \')', ''],
+        [`want:${OTHER_NAMES}.includes('k.rs')`, 'zip の中に k.rs が追加される'],
         ['read:\'コピー元の件数: \' + (state[state.focus].entries||[]).length + \' 行\'', ''],
         ['Tab', 'zip 側へ戻る'],
         ['Bksp', 'ひとつ戻る'], ['wait:700', ''],

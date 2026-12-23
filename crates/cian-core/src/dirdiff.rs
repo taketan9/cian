@@ -351,7 +351,16 @@ mod tests {
         let md = to_markdown(&sample_entries(), "LEFT", "RIGHT", false);
         assert!(md.starts_with("# compare: LEFT \u{2194} RIGHT"));
         assert!(md.contains("| LEFT |   | RIGHT |"), "header names both sides: {}", md);
-        assert!(md.contains("only_left.txt") && md.contains("only_right.txt"));
+        // 名前の列と印の組み合わせを、行ごとに比べる。
+        let rows: Vec<&str> = md.lines().skip_while(|l| !l.starts_with("|---")).skip(1).collect();
+        assert_eq!(
+            rows,
+            [
+                "| `only_left.txt` | - |   |",
+                "|   | + | `only_right.txt` |",
+                "| `changed.txt` | ~ | `changed.txt` |",
+            ]
+        );
     }
 
     #[test]

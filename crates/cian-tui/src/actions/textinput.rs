@@ -320,7 +320,14 @@ impl App {
             }
             InputKind::ShellName => self.finish_shell_name(name),
             InputKind::LogDir => self.start_session_log(&name),
-            _ => {}
+            InputKind::Rename { .. } | InputKind::NewFile { .. } | InputKind::NewDir { .. }
+            | InputKind::ShortcutName { .. } | InputKind::ShortcutTarget { .. }
+            | InputKind::JumpPath | InputKind::TransferAs { .. } | InputKind::DiffSaveAs { .. }
+            | InputKind::CompressName { .. } | InputKind::LocalDestPath { .. }
+            | InputKind::UploadChmod { .. } | InputKind::DownloadChmod { .. }
+            | InputKind::ManualSshTarget { .. } | InputKind::ManualSshPass { .. }
+            | InputKind::RemoteMkdir { .. } | InputKind::RemoteTouch { .. }
+            | InputKind::RemoteRename { .. } => {}
         }
     }
 

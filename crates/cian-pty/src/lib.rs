@@ -526,16 +526,16 @@ mod tests {
         assert!(split_command("   ").is_empty());
     }
 
-    /// 起動を試すシェルの中に、OS に最初から入っているシェルがあることを確かめる。
+    /// 最後に試すシェルが、OS に最初から入っているシェルであることを確かめる。
     #[test]
     fn the_fallbacks_end_somewhere_that_exists() {
-        let last = fallback_shells();
-        assert!(!last.is_empty());
+        let shells = fallback_shells();
+        let last = shells.last().map(String::as_str);
         if cfg!(windows) {
-            assert!(last.iter().any(|s| s.to_lowercase().contains("cmd.exe")));
-            assert!(last.iter().any(|s| s.to_lowercase().contains("powershell")));
+            assert_eq!(last, Some("cmd.exe"));
+            assert!(shells.iter().any(|s| s.to_lowercase().contains("powershell")));
         } else {
-            assert!(last.iter().any(|s| s == "/bin/sh"));
+            assert_eq!(last, Some("/bin/sh"));
         }
     }
 }
@@ -549,30 +549,18 @@ mod scroll_tests {
     #[test]
     fn writing_returns_the_view_to_the_bottom() {
         let cwd = std::env::temp_dir();
-        let Ok((session, _note)) = PtySession::start(&cwd, &default_shell(), 24, 80) else {
-            // PTY を使えない環境では、確かめることが無い。
-            return;
-        };
-        let session = std::sync::Arc::new(std::sync::Mutex::new(session));
-        // 1画面に収まらない量を出力させ、遡れるようにする。
-        {
-            let mut s = session.lock().unwrap();
-            for _ in 0..80 {
-                s.write_input(b"echo cian-scroll-test\n");
+        let mut session = match PtySession::start(&cwd, &default_shell(), 24, 80) {
+            Ok((session, _note)) => session,
+            // PTY を使えない環境では、手元に限り試験を飛ばす。CI では失敗させる。
+            Err(e) => {
+                assert!(std::env::var_os("CI").is_none(), "シェルを起動できない: {e}");
+                return;
             }
-        }
-        std::thread::sleep(std::time::Duration::from_millis(900));
-        {
-            let s = session.lock().unwrap();
-            s.scroll_back(20);
-        }
-        let back = session.lock().unwrap().scrollback_pos();
-        if back == 0 {
-            // シェルの出力が1画面に満たず、遡れなかった。戻ることを確かめられないため終える。
-            return;
-        }
-        session.lock().unwrap().write_input(b"\n");
-        assert_eq!(session.lock().unwrap().scrollback_pos(), 0,
-                   "a keystroke must return the view to live output");
+        };
+        // 1画面に収まらない出力を、解釈器に直接渡す。シェルの起動の速さで結果を変えないためである。
+        session.parser().lock().unwrap().process(&b"cian-scroll-test\r\n".repeat(80));
+        assert!(session.scroll_back(20) > 0, "出力を遡れない");
+        session.write_input(b"\n");
+        assert_eq!(session.scrollback_pos(), 0, "a keystroke must return the view to live output");
     }
 }

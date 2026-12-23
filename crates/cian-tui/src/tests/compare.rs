@@ -146,7 +146,14 @@ use super::*;
         }
         app.finish_text_input().unwrap();
         drain_op_job(&mut app);
-        assert!(d.path().join("out.zip").is_file(), "out.zip created");
+        // 印を付けた2つのファイルが、どちらも書庫に入ったことを調べる。
+        let mut names: Vec<String> = cian_core::archive::list(&d.path().join("out.zip"))
+            .unwrap()
+            .into_iter()
+            .map(|m| m.name)
+            .collect();
+        names.sort();
+        assert_eq!(names, ["a.rs", "b.rs"], "both marked files went in");
     }
 
     #[test]
@@ -588,7 +595,9 @@ use super::*;
             .into_iter()
             .map(|m| m.name)
             .collect();
-        assert!(names.contains(&"one.txt".to_string()), "{:?}", names);
+        for want in ["one.txt", "two.txt"] {
+            assert!(names.iter().any(|n| n == want), "{want} is missing: {names:?}");
+        }
     }
 
     #[test]

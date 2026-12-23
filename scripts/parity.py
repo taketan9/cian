@@ -71,6 +71,16 @@ TEXTS = [guisrc.rel(f) for f in guisrc.renderer_files()] + ["crates/cian-tui/src
              f"crates/cian-tui/src/render/{p.name}" for p in (ROOT / "crates/cian-tui/src/render").glob("*.rs"))
 
 
+# 端末版から読み取る語の数の下限である。`tr(` の書き方が変わって取りこぼした場合に、検査を失敗させる。
+LEAST_WORDS = {"menu_labels": 105, "toggle_labels": 6, "sort_words": 3, "tui_verbs": 170}
+
+
+def short_lists():
+    """読み取った数が下限より少ない一覧の、名前・件数・下限を返す。"""
+    got = {f.__name__: len(f()) for f in (menu_labels, toggle_labels, sort_words, tui_verbs)}
+    return [(name, got[name], least) for name, least in LEAST_WORDS.items() if got[name] < least]
+
+
 def speech(path):
     """path の行のうち、行頭が `//`・`*`・`#` ではない行を (行番号, 行) で返す。"""
     out = []
@@ -185,6 +195,15 @@ def main():
         print(f"\n  コマンド名 {len(tui_verbs())} 個（commands.rs から読み取ったもの）")
         print(f"  免除 {len(KNOWN)} 件")
         return 0
+
+    short = short_lists()
+    if short:
+        print("=" * 72)
+        for name, got, least in short:
+            print(f"  ✗ {name}() が {got} 件しか読み取れません（下限 {least}）。"
+                  "ソースの書き方が変わった場合は、正規表現を直してください")
+        print("=" * 72)
+        return 1
 
     missing = []
     for where, ja in words:

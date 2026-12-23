@@ -51,8 +51,10 @@ jobs:
           node-version: '22'
 
       - name: Parse every file the window loads
-        run: for f in gui/*.js; do node --check "$f"; done
+        run: for f in gui/*.js gui/renderer/*.js; do node --check "$f"; done
 
+      # 使われていないコード・メニューに無い項目・重複・用語の不統一の候補を数える。
+      # 候補が、項目ごとの上限（`audit.py` の CEILING）より増えた場合に失敗する。
       - name: The usual audit
         run: python3 scripts/audit.py
 
@@ -80,7 +82,7 @@ jobs:
         run: python3 scripts/sizes.py
 
       # 日本語と英語の両方で表示できる文言の割合を表示する。`tr()` の入れ子、読み込み時に決まる文言、
-      # 端末版の日本語だけの文言が見つかった場合は失敗する。
+      # 両前端の日本語だけの文言が見つかった場合は失敗する。
       - name: How far the second language has got
         run: python3 scripts/i18n.py
 
@@ -98,7 +100,7 @@ jobs:
         run: python3 scripts/configcover.py
 
       # ヘルプに書いたキーのうち、`gui/drive.js` が一度でも入力したものの割合を表示する。
-      # 割合が下がっても失敗にはならない。ヘルプから読めたキーが少なすぎる場合だけ失敗する。
+      # 一度も入力していないキーが上限より増えた場合と、ヘルプから読めたキーが少なすぎる場合に失敗する。
       - name: Which keys have ever been pressed
         run: python3 scripts/keycover.py
 

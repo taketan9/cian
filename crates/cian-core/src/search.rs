@@ -380,16 +380,22 @@ mod tests {
         assert_eq!(n, 0, "already cancelled: nothing should be walked");
     }
 
+    /// 読めないディレクトリがあっても、残りの場所の一致を最後まで返すことを確かめる。
+    /// Windows では、読めないディレクトリを権限の数値で作れないため、Unix でだけ試験する。
+    #[cfg(unix)]
     #[test]
     fn an_unreadable_directory_does_not_abort_the_search() {
         let d = tree();
-        // 作ってから消したディレクトリがあっても、検索が最後まで終わることを確かめる。
-        let ghost = d.path().join("ghost");
-        fs::create_dir(&ghost).unwrap();
-        fs::remove_dir(&ghost).unwrap();
-        let (names, out) = run(d.path(), Query::new("main"));
+        let locked = d.path().join("locked");
+        fs::create_dir(&locked).unwrap();
+        if !crate::testkit::lock_dir(&locked) {
+            return;
+        }
+        let (mut names, out) = run(d.path(), Query::new("main"));
+        crate::testkit::unlock_dir(&locked);
+        names.sort();
         assert_eq!(out, Outcome::Complete);
-        assert_eq!(names.len(), 2);
+        assert_eq!(names, ["src/deep/deeper/main.rs", "src/main.rs"]);
     }
 }
 

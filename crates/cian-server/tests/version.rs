@@ -3,6 +3,15 @@
 
 use std::process::Command;
 
+/// 作業中のフォルダが git のリポジトリかを返す。ソース一式だけを渡した環境では、エンジンは commit を空で答えるためである。
+fn in_a_git_repo() -> bool {
+    Command::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
 #[test]
 fn the_engine_says_which_build_it_is() {
     for flag in ["--version", "-V", "-v"] {
@@ -12,10 +21,15 @@ fn the_engine_says_which_build_it_is() {
             .unwrap_or_else(|e| panic!("エンジンを起動できません: {e}"));
         assert!(out.status.success(), "{flag} が失敗しました");
         let line = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        assert!(line.starts_with("cian "), "{flag} の答えが版で始まりません: {line}");
-        assert!(
-            line.contains('(') && line.ends_with(')'),
-            "{flag} の答えに git の SHA がありません: {line}"
-        );
+        let commit = line
+            .strip_prefix(concat!("cian ", env!("CARGO_PKG_VERSION"), " ("))
+            .and_then(|rest| rest.strip_suffix(')'))
+            .unwrap_or_else(|| panic!("{flag} の答えが「cian 版 (commit)」の形ではありません: {line}"));
+        if in_a_git_repo() {
+            assert!(
+                commit.len() >= 4 && commit.chars().all(|c| c.is_ascii_hexdigit()),
+                "{flag} の答えに git の SHA がありません: {line}"
+            );
+        }
     }
 }

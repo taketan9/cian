@@ -279,6 +279,39 @@ mod tests {
         );
     }
 
+    /// ウィンドウ版の `cellWidth` を node で実行し、全部の文字の桁がエンジンと同じかを確かめる。
+    /// 上の試験は表だけを比べるため、`cellWidth` の本体の誤りを検知できない。
+    #[test]
+    fn the_window_counts_every_character_like_the_engine() {
+        const SCRIPT: &str = r#"
+            const src = require("fs").readFileSync(process.argv[1], "utf8");
+            const width = require("vm").runInNewContext(src + "\n;cellWidth");
+            let out = "";
+            for (let c = 0; c <= 0x10ffff; c++) {
+                if (c < 0xd800 || c > 0xdfff) out += width(String.fromCodePoint(c));
+            }
+            process.stdout.write(out);
+        "#;
+        let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../gui/renderer/themes.js");
+        let Ok(out) = crate::proc::quiet("node").arg("-e").arg(SCRIPT).arg(&themes).output() else {
+            crate::testkit::missing("node");
+            return;
+        };
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let got = String::from_utf8(out.stdout).unwrap();
+        let want: String = ('\0'..=char::MAX)
+            .map(|c| unicode_width::UnicodeWidthChar::width(c).unwrap_or(0).to_string())
+            .collect();
+        assert_eq!(got.len(), want.len(), "数えた文字の数が違う");
+        let bad: Vec<char> = ('\0'..=char::MAX)
+            .zip(got.bytes().zip(want.bytes()))
+            .filter(|(_, (g, w))| g != w)
+            .map(|(c, _)| c)
+            .collect();
+        assert!(bad.is_empty(), "桁が違う文字が {} 個: {:?}", bad.len(), &bad[..bad.len().min(8)]);
+    }
+
     fn blk(top: usize, bottom: usize, left: usize, right: usize) -> Block {
         Block { top, bottom, left, right }
     }

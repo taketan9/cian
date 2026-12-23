@@ -58,15 +58,20 @@ pub fn include() -> bool {
     INCLUDE.load(Ordering::Relaxed)
 }
 
+/// プレースホルダーで、読まない設定の場合だけ true を返す。読む設定の場合は `placeholder` を呼ばず、`stat` を省く。
+fn skips(placeholder: impl FnOnce() -> bool) -> bool {
+    !include() && placeholder()
+}
+
 /// 一括で読む処理が、ファイルを開く前に呼び、読み飛ばすかを返す。プレースホルダーで、読まない設定の場合だけ true である。
 /// 利用者が1つのファイルを指した操作（F3・コピーなど）は呼ばない。指したファイルのダウンロードは、利用者の意図どおりのためである。
 pub fn skip_read(path: &Path) -> bool {
-    !include() && placeholder_at(path)
+    skips(|| placeholder_at(path))
 }
 
 /// `Metadata` を持っている呼び出し側のための [`skip_read`] である。`stat` を2回呼ばずに判断する。
 pub fn skip_meta(meta: &Metadata) -> bool {
-    !include() && is_placeholder(meta)
+    skips(|| is_placeholder(meta))
 }
 
 #[cfg(test)]
@@ -93,9 +98,13 @@ mod tests {
         assert!(!placeholder_at(&missing));
 
         assert!(!include(), "sweeps leave placeholders alone by default");
+        assert!(!skip_read(&missing), "存在しないファイルを読み飛ばしている");
+        assert!(skips(|| true), "読まない設定で、プレースホルダーを読んでいる");
+        assert!(!skips(|| false), "読まない設定で、普通のファイルを読み飛ばしている");
         set_include(true);
         assert!(include());
-        assert!(!skip_read(&missing), "nothing is skipped once sweeps may read");
+        assert!(!skips(|| true), "読む設定で、プレースホルダーを読み飛ばしている");
+        assert!(!skips(|| false), "読む設定で、普通のファイルを読み飛ばしている");
         set_include(false);
     }
 }

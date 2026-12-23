@@ -577,23 +577,45 @@ mod whole_trees {
         assert!(d.path().join("t/empty").is_dir());
     }
 
+    /// 読めないフォルダ `t/secret` と、読めるファイル `t/plain.txt` を持つコピー元を作る。
+    /// 読めないフォルダを作れない場合（root で実行した場合）は `None` を返す。
     #[cfg(unix)]
-    #[test]
-    fn an_unreadable_folder_stops_a_move_from_deleting_it() {
-        use std::os::unix::fs::PermissionsExt;
-        let (s, d) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    fn source_with_an_unreadable_folder() -> Option<(tempfile::TempDir, PathBuf)> {
+        let s = tempfile::tempdir().unwrap();
         let secret = s.path().join("t/secret");
         fs::create_dir_all(&secret).unwrap();
         fs::write(secret.join("x.txt"), b"x").unwrap();
-        fs::set_permissions(&secret, fs::Permissions::from_mode(0o000)).unwrap();
-        if fs::read_dir(&secret).is_ok() {
-            fs::set_permissions(&secret, fs::Permissions::from_mode(0o755)).unwrap();
-            return; // root で実行している場合は、読めないフォルダを作れないため試験を飛ばす
-        }
+        fs::write(s.path().join("t/plain.txt"), b"p").unwrap();
+        crate::testkit::lock_dir(&secret).then_some((s, secret))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_reports_a_folder_it_cannot_read() {
+        let Some((s, secret)) = source_with_an_unreadable_folder() else { return };
+        let d = tempfile::tempdir().unwrap();
         let r = run(|c| copy_many(&[s.path().join("t")], d.path(), Conflict::Skip, c));
-        fs::set_permissions(&secret, fs::Permissions::from_mode(0o755)).unwrap();
+        crate::testkit::unlock_dir(&secret);
         assert_eq!(r.ok, 0);
-        assert!(!r.errors.is_empty());
-        assert!(secret.join("x.txt").exists());
+        assert!(r.errors.iter().any(|e| e.contains("cannot be read")), "{:?}", r.errors);
+    }
+
+    /// コピーできないフォルダがある場合に、移動がコピー元の削除を始めないことを確かめる。
+    /// 移動先に同じ名前のフォルダを置くと、別のボリュームへの移動と同じ、コピーしてから削除する処理になる。
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_folder_stops_a_move_from_deleting_it() {
+        let Some((s, secret)) = source_with_an_unreadable_folder() else { return };
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir(d.path().join("t")).unwrap();
+        let r = run(|c| move_many(&[s.path().join("t")], d.path(), Conflict::Overwrite, c));
+        crate::testkit::unlock_dir(&secret);
+        assert_eq!(r.ok, 0);
+        assert!(d.path().join("t/plain.txt").exists(), "コピーしてから削除する処理を通っていない");
+        // 削除を始めると、読めないフォルダの削除に失敗し、「copied but not removed」が記録される。
+        assert!(!r.errors.is_empty(), "読めないフォルダを報告していない");
+        assert!(!r.errors.iter().any(|e| e.contains("not removed")), "{:?}", r.errors);
+        assert!(s.path().join("t/plain.txt").exists(), "コピー元が削除されている");
+        assert!(secret.join("x.txt").exists(), "コピーしていないファイルが削除されている");
     }
 }

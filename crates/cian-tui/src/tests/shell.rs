@@ -2,6 +2,20 @@
 
 use super::*;
 
+    /// 自分からは何も出力しないプログラムを、`dir` で起動する。シェルを使うと、プロンプトの出力が届く時期で
+    /// さかのぼった行数が変わるためである。
+    fn quiet_session(dir: &std::path::Path) -> cian_pty::PtySession {
+        let program = if cfg!(windows) { "findstr x" } else { "cat" };
+        cian_pty::PtySession::new(dir, program, 24, 80).unwrap()
+    }
+
+    /// シェルのタブを1つ開いた App を返す。フォーカスは左のペインに置く。
+    fn app_with_shell() -> (tempfile::TempDir, App) {
+        let (d, mut app) = app_with(&["a.txt"]);
+        app.shell.tabs.push(ShellTab::new(quiet_session(d.path())));
+        (d, app)
+    }
+
     #[test]
     fn the_macro_launcher_opens_and_starts_a_run() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -145,14 +159,11 @@ use super::*;
         let p = dir.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
         cursor_on(&mut app, "shot.png");
+        app.preview_on = true; // プレビューは初期設定でオフのため、オンにする。
         assert!(crate::preview::preview_target(&app).is_ok(), "an image is previewable");
+        assert!(app.gfx_picker.is_none(), "no terminal protocol");
 
-        let buf = settled(&mut app, 100, 30);
-        let sh = app.layout_rects.shell;
-        let painted = (sh.y + 1..sh.y + sh.height - 1)
-            .flat_map(|y| (sh.x + 1..sh.x + sh.width - 1).map(move |x| (x, y)))
-            .filter(|(x, y)| !buf[(*x, *y)].symbol().trim().is_empty())
-            .count();
+        let painted = picture_cells(&mut app);
         assert!(painted > 20, "the picture is drawn: {painted} cells");
     }
 
@@ -195,11 +206,9 @@ use super::*;
     #[test]
     fn the_wheel_scrolls_the_shell_and_typing_returns_to_it() {
         use crossterm::event::MouseEventKind;
-        let (_d, mut app) = app_with(&["a.txt"]);
+        let (_d, mut app) = app_with_shell();
         let _ = render(&mut app, 100, 30);
-        let Some(s) = app.shell.active_session() else {
-            return; // シェルが起動していない場合は、何も確かめずに終わる。さかのぼる処理は、上の試験が確かめている
-        };
+        let s = app.shell.active_session().expect("a shell to scroll");
         s.parser().lock().unwrap().process(
             (1..=200).map(|i| format!("line {i}\r\n")).collect::<String>().as_bytes(),
         );
@@ -350,7 +359,8 @@ use super::*;
 
         let before = app.layout_rects.shell.height;
         let _ = render(&mut app, 100, 40);
-        assert!(app.layout_rects.shell.height > before / 2, "shell rect should follow the drag");
+        let after = app.layout_rects.shell.height;
+        assert!(after > before, "shell rect should follow the drag: {before} -> {after}");
     }
 
     #[test]
@@ -494,6 +504,17 @@ use super::*;
         app.start_log_prompt();
         assert!(matches!(app.popup, Popup::None));
         assert!(app.message.as_deref().unwrap().contains("no shell"));
+
+        // シェルがある場合は、ファイルのペインのフォルダを初期値にして、記録先のフォルダを尋ねる。
+        let (_d, mut app) = app_with_shell();
+        app.focus(FocusedPane::Shell);
+        app.start_log_prompt();
+        match &app.popup {
+            Popup::TextInput { buffer, kind: InputKind::LogDir, .. } => {
+                assert_eq!(*buffer, app.left.active_ref().cwd.display().to_string());
+            }
+            other => panic!("expected the folder prompt, got {other:?}"),
+        }
     }
 
     #[test]
@@ -567,26 +588,33 @@ use super::*;
         );
     }
 
+    /// シェルの背景色が、分割したペインのうち操作中のペインだけに付くことを確かめる。
     #[test]
     fn the_color_picker_tints_only_the_active_split_pane() {
-        let (_d, mut app) = app_with(&["a.txt"]);
+        let (d, mut app) = app_with_shell();
+        app.shell.tabs[0].split(SplitDir::LeftRight, quiet_session(d.path()));
         app.focus(FocusedPane::Shell);
         app.run_menu_item(MenuItem::Background).unwrap();
         app.handle_key(key('j')).unwrap();
         app.handle_key(code(KeyCode::Enter)).unwrap();
 
+        assert!(app.shell.active_pane_bg().is_some(), "the pane in use is tinted");
+        app.shell.next_pane();
+        assert!(app.shell.active_pane_bg().is_none(), "its neighbour is not");
         // ファイルのペインの背景色は、設定していないまま変わらない。
         assert!(app.pane_bg[0].is_none() && app.pane_bg[1].is_none());
-        // シェルが起動していない場合は、色を付けるペインが無く、異常終了もしない。
-        assert!(app.shell.active_pane_bg().is_none());
     }
 
     #[test]
     fn the_shell_hints_mention_pane_switching_only_when_split() {
-        let (_d, mut app) = app_with(&["a.txt"]);
+        let hinted = |app: &App| key_hints(app).iter().any(|(k, _)| *k == "S-F1/S-F2");
+        let (d, mut app) = app_with_shell();
         app.focus(FocusedPane::Shell);
-        // ペインがまだ無い間は、押しても何も起きないキーを案内しない。
-        assert!(!key_hints(&app).iter().any(|(k, _)| *k == "S-F1/F2"));
+        // ペインが1つの間は、押しても何も起きないキーを案内しない。
+        assert!(!hinted(&app), "one pane has nowhere to switch to");
+
+        app.shell.tabs[0].split(SplitDir::LeftRight, quiet_session(d.path()));
+        assert!(hinted(&app), "two panes name the key: {:?}", key_hints(&app));
     }
 
     /// ファイルをシェルへドラッグすると、ファイルのパスがシェルに入力されることを確かめる。
@@ -737,16 +765,18 @@ use super::*;
         assert_eq!(app.main_pct, main_before, "files|shell stayed where it was");
     }
 
-    /// シェルの右クリックのメニューの貼り付けが、ファイルではなく文字を端末に送ることを確かめる。
+    /// シェルの右クリックのメニューの貼り付けが、コピーしたファイルではなく、クリップボードの文字を使うことを
+    /// 確かめる。OS のクリップボードは試験で使えないため、文字が無い場合の通知で見分ける。
     #[test]
-    fn shell_paste_sends_text_not_files() {
-        let (_d, mut app) = app_with(&["a.txt"]);
+    fn shell_paste_takes_text_not_files() {
+        let (d, mut app) = app_with_shell();
+        app.clipboard = None;
         app.focus(FocusedPane::Shell);
-        app.file_clip = None;
+        app.file_clip =
+            Some(FileClipboard { paths: vec![d.path().join("a.txt")], op: ClipOp::Copy });
         app.run_menu_item(MenuItem::Paste).unwrap();
-        // ファイルの貼り付けのメッセージには「files」が入るため、「files」が無ければ文字の処理を通っている。
-        let msg = app.message.clone().unwrap_or_default();
-        assert!(!msg.contains("files"), "should not paste files in the shell: {:?}", msg);
+        assert_eq!(app.message.as_deref(), Some("clipboard has no text"));
+        assert!(app.file_clip.is_some(), "the copied file is still waiting for a file pane");
     }
 
     #[test]
@@ -780,12 +810,20 @@ use super::*;
         assert_eq!(app.snippet_matches("dang").len(), 1);
         assert_eq!(app.snippet_matches("ls").len(), 1, "matches command text too");
 
-        // 確認の要らない定型文は、すぐに送って一覧を閉じる。
-        app.send_snippet(0);
-        assert!(!matches!(app.popup, Popup::ConfirmSnippet { .. }), "no confirm for a safe snippet");
+        // 確認の要らない定型文は、すぐに送って一覧を閉じる。試験ではシェルの起動を待たないため、
+        // 送ったコマンドは実行待ちとして残る。
+        vkeys(&mut app, "ls");
+        app.handle_key(code(KeyCode::Enter)).unwrap();
+        assert!(matches!(app.popup, Popup::None), "no confirm for a safe snippet");
+        let sent = app.pending_shell_input.take().unwrap_or_default();
+        assert_eq!(sent.trim_end(), "ls -la", "the command itself was sent");
+        assert_ne!(sent, "ls -la", "and with the Enter that runs it");
 
         // 確認を設定した定型文は、送る前に確認を表示する。
-        app.send_snippet(1);
+        app.start_snippets();
+        vkeys(&mut app, "dang");
+        app.handle_key(code(KeyCode::Enter)).unwrap();
+        assert!(app.pending_shell_input.is_none(), "nothing is sent before the answer");
         match &app.popup {
             Popup::ConfirmSnippet { name, cmd, .. } => {
                 assert_eq!(name, "danger");

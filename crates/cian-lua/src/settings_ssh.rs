@@ -264,13 +264,14 @@ cian.ssh {
         assert!(rows[0].users.is_empty());
     }
 
-    /// `hostname` を `host` と読まない。
+    /// `hostname` の値を、`host` や `name` の値として読まない。
     #[test]
     fn a_longer_name_is_not_mistaken_for_a_shorter_one() {
         let text = "cian.ssh {\n  hosts = {\n    { name = \"a\", host = \"h\", notes = \"x\" },\n  },\n}\n";
         assert_eq!(hosts_in(text)[0].notes, "x");
         let odd = "cian.ssh {\n  hosts = {\n    { hostname = \"no\", name = \"a\", host = \"yes\" },\n  },\n}\n";
         assert_eq!(hosts_in(odd)[0].host, "yes");
+        assert_eq!(hosts_in(odd)[0].name, "a");
     }
 
     #[test]
