@@ -275,22 +275,20 @@ impl App {
         }
     }
 
-    /// 開いているファイルを、今の [`EditStyle`] の操作に合わせる。ファイルを開いたときと、操作を切り替えたときに呼ぶ。
-    /// メモ帳は常に入力を受け、vim は読む状態から始まる。16進の編集画面はどちらの操作でもないため変えない。
+    /// 画面に出ているファイルを、今の [`EditStyle`] の操作に合わせる。ファイルを開いたときに呼ぶ。
     pub(crate) fn sync_edit_style(&mut self) {
-        let notepad = self.edit_style == crate::EditStyle::Notepad;
-        if let Popup::Viewer { editing, editable, replacing, view, .. } = &mut self.popup {
-            if view.kind == cian_core::viewer::ViewKind::Binary {
-                return;
-            }
-            if notepad {
-                // 書き込めないファイルは、メモ帳の操作でも読むだけにする。
-                *editing = *editable;
-            } else {
-                *editing = false;
-                *replacing = false;
-            }
+        match_edit_style(&mut self.popup, self.edit_style);
+    }
+
+    /// 開いているすべてのファイルを、今の [`EditStyle`] の操作に合わせる。操作を切り替えたときに呼ぶ。
+    /// メニューを開いている間は、ファイルを `viewer_return` に退避してあるため、画面に出ているものだけでは足りない。
+    pub(crate) fn sync_every_edit_style(&mut self) {
+        let style = self.edit_style;
+        let aside = [self.viewer_return.as_deref_mut(), self.viewer_split.as_deref_mut()];
+        for viewer in aside.into_iter().flatten().chain(&mut self.viewer_tabs) {
+            match_edit_style(viewer, style);
         }
+        self.sync_edit_style();
     }
 
     /// エディタがメモ帳の操作でキーを受けているかを返す。設定がメモ帳でも、ファイルを開いていなければ false である。
@@ -1234,5 +1232,21 @@ impl App {
             }
             _ => {}
         }
+    }
+}
+
+/// 1つのビューアを `style` の操作に合わせる。ビューア以外には何もしない。
+/// メモ帳は常に入力を受け、vim は読む状態から始まる。16進の編集画面はどちらの操作でもないため変えない。
+fn match_edit_style(popup: &mut Popup, style: crate::EditStyle) {
+    let Popup::Viewer { editing, editable, replacing, view, .. } = popup else { return };
+    if view.kind == cian_core::viewer::ViewKind::Binary {
+        return;
+    }
+    if style == crate::EditStyle::Notepad {
+        // 書き込めないファイルは、メモ帳の操作でも読むだけにする。
+        *editing = *editable;
+    } else {
+        *editing = false;
+        *replacing = false;
     }
 }

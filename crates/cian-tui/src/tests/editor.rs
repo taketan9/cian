@@ -356,6 +356,30 @@ use super::*;
         assert!(matches!(app.popup, Popup::Viewer { editing: true, .. }), "the open file follows");
     }
 
+    /// ファイルを開いたまま切り替えのメニューでキー操作を変えると、開いているファイルのすべてに適用されることを確かめる。
+    /// 失敗すると、メニューは notepad と表示するのに、ファイルでは文字を入力できない。
+    #[test]
+    fn switching_the_grammar_in_the_menu_reaches_every_open_file() {
+        let (_d, mut app) = split_two_files(8);
+        let row = app
+            .toggle_rows()
+            .into_iter()
+            .position(|(id, ..)| id == crate::toggles::ToggleId::EditStyle)
+            .unwrap();
+        for on in [true, false] {
+            app.start_toggles();
+            for _ in 0..row {
+                app.handle_key(key('j')).unwrap();
+            }
+            app.handle_key(code(KeyCode::Enter)).unwrap();
+            app.handle_key(code(KeyCode::Esc)).unwrap();
+            assert_eq!(app.edit_style == EditStyle::Notepad, on);
+            let editing = |p: &Popup| matches!(p, Popup::Viewer { editing: true, .. });
+            assert_eq!(editing(&app.popup), on, "the file being read");
+            assert_eq!(app.viewer_split.as_deref().map(editing), Some(on), "the other half");
+        }
+    }
+
     /// 編集中の Ctrl+X が行を切り取り、`d` の文字を入力しないことを確かめる。
     /// 切り取りは内部で `d` の演算子を使うため、順序を誤ると `d` がファイルに入り、行は消えない。
     #[test]

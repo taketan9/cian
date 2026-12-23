@@ -226,7 +226,7 @@ impl App {
         self.edit_style = to;
         // 開いているファイルにも、すぐに新しいキー操作を適用する。notepad は常に入力を受け付けるため、
         // vim のノーマルモードだったパネルは、切り替えた直後から文字を入力できる。
-        self.sync_edit_style();
+        self.sync_every_edit_style();
         self.message = Some(match self.edit_style {
             crate::EditStyle::Vim => tr(
                 self.lang,
