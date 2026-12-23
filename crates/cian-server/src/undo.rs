@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 pub enum Undo {
     /// 名前の変更である。`to` の名前を `from` に戻す。
     Rename { from: PathBuf, to: PathBuf },
-    /// 新しく作ったファイルかディレクトリを削除する。中身を記録していないため、やり直しはできない。
+    /// 新しく作ったファイルかディレクトリをゴミ箱へ移す。作る前には無かったものだけを記録する。やり直しはできない。
     Created { path: PathBuf },
     /// 各 `.0`（今の場所）を `.1`（元の場所）へ移動して戻す。
     Moved { pairs: Vec<(PathBuf, PathBuf)> },
@@ -26,7 +26,7 @@ impl Undo {
             Undo::Rename { from, to } => {
                 format!("{} → {} を{}", name_of(to), name_of(from), verb)
             }
-            Undo::Created { path } => format!("{} を取り消しました", name_of(path)),
+            Undo::Created { path } => format!("{} の作成を取り消しました（ゴミ箱へ）", name_of(path)),
             Undo::Moved { pairs } => format!("{} 件の移動を{}", pairs.len(), verb),
             // ゴミ箱へ移したことを表示する。誤って取り消した場合に、どこから戻せるかを利用者に伝えるためである。
             Undo::Copied { srcs, paths, .. } => {

@@ -244,6 +244,46 @@ pub fn delete_one(src: &Path, mode: DeleteMode) -> Result<()> {
     Ok(())
 }
 
+/// 作成を取り消せなかった理由である。
+#[derive(Debug)]
+pub enum NotUndone {
+    /// 取り消す対象が無いか、取り消すと別のファイルも片付けることになる。もう一度取り消しても結果は同じである。
+    Refused(anyhow::Error),
+    /// ゴミ箱へ移せなかった。ファイルは残っており、利用者が原因を直した後に、もう一度取り消せる。
+    Trash(anyhow::Error),
+}
+
+/// 作成を取り消し、作ったファイルかディレクトリをゴミ箱へ移す。
+/// 作った後に書いた内容を戻せるように、ゴミ箱へ移せない場合も、完全には削除しない。
+pub fn undo_create(path: &Path) -> Result<(), NotUndone> {
+    undo_create_with(path, &mut |p| delete_one(p, DeleteMode::Trash))
+}
+
+/// `send` は、ゴミ箱へ移す処理である。試験が、移せない場合と、移した中身を確かめるために渡す。
+fn undo_create_with(
+    path: &Path,
+    send: &mut dyn FnMut(&Path) -> Result<()>,
+) -> Result<(), NotUndone> {
+    let refused = |why: &str| Err(NotUndone::Refused(anyhow::anyhow!("{}: {why}", path.display())));
+    let Ok(meta) = path.symlink_metadata() else {
+        return refused("既にありません");
+    };
+    // 作ったディレクトリに後から入れたファイルは、作成の取り消しの対象ではない。
+    if meta.is_dir() && holds_a_file(path) {
+        return refused("中にファイルがあるため、取り消しません");
+    }
+    send(path).map_err(NotUndone::Trash)
+}
+
+/// ディレクトリの中の階層に、ディレクトリ以外のものがあれば true を返す。読めない階層がある場合も true を返す。
+fn holds_a_file(dir: &Path) -> bool {
+    let Ok(rows) = fs::read_dir(dir) else { return true };
+    rows.into_iter().any(|row| match row.and_then(|r| Ok((r.file_type()?, r.path()))) {
+        Ok((kind, path)) => !kind.is_dir() || holds_a_file(&path),
+        Err(_) => true,
+    })
+}
+
 pub fn rename_in_place(src: &Path, new_name: &str) -> Result<PathBuf> {
     let parent = src
         .parent()
@@ -857,5 +897,43 @@ mod renaming {
         let mut want = untouched();
         want.insert(0, ("2.txt".into(), "後から来た".into()));
         assert_eq!(contents(&d), want);
+    }
+
+    /// 作成の取り消しが、後から書いた中身ごとゴミ箱へ移すことと、移せない場合に残すことを確かめる。
+    #[test]
+    fn undoing_a_create_moves_it_or_leaves_it() {
+        let d = tempfile::tempdir().unwrap();
+        let (file, bin) = (d.path().join("a.txt"), d.path().join("trash"));
+        fs::write(&file, "後から書いた中身").unwrap();
+        let r = undo_create_with(&file, &mut |_| anyhow::bail!("ゴミ箱を使えない"));
+        assert!(matches!(r, Err(NotUndone::Trash(_))), "{r:?}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "後から書いた中身", "移せない場合に消している");
+        undo_create_with(&file, &mut |p| Ok(fs::rename(p, &bin)?)).unwrap();
+        assert_eq!(fs::read_to_string(&bin).unwrap(), "後から書いた中身");
+        assert!(!file.exists());
+        let r = undo_create_with(&file, &mut |_| panic!("無いファイルを移そうとしている"));
+        assert!(matches!(r, Err(NotUndone::Refused(_))), "{r:?}");
+    }
+
+    /// 作ったディレクトリは、階層の中にファイルが1つでもあれば片付けず、空の階層だけなら片付けることを確かめる。
+    #[test]
+    fn undoing_a_new_directory_keeps_files_put_in_it_later() {
+        let d = tempfile::tempdir().unwrap();
+        let top = d.path().join("a");
+        fs::create_dir_all(top.join("b/c")).unwrap();
+        fs::write(top.join("b/c/later.txt"), "x").unwrap();
+        let mut sent = Vec::new();
+        let r = undo_create_with(&top, &mut |p| {
+            sent.push(p.to_path_buf());
+            Ok(())
+        });
+        assert!(matches!(r, Err(NotUndone::Refused(_))), "{r:?}");
+        fs::remove_file(top.join("b/c/later.txt")).unwrap();
+        undo_create_with(&top, &mut |p| {
+            sent.push(p.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(sent, [top], "ファイルがある間に片付けようとしている");
     }
 }

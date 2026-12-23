@@ -219,7 +219,7 @@ fn manual_marks() -> ManualSection {
             entry("  a", None, "in visual: select all (or gg v G)", "ビジュアル中：全選択（gg v G でも）"),
             entry("  gg / G", None, "in visual: extend to top / bottom", "ビジュアル中：先頭／末尾まで伸ばす"),
             entry("V", Some(InvertMarks), "invert all marks", "全マークを反転"),
-            entry("u  Ctrl+Z", None, "undo the last rename / create / copy / move. an undone copy goes to the trash (also :undo)", "直前のリネーム／作成／コピー／移動を取り消し。コピーしたものはゴミ箱へ（:undo でも）"),
+            entry("u  Ctrl+Z", None, "undo the last rename / create / copy / move. undone creates and copies go to the trash (also :undo)", "直前のリネーム／作成／コピー／移動を取り消し。作成とコピーの取り消しはゴミ箱へ（:undo でも）"),
             entry("Ctrl+R  Ctrl+Shift+Z", None, "redo what u just undid (Ctrl+Y, :redo)", "u で取り消した操作をやり直し（Ctrl+Y・:redo でも）"),
             entry("c", Some(Copy), "copy to opposite pane", "反対ペインへコピー"),
             entry("m", Some(Move), "move to opposite pane", "反対ペインへ移動"),

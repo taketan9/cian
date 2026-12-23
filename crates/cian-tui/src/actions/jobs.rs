@@ -414,7 +414,7 @@ impl App {
             self.message = Some(tr(self.lang, "nothing to undo", "取り消せる操作はありません").into());
             return;
         };
-        // やり直しのために記録する。作成の取り消しは、削除したファイルの中身を戻せないため記録しない。
+        // やり直しのために記録する。作成の取り消しは、同じ中身で作り直せないため記録しない。
         // コピーは元のファイルが残っていて、もう一度コピーできるため記録する。
         if !matches!(action, UndoAction::Created { .. }) {
             self.redo_stack.push(action.clone());
@@ -433,14 +433,15 @@ impl App {
                 }
             }
             UndoAction::Created { path } => {
-                let r = if path.is_dir() {
-                    std::fs::remove_dir(&path) // 中身のあるフォルダは削除されず、エラーになる
-                } else {
-                    std::fs::remove_file(&path)
-                };
-                match r {
-                    Ok(()) => format!("undo: removed {}", path.display()),
-                    Err(e) => format!("undo failed: {}", e),
+                use cian_core::ops::NotUndone;
+                match cian_core::ops::undo_create(&path) {
+                    Ok(()) => format!("undo: {} moved to the trash", path.display()),
+                    Err(NotUndone::Refused(e)) => format!("undo failed: {e}"),
+                    Err(NotUndone::Trash(e)) => {
+                        // ファイルは残っているため、もう一度取り消せるように記録へ戻す。
+                        self.undo_stack.push(UndoAction::Created { path });
+                        format!("undo failed: {e:#}")
+                    }
                 }
             }
             UndoAction::Moved { pairs } => {

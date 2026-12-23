@@ -837,12 +837,15 @@ impl Session {
                 cian_core::ops::rename_in_place(to, &name)?;
             }
             Undo::Created { path } => {
-                // 新しく作ったファイルとディレクトリは、ゴミ箱に入れずに削除する。
-                if path.is_dir() {
-                    std::fs::remove_dir(path)?;
-                } else {
-                    std::fs::remove_file(path)?;
-                }
+                use cian_core::ops::NotUndone;
+                cian_core::ops::undo_create(path).map_err(|e| match e {
+                    NotUndone::Refused(why) => why,
+                    NotUndone::Trash(why) => {
+                        // ファイルは残っているため、もう一度取り消せるように記録へ戻す。
+                        self.undo.push(step.clone());
+                        why.context(format!("{} をゴミ箱へ移せないため、残しました", path.display()))
+                    }
+                })?;
             }
             Undo::Moved { pairs } => {
                 for (now, was) in pairs {
@@ -995,7 +998,28 @@ mod undo_create_tests {
         assert!(d.path().join("old").is_dir(), "元からある空のディレクトリが消えている");
 
         create(&mut s, serde_json::json!({ "name": "old/new/deep", "dir": true, "deep": true }));
-        let _ = undo(&mut s);
+        let r = undo(&mut s);
         assert!(d.path().join("old").is_dir(), "元からある親のディレクトリが消えている");
+        assert!(gone_to_trash_or_kept(&d.path().join("old").join("new"), &r), "{r:?}");
+    }
+
+    /// 取り消しの結果が「ゴミ箱へ移した」か「残してエラーを出した」のどちらかなら true を返す。
+    /// ゴミ箱を使えない環境（CI など）でも同じ試験を実行するためである。
+    fn gone_to_trash_or_kept(path: &std::path::Path, r: &Result<String, String>) -> bool {
+        match r {
+            Ok(said) => !path.exists() && said.contains("ゴミ箱"),
+            Err(_) => path.exists(),
+        }
+    }
+
+    /// 作成した後に編集したファイルが、作成の取り消しで完全には消えないことを確かめる。
+    #[test]
+    fn undoing_a_create_never_destroys_what_was_written() {
+        let (d, mut s) = session();
+        create(&mut s, serde_json::json!({ "name": "cian-undo-test.txt" }));
+        let file = d.path().join("cian-undo-test.txt");
+        std::fs::write(&file, "後から書いた中身").unwrap();
+        let r = undo(&mut s);
+        assert!(gone_to_trash_or_kept(&file, &r), "{r:?}");
     }
 }

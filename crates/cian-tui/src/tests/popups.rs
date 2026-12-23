@@ -2002,6 +2002,20 @@ use super::*;
         assert!(!dst.path().join("f.txt").exists());
     }
 
+    /// 作成したファイルに書き込んだ後の取り消しが、ゴミ箱へ移すか、残して理由を表示することを確かめる。
+    /// 失敗すると、書いた内容を戻せない。ゴミ箱を使えない環境でも同じ試験を実行できるよう、両方の結果を認める。
+    #[test]
+    fn undoing_a_create_never_destroys_what_was_written() {
+        let (d, mut app) = app_with(&["other.txt"]);
+        let made = d.path().join("cian-undo-test.txt");
+        std::fs::write(&made, "written later").unwrap();
+        app.record_undo(crate::UndoAction::Created { path: made.clone() });
+        app.undo_last();
+        let said = app.message.clone().unwrap_or_default();
+        assert_eq!(made.exists(), !said.contains("moved to the trash"), "{said}");
+        assert!(made.exists() == said.contains("undo failed"), "{said}");
+    }
+
     #[test]
     fn menu_lang_overrides_lang_for_menu_and_manual() {
         let d = tempfile::tempdir().unwrap();
