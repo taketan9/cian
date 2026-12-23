@@ -432,14 +432,22 @@ crmaine の組み立てが、同梱した cian の renderer.js の有無を確�
 `scripts/verify.py` の全段と、`node gui/pack.js` で作った Mac の配布物からの起動を確かめました。配布物では、一覧の表示・キーでのファイルの表示・書体の読み込み・版とコミットの表示を確かめました。
 Windows の画面は、確かめていません。Windows の実行ファイルは CI で作るため、push した後に確かめます（`UNREACHED.ja.md`）。
 
-確かめる間に見つけ、直していない不具合です。動作が変わるため、直す前に利用者の確認を取ります。
+確かめる間に見つけた次の不具合は、利用者の確認を取って直しました。内容は [CHANGELOG.md](../CHANGELOG.md) にあります。
+
+- 作成の取り消しで、元からあるファイルが消える
+- 作成の取り消しが、作成した後に編集したファイルを、ゴミ箱を使わずに削除する
+- 配布物を起動するときに渡したフォルダを開かず、ホームを開く
+- `password_cmd` に複数のコマンドを書くと、時間の上限を過ぎても待ち続ける
+- 切り替えのメニューで変えたエディタのキー操作が、開いているファイルに適用されない
+
+次の不具合は、直していません。直す前に利用者の確認を取ります。
 
 | 不具合 | 場所 |
 | --- | --- |
-| 配布物を起動するときに渡したフォルダを開かず、ホームを開く | `gui/main.js`（引数を2つ読み飛ばす。開発用の起動では正しい） |
-| 作成の取り消しが、作成した後に編集したファイルも、ゴミ箱を使わずに削除する | `crates/cian-server/src/methods/files.rs`・`crates/cian-tui/src/actions/jobs.rs` |
-| `password_cmd` などに複数のコマンドを書くと、時間の上限を過ぎても待ち続ける場合がある | `crates/cian-core/src/proc.rs` の `output_within()` |
-| 切り替えのメニューで変えたエディタのキー操作が、開いているファイルに適用されない | `crates/cian-tui/src/viewer/keys.rs` の `sync_edit_style()` |
+| `:officelink` が、同じ名前の `.url` があっても、確認せずに上書きする | `crates/cian-server/src/methods/view.rs`・`crates/cian-tui/src/actions/search.rs` |
+| 名前の変更を取り消せなかった場合も、取り消しの記録から外れ、やり直しの記録に入る | `crates/cian-server/src/methods/files.rs`・`crates/cian-tui/src/actions/jobs.rs` |
+| ビューアの `:` と `/` の入力欄で、Ctrl+V を押下しても貼り付けられない | `crates/cian-tui/src/viewer/keys.rs` |
+| ウィンドウ版で権限の無いファイルを開くと、開けない理由が表示されない | `crates/cian-server/src/wire.rs` |
 
 ## 段階10の結果（文書）
 

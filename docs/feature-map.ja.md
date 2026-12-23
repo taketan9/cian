@@ -42,8 +42,8 @@
 | 中心 | 進捗つきのコピーと移動は `crates/cian-core/src/progress.rs` の `copy_many()` と `move_many()`。リネームは `crates/cian-core/src/ops.rs` の `rename_in_place()` と `rename_batch_paths()` |
 | 操作の順番待ち | 端末版は `crates/cian-tui/src/actions/jobs.rs` の `start_op_queue()`、エンジンは `crates/cian-server/src/jobs.rs`。どちらも、コピーなどの操作を1件ずつ実行します |
 | エンジンの要求 | `copy` / `move` / `delete` / `copyto` / `moveto` / `copyone` / `rename` / `renameplan` / `renameapply` / `undo` / `redo` / `queue` / `cancel` |
-| 守り | コピー・移動・削除の前に、必ず確認を表示します。同じ名前のファイルは、利用者が「上書き」を選んだ場合だけ置き換えます。一括リネームは、1件でも失敗したら全件を元の名前に戻します |
-| テスト | `an_unreadable_folder_stops_a_move_from_deleting_it`、`a_batch_that_fails_puts_every_file_back`、`a_rename_that_fails_for_permission_is_not_reported_as_a_name_clash` |
+| 守り | コピー・移動・削除の前に、必ず確認を表示します。同じ名前のファイルは、利用者が「上書き」を選んだ場合だけ置き換えます。一括リネームは、1件でも失敗したら全件を元の名前に戻します。作成の取り消しは、`undo_create()` がゴミ箱へ移します。取り消しの記録には、作る前に無かったものだけを入れます |
+| テスト | `an_unreadable_folder_stops_a_move_from_deleting_it`、`a_batch_that_fails_puts_every_file_back`、`undoing_a_create_moves_it_or_leaves_it`、`a_rename_that_fails_for_permission_is_not_reported_as_a_name_clash` |
 
 ## テキストエディタパネル（ファイルを読む・編集する）
 

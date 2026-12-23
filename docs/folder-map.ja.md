@@ -57,7 +57,7 @@
 | `crates/cian-pty/` | シェルパネルが使う疑似端末です |
 | `crates/cian-ai/` | AI との通信です。同梱の Python の補助プログラム（`cian_ai.py`）を起動します |
 | `crates/cian-bin/` | 端末版の実行ファイル `cian-tui` を作ります。パッケージの名前は `cian` です |
-| `gui/` | Electron 版です。`gui/renderer/` が画面の部品（`index.html` が順に読み込み、最後に `renderer.js` が最初の描画を行います）、`main.js` がウィンドウを作る本体のプロセス、`preload.js` が画面と本体のプロセスの受け渡し、`engine.js` がエンジンとの受け渡し、`vendor.js` がエディタの資材の用意、`pack.js` が梱包、`drive.js` が自動操作です |
+| `gui/` | Electron 版です。`gui/renderer/` が画面の部品（`index.html` が順に読み込み、最後に `renderer.js` が最初の描画を行います）、`main.js` がウィンドウを作る本体のプロセス、`preload.js` が画面と本体のプロセスの受け渡し、`engine.js` がエンジンとの受け渡し、`startfolder.js` が起動時に開くフォルダの選択、`vendor.js` がエディタの資材の用意、`pack.js` が梱包、`drive.js` が自動操作です |
 | `scripts/` | 検査とツールです。検査の一覧は `python3 scripts/verify.py --list` で表示できます |
 | `skills/` | リリース前に行う点検の手順です（`itsumono-check` と `massara-check`） |
 | `packaging/` | 配布物に添える説明（`packaging/windows/`・`packaging/macos/`・`packaging/offline/`）、Mac の `.app` を作る手順、アイコンを作る `icon.py` です |
