@@ -1,4 +1,4 @@
-//! AI との会話の履歴と、ファイルの形式を持つ。両方の前端が1つのファイル（`ai_history.json`）を読み書きするためである。
+//! AI との会話の履歴と、ファイルの形式を持つ。両方の前端が、同じファイル（`ai_history.json`）を読み書きする。
 //! パスは呼び出し側が渡す。設定の置き場は `cian-lua` が決め、cian-core は `cian-lua` に依存しないためである。
 
 use std::path::Path;
@@ -73,15 +73,15 @@ pub fn title_of(log: &[Turn]) -> String {
 }
 
 /// 履歴を新しい順に読む。ファイルが無いか読めない場合は、空の一覧を返す。
-/// 壊れた履歴のために、新しい会話を始められなくしないためである。
+/// 履歴のファイルが壊れていても、新しい会話を始められるようにするためである。
 pub fn load(path: Option<&Path>) -> Vec<Stored> {
     let Some(path) = path.filter(|p| p.exists()) else { return Vec::new() };
     let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
     serde_json::from_str::<Vec<Stored>>(&text).unwrap_or_default()
 }
 
-/// 履歴をファイルに書く。失敗しても利用者に伝えない。
-/// 設定のディレクトリが読み取り専用でも、再起動で履歴が消えるだけのためである。
+/// 履歴をファイルに書く。書けない場合も、エラーを表示せずに続ける。
+/// 会話は続けられ、再起動したときに履歴が残らないだけのためである。
 pub fn save(path: Option<&Path>, all: &[Stored]) {
     let Some(path) = path else { return };
     if let Some(parent) = path.parent() {
@@ -92,8 +92,8 @@ pub fn save(path: Option<&Path>, all: &[Stored]) {
     }
 }
 
-/// 終わった会話を一覧の先頭に足し、[`KEEP`] 件までに切る。同じ中身の会話は1つにまとめる。
-/// モデルが1度も答えていない会話は記録しない。空の質問の行が履歴に並ばないためである。
+/// 終わった会話を一覧の先頭に足し、[`KEEP`] 件を超えた古い会話を消す。同じ中身の会話は1つにまとめる。
+/// モデルが1度も答えていない会話は記録しない。答えの無い質問が履歴の一覧に並ぶためである。
 pub fn remember(all: &mut Vec<Stored>, one: Stored) {
     if !one.log.iter().any(|m| !m.user) {
         return;
@@ -103,7 +103,7 @@ pub fn remember(all: &mut Vec<Stored>, one: Stored) {
     all.truncate(KEEP);
 }
 
-/// 残す会話の件数である。先週の会話を探せて、人がファイルを読める量にする。
+/// 残す会話の件数である。数日前の会話を探すのに足り、人がファイルを開いて読める量にする。
 pub const KEEP: usize = 50;
 
 #[cfg(test)]
@@ -179,7 +179,7 @@ mod tests {
 }
 
 /// チャットに貼り付けた画像のために base64（RFC 4648 の標準の文字）を復号する。空白は読み飛ばし、ほかの誤りは `None` を返す。
-/// オフラインの Windows に持ち込むため、依存のクレートを増やさずに書く。下の試験は公開された試験値で確かめる。
+/// オフラインの Windows に持ち込むため、依存のクレートを増やさずに書く。正しさは、RFC に載っている値で試験する。
 pub fn from_base64(text: &str) -> Option<Vec<u8>> {
     fn six(c: u8) -> Option<u32> {
         Some(match c {
@@ -203,7 +203,7 @@ pub fn from_base64(text: &str) -> Option<Vec<u8>> {
             pad += 1;
             continue;
         }
-        // 埋め草（`=`）はデータの終わりである。埋め草の後に文字があれば、壊れたデータとして扱う。
+        // `=`（長さを合わせる文字）はデータの終わりを表す。`=` の後に文字があれば、壊れたデータとして扱う。
         if pad > 0 {
             return None;
         }
@@ -225,7 +225,7 @@ pub fn from_base64(text: &str) -> Option<Vec<u8>> {
 mod base64_tests {
     use super::from_base64;
 
-    /// RFC 4648 §10, verbatim.
+    /// RFC 4648 の10章に載っている試験値を、そのまま使う。
     #[test]
     fn the_published_vectors() {
         for (encoded, plain) in [
@@ -270,7 +270,7 @@ mod base64_tests {
         assert_eq!(from_base64("Zm9v\n  YmFy\n").as_deref(), Some(&b"foobar"[..]));
     }
 
-    /// 途中までの画像は `None` にすることを確かめる。
+    /// 壊れたデータでは、途中まで復号した結果ではなく `None` を返すことを確かめる。
     #[test]
     fn what_is_not_base64_is_nothing_rather_than_a_guess() {
         assert_eq!(from_base64("Zm9v!"), None, "a character outside the alphabet");

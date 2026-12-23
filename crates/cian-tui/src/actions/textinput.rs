@@ -341,7 +341,7 @@ impl App {
         });
     }
 
-    /// お気に入りの名前と対象の入力を処理する。グループは名前だけで保存し、項目は対象の入力へ進む。
+    /// ショートカットの名前と対象の入力を処理する。グループは名前だけで保存し、項目は対象の入力へ進む。
     fn finish_shortcut_input(&mut self, kind: &InputKind, name: String) {
         match kind {
             InputKind::ShortcutName { path, edit_idx, group: true } => {
@@ -405,7 +405,7 @@ impl App {
         }
     }
 
-    /// 確認が取れたお気に入りを削除し、一覧に戻る。
+    /// 確認の後に、ショートカットを削除して一覧に戻る。
     /// 一覧を閉じると、続けて削除する利用者が毎回開き直すことになる。
     pub(crate) fn confirm_shortcut_delete(&mut self) {
         let Popup::ConfirmShortcutDelete { path, idx, back, .. } =
@@ -425,7 +425,7 @@ impl App {
         }
     }
 
-    /// お気に入りを削除せずに、一覧に戻る。
+    /// ショートカットを削除せずに、一覧に戻る。
     pub(crate) fn cancel_shortcut_delete(&mut self) {
         let Popup::ConfirmShortcutDelete { back, .. } =
             std::mem::replace(&mut self.popup, Popup::None)

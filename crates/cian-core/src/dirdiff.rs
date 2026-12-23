@@ -1,4 +1,4 @@
-//! 2つのディレクトリのツリーを比べ、違うファイルとフォルダを一覧にする。中身の違い方は扱わない。
+//! 2つのディレクトリのツリーを比べ、違うファイルとフォルダを一覧にする。ファイルの中身のどこが違うかは調べない。
 //! 大きさが同じファイルはバイトを比べ、日時には頼らない。読む量が多いため、進み具合を伝え、取り消しを受け付ける。
 
 use std::collections::BTreeSet;
@@ -50,7 +50,7 @@ impl DirDiff {
 /// 結果の一覧の件数の上限である。上限を超える一覧は、スクロールして読めないためである。
 pub const MAX_ENTRIES: usize = 5000;
 
-/// `left` と `right` を再帰的に比べ、違うパスをすべて返す。`on_progress` は走査の進みに合わせて呼ぶ。
+/// `left` と `right` を再帰的に比べ、違うパスの一覧を返す。`on_progress` には、走査の進み具合を渡す。
 /// 最初に `stat` だけで全体の件数を数え、進捗バーが本当の割合を表示できるようにする。
 pub fn compare(
     left: &Path,
@@ -130,7 +130,7 @@ fn walk(
         let rm = fs::symlink_metadata(&rp).ok();
 
         *done += 1;
-        // 進みは16件ごとに伝える。チャネルを通知であふれさせないためである。
+        // 進み具合は16件ごとに伝える。1件ごとに通知すると、受け取る側の処理が追いつかなくなるためである。
         if *done - *last_report >= 16 {
             *last_report = *done;
             let p = Progress {
@@ -221,13 +221,13 @@ fn read_full(f: &mut fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
     Ok(n)
 }
 
-/// パスの更新日時を設定する。試験で使い、呼び出し側でも使える。
+/// パスの更新日時を設定する。試験のために用意した関数である。
 #[doc(hidden)]
 pub fn set_mtime(path: &Path, t: SystemTime) -> std::io::Result<()> {
     fs::OpenOptions::new().write(true).open(path)?.set_modified(t)
 }
 
-// フォルダの比較の結果を、読める報告に書き出す
+// フォルダの比較の結果を、HTML か Markdown に書き出す
 
 fn counts(entries: &[Entry]) -> (usize, usize, usize) {
     let (mut m, mut a, mut d) = (0, 0, 0);
@@ -249,7 +249,7 @@ fn rel_name(e: &Entry) -> String {
     n
 }
 
-/// フォルダの比較の結果を、単体で開ける HTML に書き出す。左右の列に分け、パスがどちらの側にあるかを見て分かるようにする。
+/// フォルダの比較の結果を、単体で開ける HTML に書き出す。パスがどちらの側にあるかを、左右の列で示す。
 pub fn to_html(entries: &[Entry], left: &str, right: &str, truncated: bool) -> String {
     use crate::diff::{html_escape, REPORT_STYLE};
     let (m, a, d) = counts(entries);
@@ -363,7 +363,7 @@ mod tests {
             fs::write(d.join("a.txt"), b"hello").unwrap();
             fs::write(d.join("sub/b.txt"), b"world").unwrap();
         }
-        // 片方の更新日時をわざと変える。中身の比較は日時を見ないため、2つのツリーは同じと判定する。
+        // 片方の更新日時だけを変える。中身の比較は日時を見ないため、2つのツリーは同じと判定する。
         set_mtime(&l.path().join("a.txt"), SystemTime::UNIX_EPOCH + Duration::from_secs(5)).unwrap();
         let cancel = AtomicBool::new(false);
         assert!(compare(l.path(), r.path(), &cancel, &mut |_| {}).is_identical());

@@ -1,5 +1,5 @@
-//! エンジンが受け付ける要求の、名前と処理の対応表（レジストリ）である。
-//! 要求は業務の領域ごとのファイルに分けてあり、各ファイルの METHODS が名前と関数を対にして持つ。
+//! エンジンが受け付ける要求の、名前と処理の対応表である。
+//! 要求の処理は機能の領域ごとのファイルに分けてあり、各ファイルの METHODS に、要求の名前と関数の組を並べる。
 
 use crate::{Request, Session};
 
@@ -42,7 +42,7 @@ pub(crate) fn find(method: &str) -> Option<Handler> {
 mod tests {
     use super::*;
 
-    /// 同じ名前が2つの表にあると、先の表の処理だけが呼ばれ、後の処理は通知なしに使われなくなる。
+    /// 同じ名前が2つの表に無いことを確かめる。2つあると、先の表の処理だけが呼ばれ、後の処理が使われなくなるためである。
     #[test]
     fn every_method_name_is_in_one_table_only() {
         let mut seen = std::collections::HashSet::new();

@@ -1,5 +1,5 @@
-//! `svn` のコマンドを呼んで、git と同じ状態の印・変更の印・履歴・blame を svn の作業コピーにも表示する。
-//! 表示の型は [`crate::git`] の型を使い回し、作業コピーでないディレクトリでは `None` を返す。
+//! `svn` のコマンドを呼んで、svn の作業コピーの状態の印・変更の印・履歴・blame を取得する。
+//! git と同じ表示にするため [`crate::git`] の型で返し、作業コピーでないディレクトリでは `None` を返す。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -95,7 +95,7 @@ pub fn line_changes(dir: &Path, file: &Path) -> Option<HashMap<usize, LineChange
     let mut map = HashMap::new();
     let base = svn_output(dir, &["cat", "-r", "BASE", &file.to_string_lossy()]);
     let Some(base_bytes) = base else {
-        // BASE が無い（追加したばかりか、管理外の）ファイルは、すべての行を追加とする。
+        // BASE が無いファイル（追加したばかりか、管理外のファイル）は、すべての行を追加とする。
         for i in 0..work_lines.len() {
             map.insert(i, LineChange::Added);
         }

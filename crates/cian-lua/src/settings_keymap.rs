@@ -1,4 +1,4 @@
-//! 設定画面から `cian.set_keymap` のキー割当を追加・変更・削除する。割当は既定のキーより先に参照される。
+//! 設定画面から `cian.set_keymap` のキー割当を追加・変更・削除する。割当は既定のキーより優先される。
 //! 書き込む先は割当が既にあるファイル（`keymap.lua` か `init.lua`）で、どちらにも無ければ `keymap.lua` である。
 
 use std::path::PathBuf;
@@ -78,7 +78,7 @@ pub fn pick_target(keymap_has: bool, init_has: bool) -> &'static str {
     }
 }
 
-/// まだ `keymap.lua` が無いときの見出し。
+/// `keymap.lua` を新しく作るときに、先頭に書く見出しを返す。
 pub fn keymap_head() -> String {
     format!(
         "-- keymap.lua — キー割当の設定ファイルです。cian は init.lua に続けて読み込みます。\n\
@@ -98,7 +98,7 @@ pub fn keymaps_in(text: &str) -> Vec<(String, String)> {
 }
 
 /// 1行が有効な `cian.set_keymap("k", "action")` なら、キーと動作の組を返す。
-/// 引用符の中だけを読む。行末の注（`-- 入る`）を動作の名前に含めないためである。
+/// 引用符の中だけを読む。行末のコメントを動作の名前に含めないためである。
 fn binding_on(line: &str) -> Option<(String, String)> {
     let t = line.trim_start();
     if t.starts_with("--") {
@@ -123,7 +123,7 @@ fn binding_on(line: &str) -> Option<(String, String)> {
                 }
                 lits.push(s);
             }
-            // 閉じ括弧より後ろは注のため、読まない。
+            // 閉じ括弧より後ろはコメントのため、読まない。
             ')' => break,
             _ => {}
         }
@@ -184,7 +184,7 @@ pub fn set_keymap_in(text: &str, action: &str, key: Option<&str>) -> String {
     out
 }
 
-/// 読む場所と書く場所である。
+/// キー割当を読む場所と書く場所を返す。
 pub fn keymap_files() -> (Option<PathBuf>, Option<PathBuf>) {
     let has = |name: &str| {
         crate::config_read_path(name)
@@ -242,7 +242,7 @@ cian.set_keymap(\"l\", \"enter\")   -- 入る
         assert_eq!(KM.lines().count(), out.lines().count());
     }
 
-    /// 押して決めた綴りが、そのまま Lua になる。
+    /// 設定画面でキーを押下して決めた指定を、書き込んで読み直せる。
     #[test]
     fn what_the_key_capture_produces_round_trips() {
         let mut out = String::new();

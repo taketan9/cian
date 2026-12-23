@@ -161,7 +161,7 @@ struct ShellTab {
 pub struct ShellPane {
     tabs: Vec<ShellTab>,
     active: usize,
-    /// Shift+F12 で切り替える。真の間は、選んでいるペインだけをパネル全体に表示する。
+    /// Shift+F12 で切り替える。真の間は、アクティブなペインだけをパネル全体に表示する。
     zoom_pane: bool,
     /// シェルパネルの内側の大きさ。フレームごとに更新する。
     /// 新しいペインは、次の配置の計算までの間、`rows` と `cols` の大きさで起動する。
@@ -180,14 +180,14 @@ pub struct ShellPane {
     /// 次のタブが起動した直後に打ち込むコマンド。新しいタブのエディタでファイルを開くときに使う。
     /// タブの起動は非同期で、端末ができるまでコマンドを送れないためである。
     pending_tab_cmd: Option<String>,
-    /// 同時入力。真の間は、打ったキーをタブの中のすべてのペインに送る。
+    /// シンクロ入力。真の間は、打ったキーをタブの中のすべてのペインに送る。
     /// ペインが2つ以上ある場合だけ意味を持つ。
     broadcast: bool,
-    /// 同時入力の送り先を一部のペインに絞る場合の、ノード番号の集まり。空の場合は全部のペインに送る。
+    /// シンクロ入力の送り先を一部のペインに絞る場合の、ノード番号の集まり。空の場合は全部のペインに送る。
     sync_members: std::collections::BTreeSet<usize>,
 }
 
-/// サーバのディレクトリ一覧を別スレッドから受け取る経路。
+/// サーバーのディレクトリ一覧を別スレッドから受け取る経路。
 /// 成功すると `(現在のディレクトリ, 一覧)`、失敗するとエラーの文が届く。
 type RemoteLsRx = std::sync::mpsc::Receiver<Result<(String, Vec<cian_scp::RemoteEntry>), String>>;
 
@@ -206,7 +206,7 @@ enum PendingKind {
     FirstTab,
     /// 追加のタブ（F9）。
     NewTab,
-    /// タブ `tab` の分割。`leaf` は分割するペインで、`None` は起動した時点で選んでいるペインを指す。
+    /// タブ `tab` の分割。`leaf` は分割するペインで、`None` は起動した時点でアクティブなペインを指す。
     /// `ratio` は元のペインに残す割合（%）で、3等分の配置などに使う。
     Split { tab: usize, dir: SplitDir, leaf: Option<usize>, ratio: u16 },
 }
@@ -236,32 +236,32 @@ struct ShellSel {
 /// SFTP の転送の向き。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScpDir {
-    /// 手元のファイルをサーバのディレクトリへ送る。
+    /// 手元のファイルをサーバーのディレクトリへ送る。
     Upload,
-    /// サーバのファイルを手元のディレクトリへ受け取る。
+    /// サーバーのファイルを手元のディレクトリへ受け取る。
     Download,
-    /// 転送せず、選んでいるファイルペインにサーバの一覧を開く。
+    /// 転送せず、アクティブなペインにサーバーの一覧を開く。
     BrowsePane,
 }
 
-/// サーバ側のパスの入力を待っている転送。
+/// サーバー側のパスの入力を待っている転送。
 /// パスワードが `Popup` の `Debug` の出力に入らないように、`App` に持つ。
 struct ScpPending {
     target: cian_scp::Target,
     label: String,
     /// 送る手元のファイル。アップロードだけで使う。
-    /// ダウンロードは `scp_target` とサーバの一覧の画面を使う。
+    /// ダウンロードは `scp_target` とサーバーの一覧の画面を使う。
     locals: Vec<PathBuf>,
 }
 
-/// F3 のビューアで開くために、一時ファイルへ受け取っているサーバのファイル。
+/// F3 のビューアで開くために、一時ファイルへ受け取っているサーバーのファイル。
 struct RemoteView {
     rx: std::sync::mpsc::Receiver<Result<(), String>>,
     temp: PathBuf,
     name: String,
 }
 
-/// 比べるために、サーバから受け取っている2つのファイル。別スレッドが受け取り、待つ間も画面は動く。
+/// 比べるために、サーバーから受け取っている2つのファイル。別スレッドが受け取り、待つ間も画面は動く。
 /// 届いたら差分を開く。差分を閉じたら `temps` のファイルを消す。
 struct RemoteDiff {
     rx: std::sync::mpsc::Receiver<Result<(), String>>,
@@ -301,7 +301,7 @@ enum PaletteKind {
     Commands,
     /// 移動先のディレクトリ。
     Jump,
-    /// 選んでいるペインで表示するファイル。ファイル検索と、最近開いたファイルの一覧で使う。
+    /// アクティブなペインで表示するファイル。ファイル検索と、最近開いたファイルの一覧で使う。
     File,
 }
 
@@ -325,14 +325,14 @@ struct PaletteItem {
 enum Popup {
     None,
     ConfirmDelete { targets: Vec<PathBuf> },
-    /// 比べるために、サーバのファイルを受け取ってよいかを確かめる。利用者が頼んでいない転送のためである。
+    /// 比べるために、サーバーのファイルを受け取ってよいかを確かめる。利用者が頼んでいない転送のためである。
     /// 4MB（`ASK_ABOVE_BYTES`）を超える場合だけ開く。8MB を超えるファイルは開けないため、先に断る。
     ConfirmFetchDiff { name: String, mb: f64 },
     /// ファイル操作の待ち行列（`:queue`）。実行中の操作と、待っている操作を並べる。
     OpQueue { cursor: usize },
     /// UTF-8 の BOM を取り除くファイルの確認（`:nobom`）。
     ConfirmNoBom { targets: Vec<PathBuf> },
-    /// 反対側のペインで開いている zip へ、ファイルを追加する前の確認。
+    /// 反対のペインで開いている zip へ、ファイルを追加する前の確認。
     ConfirmZipAdd { archive: PathBuf, sub: String, sources: Vec<PathBuf> },
     /// 開いている zip から中身を消す前の確認。
     /// `members` は実際に消す全部の名前、`shown` は利用者が選んだ行である。
@@ -343,8 +343,8 @@ enum Popup {
     /// 差分の画面とフォルダの比較で、反対側へコピー（`<`・`>`）する前の上書きの確認。
     /// `back` は比較の画面で、実行しても取り消しても `back` に戻る。
     ConfirmDiffCopy { src: PathBuf, dst: PathBuf, is_dir: bool, back: Box<Popup> },
-    /// ブックマークを消す前の確認。`d` は移動の `j`・`k` に近く、押し間違えやすい。
-    /// 確認しないと、利用者が名前を付けたパスが1打で失われる。
+    /// ショートカットを消す前の確認。`d` は移動の `j`・`k` に近く、押し間違えやすい。
+    /// 確認しないと、利用者が名前を付けたパスが、キーを1回押しただけで失われる。
     ConfirmShortcutDelete { path: Vec<usize>, idx: usize, name: String, back: Box<Popup> },
     /// フォルダの比較で、片側をもう片側に合わせる確認（`]` は左から右、`[` は右から左）。
     /// 無い物と違う物だけをコピーし、消さない。`extra` は送り先だけにある件数、`ops` は（元, 先, 種類）である。
@@ -354,7 +354,7 @@ enum Popup {
         extra: usize,
         back: Box<Popup>,
     },
-    /// サーバのファイルを消す前の確認（サーバのペインの `d`）。`path` はサーバの絶対パスである。
+    /// サーバーのファイルを消す前の確認（サーバーのペインの `d`）。`path` はサーバーの絶対パスである。
     /// `side` は、消した後に一覧を取り直すペインである。
     ConfirmRemoteDelete { side: FocusedPane, path: String, name: String, is_dir: bool },
     /// 別のホストへの移動（`m`）の確認。各ファイルをコピーしてから、元のファイルを消す。
@@ -399,7 +399,7 @@ enum Popup {
     ContextMenu { items: Vec<MenuItem>, cursor: usize, at: (u16, u16) },
     /// 右クリックしたペインの背景色を選ぶ一覧。
     ColorPicker { pane: FocusedPane, cursor: usize },
-    /// 選んでいるペインの並べ替えの順を選ぶ一覧。
+    /// アクティブなペインの並べ替えの順を選ぶ一覧。
     SortPicker { cursor: usize },
     /// `macro.lua` のマクロを選んで実行する一覧。
     /// 描画が `App` を参照せずに済むように、名前をコピーして持つ。
@@ -425,7 +425,7 @@ enum Popup {
         /// 画像を復号できなかった場合の理由。
         error: Option<String>,
     },
-    /// 選んでいるシェルのペインの出力を、どの文字コードで読むかを選ぶ一覧。
+    /// アクティブなシェルのペインの出力を、どの文字コードで読むかを選ぶ一覧。
     EncodingPicker { cursor: usize, target: EncTarget },
     /// ファイルの中身。スクロールできる。
     Viewer {
@@ -568,8 +568,8 @@ enum Popup {
     /// SSH の接続。ホストを選び、次にユーザーを選ぶ。
     SshHosts { cursor: usize, filter: String },
     SshUsers { host: usize, cursor: usize },
-    /// SFTP でサーバの中を見て、受け取るファイルを選ぶ画面。
-    /// `cwd` はサーバのディレクトリ、`marked` は選んだファイルの名前である。
+    /// SFTP でサーバーの中を見て、受け取るファイルを選ぶ画面。
+    /// `cwd` はサーバーのディレクトリ、`marked` は選んだファイルの名前である。
     RemoteBrowser {
         label: String,
         cwd: String,
@@ -581,20 +581,20 @@ enum Popup {
         /// 受け取るファイルを選ぶか、送り先のフォルダを選ぶか。
         purpose: BrowsePurpose,
     },
-    /// サーバのファイルの受け取り先を選ぶ一覧。左右のペイン・デスクトップ・入力したパスから選ぶ。
-    /// `files` は選んだファイルのサーバのパスである。
+    /// サーバーのファイルの受け取り先を選ぶ一覧。左右のペイン・デスクトップ・入力したパスから選ぶ。
+    /// `files` は選んだファイルのサーバーのパスである。
     LocalDest { files: Vec<String>, cursor: usize },
     /// テーマの一覧。カーソルを動かすと見た目がすぐ変わり、Enter で決定し、Esc で元に戻す。
     /// `scope` は、全体と1つのペインのどちらを変えるかを示す。
     ThemePicker { cursor: usize, scope: ThemeScope },
-    /// 定型コマンドの一覧。選んだ物を、選んでいるシェルに送る。
+    /// 定型コマンドの一覧。選んだ物を、アクティブなシェルに送る。
     /// 項目は `config.snippets` から取り、`filter` で絞り込む。
     Snippets { cursor: usize, filter: String },
     /// 設定に `confirm = true` がある定型コマンドを送る前の確認。
     ConfirmSnippet { name: String, cmd: String, enter: bool },
     Search { buffer: String },
     History { entries: Vec<PathBuf>, cursor: usize },
-    /// ブックマーク。`entries` は全体の階層である。
+    /// ショートカット。`entries` は全体の階層である。
     /// `path` は開いているグループまでの番号の並び、`cursor` は開いているグループの中の位置である。
     Shortcuts { entries: Vec<Shortcut>, cursor: usize, path: Vec<usize> },
     ConfirmQuit,
@@ -646,7 +646,7 @@ enum Popup {
     DupeReview { items: Vec<DupeItem>, cursor: usize, scroll: usize },
 }
 
-/// サーバの一覧を開いた目的。ファイルを受け取るか、手元のファイルを送る先のフォルダを選ぶかである。
+/// サーバーの一覧を開いた目的。ファイルを受け取るか、手元のファイルを送る先のフォルダを選ぶかである。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum BrowsePurpose {
     Download,
@@ -762,11 +762,11 @@ pub(crate) fn review_list_mouse<T: Checkable>(
 /// 選んだ文字コードを適用する対象。
 #[derive(Debug, Clone)]
 enum EncTarget {
-    /// 選んでいるシェルのペインの出力。
+    /// アクティブなシェルのペインの出力。
     Shell,
-    /// 待避した F3 のビューア。文字コードを決めた後に読み直して戻す。
+    /// 退避した F3 のビューア。文字コードを決めた後に読み直して戻す。
     Viewer(Box<Popup>),
-    /// 待避したファイルの差分。選んだ文字コードで比べ直す。
+    /// 退避したファイルの差分。選んだ文字コードで比べ直す。
     Diff(Box<Popup>),
 }
 
@@ -954,7 +954,7 @@ pub(crate) enum UndoAction {
     /// 各組の `.0`（今の場所）を `.1`（元の場所）へ戻す。
     Moved { pairs: Vec<(PathBuf, PathBuf)> },
     /// `paths`（コピーで新しくできた物）だけをゴミ箱へ送る。[`cian_core::ops::copy_creates`] が求める。
-    /// 上書きした先を含めると、取り消しで他の物まで消える。`srcs` と `dest` は `Ctrl+Y` のやり直しで使う。
+    /// 上書きしたファイルを含めると、取り消しで元からあったファイルまで消える。`srcs` と `dest` は `Ctrl+Y` のやり直しで使う。
     Copied { srcs: Vec<PathBuf>, dest: PathBuf, paths: Vec<PathBuf> },
 }
 
@@ -1101,7 +1101,7 @@ struct FindJob {
     query: String,
     mode: cian_core::search::Mode,
     done: Option<cian_core::search::Outcome>,
-    /// 結果を一覧の画面ではなく、選んでいるペインに表示する場合の名前（下の階層をまとめた表示）。
+    /// 結果を一覧の画面ではなく、アクティブなペインに表示する場合の名前（下の階層をまとめた表示）。
     /// 検索が終わった時点で、集めた結果をペインに並べる。
     to_pane: Option<String>,
 }
@@ -1214,7 +1214,7 @@ pub(crate) use cian_core::chatlog::Turn as ChatMsg;
 /// 縮む動きが終わった後に行う処理。
 #[derive(Debug, Clone, Copy)]
 enum PendingClose {
-    /// シェルの選んでいるペインを取り除く。
+    /// シェルのアクティブなペインを取り除く。
     ShellPane,
 }
 
@@ -1251,10 +1251,10 @@ pub(crate) fn resolve_bg(spec: &str) -> Option<Color> {
 /// 閉じる確認で、承認したときに閉じる物。
 #[derive(Debug, Clone, Copy)]
 enum CloseTarget {
-    /// シェルの、選んでいるペイン。
+    /// シェルの、アクティブなペイン。
     ShellPane,
     /// シェルの、選んでいるタブ全体（F10）。分割したペインも全部閉じる。
-    /// 確認しないと、1打で動いているシェルが全部終了する。
+    /// 確認しないと、キーを1回押しただけで、動いているシェルが全部終了する。
     ShellTab,
     /// ファイルペインの、選んでいるタブ。
     FileTab(FocusedPane),
@@ -1268,7 +1268,7 @@ enum InputKind {
     Rename { original: PathBuf },
     NewFile { parent: PathBuf },
     NewDir { parent: PathBuf },
-    /// ブックマークの名前。`path` は入れるグループ、`edit_idx` は既存の名前を変える場合の番号である。
+    /// ショートカットの名前。`path` は入れるグループ、`edit_idx` は既存の名前を変える場合の番号である。
     /// `group` が真の場合は、行き先を持たないフォルダを作る。
     ShortcutName { path: Vec<usize>, edit_idx: Option<usize>, group: bool },
     ShortcutTarget { path: Vec<usize>, edit_idx: Option<usize>, name: String },
@@ -1307,7 +1307,7 @@ enum InputKind {
     RenameZipMember { archive: PathBuf, sub: String, from: String, is_dir: bool },
     /// 指定したパスの `svn commit` のメッセージ。
     SvnCommit { paths: Vec<PathBuf> },
-    /// サーバのファイルを受け取る、手元のディレクトリのパス。
+    /// サーバーのファイルを受け取る、手元のディレクトリのパス。
     LocalDestPath { files: Vec<String> },
     /// `remote` へ送る `idx` 番目のファイルの権限（777 などの8進数。空なら変えない）。
     /// ファイルごとに変えられるように1つずつ尋ね、答えを `App::scp_upload_modes` に集める。
@@ -1321,11 +1321,11 @@ enum InputKind {
     ManualSshTarget { for_scp: bool },
     /// 手で入力する接続の2段目：パスワード。画面では伏せ字にする。
     ManualSshPass { user: String, host: String, port: u16, for_scp: bool },
-    /// `side` のサーバのペインに作る、ディレクトリの名前（`A`）。
+    /// `side` のサーバーのペインに作る、ディレクトリの名前（`A`）。
     RemoteMkdir { side: FocusedPane },
-    /// `side` のサーバのペインに作る、空のファイルの名前（`a`）。
+    /// `side` のサーバーのペインに作る、空のファイルの名前（`a`）。
     RemoteTouch { side: FocusedPane },
-    /// `side` のサーバのペインにある `from`（サーバの絶対パス）の新しい名前。
+    /// `side` のサーバーのペインにある `from`（サーバーの絶対パス）の新しい名前。
     RemoteRename { side: FocusedPane, from: String },
 }
 
@@ -1354,7 +1354,7 @@ impl InputKind {
     }
 }
 
-/// ブックマーク。`target` を持つ項目か、`children` を持つグループのどちらかで、両方は持たない。
+/// ショートカット。`target` を持つ項目か、`children` を持つグループのどちらかで、両方は持たない。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Shortcut {
     pub name: String,
@@ -1435,7 +1435,7 @@ pub(crate) fn ai_config_from(config: &cian_lua::Config) -> Option<cian_ai::AiCon
 }
 
 impl ShortcutStore {
-    /// ブックマークを保存する Lua のファイル。
+    /// ショートカットを保存する Lua のファイル。
     /// 実行ファイルの隣にあれば、読むときも書くときも優先する（[`cian_lua`] を参照）。
     pub fn default_path() -> PathBuf {
         cian_lua::config_write_path("shortcuts.lua")
@@ -1653,7 +1653,7 @@ struct AnimOverride {
     ratio: Option<(DividerTarget, u16)>,
     /// 端末の大きさを変えない。動きが終わったときに変える。
     freeze_pty: bool,
-    /// 1つのペインを広げる設定でも、分割したペインを描く。
+    /// 1つのペインだけを広げて表示している間も、分割したペインを描く。
     /// 広がる途中のペインの後ろに、元の分割を表示するために使う。
     show_splits: bool,
 }
@@ -1692,13 +1692,13 @@ pub struct App {
     /// [`Self::command_buffer`] の中のカーソルの位置。文字数で数える。
     /// 日本語は1文字が2桁になるため、桁数で数えると編集の位置がずれる。
     pub command_cursor: usize,
-    /// `:mirror`：片方のペインの移動を、反対側のペインでも行う。
+    /// `:mirror`：片方のペインの移動を、反対のペインでも行う。
     /// 同じ移動ができない場合は状態行に表示する。表示しないと、故障と区別できないためである。
     pub mirror: bool,
     /// 実行した `:` の行。新しい物を最後に置き、↑ と ↓ で呼び出す。
     /// 打った内容をディスクに残さないため、cian を閉じると消える。
     pub command_history: Vec<String>,
-    /// ↑ でさかのぼった位置。打ちかけの行は `command_draft` に残し、↓ で戻れるようにする。
+    /// ↑ でさかのぼった位置。入力途中の行は `command_draft` に残し、↓ で戻れるようにする。
     pub command_hist_at: Option<usize>,
     pub command_draft: String,
     /// [`Mode::Filter`] で入力中の文字。
@@ -1764,11 +1764,11 @@ pub struct App {
     gfx_failed: bool,
     /// 右クリックのメニューの内側の範囲。項目のクリックに使う。
     menu_rect: Rect,
-    /// 下の階層のメニューを開いている間、待避しておく親のメニュー。
+    /// 下の階層のメニューを開いている間、退避しておく親のメニュー。
     /// Esc か ← で、全部を閉じずに1つ上へ戻る。
     menu_stack: Vec<Popup>,
     /// ビューアで開いている他のファイル。表示中の物は `popup` にあり、順番は `viewer_tab_idx` が示す。
-    /// `Popup::Viewer` ごと待避するため、カーソル・折りたたみ・保存前の編集がタブごとに残る。
+    /// `Popup::Viewer` ごと退避するため、カーソル・折りたたみ・保存前の編集がタブごとに残る。
     viewer_tabs: Vec<Popup>,
     viewer_tab_idx: usize,
     /// 分割したビューアの、もう半分。`popup` とは別の `Popup::Viewer` を持つ。
@@ -1776,8 +1776,8 @@ pub struct App {
     viewer_split: Option<Box<Popup>>,
     viewer_split_lr: bool,
     viewer_split_focus: bool,
-    /// メニューや、メニューから開いた画面を表示する間、待避しておくビューア。
-    /// 待避しないと、開いているファイルと保存前の編集が失われる。
+    /// メニューや、メニューから開いた画面を表示する間、退避しておくビューア。
+    /// 退避しないと、開いているファイルと保存前の編集が失われる。
     viewer_return: Option<Box<Popup>>,
     /// 分割した左右の比較の結果（`=`）。行ごとの印を持つ。
     /// どちらかを編集すると計算し直し、編集中も今の違いを表示する。
@@ -1870,19 +1870,19 @@ pub struct App {
     /// 準備中の SFTP の転送の、手元の側。`(向き, 送るファイル, 受け取り先のディレクトリ)` である。
     /// 接続先を選ぶ間、持ち続ける。
     scp_dir: Option<(ScpDir, Vec<PathBuf>, PathBuf)>,
-    /// サーバのペインの SFTP の接続。0 が左、1 が右である。サーバの一覧から出ると消す。
+    /// サーバーのペインの SFTP の接続。0 が左、1 が右である。サーバーの一覧から出ると消す。
     remote_targets: [Option<(cian_scp::Target, String)>; 2],
-    /// 待っているサーバの変更（作成・名前の変更・削除）。
+    /// 待っているサーバーの変更（作成・名前の変更・削除）。
     /// 変更の後に一覧を取り直すペインと、結果の文を受け取る経路を持つ。
     #[allow(clippy::type_complexity)]
     remote_mut: Option<(FocusedPane, std::sync::mpsc::Receiver<Result<String, String>>)>,
-    /// 取得中のサーバの一覧と、一覧を表示するペイン。
+    /// 取得中のサーバーの一覧と、一覧を表示するペイン。
     remote_pane_ls: Option<(FocusedPane, RemoteLsRx)>,
-    /// F3 で表示するために、一時ファイルへ受け取っているサーバのファイル。
+    /// F3 で表示するために、一時ファイルへ受け取っているサーバーのファイル。
     remote_view: Option<RemoteView>,
     /// 比べるために受け取っている2つのファイル。
     remote_diff: Option<RemoteDiff>,
-    /// 大きいファイルを受け取る確認に「はい」と答えたか。`diff_fetch_pending` は答えを待つ2つである。
+    /// 大きいファイルを受け取る確認に「はい」と答えたか。`diff_fetch_pending` は、答えを待っている2つのファイルである。
     diff_fetch_agreed: bool,
     diff_fetch_pending: Option<(cian_core::Entry, cian_core::Entry)>,
     /// 差分を閉じたときに消す一時ファイル。`dismiss_to_viewer` が消す。
@@ -1892,19 +1892,19 @@ pub struct App {
     verify_runtime: Option<bool>,
     /// 起動してからビューアで開いたファイル。新しい順に並べ、`:files` と `:recent` に表示する。
     recent_files: Vec<PathBuf>,
-    /// サーバのペインから開いた一時ファイルと、元の `(接続先, サーバの絶対パス)`。
-    /// 保存したときに、サーバへ送り返すために使う。
+    /// サーバーのペインから開いた一時ファイルと、元の `(接続先, サーバーの絶対パス)`。
+    /// 保存したときに、サーバーへ送り返すために使う。
     remote_edits: std::collections::HashMap<PathBuf, (cian_scp::Target, String)>,
-    /// 実行中の操作の後に、一覧を取り直すサーバのペイン。
-    /// サーバの一覧は自動で更新されず、取り直さないと送ったファイルが表示されない。
+    /// 実行中の操作の後に、一覧を取り直すサーバーのペイン。
+    /// サーバーの一覧は自動で更新されず、取り直さないと送ったファイルが表示されない。
     remote_refresh: Option<FocusedPane>,
-    /// サーバ側のパスを入力中の SFTP の転送。
+    /// サーバー側のパスを入力中の SFTP の転送。
     scp_pending: Option<ScpPending>,
     /// アップロードの確認で、1つずつ集めたファイルの権限。`scp_pending.locals` と同じ順に並べる。
     scp_upload_modes: Vec<Option<u32>>,
-    /// 受け取るファイルを選んでいるサーバの接続。一覧の取得と転送の両方で使う。
+    /// 受け取るファイルを選んでいるサーバーの接続。一覧の取得と転送の両方で使う。
     scp_target: Option<(cian_scp::Target, String)>,
-    /// 待っているサーバの一覧。別スレッドが `(ディレクトリ, 一覧)` かエラーの文を送る。
+    /// 待っているサーバーの一覧。別スレッドが `(ディレクトリ, 一覧)` かエラーの文を送る。
     remote_ls: Option<RemoteLsRx>,
     /// ファイルペインを最後に左クリックした時刻と行。ダブルクリックを判定するために使う。
     last_click: Option<(Instant, u16)>,
@@ -1927,7 +1927,7 @@ pub struct App {
     anim_then: Option<PendingClose>,
     /// 記録中の枠を最後に明滅させた時刻。`tick_background` が間隔を空けるために使う。
     last_pulse: Instant,
-    /// 画面が空のままだと最後に記録した秒数。同じ秒数を2回記録しないために使う。
+    /// シェルに出力が無いことを、起動から何秒の時点でログに書いたか。同じ秒数を2回書かないために使う。
     blank_said: u64,
     /// 直前のフレームで開いていたポップアップの種類と、スクロールの位置。変わったら画面を全部描き直す。
     /// セルからはみ出した字は差分の描画では消えず、閉じた後もペインに残るためである。
@@ -1942,7 +1942,7 @@ pub struct App {
     zoom_return: Option<Rect>,
     /// 状況に合わせたキーの案内の行を表示するか。
     show_key_hints: bool,
-    /// サーバとの転送の速さの上限（1秒あたりのバイト数）。`None` は制限しない。
+    /// サーバーとの転送の速さの上限（1秒あたりのバイト数）。`None` は制限しない。
     /// `cian.set_option("transfer_limit", "2M")` か `:limit 2M` で決める。
     transfer_limit: Option<u64>,
     /// 使っているテーマの名前。設定で色を変えている場合は "custom" である。
@@ -1964,7 +1964,7 @@ pub struct App {
     /// シェルの準備ができたときに打ち込むコマンド。
     /// シェルは別スレッドで起動するため、接続先を選んだ時点ではまだ無い場合がある。
     pending_shell_input: Option<String>,
-    /// 履歴の一覧などから選んだ、ブックマークの行き先。名前を入力する段で使う。
+    /// 履歴の一覧などから選んだ、ショートカットの行き先。名前を入力する段で使う。
     pending_shortcut_target: Option<String>,
     /// ssh が求めるのを待っているパスワード（[`PendingAuth`] を参照）。
     pending_auth: Option<PendingAuth>,
@@ -1977,7 +1977,7 @@ pub struct App {
     op_bar_hidden: bool,
     /// 別スレッドで実行中の、下の階層までの検索。
     find_job: Option<FindJob>,
-    /// 検索の結果の1件を F3 で開いている間、待避しておく結果の一覧。Esc で一覧に戻る。
+    /// 検索の結果の1件を F3 で開いている間、退避しておく結果の一覧。Esc で一覧に戻る。
     find_return: Option<Box<Popup>>,
     /// `cian.ai{...}` の AI の設定。`None` の場合は、AI の機能を全部使えなくする。
     ai: Option<cian_ai::AiConfig>,
@@ -2083,7 +2083,7 @@ pub(crate) fn save_theme_pref(name: &str) -> Option<String> {
 }
 
 // ファイルの場所の表示・アプリでの起動・プロパティの表示は、`cian_core::os` にある。
-// 前端ごとに書くと、空白を含むパスの引用が違い、別のフォルダが開く場合がある。
+// 前端ごとに書くと、空白を含むパスの引用符の付け方が食い違い、別のフォルダが開く場合がある。
 
 /// 利用者のホームのディレクトリ。`$HOME` が無ければ（Windows など）`$USERPROFILE` を使う。
 fn home_dir() -> Option<PathBuf> {

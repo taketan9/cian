@@ -11,7 +11,7 @@ fn main() {
         .and_then(|o| String::from_utf8(o.stdout).ok())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        // ソースの書庫から建てた場合は git の情報が無いため、`unknown` とする。
+        // ダウンロードしたソースの書庫からビルドした場合は、git の情報が無いため `unknown` とする。
         .unwrap_or_else(|| "unknown".to_string());
 
     let dirty = Command::new("git")
@@ -23,7 +23,7 @@ fn main() {
         .unwrap_or(false);
 
     println!("cargo:rustc-env=CIAN_COMMIT={}{}", sha, if dirty { "-dirty" } else { "" });
-    // 埋め込むのはコミットだけのため、ソースの変更ではなく HEAD の変化で実行し直す。
+    // 埋め込む値はコミットだけで決まるため、HEAD が変わった場合に実行し直す。
     println!("cargo:rerun-if-changed=../../.git/HEAD");
     // ブランチへのコミットでは HEAD ファイルの中身が変わらないため、HEAD が指す ref のファイルも監視する。
     // HEAD だけを監視すると、ブランチを切り替えるまで古いコミットの SHA が埋め込まれる。

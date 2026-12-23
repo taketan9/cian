@@ -24,7 +24,7 @@ impl App {
         self.message = Some(tr(self.lang, "analysing disk usage…", "容量を解析中…").into());
     }
 
-    /// カーソル位置のフォルダを集計する。フォルダでない場合は、操作中のペインのディレクトリを集計する。
+    /// カーソル位置のフォルダを集計する。フォルダでない場合は、アクティブなペインのディレクトリを集計する。
     pub(crate) fn start_du_here(&mut self) {
         let dir = self
             .active_pane()

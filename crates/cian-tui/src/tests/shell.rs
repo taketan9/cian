@@ -106,7 +106,7 @@ use super::*;
             }
         }
 
-        // シェルのパネルは端末の部品が描くため、右端に達する全角の文字と、右端を越える全角の文字で別に確かめる。
+        // シェルパネルは端末の部品が描くため、右端に達する全角の文字と、右端を越える全角の文字で別に確かめる。
         let dir = tempfile::tempdir().unwrap();
         let sh = cian_pty::default_shell();
         let session = cian_pty::PtySession::new(dir.path(), &sh, 24, 80).unwrap();
@@ -156,7 +156,7 @@ use super::*;
         assert!(painted > 20, "the picture is drawn: {painted} cells");
     }
 
-    /// シェルのパネルが、流れた行を色も含めて残し、さかのぼって表示できることを確かめる。
+    /// シェルパネルが、流れた行を色も含めて残し、さかのぼって表示できることを確かめる。
     /// 残す行数を0にすると、パネルの上端から出た行を利用者が読めなくなる。
     #[test]
     fn the_shell_can_be_scrolled_back_through_what_went_past() {
@@ -198,7 +198,7 @@ use super::*;
         let (_d, mut app) = app_with(&["a.txt"]);
         let _ = render(&mut app, 100, 30);
         let Some(s) = app.shell.active_session() else {
-            return; // シェルを起動できない環境では確かめない。さかのぼる処理は、上の試験が確かめている
+            return; // シェルが起動していない場合は、何も確かめずに終わる。さかのぼる処理は、上の試験が確かめている
         };
         s.parser().lock().unwrap().process(
             (1..=200).map(|i| format!("line {i}\r\n")).collect::<String>().as_bytes(),
@@ -282,7 +282,8 @@ use super::*;
         );
     }
 
-    /// ステージが空のときは枠を開かず、何をすればよいかを言う。
+    /// ステージが空のときのコミットが、入力欄を開かずに理由を表示することを確かめる。
+    /// 入力欄が開くと、利用者はメッセージを書き終えてから、コミットする変更が無いことに気づく。
     #[test]
     fn commit_with_nothing_staged_says_so_instead_of_opening_an_empty_box() {
         let Some((_d, dir)) = git_repo(&[]) else {
@@ -291,13 +292,13 @@ use super::*;
         };
         let mut app = App::new(dir.clone(), dir.clone(), en_config()).unwrap();
         app.start_commit();
-        assert!(matches!(app.popup, Popup::None), "枠は開かない: {:?}", app.popup);
+        assert!(matches!(app.popup, Popup::None), "入力欄が開いている: {:?}", app.popup);
         let said = app.message.clone().unwrap_or_default();
-        assert!(said.contains("nothing staged"), "何をすればよいかを言う: {said:?}");
+        assert!(said.contains("nothing staged"), "ステージが空であることを表示していない: {said:?}");
     }
 
-    /// シェルパネルは、枠の中を毎回すべて塗る。
-    /// 塗り残した桁には前のフレームの字が残り、PowerShell の出力が読めなくなる。
+    /// シェルパネルが、枠の中のセルを描画のたびに全部描くことを確かめる。
+    /// 描かないセルがあると前の画面の字が残り、シェルの出力が読めなくなる。
     #[test]
     fn the_shell_panel_paints_every_cell_it_covers() {
         let (_d, mut app) = app_with(&["a.txt"]);
@@ -305,7 +306,7 @@ use super::*;
         let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
         terminal.draw(|f| draw(f, &mut app)).unwrap();
         let (rows, cols) = (app.shell.rows, app.shell.cols);
-        // 次に描く下敷きへ印を入れる。塗り残した桁には、印がそのまま残る。
+        // 次に描く画面の全部のセルに、印の字を入れる。描かれなかったセルには、印の字が残る。
         {
             let buf = terminal.current_buffer_mut();
             for y in 0..h {
@@ -332,7 +333,7 @@ use super::*;
         }
         assert!(
             left.is_empty(),
-            "シェルパネルが {} 桁を塗り残しました（前のフレームの字が残ります）。最初の数か所: {}",
+            "シェルパネルに、描かれないセルが {} 個あります（前の画面の字が残ります）。先頭の8個まで: {}",
             left.len(),
             left.iter().take(8).cloned().collect::<Vec<_>>().join(" ")
         );
@@ -644,7 +645,7 @@ use super::*;
         let _ = d;
     }
 
-    /// `:preview` がシェルのパネルに、カーソルの下のファイルの内容を表示することを確かめる。
+    /// `:preview` がシェルパネルに、カーソルの下のファイルの内容を表示することを確かめる。
     /// シェルにフォーカスを移すとシェルの表示に戻り、カーソルを動かすと内容も変わる。
     #[test]
     fn preview_borrows_the_shell_panel_and_follows_the_cursor() {
@@ -703,7 +704,7 @@ use super::*;
             .iter()
             .find(|(p, i, _)| *p == FocusedPane::Shell && *i == 0)
             .copied()
-            .expect("シェルのタブ0の当たり判定が無い");
+            .expect("シェルの最初のタブに、クリックの範囲が登録されていない");
         // " 日本語 " は 5字・8桁である。
         assert_eq!(rect.width, 8, "字数(5)ではなく桁数(8)で測ること");
     }
@@ -799,17 +800,17 @@ use super::*;
     #[test]
     fn a_failed_filter_names_the_command_only_when_the_shell_did_not() {
         use crate::viewer::filter_failure;
-        // シェルが名乗っている。頭は付けない
+        // シェルのメッセージにコマンド名があるため、名前を付けない。
         assert_eq!(
             filter_failure("nosuch", "zsh:1: command not found: nosuch", false),
             "zsh:1: command not found: nosuch. nothing changed"
         );
-        // 引数付きでも、見るのは最初の語
+        // 引数がある場合も、メッセージと比べるのは最初の語（コマンド名）だけである。
         assert_eq!(
             filter_failure("tr a-z A-Z", "tr: missing operand", true),
             "tr: missing operand。何も変えていません"
         );
-        // 終了コードだけでは何が失敗したか分からないため、コマンド名を付ける
+        // 終了コードだけでは何が失敗したか分からないため、コマンドの行を付ける。
         assert_eq!(
             filter_failure("grep foo", "exit 1", true),
             "grep foo: exit 1。何も変えていません"

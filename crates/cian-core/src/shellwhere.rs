@@ -1,5 +1,5 @@
 //! シェルのパネルがいまどのマシンのどのシェルにいるかを、画面に出ている端末のタイトル・`ssh` の行・プロンプトから推定する。
-//! パネルの中で `ssh` や `su` を実行しても cian には通知が来ず、他人のプロンプトにコマンドを打って訊くこともできないためである。
+//! パネルの中で `ssh` や `su` を実行しても cian には通知が来ない。確かめるためのコマンドを、利用者のプロンプトに入力することもできないためである。
 
 /// `user@host` の形の端末のタイトルからホスト名を取り出す。
 pub fn host_from_title(title: &str) -> Option<String> {
@@ -87,12 +87,12 @@ pub fn shell_looks_unix(screen: &str) -> Option<bool> {
 }
 
 
-/// 打ち込んだコマンドを実行させる改行で、コマンドを送る経路はすべて `ENTER` を使う。
-/// LF では PSReadLine が行の継ぎ足しとして扱い、PowerShell が `>>` で待つためである。
+/// 送ったコマンドを実行させる改行（CR）である。コマンドを送る処理は、すべて `ENTER` を使う。
+/// LF を送ると、PSReadLine が入力の続きとして扱い、PowerShell が `>>` で待つためである。
 pub const ENTER: &[u8] = b"\r";
 
-/// コマンドを打ち込む前に送り、プロンプトに残った打ちかけの字を消すバイト列を返す。
-/// 残った字と新しいコマンドがつながると別のコマンドとして実行され、`Ctrl+C` は前面のプログラムを止めるため使わない。
+/// コマンドを送る前に、プロンプトに残った入力途中の文字を消すバイト列を返す。残った文字とつながると、別のコマンドとして実行されるためである。
+/// `Ctrl+C` は、実行中のプログラムを止めるため使わない。
 pub fn line_clear(started: &str, screen: Option<&str>) -> &'static [u8] {
     const KILL: &[u8] = b"\x05\x15"; // Ctrl+E, Ctrl+U
     const ESC: &[u8] = b"\x1b";
@@ -150,16 +150,16 @@ pub fn describe(
 mod tests {
     use super::*;
 
-    /// 打ちかけの行を消すキーはシェルごとに違い、違うキーを送ると行が消えないか、別の字が入る。
+    /// 入力途中の行を消すキーは、シェルごとに違う。違うキーを送ると、行が消えないか、別の文字が入る。
     #[test]
     fn the_line_is_cleared_with_what_that_shell_understands() {
         let kill = b"\x05\x15".as_slice();
         let esc = b"\x1b".as_slice();
-        // readline / zle
+        // bash（readline）と zsh（zle）は `Ctrl+E` と `Ctrl+U` である
         assert_eq!(line_clear("zsh", None), kill);
         assert_eq!(line_clear("/bin/bash", None), kill);
         // PowerShell は `Esc` である。PSReadLine の既定の編集モードは Windows であり、
-        // `Ctrl+E` と `Ctrl+U` は字として行に入る。
+        // `Ctrl+E` と `Ctrl+U` は文字として行に入る。
         assert_eq!(line_clear("powershell.exe", None), esc);
         assert_eq!(
             line_clear("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", None),
@@ -167,7 +167,7 @@ mod tests {
         );
         assert_eq!(line_clear("pwsh.exe", None), esc);
         assert_eq!(line_clear("C:\\Program Files\\PowerShell\\7\\pwsh.exe", None), esc);
-        // cmd.exe も Esc
+        // cmd.exe も `Esc` である
         assert_eq!(line_clear("cmd.exe", None), esc);
         assert_eq!(line_clear("C:\\Windows\\System32\\cmd.exe", None), esc);
         // Ctrl+C は前面のプログラムを止めるため、どのシェルにも送らない
@@ -175,14 +175,14 @@ mod tests {
         assert!(!line_clear("cmd.exe", None).contains(&0x03));
     }
 
-    /// `ssh` した先が相手である。手元が `cmd.exe` でも、向こうが Unix なら Unix の鍵。
+    /// `ssh` で接続している場合は、接続先のシェルに合うキーを送る。手元が `cmd.exe` でも、接続先が Unix なら Unix のキーである。
     #[test]
     fn the_far_shell_wins_over_the_one_cian_started() {
         let kill = b"\x05\x15".as_slice();
         let esc = b"\x1b".as_slice();
         assert_eq!(line_clear("cmd.exe", Some("taketan@web01:~/proj$ ")), kill);
-        // PowerShell から ssh した先が Unix なら `Ctrl+U` である。相手は向こうの
-        // shell であり、PSReadLine はもう行を読んでいないためである。
+        // PowerShell から `ssh` で Unix に接続した場合も `Ctrl+U` である。
+        // 入力を読むのは接続先のシェルで、手元の PSReadLine ではないためである。
         assert_eq!(line_clear("powershell.exe", Some("taketan@web01:~/proj$ ")), kill);
         // 画面が PowerShell に見えても、起動したのが zsh なら Ctrl+U である
         assert_eq!(line_clear("zsh", Some("PS C:\\Users\\t> ")), kill);
@@ -191,8 +191,8 @@ mod tests {
     }
 
 
-    /// 走らせる改行は1か所が持つ。`\n` に戻ると PowerShell は継続プロンプト `>>` で待ち、
-    /// 画面に行は見えたままコマンドが走らないため、利用者は原因を読み取れない。
+    /// コマンドを実行させる改行は `ENTER` だけで決める。`\n` を送ると、PowerShell は `>>` で待つ。
+    /// コマンドの行は画面に表示されたまま実行されず、利用者には原因が分からない。
     #[test]
     fn every_path_that_sends_a_command_uses_the_same_enter() {
         assert_eq!(ENTER, b"\r".as_slice(), "コマンドを実行させる改行は CR である");
@@ -210,7 +210,7 @@ mod tests {
                 "{rel} が `shellwhere::ENTER` を使っていません（コマンドを実行させる改行に使ってください）"
             );
         }
-        // 送る処理は分けたフォルダのどのファイルにも移りうるため、誤った改行はフォルダごと探す。
+        // 送る処理が別のファイルに移っても検知できるよう、誤った改行はフォルダの全ファイルから探す。
         let mut files: Vec<std::path::PathBuf> = senders.iter().map(|r| root.join(r)).collect();
         for dir in ["crates/cian-tui/src/actions", "crates/cian-server/src/methods"] {
             let found: Vec<_> = std::fs::read_dir(root.join(dir))
@@ -236,7 +236,7 @@ mod tests {
         assert_eq!(host_from_title("just a title"), None);
     }
 
-    /// AIX のプロンプトは端末のタイトルを設定しないため、画面に残った `ssh` の行からホスト名を取る。
+    /// AIX のシェルは端末のタイトルを設定しないため、画面に残った `ssh` の行からホスト名を取る。
     #[test]
     fn the_ssh_line_names_its_host() {
         assert_eq!(ssh_host_from_screen("$ ssh admin@aix1\n").as_deref(), Some("aix1"));
@@ -245,7 +245,7 @@ mod tests {
         assert_eq!(ssh_host_from_screen("$ ssh -p 2222 aix1\n"), Some("aix1".into()),
                    "the port's argument is not the host");
         assert_eq!(ssh_host_from_screen("$ passh me@x\n"), None, "not part of a longer word");
-        // 最後の `ssh` の行を使う。2回つないだセッションは2つ目の接続先にいるためである。
+        // 最後の `ssh` の行を使う。`ssh` を2回実行した場合、シェルは2つ目の接続先にいるためである。
         assert_eq!(ssh_host_from_screen("$ ssh one\n$ ssh two\n"), Some("two".into()));
     }
 

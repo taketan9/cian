@@ -2,11 +2,11 @@
 
 use super::*;
 
-    /// notepad の操作では、開いたファイルが入力できる状態になり、`j` も `:` も文字として入ることを確かめる。
-    /// vim の操作は変わらない。失敗すると、入力した字がカーソルの移動に使われる。
+    /// notepad のキー操作では、開いたファイルが入力できる状態になり、`j` も `:` も文字として入ることを確かめる。
+    /// vim のキー操作は変わらない。失敗すると、入力した字がカーソルの移動に使われる。
     #[test]
     fn notepad_style_types_where_vim_style_navigates() {
-        // 既定の vim の操作では、`j` が下へ動き、`:` がコマンドの入力欄を開く。
+        // 既定の vim のキー操作では、`j` が下へ動き、`:` がコマンドの入力欄を開く。
         let (_d, mut app) = viewer_on("alpha\nbravo\n");
         assert_eq!(app.edit_style, EditStyle::Vim, "vim is the default");
         assert!(matches!(app.popup, Popup::Viewer { editing: false, .. }), "opens reading");
@@ -14,7 +14,7 @@ use super::*;
         assert!(matches!(app.popup, Popup::Viewer { line: 1, .. }), "j moved down");
         assert_eq!(viewer_lines(&app), vec!["alpha".to_string(), "bravo".into()], "and typed nothing");
 
-        // notepad の操作では、同じキーが文字になる。
+        // notepad のキー操作では、同じキーが文字になる。
         let (_d, mut app) = viewer_on("alpha\nbravo\n");
         app.edit_style = EditStyle::Notepad;
         app.sync_edit_style();
@@ -75,11 +75,11 @@ use super::*;
         assert!(matches!(app.popup, Popup::Viewer { visual: None, .. }), "and let go");
     }
 
-    /// 編集の操作の切り替えに、一覧からは `T`、エディタの中からはメニューで届くことを確かめる。
-    /// エディタの中の `T` は別の働きを持つため、下端のキーの案内にも `T` を出さない。
+    /// エディタのキー操作（vim と notepad）を、一覧では `T`、エディタの中ではメニューで切り替えられることを確かめる。
+    /// エディタの中では `T` を別の操作に使うため、下端のキーの案内にも `T` を出さない。
     #[test]
     fn the_editor_grammar_is_reachable_from_where_you_are() {
-        // 一覧では `T` が切り替えのメニューを開き、編集の操作の行がある。
+        // 一覧では `T` が切り替えのメニューを開き、エディタのキー操作の行がある。
         let (_d, mut app) = app_with(&["a.txt"]);
         app.handle_key(key('T')).unwrap();
         assert!(matches!(app.popup, Popup::Toggles { .. }), "T opened the toggles");
@@ -107,7 +107,7 @@ use super::*;
         let (_d, mut app) = viewer_on("alpha\n");
         run_cmd(&mut app, "notepad");
         assert_eq!(app.edit_style, EditStyle::Notepad);
-        // `:vim` は外部のエディタを開くコマンドのため、vim の操作に戻すコマンドは `:editstyle vim` である。
+        // `:vim` は外部のエディタを開くコマンドのため、vim のキー操作に戻すコマンドは `:editstyle vim` である。
         run_cmd(&mut app, "editstyle vim");
         assert_eq!(app.edit_style, EditStyle::Vim);
 
@@ -117,8 +117,8 @@ use super::*;
         assert!(!keys.contains(&"T"), "T is not the editor's key: {keys:?}");
     }
 
-    /// notepad の操作で、Ctrl+Z と Ctrl+Y が入力を戻し、やり直すことを確かめる。
-    /// 続けた入力は1回分、改行は別の1回分である。失敗すると、入力を取り消せない。
+    /// notepad のキー操作で、Ctrl+Z と Ctrl+Y が入力を戻し、やり直すことを確かめる。
+    /// 続けて入力した文字は1回でまとめて戻り、改行は別の1回で戻る。失敗すると、入力を取り消せない。
     #[test]
     fn notepad_style_can_undo_and_redo_what_was_typed() {
         let (_d, mut app) = viewer_on("alpha\n");
@@ -132,7 +132,7 @@ use super::*;
         }
         assert_eq!(viewer_lines(&app).first().map(String::as_str), Some("abcalpha"));
 
-        // 1回の Ctrl+Z で、1文字ではなく続けた入力の全体が戻る。
+        // 1回の Ctrl+Z で、続けて入力した文字がまとめて戻る。
         app.handle_key(undo()).unwrap();
         assert_eq!(
             viewer_lines(&app).first().map(String::as_str),
@@ -143,7 +143,7 @@ use super::*;
         app.handle_key(redo()).unwrap();
         assert_eq!(viewer_lines(&app).first().map(String::as_str), Some("abcalpha"), "and went again");
 
-        // 改行は続けた入力を区切り、別の1回分になる。
+        // 改行は入力を区切るため、別の1回で戻る。
         app.handle_key(code(KeyCode::Enter)).unwrap();
         for c in "xy".chars() {
             app.handle_key(key(c)).unwrap();
@@ -158,7 +158,7 @@ use super::*;
             viewer_lines(&app),
         );
 
-        // 選択して入力した場合は1回分になる。削除と入力した字が、一緒に元へ戻る。
+        // 選択した範囲に文字を入力した場合は、範囲の削除と入力が1回でまとめて戻る。
         let (_d, mut app) = viewer_on("alpha\n");
         app.edit_style = EditStyle::Notepad;
         app.sync_edit_style();
@@ -176,7 +176,7 @@ use super::*;
         );
     }
 
-    /// notepad の操作でも、Esc を3回押下するとファイルが閉じることを確かめる。
+    /// notepad のキー操作でも、Esc を3回押下するとファイルが閉じることを確かめる。
     /// 失敗すると、キーボードでファイルを閉じる手段が減る。
     #[test]
     fn notepad_style_keeps_the_three_escape_way_out() {
@@ -226,7 +226,7 @@ use super::*;
         );
     }
 
-    /// notepad の操作の選択が、コピー・切り取り・表示・削除のどれでも同じ位置で終わることを確かめる。
+    /// notepad のキー操作の選択が、コピー・切り取り・表示・削除のどれでも同じ位置で終わることを確かめる。
     /// カーソルは字の間にあり、vim のように右の字を含めると1字多く切り取られる。
     #[test]
     fn a_notepad_selection_ends_where_it_looks_like_it_ends() {
@@ -258,7 +258,7 @@ use super::*;
             viewer_lines(&app),
         );
 
-        // vim の操作では、`v` の選択がカーソルの下の字を含む。
+        // vim のキー操作では、`v` の選択がカーソルの下の字を含む。
         let (_d, mut app) = viewer_on("alpha bravo\n");
         app.handle_key(key('v')).unwrap();
         for _ in 0..4 {
@@ -268,7 +268,7 @@ use super::*;
         assert_eq!(app.yank.as_deref(), Some("alpha"), "vim's v then 4l is still five");
     }
 
-    /// notepad の操作の Esc が、選択を外してから、閉じる回数に数えられることを確かめる。
+    /// notepad のキー操作の Esc が、選択を外してから、閉じる回数に数えられることを確かめる。
     /// 保存していない編集がある場合は、3回目で確認を出す。失敗すると、編集が断りなく失われる。
     #[test]
     fn notepad_style_esc_clears_then_counts_toward_the_way_out() {
@@ -283,7 +283,7 @@ use super::*;
         assert!(matches!(app.popup, Popup::Viewer { .. }), "and kept the file open");
 
         // 保存していない編集があると、3回目の Esc は閉じずに確認する。
-        // 押し続けただけの場合に、編集を失わせないためである。
+        // Esc を押し続けただけで、編集が失われるのを防ぐためである。
         app.handle_key(key('z')).unwrap();
         assert!(matches!(app.popup, Popup::Viewer { dirty: true, .. }), "edited");
         for _ in 0..2 {
@@ -323,8 +323,8 @@ use super::*;
         assert!(!matches!(app.popup, Popup::ConfirmClose { .. }), "with nothing asked");
     }
 
-    /// 切り替えのメニューで編集の操作を選べ、開いているファイルに適用され、
-    /// 今の操作の名前が画面に出ることを確かめる。
+    /// 切り替えのメニューでエディタのキー操作を選ぶと、開いているファイルにも適用されることを確かめる。
+    /// 今のキー操作の名前が画面に出ることも確かめる。
     #[test]
     fn the_toggles_menu_switches_the_editor_grammar() {
         let (_d, mut app) = viewer_on("alpha\n");
@@ -1031,7 +1031,7 @@ use super::*;
         assert!(matches!(app.popup, Popup::Viewer { .. }), "back to the file");
     }
 
-    /// シェルのパネルと同じキーで、2つのファイルを左右に並べられることを確かめる。
+    /// シェルパネルと同じキーで、2つのファイルを左右に並べられることを確かめる。
     #[test]
     fn the_viewer_splits_and_puts_itself_back_together() {
         let d = tempfile::tempdir().unwrap();
@@ -1392,11 +1392,11 @@ use super::*;
                 .entries
                 .iter()
                 .position(|e| e.name == name)
-                .expect("その名前が一覧にある");
+                .expect("一覧に名前がありません");
             app.active_pane_mut().unwrap().cursor = i;
             app.handle_key(code(KeyCode::Enter)).unwrap();
-            assert!(matches!(app.popup, Popup::Viewer { .. }), "開いた: {}", name);
-            // 中身を変えずに保存する。足すか足さないかだけを見たい。
+            assert!(matches!(app.popup, Popup::Viewer { .. }), "ビューアで開けていない: {}", name);
+            // 中身を変えずに保存する。末尾の改行が変わるかどうかだけを確かめるためである。
             for k in [':', 'w'] {
                 app.handle_key(key(k)).unwrap();
             }
@@ -1404,7 +1404,7 @@ use super::*;
             assert_eq!(
                 std::fs::read_to_string(&at).unwrap(),
                 body,
-                "{} は開いて保存しただけで中身が変わらない（message: {:?}）",
+                "{} は、開いて保存しただけで中身が変わった（message: {:?}）",
                 name,
                 app.message
             );
@@ -2079,7 +2079,7 @@ use super::*;
         );
     }
 
-    /// エディタの中の `:` から、編集の操作を切り替えられることを確かめる。
+    /// エディタの中の `:` から、エディタのキー操作を切り替えられることを確かめる。
     /// 失敗すると、`:notepad` が置換の書式として読まれ、区切りの誤りが表示される。
     #[test]
     fn notepad_switches_from_the_editors_own_command_line() {
@@ -2302,12 +2302,12 @@ use super::*;
             app.handle_key(key(k)).unwrap();
         }
         app.handle_key(code(KeyCode::Esc)).unwrap();
-        assert_eq!(viewer_lines(&app), ["X Y"], "2つ重ねた");
+        assert_eq!(viewer_lines(&app), ["X Y"], "2つの変更が入っている");
 
         app.handle_key(key('u')).unwrap();
         assert_eq!(viewer_lines(&app), ["X bb"], "u 1回で2つ目の変更だけが戻る");
         app.handle_key(key('u')).unwrap();
-        assert_eq!(viewer_lines(&app), ["aa bb"], "u 2回で元に戻る（行き過ぎない）");
+        assert_eq!(viewer_lines(&app), ["aa bb"], "u 2回で元の内容に戻る");
     }
 
     /// 複数行の `ci{` が、括弧を元の行に残し、間の1行に入力することを確かめる（vim 9.1 と同じ動作）。

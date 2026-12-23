@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""画面に出る文言とコメントを、`tr()` の doc コメントと言葉の決まりで項目ごとに数え、上限を超えたら失敗にする。
-`--list` で全件、`--docs` で画面の外の読み物を表示する。i18n.py と widths.py は文言の中身を見ないため、kotoba.py が見る。
+"""画面の文言・文書・コメントが言葉の決まりに従っているかを項目ごとに数え、上限を超えたら失敗にする。
+`--list` は全件を表示する。`--docs` は、画面で使うのをやめた言葉が README などに残っている箇所を表示する。
 """
 
 from __future__ import annotations
@@ -10,17 +10,17 @@ import subprocess
 import sys
 from pathlib import Path
 
-# hook が別の場所からこのファイルを読み込んでも、隣の guisrc.py を import できるようにする。
+# hook が別のフォルダから kotoba.py を読み込んでも、同じフォルダの guisrc.py を import できるようにする。
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import guisrc  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 TUI = ROOT / "crates" / "cian-tui" / "src"
-# 設定画面が表示する表である。`*_ja:` の1行だけを拾い、テストの文字列や Lua の見本は入れない。
+# 設定画面の文言を書いたファイルである。`*_ja:` の行だけを読み、テストの文字列や Lua の見本は読まない。
 LUA = ROOT / "crates" / "cian-lua" / "src"
 LUA_FILES = ("settings_schema.rs", "settings_keymap.rs")
-# エンジンの断りの言葉は `say()` でそのまま画面に出るため、検査の対象にする。
-# 入口は `bail!` / `anyhow!` / `format!` の3つだけにし、検査の中の文字列は入れない。
+# エンジンのエラーの文は `say()` でそのまま画面に出るため、検査の対象にする。
+# 読むのは `bail!`・`anyhow!`・`format!` の引数だけである。
 SRV = ROOT / "crates" / "cian-server" / "src"
 
 JA = re.compile(r"[぀-ヿ一-鿿]")
@@ -32,12 +32,12 @@ JA_FIELD = re.compile(
 JS_LIT = re.compile(r"'((?:[^'\\\n]|\\.)*)'|\"((?:[^\"\\\n]|\\.)*)\"|`((?:[^`\\]|\\.)*)`")
 
 # 上限である。直して数が減ったら上限も同じ数まで下げる。下げないと、減った分だけまた増やせるためである。
-ENGLISH_ONLY_CEILING = 0  # 端末版。既定が日本語なのに英語しか言えないメッセージ
-# WAIVED に載せた `chmod {arg}` と `:keys` の診断の行は数えない。
-ENGLISH_ONLY_JS_CEILING = 0  # ウィンドウ版。片付いた（`:view` の使い方案内が最後の1本）
-DASH_CEILING_RS = 0        # 端末版。`tr()` の両方の言葉ぶんを数えるので、報せの数のほぼ倍
+ENGLISH_ONLY_CEILING = 0  # 端末版の、英語しか無いメッセージ
+# WAIVED に載せた `chmod {arg}` と `:key` の診断の行は数えない。
+ENGLISH_ONLY_JS_CEILING = 0  # ウィンドウ版の、英語しか無いメッセージ
+DASH_CEILING_RS = 0        # 端末版。`tr()` の英語と日本語を別々に数える
 DASH_CEILING_JS = 0        # ウィンドウ版
-# 硬い言い方の上限である。数が少なく直し方が1つに決まるため、0 にする。
+# 硬い言い方の件数の上限である。
 STIFF_CEILING = 0
 
 
@@ -47,7 +47,7 @@ def strip_line_comments(text: str) -> str:
 
 
 def balanced(text: str, i: int, oc: str, cc: str) -> int:
-    """`i` の括弧に釣り合う閉じ括弧の位置。文字列の中の括弧は数えない。"""
+    """位置 `i` の開き括弧と対になる、閉じ括弧の位置を返す。文字列の中の括弧は数えない。"""
     depth, j = 0, i
     while j < len(text):
         c = text[j]
@@ -67,8 +67,8 @@ def balanced(text: str, i: int, oc: str, cc: str) -> int:
     return len(text) - 1
 
 
-# 画面に出る文字列の入口は screen_strings の1つにまとめる。項目ごとに見る場所が割れると、検知が片方だけになるためである。
-# 対象は `tr`・`entry`・`self.message`・`Popup::Notice`・`say` の引数で、`cian-core` は見ない。
+# 画面に出る文字列は、screen_strings だけで集める。項目ごとに別々に集めると、調べる範囲が項目によって変わるためである。
+# 対象は `tr`・`entry`・`self.message`・`Popup::Notice`・`say` の引数である。
 def unescape_dashes(text: str) -> str:
     """`\\u2014` のようなエスケープをダッシュの文字に戻す。ソースの字面のままでは、エスケープで書いたダッシュを検知できないためである。"""
     return re.sub(r"\\u(2014|2015|2500|2501)",
@@ -115,7 +115,7 @@ def screen_strings():
 
 
 def _outermost(spans):
-    """入れ子の span は外側だけを残す。`Some(tr(…))` の文字列を二度数えると、上限が実際の倍を許すためである。"""
+    """入れ子の範囲は、外側だけを残す。`Some(tr(…))` の文字列を2回数えないためである。"""
     spans = sorted(set(spans))
     return [s for s in spans if not any(a <= s[0] and s[1] <= b for a, b in spans if (a, b) != s)]
 
@@ -135,7 +135,7 @@ def _msg_spans(text):
             start = m.end() - 1
             spans.append((start, balanced(text, start, "(", ")")))
         else:
-            # `lines:` のすぐ次が `[` の場合だけ数える。離れた `[` を拾うと、無関係な行のリテラルまで数えるためである。
+            # `lines:` のすぐ次が `[` の場合だけ数える。離れた `[` から数えると、関係の無い行の文字列まで入る。
             rest = text[m.end():]
             lead = len(rest) - len(rest.lstrip())
             head = rest[lead:]
@@ -146,13 +146,12 @@ def _msg_spans(text):
     return spans
 
 
-# 項目① 英語しか言えないメッセージ
+# 項目① 英語しか無いメッセージ
 MSG_START = re.compile(r"\.message\s*=\s*Some\s*\(|Popup::Notice\s*\{\s*lines\s*:")
 
 
 def english_only_rs():
-    """メッセージの中に、日本語も `tr(` も無く、英字2語以上のリテラルがあるものを挙げる。
-    span は screen_strings と同じ `_msg_spans` から取る。"""
+    """端末版のメッセージのうち、日本語も `tr(` も無く、英単語が2語以上ある文字列を挙げる。"""
     out = []
     for path in sorted(TUI.rglob("*.rs")):
         if path.name == "tests.rs" or path.parent.name == "tests":
@@ -160,14 +159,14 @@ def english_only_rs():
         text = strip_line_comments(unescape_dashes(path.read_text(encoding="utf-8")))
         for start, end in _msg_spans(text):
             body = text[start : end + 1]
-            # 日本語が一つでもあれば、両方の言葉を持つ形（`if ja {}` など）。
+            # 日本語が1つでもあれば、言語で表示を分けている（`if ja {}` など）とみなす。
             if JA.search(body) or "tr(" in body:
                 continue
             line = text[:start].count("\n") + 1
             for lit in sorted({x.group(1) for x in RS_LIT.finditer(body)}):
                 if JA.search(lit) or "://" in lit or lit in WAIVED:
                     continue
-                # 1語だけのものは値（`left` `custom` `view`）で、文ではない。
+                # 1語だけの文字列は、値（`left`・`custom`・`view`）で文ではないため数えない。
                 if len(WORD.findall(lit)) >= 2:
                     out.append((path.relative_to(ROOT).as_posix(), line, lit))
     return out
@@ -188,7 +187,7 @@ def english_only_js():
                 lit = x.group(1) or x.group(2) or x.group(3) or ""
                 if JA.search(lit) or lit in WAIVED:
                     continue
-                # 差し込みだけの行（`${a} → ${b}`）は文ではないため、差し込みを外してから英字2語以上を数える。
+                # `${a} → ${b}` のように変数だけの文字列は文ではないため、変数を除いてから英単語を数える。
                 bare = re.sub(r"\$\{[^}]*\}", "", lit)
                 if len(WORD.findall(bare)) >= 2:
                     out.append((guisrc.rel(js), line, lit))
@@ -197,27 +196,25 @@ def english_only_js():
 
 # 項目② ダッシュでつないだ一文
 #
-# 前後に空白のあるダッシュだけを見る。`read-only` の `-` や `→` は別の話である。
+# 前後に空白のあるダッシュだけを数える。`read-only` の `-` や `→` は対象にしない。
 DASH = re.compile(r"[ 　](?:──|—|―)[ 　]")
 
-# ダッシュを名前の中の区切りとして使う文字列である。理由を添えて書く。
+# ①と②で指摘しない文字列と、理由である。
 WAIVED = {
-    # コマンド名そのもの。`each_report` の第1引数で、画面には
-    # 「chmod 755: 3 件」の形で出る。訳すと打つ名前と合わなくなる。
+    # コマンドの名前である。`each_report` が「chmod 755: 3 件」の形で表示する。
+    # 訳すと、利用者が入力する名前と合わなくなる。
     "chmod {arg}",
-    # `:keys` の診断。押されたキーの生の値をそのまま出す行で、
-    # 読む相手は僕である（利用者には `:keys` を押したときだけ出る）。
+    # `:key` の診断の行である。受け取ったキーの値を、開発者が調べるためにそのまま表示する。
     "key={:?} mods={:?} alt_screen={}",
-    # タイトルの中の区切りである。2つの文ではなく、1つの名前と状態をつないでいる。
-    " コミットメッセージ生成 — 編集中 ",
+    # 画面のタイトルである。ダッシュは2つの文ではなく、名前と状態を区切っている。
     " commit message — editing ",
-    # キーの表の左右。ダッシュは鍵と説明のあいだの罫線で、文ではない。
+    # キー一覧の、キーの列に表示する文字列である。
     "jj  /  ｊｊ  /  っｊ",
 }
 
 
 def dashes():
-    """画面に出る文字列のうち、ダッシュで二つの文をつないだもの。"""
+    """画面に出る文字列のうち、ダッシュで文をつないだものを返す。"""
     return [
         (path, line, lit)
         for path, line, lit in screen_strings()
@@ -296,8 +293,8 @@ STIFF = {
 
 
 def doc_words(listing=False):
-    """画面の外の読み物（README・CHECK・GUI.txt）に、画面で言い換えた古い言葉が残っていないかを挙げる。
-    読み物には言い換えを説明する行もあるため上限では見ず、`--docs` で一覧を表示して人が直すかを決める。"""
+    """利用者向けの文書（README・CHECK・GUI.txt など）に、画面で使うのをやめた言葉が残っている行を挙げる。
+    言い換えを説明する行も混ざるため、件数の上限は決めない。直すかどうかは、`--docs` の一覧を見て人が決める。"""
     out = []
     for rel in DOC_FILES:
         path = ROOT / rel
@@ -366,8 +363,8 @@ def stock_phrases():
     return out
 
 
-# 項目⑤ 作った言い回し：言い換えの表は COINED の1つに置く。2か所にあると片方だけ直しても検査が通るためである。
-# 対象は git が追跡するすべての文字列で、画面・文書・コメント・ログを区別しない。左が探す形、右が直す先である。
+# 項目⑤ 作った言い回し：言い換えの表は COINED だけに置く。2か所に置くと、片方が古くなっても検査が合格する。
+# 対象は COINED_FILES の種類のファイルの全部の行で、画面・文書・コメント・ログを区別しない。左が探す形、右が言い換えである。
 COINED = {
     # crmaine R13 で本人が決めた呼び名
     "関門": "検査",
@@ -452,30 +449,30 @@ COINED_OK = {
     "docs/kotoba-rewrite.ja.md": "言い換えの記録である",
 }
 
-# kotoba.py 自身の文も検査し、DICT_SPANS の範囲だけを読み飛ばす。STIFF は古い言葉を鍵に持つためである。
-# 範囲の目印は改行を付けて行頭で探す。行の途中の文字列に当たると、範囲の始まりがずれるためである。
+# kotoba.py 自身も検査の対象にし、使わない言葉を並べた DICT_SPANS の範囲だけを読み飛ばす。
+# 範囲の始まりと終わりは行頭の文字列で探す。行の途中に同じ文字列があると、範囲がずれるためである。
 DICT_SPANS = (
     ("COINED = {", "COINED_FILES = ("),
     ("STIFF = {", "def doc_words"),
-    # ②と⑥が探す正規表現そのものである。ダッシュの字を持っていなければ探せない。
+    # ②と⑥の正規表現を書いた範囲である。探すダッシュの文字を含んでいる。
     ("DASH = re.compile", "WAIVED = {"),
     ("PROSE_JOIN = re.compile", "def prose_dashes"),
 )
 
 
-# 規則そのものを書いた行は、下の2つの目印で囲んで対象外にする。使わない言葉を挙げるには、言葉を書くしかないためである。
-# 目印の字は RULE_FROM と RULE_TO の値だけに書く。説明に書くと、説明の行から免除が始まるためである。
+# 使わない言葉の一覧を文書に書く場合は、下の2つの目印の行で囲み、検査の対象から外す。
+# 目印の文字列は RULE_FROM と RULE_TO の値だけに書く。コメントに書くと、コメントの行から対象外が始まるためである。
 RULE_FROM = "規則の本文（この検査の対象外）"
 RULE_TO = "規則の本文（ここまで）"
 
 
 def without_rule_text(text: str) -> str:
-    """目印で囲んだ範囲を落とす。行数は保つ。"""
+    """目印で囲んだ範囲を空行に置き換える。行番号を変えないため、行は消さない。"""
     if RULE_FROM not in text:
         return text
     out, inside = [], False
     for line in text.splitlines():
-        # 目印は行全体で見る。文の中で目印に触れた行から免除が始まると、以降の行が読まれないためである。
+        # 目印は行全体で見る。文の途中にある目印の文字列から対象外が始まると、後ろの行を検査しなくなる。
         bare = line.strip().strip("#").strip("<!->").strip()
         if bare == RULE_FROM:
             inside = True; out.append(""); continue
@@ -486,7 +483,7 @@ def without_rule_text(text: str) -> str:
 
 
 def without_dictionary(rel: str, text: str) -> str:
-    """目印で囲んだ規則の本文を落とす。kotoba.py では、DICT_SPANS の辞書と正規表現の範囲も落とす。"""
+    """目印で囲んだ範囲を空行にする。kotoba.py では、DICT_SPANS の辞書と正規表現の範囲も空行にする。"""
     text = without_rule_text(text)
     if not rel.endswith("scripts/kotoba.py"):
         return text
@@ -494,28 +491,28 @@ def without_dictionary(rel: str, text: str) -> str:
         a, b = text.find("\n" + begin), text.find("\n" + end)
         if a < 0 or b < 0 or b < a:
             raise SystemExit(
-                f"kotoba.py の辞書の範囲（{begin}）が読めない。免除の目印が"
-                "変わると、この検査は自分の表を指摘し続ける")
-        # 行数を保つため、落とす範囲は空行に置き換える。
+                f"kotoba.py の辞書の範囲（{begin}）を見つけられません。"
+                "DICT_SPANS の文字列を、ソースの行頭の文字列に合わせてください")
+        # 行番号を変えないよう、同じ数の空行に置き換える。
         text = text[:a] + "\n" * text.count("\n", a, b) + text[b:]
     return text
 
-# 行に含まれていれば対象外にする語である。ベルの話と、利用者の言葉を引く印 `語の引用` を入れる。
-# COINED の語を入れると、語に触れただけの行が丸ごと対象外になるため入れない。
+# 行に含まれていれば、⑤の対象から外す語である。端末のベルの説明と、利用者の言葉を引用した行（`語の引用`）を外す。
+# COINED の語は入れない。入れると、同じ語を使った行がすべて対象外になる。
 COINED_OK_LINE = ("ベル", "bell", "語の引用")
 
 COINED_FILES = (".rs", ".py", ".js", ".md", ".txt", ".html", ".lua")
 
-# 上限である。全部 0 にしてあり、作った言い回しが入ったときに失敗する。
+# ファイルの種類ごとの、件数の上限である。
 COINED_CEILING = {"rs": 0, "py": 0, "js": 0, "doc": 0, "other": 0}
-# 辞書の語数の下限である。語が外れると外れた語が検査を通るため、語を足したらこの数も上げる。
+# 辞書の語数の下限である。語を誤って消した場合に失敗させるため、語を足したらこの数も上げる。
 LEAST_COINED_WORDS = 53
 
 
 def tracked_text_files() -> list[str]:
     """検査の対象になるファイルを返す。
 
-    `git add` する前の新しいファイルも含める。`git ls-files` の既定は索引にあるものだけを並べるためである。
+    `git add` する前の新しいファイルも含める。`git ls-files` は、初期設定では追跡中のファイルだけを返す。
     """
     args = ["git", "ls-files", "--cached", "--others", "--exclude-standard"]
     out = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
@@ -536,14 +533,11 @@ def coined_group(rel: str) -> str:
 
 
 def coined_words():
-    """作った言い回しを、追跡しているすべての文字列から拾う。
-
-    行ごとに見る。1行に2語あれば2件と数える。
-    """
+    """対象のファイルの全部の行から、COINED の言い回しを集める。1行に2語あれば2件と数える。"""
     if len(COINED) < LEAST_COINED_WORDS:
         raise SystemExit(
-            f"⑤ の辞書が {len(COINED)} 語しかない（{LEAST_COINED_WORDS} 語のはず）。"
-            "探す語が落ちると、この検査は何も見ずに緑を返す")
+            f"⑤ の辞書 COINED が {len(COINED)} 語しかありません（下限 {LEAST_COINED_WORDS} 語）。"
+            "語を意図して減らした場合は、LEAST_COINED_WORDS も下げてください")
     out = []
     for rel in tracked_text_files():
         if rel in COINED_OK:
@@ -561,20 +555,20 @@ def coined_words():
     return out
 
 
-# 項目⑥ コメントと文書のダッシュ：画面の字と同じ規則を画面の外にも当て、見出しの罫線も数える。
-# cian が出力する区切りの線（コードの文字列の中）は数えない。
+# 項目⑥ コメントと文書のダッシュ：文をつなぐダッシュと、コメントの見出しに使う長い罫線を数える。
+# cian が出力する区切りの線（コードの中の文字列）は数えない。
 PROSE_JOIN = re.compile(r"(?<![──])[──]{2}(?![──])")
 PROSE_DECO = re.compile(r"[──]{7,}")
 PROSE_COMMENT = re.compile(r"^\s*(?://+!?|///|#|--|\*|/\*|<!--)")
 PROSE_DATA = re.compile(r'(?:format!\(|== )"[^"]*[──]{2}|"\s*[──]{2}')
 # 文ではないため数えない形と、理由である。
 PROSE_OK = (
-    "──▶",            # mermaid の矢印そのもの
+    "──▶",            # mermaid の矢印
     "──label",         # 同じ矢印の書式の説明
-    "~ ──",            # 記録ファイルの検査の正規表現（文ではなく探す形）
+    "~ ──",            # 記録ファイルの、検査の欄の正規表現
     "command line in vim style",  # キー一覧の中の罫線
     "identical lines",  # 差分で省いた行の印
-    "で文をつながない",  # 規則そのものを書いている行（字を挙げないと規則が読めない）
+    "で文をつながない",  # 規則を説明する行（使わない文字を示すために書いている）
 )
 
 # 上限は全部 0 である。文ではない形は PROSE_OK に理由を書いて外す。
@@ -582,7 +576,7 @@ PROSE_DASH_CEILING = {"rs": 0, "py": 0, "js": 0, "doc": 0, "other": 0}
 
 
 def prose_dashes():
-    """ダッシュで文をつないだコメントと文書。"""
+    """ダッシュで文をつないだ箇所を、コメントと文書から集める。"""
     out = []
     for rel in tracked_text_files():
         try:
@@ -605,8 +599,7 @@ DATE_IN_SRC = re.compile(r"20\d\d-\d\d-\d\d")
 DATE_SRC_FILES = (".rs", ".py", ".js")
 # 日付が値そのものである行で、UTC と JST の差を説明する定数・SVN のログの書式・Azure OpenAI の `api_version` である。
 DATE_OK_LINE = re.compile(r"2021-01-01|\+0900|api_version")
-# コメント行だけを見る。コードの中の日付（テストの期待値・設定の既定値）は
-# 値であって経緯ではない。
+# コメントの行だけを見る。コードの中の日付は、テストの期待値や設定の初期値のためである。
 DATE_COMMENT = re.compile(r"^\s*(?:///?!?|#|\*|/\*)")
 
 # 上限は 0 である。残っている日付は値の説明だけで、理由は DATE_OK_LINE の上に書いてある。
@@ -614,7 +607,7 @@ DATE_CEILING = 0
 
 
 def comment_dates():
-    """コメントに残っている日付。値の説明は数えない。"""
+    """コメントに書かれた日付を集める。DATE_OK_LINE に一致する行は、値の説明のため数えない。"""
     out = []
     for rel in tracked_text_files():
         if not rel.endswith(DATE_SRC_FILES):
@@ -632,7 +625,7 @@ def comment_dates():
 
 
 # 項目⑧ コメントの文体：コメントは である調 で書き、画面の文言は敬体で書く。
-# 引用の中は、画面の文言をそのまま引いているため数えない。
+# かぎ括弧や引用符の中は、画面の文言の引用のため数えない。
 POLITE = re.compile(r"(ました|ませんでした|ます|ません|です|でした|ください)(?=[。、）\]（\(」・]|が[、。]|ので|から|$|\*\*)")
 POLITE_QUOTED = re.compile(r"「[^」]*」|『[^』]*』|`[^`]*`|\"[^\"]*\"|'[^']*'")
 POLITE_COMMENT = re.compile(r"^\s*(?:///?!?|#|\*|/\*)")
@@ -642,7 +635,7 @@ POLITE_CEILING = 0
 
 
 def polite_comments():
-    """コメントに残っている敬体。引用の中は数えない。"""
+    """コメントと docstring に書かれた敬体を集める。引用の中は数えない。"""
     out = []
     for rel in tracked_text_files():
         if not rel.endswith((".rs", ".py", ".js")):
@@ -656,9 +649,8 @@ def polite_comments():
         for n, line in enumerate(without_dictionary(rel, text).splitlines(), 1):
             if rel.endswith(".py") and len(re.findall(r'"""', line)) % 2 == 1:
                 indoc = not indoc
-            # Rust の生文字列（`r#"…"#`）はコメントではない。中は文書の下書きで、
-            # 敬体で書く。**行頭が `**` の行は、ブロックコメントの続き
-            # （`^\s*\*`）と同じ形になる**ため、ここで分けないと数に入る。
+            # Rust の生文字列（`r#"…"#`）の中は、自動生成する文書の文で、敬体で書くため数えない。
+            # 行頭が `*` の行は、除かないとコメントの続きとして数えてしまう。
             if rel.endswith(".rs"):
                 if not inraw and 'r#"' in line:
                     inraw = True
@@ -675,19 +667,8 @@ def polite_comments():
     return out
 
 
-# 項目⑨ エンジンが返す断り文
-#
-# **エンジンの断り文は、そのまま画面に出る。** ウィンドウ版は返事の `error` を状態行に
-# 出し、端末版も同じ文を出す。①は `tr()` と `self.message` だけを見ていたため、
-# `anyhow::bail!` で書いた文は一度も数えていなかった。
-#
-# **`cian-core` の断り文も日本語で書く。** 境目の話（何が起きたかは core が
-# 知っていて、どう言うかは画面が決める）は `cian_core::ops::Refused` が持って
-# おり、文字列で返すものは利用者がそのまま読む文である。正本は crmaine で、
-# あちらも例外の文を日本語で書く（指示「エンジンの断り文も crmaine に合わせる」）。
-#
-# `cian-core` 以外（エンジン・SFTP・pty・端末版）は、利用者が読む文なので
-# 日本語で書く。上限は 0 である。
+# 項目⑨ `bail!` と `anyhow!` のエラーの文：前端が状態行にそのまま表示するため、どのクレートでも日本語で書く。
+# ①は `tr()` と `self.message` だけを調べるため、`bail!` の文は⑨で数える。
 ENG_BAIL = re.compile(r'\b(?:anyhow::)?(?:bail!|anyhow!)\s*\(\s*"((?:[^"\\]|\\.)*)"')
 ENG_WORDS = re.compile(r"[A-Za-z]{3,}\s+[A-Za-z]{2,}")
 
@@ -696,7 +677,7 @@ OTHER_BAIL_CEILING = 0
 
 
 def engine_refusals():
-    """エンジンが返す断り文のうち、日本語で言えないもの。試験の中は見ない。"""
+    """`bail!` と `anyhow!` の文のうち、英語しか無いものを、cian-core とほかのクレートに分けて返す。試験の中は調べない。"""
     import importlib.util
 
     spec = importlib.util.spec_from_file_location("deadline", ROOT / "scripts" / "deadline.py")
@@ -719,19 +700,19 @@ def engine_refusals():
     return core, other
 
 
-# 項目⑩ コメントの体言止め：行ではなくブロックで見る。同じ印が続く行をつなぎ、「。」で切って述語を見る。
-# 測り方に癖があり、英語の文や括弧の釣り合わない文も入るため、上限を超えないことだけを見る。
+# 項目⑩ コメントの体言止め：行ではなくブロックで見る。続いたコメントの行をつなぎ、「。」で分けて文末を調べる。
+# 英語の文なども誤って数えるため、0件を目標にせず、上限を超えないことだけを確かめる。
 TAIGEN_MARK = re.compile(r"^(\s*)(///?!?|#|\*)\s?(.*)$")
 TAIGEN_CODE = re.compile(r"`[^`]*`")
 TAIGEN_PRED = re.compile(r"(?:る|た|い|う|く|ぐ|す|ず|つ|ぬ|ぶ|む|ない|だ|ます|ません"
                          r"|です|でした|こと|ため|から|ので|か|ね|よ|？|\?)$")
 
-# 上限は 0 まで下げない。表の見出しやデータの行に添える1行の註は、名詞で終わる方が読みやすいためである。
+# 上限は 0 まで下げない。表の見出しやデータの行に添える短い説明は、名詞で終わる方が読みやすいためである。
 TAIGEN_CEILING = 123
 
 
 def taigen_comments():
-    """述語で終わらないコメントの文。"""
+    """述語で終わらないコメントの文を集める。"""
     out = []
     for rel in tracked_text_files():
         if not rel.endswith((".rs", ".py", ".js")):
@@ -755,7 +736,7 @@ def taigen_comments():
                 i += 1
             if len(buf) < 2:
                 continue
-            # データの行のすぐ上に書く注記は、名詞で終わってよい（正本の決まり3）。
+            # データの行のすぐ上に書く説明は、名詞で終わってよい。
             after = lines[i] if i < len(lines) else ""
             if re.match(r"\s*(?:['\"(\[{]|[A-Za-z_]+\s*[:=]|r['\"])", after) \
                     and after.rstrip().endswith((",", "{", "[", "(", ":")):
@@ -769,9 +750,9 @@ def taigen_comments():
                     continue
                 if said.count("（") + said.count("(") != said.count("）") + said.count(")"):
                     continue
-                # 文末の括弧は丸ごと落として判定する。括弧だけを外すと「〜ことがある（註）」が体言止めに見えるためである。
+                # 文末の括弧は、中身ごと除いて判定する。残すと「〜ことがある（理由）」が体言止めに見えるためである。
                 said = re.sub(r"[（(][^（()）]*[)）]\s*$", "", said).strip()
-                # 括弧を落として 14 字を切った文も、短い注記として数えない。上の判定と同じ線で測るためである。
+                # 括弧を除いて 14 字より短くなった文も、上の判定と同じく数えない。
                 if len(said) < 14:
                     continue
                 if not TAIGEN_PRED.search(said):
@@ -788,31 +769,31 @@ def show(rows, listing, limit=20):
 
 
 def print_docs() -> None:
-    """--docs の一覧（画面の外の読み物に残った、画面で言い換えた言葉）を表示する。"""
+    """--docs の一覧（画面で使うのをやめた言葉が残っている、利用者向けの文書の行）を表示する。"""
     rows = doc_words()
     print("=" * 72)
-    print("  画面の外の読み物。画面で言い換えた言葉が残っていないか")
+    print("  画面で使うのをやめた言葉が、利用者向けの文書に残っている行")
     print("=" * 72)
     for rel, n, line, better in rows:
         print(f"    {rel}:{n}")
         print(f"      {line[:88]}")
         print(f"      → {better}")
-    print(f"\n  {len(rows)} 件。**上限は無い。** 言い換えを説明している行も混ざるので、")
-    print("  直すかどうかは読んで決める（`kotoba.py` 本体は画面の字だけを見る）")
+    print(f"\n  {len(rows)} 件あります。言い換えを説明する行も混ざるため、上限は決めていません。")
+    print("  行を読んで、直すかどうかを決めてください")
 
 
 def check_english_and_dashes(listing: bool) -> list:
-    """① 英語しか言えないメッセージと、② ダッシュでつないだ一文を数える。"""
+    """① 英語しか無いメッセージと、② ダッシュでつないだ文を数える。"""
     bad = []
     eng_rs = english_only_rs()
     eng_js = english_only_js()
     dash = dashes()
     dash_rs = [d for d in dash if d[0].startswith("crates")]
     dash_js = [d for d in dash if d[0].startswith("gui")]
-    print(f"\n  ① 英語しか言えないメッセージ   端末版 {len(eng_rs):3} 件"
+    print(f"\n  ① 英語しか無いメッセージ   端末版 {len(eng_rs)} 件"
           f"（上限 {ENGLISH_ONLY_CEILING}）  ウィンドウ版 {len(eng_js)} 件"
           f"（上限 {ENGLISH_ONLY_JS_CEILING}）")
-    print("     端末版の既定は日本語です。失敗のメッセージほどここに多い")
+    print("     `tr()` で、日本語と英語の両方を書いてください")
     if eng_rs or eng_js:
         show(eng_rs + eng_js, listing)
     if len(eng_rs) > ENGLISH_ONLY_CEILING:
@@ -820,10 +801,10 @@ def check_english_and_dashes(listing: bool) -> list:
     if len(eng_js) > ENGLISH_ONLY_JS_CEILING:
         bad.append(f"① ウィンドウ版が {len(eng_js)} 件に増えました（上限 {ENGLISH_ONLY_JS_CEILING}）")
 
-    print(f"\n  ② ダッシュでつないだ一文   端末版 {len(dash_rs):3} 件"
+    print(f"\n  ② ダッシュでつないだ文     端末版 {len(dash_rs)} 件"
           f"（上限 {DASH_CEILING_RS}）  ウィンドウ版 {len(dash_js)} 件"
           f"（上限 {DASH_CEILING_JS}）")
-    print("     「〜です。〜できます」の2文に。doc の悪い例がそのまま生きています")
+    print("     ダッシュを使わず、2つの文に分けてください")
     if dash_rs or dash_js:
         show(dash_rs + dash_js, listing)
     if len(dash_rs) > DASH_CEILING_RS:
@@ -839,7 +820,7 @@ def check_stiff_and_stock(listing: bool) -> list:
     stock = stock_phrases()
     stiff = stiff_words()
     print(f"\n  ④ 硬い言い方               {len(stiff)} 件（上限 {STIFF_CEILING}）")
-    print("     日常語を、その人が声に出して言わない一字の漢語で書いている")
+    print("     辞書 STIFF の語です。`→` の右の言葉に直してください")
     if stiff:
         for path, line, lit, better in (stiff if listing else stiff[:20]):
             print(f"    {path}:{line}")
@@ -850,15 +831,15 @@ def check_stiff_and_stock(listing: bool) -> list:
     if len(stiff) > STIFF_CEILING:
         bad.append(f"④ 硬い言い方が {len(stiff)} 件に増えました（上限 {STIFF_CEILING}）")
 
-    print(f"\n  ③ 型どおりの言い回し       {len(stock)} 件（上限 0。監視）")
+    print(f"\n  ③ 型どおりの言い回し       {len(stock)} 件（上限 0）")
     if stock:
         for path, line, lit, why in stock if listing else stock[:20]:
             print(f"    {path}:{line}")
             print(f"      {lit[:70]}")
             print(f"      → {why}")
-        bad.append(f"③ 型どおりの言い回しが {len(stock)} 件入りました")
+        bad.append(f"③ 型どおりの言い回しが {len(stock)} 件あります（上限 0）")
     else:
-        print("     入っていません")
+        print("     辞書 STOCK の言い回しはありません")
     return bad
 
 
@@ -872,7 +853,7 @@ def check_coined_and_prose_dashes(listing: bool) -> list:
         by[g] = by.get(g, 0) + 1
     print(f"\n  ⑤ 作った言い回し           " + "  ".join(
         f"{g} {by.get(g, 0)} 件（上限 {COINED_CEILING[g]}）" for g in ("rs", "py", "js", "doc")))
-    print("     たとえの言葉・擬人化・経験談。画面の外も同じ言葉で書く")
+    print("     辞書 COINED の語（たとえ・擬人化・経験談）です。`→` の右の言葉に直してください")
     if coined:
         for rel, n, line, better in (coined if listing else coined[:20]):
             print(f"    {rel}:{n}")
@@ -891,7 +872,7 @@ def check_coined_and_prose_dashes(listing: bool) -> list:
         pby[g] = pby.get(g, 0) + 1
     print("\n  ⑥ コメントと文書のダッシュ " + "  ".join(
         f"{g} {pby.get(g, 0)} 件（上限 {PROSE_DASH_CEILING[g]}）" for g in ("rs", "py", "js", "doc")))
-    print("     画面の字と同じ規則。見出しの罫線も数え、出力される区切りは数えない")
+    print("     文を分けるか、「〜ため」「つまり」で関係を書いてください。見出しの長い罫線も数えます")
     if prose and listing:
         for rel, n, line in prose:
             print(f"    {rel}:{n}")
@@ -907,7 +888,7 @@ def check_dates_and_politeness(listing: bool) -> list:
     bad = []
     cdates = comment_dates()
     print(f"\n  ⑦ コメントの日付           {len(cdates)} 件（上限 {DATE_CEILING}）")
-    print("     経緯は git と記録ファイルで辿る。値の説明は数えない")
+    print("     経緯と日付は、コメントではなく CHANGELOG.md か gui/REQUESTS.ja.md に書いてください")
     if cdates and listing:
         for rel, n, line in cdates:
             print(f"    {rel}:{n}")
@@ -917,7 +898,7 @@ def check_dates_and_politeness(listing: bool) -> list:
 
     polite = polite_comments()
     print(f"\n  ⑧ コメントの文体           敬体 {len(polite)} 件（上限 {POLITE_CEILING}）")
-    print("     画面の文言は敬体、コメントは である調。引用の中は数えない")
+    print("     コメントは である調 で書いてください。引用の中は数えません")
     if polite and listing:
         for rel, n, line in polite:
             print(f"    {rel}:{n}")
@@ -928,13 +909,13 @@ def check_dates_and_politeness(listing: bool) -> list:
 
 
 def check_refusals_and_taigen(listing: bool) -> list:
-    """⑨ エンジンが返す断り文と、⑩ コメントの体言止めを数える。"""
+    """⑨ `bail!` と `anyhow!` の英語の文と、⑩ コメントの体言止めを数える。"""
     bad = []
     core_bail, other_bail = engine_refusals()
-    print(f"\n  ⑨ エンジンが返す断り文     cian-core {len(core_bail)} 件"
+    print(f"\n  ⑨ 英語のエラーの文         cian-core {len(core_bail)} 件"
           f"（上限 {CORE_BAIL_CEILING}）  それ以外 {len(other_bail)} 件"
           f"（上限 {OTHER_BAIL_CEILING}）")
-    print("     返事の error は状態行にそのまま出る。どの層でも日本語で書く")
+    print("     `bail!` と `anyhow!` の文は状態行にそのまま出ます。日本語で書いてください")
     if other_bail:
         for rel, n, lit in other_bail:
             print(f"    {rel}:{n}")
@@ -949,7 +930,7 @@ def check_refusals_and_taigen(listing: bool) -> list:
 
     taigen = taigen_comments()
     print(f"\n  ⑩ コメントの体言止め       {len(taigen)} 件（上限 {TAIGEN_CEILING}）")
-    print("     コメントは述語で終わる。測り方に癖があるので、増えないことを見る")
+    print("     コメントの文は述語で終えてください。誤って数える文もあるため、上限を超えた場合だけ失敗にします")
     if taigen and listing:
         for rel, n, said in taigen[:40]:
             print(f"    {rel}:{n}  {said}")
@@ -964,7 +945,8 @@ def main() -> int:
         print_docs()
         return 0
     print("=" * 72)
-    print("  画面に出る言葉。規則は theme.rs の tr() の doc コメント")
+    print("  画面の文言・文書・コメントが、言葉の決まりに従っているか")
+    print("  決まりは CLAUDE.md の「言葉の決まり」と、theme.rs の tr() の doc コメントにあります")
     print("=" * 72)
     bad = []
     for check in (check_english_and_dashes, check_stiff_and_stock, check_coined_and_prose_dashes,
@@ -976,9 +958,10 @@ def main() -> int:
     if bad:
         for b in bad:
             print(f"  ✗ {b}")
+        print("  --list を付けると、該当する行を全部表示します")
         print("=" * 72)
         return 1
-    print("  上限の中です。触った箇所から少しずつ下げて、上限も一緒に下げること")
+    print("  すべての項目が上限を超えていません。件数を減らした場合は、上限も同じ数まで下げてください")
     print("=" * 72)
     return 0
 

@@ -1,5 +1,5 @@
-//! ファイルの様子を1行かパネルで答える小さなコマンド（`df`・`wc`・`file`・`head`・`tail`）を持つ。
-//! すぐ答えるためにどれも読む量に上限を置き、巨大なファイルを丸ごと読まない。
+//! ファイルの情報を調べるコマンド（`df`・`wc`・`file`・`head`・`tail`）の処理をまとめる。
+//! `head` と `tail` は、巨大なファイルでもすぐ結果を返せるよう、読む量に上限を置く。
 
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
@@ -11,7 +11,7 @@ use anyhow::{Context, Result};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiskSpace {
     pub total: u64,
-    /// いまの利用者が実際に使える容量（root 用に予約された領域を除く）。
+    /// いまの利用者が実際に使える容量である。root 用に予約された領域は除く。
     pub available: u64,
 }
 
@@ -32,7 +32,7 @@ impl DiskSpace {
 /// `df` が大きさを表示する単位である。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unit {
-    /// `-h`: 数字が小さくなる最大の単位で表示する。
+    /// `-h` の表示である。大きさに合う単位（K・M・G など）を選ぶ。
     Human,
     /// `-k`, `-m`, `-g`: fixed unit.
     Kib,
@@ -74,7 +74,7 @@ pub fn disk_space(path: &Path) -> Result<DiskSpace> {
     Ok(DiskSpace { total, available })
 }
 
-/// `wc` と同じ行数・単語数・バイト数を持つ。
+/// `wc` と同じ数え方の、行数・単語数・バイト数を持つ。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Counts {
     pub lines: usize,
@@ -93,7 +93,7 @@ pub fn count(path: &Path) -> Result<Counts> {
     let data = fs::read(path).with_context(|| format!("read {}", path.display()))?;
     let lines = data.iter().filter(|&&b| b == b'\n').count();
     // 単語は空白以外の文字の並びとして、不正なバイトを置き換えた UTF-8 で数える。
-    // バイナリのファイルでも、失敗にせず意味の無い数を返すためである。
+    // バイナリのファイルでも、エラーにせずに数を返すためである（単語数に意味は無い）。
     let words = String::from_utf8_lossy(&data).split_whitespace().count();
     Ok(Counts { lines, words, bytes })
 }
@@ -129,7 +129,7 @@ pub fn classify(path: &Path) -> Result<String> {
         return Ok("binary data".to_string());
     }
     // NUL を含まないため、テキストとして扱う。Unix では実行権限も書き添える。
-    // スクリプトかどうかを見分けるには、実行権限の有無が要るためである。
+    // 実行できるスクリプトかどうかを、利用者が判断できるようにするためである。
     let ascii = std::str::from_utf8(head).is_ok();
     let kind = if head.starts_with(b"#!") {
         "script text"
@@ -148,7 +148,7 @@ pub fn classify(path: &Path) -> Result<String> {
     Ok(kind.to_string())
 }
 
-/// よく使う形式のいくつかを、先頭のバイトで見分ける。
+/// よく使う形式を、先頭のバイトで見分ける。
 fn magic(head: &[u8]) -> Option<&'static str> {
     let starts = |sig: &[u8]| head.starts_with(sig);
     Some(match head {
@@ -180,14 +180,14 @@ pub enum End {
     Tail,
 }
 
-/// `head`/`tail` が末尾から読む量の上限である。数 GB のログでもすぐ答え、普通の `-n` には足りる大きさにしている。
+/// `head`/`tail` が末尾から読む量の上限である。数 GB のログでもすぐ答え、普段使う行数（`-n`）なら収まる大きさにしている。
 const TAIL_WINDOW: u64 = 1024 * 1024;
 
 /// ファイルの先頭か末尾の `n` 行を返す。`tail` はファイルの末尾近くへ移動して読むため、巨大なログでも速い。
 /// 末尾の `n` 行が読む範囲に収まらない場合は、収まった分だけを返す。
 pub fn peek(path: &Path, end: End, n: usize) -> Result<Vec<String>> {
-    // 通常のファイル以外は読まずに断る（所見 S12）。名前付きパイプでは、`File::open` が書く側を待って返らないためである。
-    // 呼ぶ側も先に断るが、`hash_file` と同じく `peek` でも最後に断る。
+    // 通常のファイル以外は読まずに断る。名前付きパイプでは、`File::open` が書く側を待って返らないためである。
+    // 呼び出し側が確かめ忘れた場合に備え、`hash_file` と同じく `peek` でも確かめる。
     if let Some(what) = crate::attrs::special(path) {
         anyhow::bail!("通常ファイルではありません（{what:?}）: {}", path.display());
     }
@@ -262,7 +262,7 @@ mod tests {
     fn wc_matches_the_coreutil_convention() {
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("a.txt");
-        // 改行は3つのため、見た目は4行でも wc -l と同じく 3 になることを確かめる。
+        // 改行が4つあるため、wc -l と同じく 4 になることを確かめる。
         fs::write(&f, "one two\nthree\n\nfour and five\n").unwrap();
         let c = count(&f).unwrap();
         assert_eq!(c.lines, 4);
@@ -372,8 +372,8 @@ mod tests {
 mod peek_refuses {
     use super::*;
 
-    /// 名前付きパイプの `head` が、`File::open` で待ち続けずに断ることを確かめる（所見 S12）。
-    /// 通常のファイルかどうかの判定を外すと、`peeking_refuses_what_never_opens` は失敗せずに止まる。
+    /// 名前付きパイプの `head` が、`File::open` で待ち続けずに断ることを確かめる。
+    /// 判定が無くなった場合、試験は失敗せず、終わらなくなる。
     #[test]
     fn peeking_refuses_what_never_opens() {
         if cfg!(windows) {

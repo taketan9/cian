@@ -1,8 +1,8 @@
 //! バッファ全体の文字を整形する（行の並べ替え・重複の削除・全角と半角の変換・字下げの統一）。各関数は行を受け取り、行を返す。
-//! 半角にする変換は英数字だけ、全角にする変換はカナだけを対象にする。日本語の文書では、英数字とカナで直したい向きが逆のためである。
+//! [`to_halfwidth`] は、英数字を半角に、カナを全角にする。日本語の文書では、英数字は半角、カナは全角にそろえるのが普通のためである。
 
-/// `lines` を並べ替える。`descending` なら逆順にする。書かれた文字のまま比べる。
-/// 数を数として比べる自然順は別の機能で、既定にすると利用者の予想と違うためである。
+/// `lines` を並べ替える。`descending` なら逆順にする。文字コードの順に比べる。
+/// `file10` は `file2` より前に並ぶ。数の大きさで比べる並べ方（自然順）は行わない。
 pub fn sort(lines: &[String], descending: bool) -> Vec<String> {
     let mut out = lines.to_vec();
     out.sort();
@@ -12,15 +12,15 @@ pub fn sort(lines: &[String], descending: bool) -> Vec<String> {
     out
 }
 
-/// 重複した行を削り、各行の最初の1つを残す。`uniq(1)` と違い、並べ替えた入力を求めない。
-/// 文書の重複は散らばっており、先に並べ替えると、利用者が変えたくない順を変えるためである。
+/// 重複した行を削り、各行の最初の1つを残す。`uniq(1)` と違い、離れた行の重複も削る。
+/// 先に並べ替える必要があると、文書の行の順が変わるためである。
 pub fn uniq(lines: &[String]) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
     lines.iter().filter(|l| seen.insert((*l).clone())).cloned().collect()
 }
 
 /// 全角の英数字を半角にし、半角のカタカナを全角にする。
-/// 英数字とカナの両方を、実際によく使う形にそろえる。
+/// 日本語の文書で普通に使う幅にそろえる。
 pub fn to_halfwidth(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let chars: Vec<char> = s.chars().collect();
@@ -116,8 +116,8 @@ pub fn expand_tabs(lines: &[String], width: usize) -> Vec<String> {
         .collect()
 }
 
-/// 行頭だけでなく行の中のすべてのタブを、次のタブ位置まで展開する。[`expand_tabs`] とは分けて、利用者が指定した場合だけ使う。
-/// タブ区切りのファイルでは行の中のタブが列の区切りで、字下げの整形のついでに変えると表が崩れるためである。
+/// 行頭だけでなく行の中のすべてのタブを、次のタブ位置まで展開する。[`expand_tabs`] とは別の操作にし、利用者が指定した場合だけ使う。
+/// タブ区切りのファイルでは行の中のタブが列の区切りで、字下げの整形と一緒に変えると、表が崩れるためである。
 pub fn expand_all_tabs(lines: &[String], width: usize) -> Vec<String> {
     let width = width.max(1);
     lines
@@ -155,8 +155,8 @@ pub fn unexpand_tabs(lines: &[String], width: usize) -> Vec<String> {
         .collect()
 }
 
-/// 言語を知らずに、字下げを一定の幅にそろえる。今の字下げに出てくる深さを1段ずつに数え、各段を `width` 個の空白で書き直す。
-/// 3と5や2で字下げした文書も、解析せずに直せる。空行は空行のまま残す。
+/// プログラミング言語によらず、字下げを一定の幅にそろえる。今の字下げに出てくる深さを1段ずつに数え、各段を `width` 個の空白で書き直す。
+/// 3桁と5桁のように不ぞろいな字下げも直せる。空行は空行のまま残す。
 pub fn reindent(lines: &[String], width: usize) -> Vec<String> {
     // 実際に使われている字下げの幅を、小さい順に並べる。
     let mut steps: Vec<usize> = lines
@@ -179,7 +179,7 @@ pub fn reindent(lines: &[String], width: usize) -> Vec<String> {
 }
 
 /// 行頭の空白の表示上の幅を返す。タブは8桁として数える。
-/// 混ざった字下げのファイルは、端末やプリンタが長く使ってきた8桁で並べてあるためである。
+/// タブと空白が混ざったファイルは、タブを8桁として字下げをそろえてある場合が多いためである。
 fn indent_width(line: &str) -> usize {
     let mut w = 0;
     for c in line.chars() {
@@ -206,7 +206,7 @@ mod tests {
         let src = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("{} が読めない: {e}", path.display()));
 
-        /// `const NAME = unpackWidths(  '…' + '…' );` の中の文字列をつなぐ。
+        /// `const NAME = unpackWidths(  '…' + '…' );` の中の文字列をつなぎ、範囲の一覧に戻す。
         fn table(src: &str, name: &str) -> Vec<(u32, u32)> {
             let head = format!("const {name} = unpackWidths(");
             let at = src.find(&head).unwrap_or_else(|| panic!("{name} が無い"));
@@ -303,7 +303,7 @@ mod tests {
         assert_eq!(block_append(&v(&["ab", "abcd"]), blk(0, 1, 0, 3), "|"), v(&["ab |", "abc|d"]));
     }
 
-    /// 置換が、削除と挿入を1回で行うことを確かめる。列の値を、2回の操作なしで書き換えるためである。
+    /// 置換が、矩形の削除と文字の挿入を1回で行うことを確かめる。
     #[test]
     fn block_replace_swaps_the_rectangle() {
         let src = v(&["id=001 x", "id=002 y", "id=0"]);
@@ -313,7 +313,7 @@ mod tests {
         );
     }
 
-    /// 矩形を、2つのカーソル位置からどちらの順でも作れることと、起点の文字を含むことを確かめる。
+    /// 2つのカーソル位置をどちらの順で渡しても同じ矩形になることと、起点の文字を含むことを確かめる。
     #[test]
     fn a_block_spans_both_cursors_inclusively() {
         let ascii = v(&["abcdefgh", "abcdefgh", "abcdefgh", "abcdefgh"]);
@@ -335,10 +335,10 @@ mod tests {
         assert_eq!(line_affix(&src, 2, 99, "x", true), v(&["one", "", "threex", "fourx"]));
     }
 
-    /// 矩形は画面上で矩形であり、幅の混ざった文字でも各行から同じ桁を取ることを確かめる。
+    /// 全角と半角の文字が混ざっていても、各行から画面上の同じ桁を取ることを確かめる。
     #[test]
     fn a_block_is_rectangular_on_screen_not_in_characters() {
-        // "あい" is four columns wide; "abcd" is four columns of one each.
+        // `あい` は2文字で4桁、`abcd` は4文字で4桁である。
         let src = v(&["あいうえ", "abcdefgh", "あbcう"]);
         // 2〜6桁は、1行目の2つ目の全角の文字と、他の行で同じ桁にある文字である。
         let b = Block { top: 0, bottom: 2, left: 2, right: 6 };
@@ -349,16 +349,16 @@ mod tests {
         let b2 = Block::between(&src, (0, 1), (1, 4));
         assert_eq!((b2.left, b2.right), (2, 5), "columns, not character indices");
 
-        // 端が切る文字は、全体を取らずに外す。矩形が、画面に描いた矩形より右に届かないためである。
+        // 矩形の端が途中にかかる全角の文字は、含めない。画面に表示した矩形より広い範囲を取らないためである。
         let heads = v(&["## 事前準備", "- ふたつめ"]);
         let four = Block { top: 0, bottom: 1, left: 0, right: 4 };
         assert_eq!(block_text(&heads, four), v(&["## ", "- ふ"]), "事 is only half inside");
-        // 両方の端が1つの文字を切る場合は、切られた文字の行から何も取らない。
+        // 左右の端が、それぞれ全角の文字の途中にかかる場合は、何も取らない。
         let one = v(&["あい"]);
         let cut = Block { top: 0, bottom: 0, left: 1, right: 3 };
         assert_eq!(block_text(&one, cut), v(&[""]), "neither is wholly inside");
 
-        // 列まで埋める処理は桁で埋める。挿入した印が、各行で同じ位置の下にそろうためである。
+        // 短い行を空白で埋める長さは、文字数ではなく桁で数える。挿入した文字を、各行の同じ桁にそろえるためである。
         let ragged = v(&["あい", "ab", ""]);
         let at6 = Block { top: 0, bottom: 2, left: 6, right: 6 };
         assert_eq!(block_insert(&ragged, at6, "|"), v(&["あい  |", "ab    |", "      |"]));
@@ -372,18 +372,17 @@ mod tests {
     fn sort_and_uniq_do_the_obvious_thing() {
         assert_eq!(sort(&v(&["c", "a", "b"]), false), v(&["a", "b", "c"]));
         assert_eq!(sort(&v(&["c", "a", "b"]), true), v(&["c", "b", "a"]));
-        // 重複は隣り合わなくてもよく、各行の最初の1つが元の位置に残る。
-        // 文書の重複は散らばっており、先に並べ替えると、利用者が変えたくない順を変えるためである。
+        // 離れた行の重複も削り、最初の1つを元の位置に残す。
         assert_eq!(uniq(&v(&["b", "a", "b", "c", "a"])), v(&["b", "a", "c"]));
     }
 
-    /// 「半角にする」は英数字を、「全角にする」はカナを対象にすることを確かめる。
+    /// `to_halfwidth` が英数字を半角に、カナを全角にし、`to_fullwidth` が英数字を全角にすることを確かめる。
     #[test]
     fn width_conversion_goes_the_way_people_mean() {
         assert_eq!(to_halfwidth("ＡＢＣ１２３（ｘ）"), "ABC123(x)");
         assert_eq!(to_halfwidth("全角\u{3000}空白"), "全角 空白");
         assert_eq!(to_fullwidth("ABC123"), "ＡＢＣ１２３");
-        // カナは半角から全角にする。半角で別の文字の濁点と半濁点も、全角の1文字にまとめる。
+        // カナは半角から全角にする。半角のカナに続く濁点と半濁点は、カナと合わせて1文字にする。
         assert_eq!(to_halfwidth("ｱｲｳ"), "アイウ");
         assert_eq!(to_halfwidth("ｶﾞｷﾞﾊﾟﾋﾟ"), "ガギパピ");
         assert_eq!(to_halfwidth("ｳﾞ"), "ヴ");
@@ -391,7 +390,7 @@ mod tests {
         assert_eq!(to_halfwidth("すでに正しい text"), "すでに正しい text");
     }
 
-    /// すべてのタブの展開は、行頭だけの展開が残す区切りのタブも展開し、各タブを決まった長さではなく次のタブ位置まで伸ばす。
+    /// [`expand_all_tabs`] が、行の中のタブも次のタブ位置まで展開することを確かめる。
     #[test]
     fn expand_all_converts_the_separators_too() {
         let src = v(&["col1\tcol2\tcol3", "あ\tい\tう"]);
@@ -400,7 +399,7 @@ mod tests {
             v(&["col1    col2    col3", "あ      い      う"]),
             "each field starts on a stop, whatever came before it",
         );
-        // 行頭だけの展開は、区切りのタブを変えない。2つの関数を分けて持つのは、区切りのタブを守るためである。
+        // 行頭だけの展開は、区切りのタブを変えない。列の区切りのタブを残すためである。
         assert_eq!(expand_tabs(&src, 8), src);
     }
 
@@ -413,7 +412,7 @@ mod tests {
         assert_eq!(unexpand_tabs(&v(&["      x"]), 4), v(&["\t  x"]));
     }
 
-    /// 字下げの統一は今の字下げから深さを読むため、3人が別々に字下げしたファイルも1つの段の幅にそろうことを確かめる。
+    /// 字下げの幅がばらばらのファイルを、深さの段ごとに同じ幅へそろえることを確かめる。
     #[test]
     fn reindent_rebuilds_a_consistent_ladder() {
         let src = v(&["top", "   three", "        eight", "   three again", "", "top again"]);
@@ -421,13 +420,13 @@ mod tests {
             reindent(&src, 2),
             v(&["top", "  three", "    eight", "  three again", "", "top again"]),
         );
-        // タブは8桁として数える。混ざった字下げのファイルは、8桁で並べてあるためである。
+        // 行頭のタブは、8桁の字下げとして数える。
         assert_eq!(reindent(&v(&["a", "\tb"]), 4), v(&["a", "    b"]));
     }
 }
 
 /// 表示上の桁で数える矩形の選択である。行は `top..=bottom`、列は `left..right`（終わりを含まない）である。
-/// 全角の文字は2桁を使い、端が切る文字は含めない。矩形が、画面に描いた矩形より右に届かないためである。
+/// 全角の文字は2桁と数え、矩形の端が途中にかかる文字は含めない。画面に表示した矩形より広い範囲を取らないためである。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Block {
     pub top: usize,
@@ -438,7 +437,7 @@ pub struct Block {
     pub right: usize,
 }
 
-/// 文字を描く幅を返す。タブは `at` から次のタブ位置までの幅で、幅0の記号は0である。
+/// `at` 桁の位置に描く文字の幅を返す。タブは次のタブ位置までの幅、結合文字などは 0 である。
 /// 描画・マウス・矩形の選択が同じ幅で数えるよう、公開する。数え方が違うと、全角の文字の後のタブの位置がずれるためである。
 pub fn char_cols(c: char, at: usize) -> usize {
     if c == '\t' {
@@ -448,8 +447,8 @@ pub fn char_cols(c: char, at: usize) -> usize {
     unicode_width::UnicodeWidthChar::width(c).unwrap_or(0)
 }
 
-/// `at` 番目の文字が始まる画面の桁と、行全体の幅を返す。どちらも描いた桁で数える。
-/// タブは1文字で最大8桁、日本語は1文字で2桁のためである。
+/// `at` 番目の文字が始まる画面の桁と、行全体の幅を返す。どちらも文字数ではなく桁で数える。
+/// タブや日本語の文字は、1文字で2桁以上を使うためである。
 pub fn col_span(line: &str, at: usize) -> (usize, usize) {
     let mut col = 0usize;
     let mut start = None;
@@ -477,9 +476,9 @@ fn columns(line: &str) -> (Vec<(usize, usize)>, usize) {
 
 impl Block {
     /// 2つのカーソル位置の間の矩形を返す。位置は `(行, 文字)` で受け取り、桁に変える。
-    /// 文字の幅は文字列を見ないと分からないため、桁への変換は `between` で行う。
+    /// 桁の位置は行の文字によって変わるため、`lines` も受け取る。
     pub fn between(lines: &[String], a: (usize, usize), b: (usize, usize)) -> Block {
-        // `past` は文字の次の桁を求める。カーソルのある文字を、矩形の外ではなく中に含めるためである。
+        // `past` が true の場合は、文字の次の桁を返す。カーソルのある文字を、矩形に含めるためである。
         let col_of = |(l, c): (usize, usize), past: bool| -> usize {
             let Some(text) = lines.get(l) else { return 0 };
             let (cols, total) = columns(text);
@@ -515,7 +514,7 @@ fn pad_to(chars: &mut Vec<char>, col: usize) {
     }
 }
 
-/// 各行から矩形を削る。短い行は今の文字を残す。
+/// 各行から矩形の部分を削る。矩形まで届かない短い行は変えない。
 pub fn block_delete(lines: &[String], b: Block) -> Vec<String> {
     edit_block(lines, b, |chars, from, to| {
         if from >= chars.len() {
@@ -534,7 +533,7 @@ pub fn block_insert(lines: &[String], b: Block, text: &str) -> Vec<String> {
     })
 }
 
-/// 各行の矩形の右端に `text` を追加する。届かない行は空白で埋める。末尾に列を足す、vim の `A` に当たる操作である。
+/// 各行の矩形の右端に `text` を追加する。届かない行は空白で埋める。vim の矩形選択の `A` に当たる操作である。
 pub fn block_append(lines: &[String], b: Block, text: &str) -> Vec<String> {
     edit_block_at(lines, b, b.right, |chars, _, to| {
         for (i, c) in text.chars().enumerate() {

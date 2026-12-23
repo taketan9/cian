@@ -272,7 +272,7 @@ pub enum Lang {
 
 impl Lang {
     /// `lang` の設定から言語を決める。設定が無い場合は日本語とする。
-    /// "ja" と "en" 以外の値は、Lua の設定を読む側が先に断る。
+    /// "ja" と "en" 以外の値は、Lua の設定を読む側が先にエラーにする。
     pub(crate) fn from_opt(opt: Option<&str>) -> Lang {
         match opt {
             Some("en") => Lang::En,
@@ -363,9 +363,9 @@ pub enum Action {
     NewDir,
     OpenOther,
     OpenOtherTab,
-    /// 操作中のペインを、反対のペインと同じディレクトリへ移す。
+    /// アクティブなペインを、反対のペインと同じディレクトリへ移す。
     SyncFromOther,
-    /// 反対のペインを、操作中のペインと同じディレクトリへ移す。
+    /// 反対のペインを、アクティブなペインと同じディレクトリへ移す。
     SyncToOther,
     OpenExternal,
     CopyPath,

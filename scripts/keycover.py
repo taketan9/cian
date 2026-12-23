@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""ウィンドウ版のヘルプが名前を挙げるキーのうち、`gui/drive.js` が一度も押していないキーを数える。
-使い方は `python3 scripts/keycover.py [--list]` である。--list を付けると、押されていないキーを全部表示する。"""
+"""ウィンドウ版のヘルプに書いたキーのうち、`gui/drive.js` が一度も入力していないキーを数えて表示する。
+使い方は `python3 scripts/keycover.py [--list]` である。--list を付けると、入力していないキーを全部表示する。"""
 
 from __future__ import annotations
 
@@ -13,22 +13,22 @@ import guisrc
 ROOT = Path(__file__).resolve().parent.parent
 DRIVER = ROOT / "gui" / "drive.js"
 
-# OS や端末が持ち、drive.js が押さないキーである。足すには名前を1つずつ書く。
-# パターンで除外しないのは、除外を意図して決めたものだけにするためである。
+# drive.js では確かめられず、数える対象から除くキーである。名前を1つずつ書く。
+# パターンで除くと、意図しないキーまで対象から外れるためである。
 NOT_DRIVEN = {
-    # OS かブラウザーが受け取るキーである。CDP で押しても cian の動作を確かめられない。
+    # OS かブラウザーが先に受け取るキーと、マウスの操作である。CDP で送っても cian の動作を確かめられない。
     "Ctrl+Shift+矢印",  # macOS では Mission Control が受け取り、Windows では cian に届く
     "ドラッグで選択",
     "ドラッグ選択",
     "右クリック",
     "Ctrl+クリック",
-    # 1つの打鍵ではなく、キーの範囲や種類を言っているものである。
+    # キー1つではなく、キーの範囲や組を表す表記である。
     "F1〜F8",
     "F1-F8",
     "j/k",
     "gg/G",
-    # 1つの打鍵ではなく、回数や向きを言っているものである。
-    # 1回押しても、ヘルプの説明が正しいことは確かめられない。
+    # キー1つではなく、回数や向きを表す表記である。
+    # 1回入力しても、ヘルプの説明が正しいことは確かめられない。
     "Esc×3",
     "Backspace×3",
     "←→",
@@ -37,20 +37,20 @@ NOT_DRIVEN = {
 }
 
 
-# ヘルプから拾うキーの種類の下限である。ヘルプ行の書き方が変わって正規表現が
-# 取りこぼした場合に、百分率を出したまま合格せず、検査を失敗させるためである。
+# ヘルプから読み取るキーの種類の下限である。ヘルプの行の書き方が変わって正規表現が
+# 取りこぼした場合に、残りのキーだけで割合を計算せず、検査を失敗させるためである。
 FLOOR = 40
 
 
 def documented() -> set[str]:
-    """ウィンドウ版のヘルプの1列目が名前を挙げるキーを、全部返す。"""
+    """ウィンドウ版のヘルプの1列目に書いたキーを、全部返す。"""
     src = guisrc.renderer_text()
     keys: set[str] = set()
-    # 説明は素の文字列でも `tr(...)` でもよい。
+    # 2列目の説明は、文字列でも `tr(...)` でも一致する。
     pattern = r"\['([^']*(?:Ctrl|Shift|Alt|F\d|Enter|Esc|Space)[^']*)',\s*(?:'|\"|`|tr\()"
     for m in re.finditer(pattern, src):
         # `/` と `、` の両方で分ける。ヘルプは「C 、Ctrl+Shift+P 、Ctrl+,」のように
-        # 読点でキーを並べるため、分けないと並べたキーは押しても一致しない。
+        # 読点でもキーを並べるため、分けないと drive.js のキーと一致しない。
         for part in re.split(r"\s*/\s*|\s*、\s*", m.group(1)):
             part = part.strip()
             # `:theme` などはコマンドで、名前は別の検査が確かめる。
@@ -58,19 +58,18 @@ def documented() -> set[str]:
                 keys.add(part)
     if len(keys) < FLOOR:
         raise SystemExit(
-            f"ヘルプから拾えたキーが {len(keys)} 種しかありません（下限 {FLOOR}）。\n"
-            "検査が壊れています。ヘルプ行の書き方が変わったなら、"
-            "この正規表現を直してから数えてください。"
+            f"ヘルプからキーを {len(keys)} 種しか読み取れません（下限 {FLOOR}）。\n"
+            "ヘルプの行の書き方が変わった場合は、documented() の正規表現を直してください"
         )
     return keys
 
 
 def driven() -> set[str]:
-    """gui/drive.js が押すキーを、ヘルプと同じ綴りにして全部返す。"""
+    """gui/drive.js が入力するキーを、ヘルプと同じ綴りにして全部返す。"""
     src = DRIVER.read_text(encoding="utf-8")
     sent: set[str] = set()
-    # 英字とF数字に加えて記号も拾う。拾わないと、押している `Ctrl+]` や `Ctrl+,` を
-    # 「押していない」と数えるためである。
+    # 英字とF数字に加えて記号も拾う。拾わないと、入力している `Ctrl+]` や `Ctrl+,` を
+    # 「入力していない」と数えるためである。
     token = (
         r"'((?:Ctrl\+|Shift\+|Alt\+|Mod\+)*"
         r"(?:F\d{1,2}|Enter|Escape|Esc|Tab|Space|Arrow\w+|Left|Right|Up|Down"
@@ -85,8 +84,8 @@ def driven() -> set[str]:
     return sent
 
 
-# 同じキーの別の綴りを1つに揃える表である。綴りの違いで、押したキーを
-# 押していないと数えないためである。
+# 同じキーの別の綴りを1つに揃える表である。綴りが違うだけのキーを、
+# 「入力していない」と数えないためである。
 ALIAS = {
     "←": "ArrowLeft", "→": "ArrowRight", "↑": "ArrowUp", "↓": "ArrowDown",
     "+Left": "+ArrowLeft", "+Right": "+ArrowRight", "+Up": "+ArrowUp", "+Down": "+ArrowDown",
@@ -103,8 +102,8 @@ def normalise(k: str) -> str:
 
 
 def main() -> int:
-    # 除外の表も綴りを揃えてから当てる。揃えないと `Esc ×3` と `Esc×3` が別物になり、
-    # 除外したキーが未達に残るためである。
+    # 除外の表も綴りを揃えてから比べる。揃えないと `Esc ×3` と `Esc×3` が別のキーになり、
+    # 除外したはずのキーが「入力していない」に入る。
     skip = {normalise(k) for k in NOT_DRIVEN}
     want = {k for k in documented() if normalise(k) not in skip}
     have = {normalise(k) for k in driven()}
@@ -114,21 +113,21 @@ def main() -> int:
     covered = len(want) - len(missing)
     pct = 100 * covered / len(want) if want else 100
     print("=" * 72)
-    print(f"ヘルプが名前を挙げるキー : {len(want)} 種")
-    print(f"drive.js が押すキー      : {covered} 種  ({pct:.0f}%)")
-    print(f"一度も押されていないキー : {len(missing)} 種")
+    print(f"ヘルプに書いたキー               : {len(want)} 種")
+    print(f"うち drive.js が入力するキー     : {covered} 種  ({pct:.0f}%)")
+    print(f"うち一度も入力していないキー     : {len(missing)} 種")
     print("=" * 72)
 
     if "--list" in sys.argv and missing:
-        print("\n一度も押されていないもの:")
+        print("\n一度も入力していないキー:")
         for k in missing:
             print(f"  {k}")
         print(
-            "\n押していないキーは「動く証拠が無いキー」です。Ctrl+E と vim 流の\n"
-            "Ctrl+C/X/V はどちらもこの集合にいて、実機で見つかりました。"
+            "\n入力していないキーは、動作を確かめていません。gui/drive.js に、\n"
+            "キーを入力して結果を確かめる手順を足してください"
         )
     elif missing:
-        print("\n--list で一覧が出ます。")
+        print("\n--list を付けると、一覧を表示します")
     return 0
 
 

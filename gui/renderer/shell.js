@@ -1,5 +1,5 @@
 'use strict';
-// シェルのコマンド・描画・選択とコピー・キーを持つ。
+// シェルのコマンド・描画・選択とコピー・キーを処理する。
 
 /// `:shellname` で、今のシェルのタブに名前を付ける。名前を空にすると、番号の表示に戻る。
 async function cmdShellName(name) {
@@ -16,7 +16,7 @@ async function cmdShellName(name) {
 }
 
 /// 今のシェルのペインを、同時入力の対象に加える、または外す。
-/// 誰も選んでいない場合は全ペインが対象のため、最初に選んだペインで対象が1つに絞られることを伝える。
+/// 1つも選んでいない場合は全ペインが対象のため、最初に選んだペインで対象が1つに絞られることを伝える。
 async function cmdSyncMember() {
     if (!needShell()) return;
     const r = await ask('shellsyncmember', {});
@@ -154,7 +154,7 @@ function drawShell(screen, into) {
             t.addEventListener('dblclick', () => { goTabOfShell(i); cmdShellName(); });
             return t;
         }));
-        // シェル自身が名乗るタイトル（`user@host: cwd`）を表示する。
+        // シェルが設定したタイトル（`user@host: cwd` など）を表示する。
         el.sTitle.textContent = screen.title || '';
         el.sAbout.textContent = `${screen.cols}×${screen.rows}`
             + (screen.scrollback ? tr(`   ↑ ${screen.scrollback} lines back`, `   ↑ ${screen.scrollback} 行戻っています`) : '');
@@ -252,7 +252,7 @@ document.addEventListener('mouseup', () => {
 });
 
 /// シェルで選んだ範囲を、画面の行ではなく元の文として返す。折り返しの続きは改行なしでつなぎ、折り返していない行は行末の空白を除く。
-/// `selection.toString()` は画面の桁で切った形を返し、他所へ貼ると長い1行が切れるためである。
+/// `selection.toString()` は画面の桁で切った形を返し、別の場所へ貼り付けると長い1行が途中で切れるためである。
 function shellSelectionText() {
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return '';
@@ -263,7 +263,7 @@ function shellSelectionText() {
     for (const div of rows) {
         const whole = document.createRange();
         whole.selectNodeContents(div);
-        // 重なっていない行は飛ばす。
+        // 選択範囲に含まれない行は飛ばす。
         if (range.compareBoundaryPoints(Range.END_TO_START, whole) >= 0) continue;
         if (range.compareBoundaryPoints(Range.START_TO_END, whole) <= 0) continue;
         const part = whole.cloneRange();
@@ -273,8 +273,8 @@ function shellSelectionText() {
         if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0) {
             part.setEnd(range.endContainer, range.endOffset);
         }
-        // 折り返している行は右端まで中身なので、空白を落とさない。落とすと、
-        // 続きとつないだ境目で本物の空白が消える。
+        // 折り返している行は右端までが中身のため、行末の空白を残す。
+        // 除くと、続きの行とつないだときに、元からある空白が消えるためである。
         const wrap = div.dataset.wrap === '1';
         out.push({ text: wrap ? part.toString() : part.toString().replace(/[ \t]+$/, ''), wrap });
     }

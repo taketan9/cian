@@ -1,4 +1,4 @@
-//! 疑似端末（PTY）で動く1つのシェルのセッションを提供する。読み取りのスレッドが出力を [`vt100::Parser`] へ渡す。
+//! 疑似端末（PTY）で、シェルのセッションを1つ動かす。読み取りのスレッドが出力を [`vt100::Parser`] へ渡す。
 //! 前端は解釈器をロックして画面を描き、出力が届いたかを `take_dirty` で確かめてから描き直す。
 
 use std::io::{Read, Write};
@@ -12,7 +12,7 @@ use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize}
 use vt100::Parser;
 
 /// シェルが設定したウィンドウのタイトルを持つ。タブの名前に使う。
-/// 解釈器は読み取りのスレッドが持ち、タイトルは前端のスレッドが尋ねるため、共有して持つ。
+/// 書くのは読み取りのスレッドで、読むのは前端のスレッドのため、両方から使える形で持つ。
 #[derive(Clone, Default)]
 pub struct TitleSink(Arc<Mutex<String>>);
 
@@ -30,7 +30,7 @@ pub type ShellParser = Parser<TitleSink>;
 mod log_sink;
 use log_sink::LogSink;
 
-/// パネルの上に流れた出力を、遡って読むために残す行数である。vt100 が色を含めて保持する。
+/// パネルの表示範囲を過ぎた出力を、遡って読めるように残す行数である。vt100 が色を含めて保持する。
 const SCROLLBACK: usize = 10_000;
 
 
@@ -47,7 +47,7 @@ type EncSlot = Arc<Mutex<TextEncoding>>;
 /// `cian.set_option("shell", …)` があればそちらを使い、起動できなければ `fallback_shells()` を順に試す。
 pub fn default_shell() -> String {
     if cfg!(windows) {
-        // 絶対パスを先に試す。管理された PC では PATH の中身を利用者が決められないためである。
+        // 絶対パスを優先する。管理された PC では、PATH に PowerShell が無い場合があるためである。
         if let Ok(root) = std::env::var("SystemRoot") {
             let full = format!("{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
             if std::path::Path::new(&full).exists() {
@@ -95,8 +95,8 @@ pub fn split_command(spec: &str) -> Vec<String> {
 /// シェルのパネルを空のままにせず、どのシェルを起動したかを通知するためである。
 pub fn fallback_shells() -> Vec<String> {
     if cfg!(windows) {
-        // PowerShell、PowerShell の絶対パス、cmd.exe の順に試す。
-        // `default_shell()` と同じ順にし、PowerShell が起動しない場合も絶対パスの PowerShell を試すためである。
+        // PATH の PowerShell、絶対パスの PowerShell、cmd.exe の順に試す。
+        // PATH に PowerShell が無い PC でも、絶対パスなら起動できる場合があるためである。
         let mut out = vec!["powershell.exe".to_string()];
         if let Ok(root) = std::env::var("SystemRoot") {
             out.push(format!("{root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"));
@@ -120,7 +120,7 @@ pub struct PtySession {
     child: Box<dyn Child + Send + Sync>,
     rows: u16,
     cols: u16,
-    /// シェルを起動した時刻である。空のパネルに、空のままの時間を表示するために使う。
+    /// シェルを起動した時刻である。シェルが何も表示しない間、起動からの経過時間をパネルに表示するために使う。
     started: std::time::Instant,
     /// シェルの終了を、既にログに書いたかを表す。
     reported_exit: bool,
@@ -146,7 +146,7 @@ fn shell_command(cwd: &Path, shell: &str) -> Result<(CommandBuilder, String)> {
         cmd.arg(arg);
     }
     cmd.cwd(cwd);
-    // プログラムが色とカーソルの制御文字を出すように、端末の種類を xterm-256color と名乗る。
+    // 端末の種類を xterm-256color と伝える。プログラムが、色とカーソルの制御文字を出すようにするためである。
     cmd.env("TERM", "xterm-256color");
     // プロセスに文字コードの環境変数が無い場合は、UTF-8 を渡す。Finder から起動したウィンドウ版には無く、zsh が日本語の入力を表示できないためである。
     // Windows では渡さない。コンソールはコードページで動き、LANG と LC_CTYPE を読まないためである。
@@ -168,7 +168,7 @@ fn read_loop(
     reader_enc: &EncSlot,
 ) {
     let mut buf = [0u8; 8192];
-    // シェルから出力が届いたかを記録ファイルに書く。「起動しない」「何も出さない」「出力を表示できない」を区別し、最初の出力までの時間を残すためである。
+    // シェルから出力が届いたかを記録ファイルに書く。パネルが空の場合に、シェルが起動していないのか、出力が無いのか、出力を表示できないのかを調べるためである。
     let mut heard = false;
     let started = std::time::Instant::now();
     let mut last_told = started;
@@ -183,7 +183,7 @@ fn read_loop(
                 break; // EOF はシェルが PTY を閉じたことを表す
             }
             Ok(n) => {
-                // 届いた出力は、1秒に1行まで記録ファイルに書く。調べるのに要るのは、いつ何を出したかであり、全文ではないためである。
+                // 届いた出力は、1秒に1行まで記録ファイルに書く。不具合を調べる際は、いつ何を出力したかが分かれば足り、全文は要らないためである。
                 let now = std::time::Instant::now();
                 let due = !heard
                     || now.duration_since(last_told) >= std::time::Duration::from_secs(1);
@@ -199,7 +199,7 @@ fn read_loop(
                     ));
                 }
                 heard = true;
-                // 選んだ文字コードが UTF-8 でない場合は、UTF-8 に直してから渡す。読み取りの境目で1文字が割れる場合があり、割れた1文字だけが崩れる。
+                // 選んだ文字コードが UTF-8 でない場合は、UTF-8 に直してから渡す。1文字のバイトが2回の読み取りに分かれた場合は、分かれた1文字だけが文字化けする。
                 let enc = reader_enc.lock().map(|e| *e).unwrap_or(TextEncoding::Utf8);
                 let owned;
                 let bytes: &[u8] = if enc == TextEncoding::Utf8 {
@@ -208,7 +208,7 @@ fn read_loop(
                     owned = enc.decode(&buf[..n]).into_bytes();
                     &owned
                 };
-                // 画面に出したものを記録するため、解釈器より先にセッションの記録ファイルへ書く。
+                // 解釈器が失敗しても出力が残るよう、解釈器より先にセッションのログへ書く。
                 if let Ok(mut slot) = reader_log.lock() {
                     if let Some(sink) = slot.as_mut() {
                         sink.write_bytes(bytes);
@@ -216,7 +216,7 @@ fn read_loop(
                 }
                 match reader_parser.lock() {
                     Ok(mut p) => p.process(bytes),
-                    // 解釈器のロックが壊れた場合は回復できない。ペインが止まって見えるため、記録ファイルに書いて読み取りを終える。
+                    // ほかのスレッドのパニックで解釈器のロックを使えない場合は、画面を更新できない。理由をログに書いて、読み取りを終える。
                     Err(_) => {
                         cian_core::log::log(
                             "pty reader: parser mutex poisoned; pane output stops here",
@@ -234,7 +234,7 @@ fn read_loop(
             }
         }
     }
-    // 閉じた状態と終了した状態を前端に反映するため、最後に描き直しを求める。
+    // シェルが終わったことを前端が画面に反映できるよう、最後に描き直しを求める。
     reader_dirty.store(true, Ordering::Relaxed);
 }
 
@@ -286,7 +286,7 @@ impl PtySession {
             "pty: {program:?} started in a {cols}x{rows} pty at {}",
             cwd.display(),
         ));
-        // スレーブの端を閉じる。シェルが終わったときに、マスターの側が EOF を読めるようにするためである。
+        // スレーブの側を閉じる。シェルが終わったときに、マスターの側が EOF を読めるようにするためである。
         drop(pair.slave);
 
         let mut reader = pair.master.try_clone_reader()?;
@@ -334,7 +334,7 @@ impl PtySession {
     }
 
     /// シェルの出力を UTF-8 に直すときの文字コードを設定する。次の出力から使う。
-    /// 既に描いた文字は、上書きされるまで元の字のまま残る。
+    /// 既に描いた文字は変わらない。
     pub fn set_encoding(&self, enc: TextEncoding) {
         if let Ok(mut e) = self.encoding.lock() {
             *e = enc;
@@ -369,18 +369,18 @@ impl PtySession {
     }
 
     /// 表示を `lines` 行だけ遡り（負の値なら戻り）、遡った後の位置を返す。0 は最新の出力である。
-    /// 位置は下端から数えるため、出力が続いている間は表示も一緒に流れる。
+    /// 位置は最新の行から数えるため、出力が増えると、表示している行もずれる。
     pub fn scroll_back(&self, lines: isize) -> usize {
         let Ok(mut p) = self.parser.lock() else { return 0 };
         let at = p.screen().scrollback() as isize;
         let to = at.saturating_add(lines).clamp(0, SCROLLBACK as isize) as usize;
         p.screen_mut().set_scrollback(to);
         self.dirty.store(true, Ordering::Relaxed);
-        // vt100 は、ある分までしか遡らない。新しいシェルには遡る行が無いため、遡った位置を尋ねて返す。
+        // 残っている行の分までしか遡れないため、実際に遡った位置を vt100 から取得して返す。
         p.screen().scrollback()
     }
 
-    /// 表示を最新の出力に戻す。`write_input` が呼ぶため、キーを押すたびに最新の出力に戻る。
+    /// 表示を最新の出力に戻す。`write_input` が呼ぶため、キーを押下すると最新の出力に戻る。
     pub fn scroll_to_bottom(&self) {
         if let Ok(mut p) = self.parser.lock() {
             if p.screen().scrollback() != 0 {
@@ -405,7 +405,7 @@ impl PtySession {
         &self.parser
     }
 
-    /// 前の呼び出しの後に出力が届いたかを返し、印を消す。前端は戻り値で描き直すかを決める。
+    /// 前の呼び出しの後に出力が届いたかを返し、記録を「届いていない」に戻す。前端は戻り値で描き直すかを決める。
     pub fn take_dirty(&self) -> bool {
         self.dirty.swap(false, Ordering::Relaxed)
     }
@@ -413,7 +413,7 @@ impl PtySession {
     /// 端末の入力として符号化済みのバイトを、シェルへ送る。
     pub fn write_input(&mut self, bytes: &[u8]) {
         // 入力したら、表示を最新の出力に戻す。vt100 は `cell()` を遡った画面から返し、
-        // `cursor_position()` を最新の画面から返す。戻さないと、古い文字の上でカーソルだけが動く。
+        // `cursor_position()` を最新の画面から返す。戻さないと、古い出力の表示の上でカーソルだけが動く。
         self.scroll_to_bottom();
         let _ = self.writer.write_all(bytes);
         let _ = self.writer.flush();
@@ -457,7 +457,7 @@ impl PtySession {
     }
 
     /// 画面に何も表示されていないかを返す。シェルが制御シーケンスだけを出して止まっている場合も true になる。
-    /// Windows で、OneDrive の上のプロファイルを読み込んでいるシェルが、長くこの状態になる。
+    /// Windows で、OneDrive にあるプロファイルを読み込む場合は、何も表示しない時間が長くなる。
     pub fn screen_is_blank(&self) -> bool {
         match self.parser.lock() {
             Ok(p) => p.screen().contents().trim().is_empty(),
@@ -471,7 +471,7 @@ impl PtySession {
             // 実行中である。
             Ok(None) => true,
             // 終了コードを持って終了した。パネルを閉じ、終了コードを1回だけ表示する。
-            // 終了コードで、シェルの側の問題か cian の問題かを利用者が見分けられるためである。
+            // 利用者が終了コードを見て、シェルの問題か cian の問題かを見分けられるようにするためである。
             Ok(Some(status)) => {
                 if !self.reported_exit {
                     self.reported_exit = true;
@@ -482,8 +482,8 @@ impl PtySession {
                 }
                 false
             }
-            // 状態を尋ねて答えが得られなかった。終了とは扱わない。終了と扱うと、
-            // パネルを開いた直後に閉じ、シェルが起動しないように見えるためである。
+            // 状態を取得できない場合は、動いているものとして扱う。終了として扱うと、
+            // パネルが開いた直後に閉じ、シェルが起動しないように見えるためである。
             Err(_) => true,
         }
     }
@@ -526,7 +526,7 @@ mod tests {
         assert!(split_command("   ").is_empty());
     }
 
-    /// 起動を試すシェルの最後は、OS を入れた直後にもあるシェルである。
+    /// 起動を試すシェルの中に、OS に最初から入っているシェルがあることを確かめる。
     #[test]
     fn the_fallbacks_end_somewhere_that_exists() {
         let last = fallback_shells();
@@ -545,7 +545,7 @@ mod scroll_tests {
     use super::*;
 
     /// 遡った状態で入力したら、表示が最新の出力に戻る。
-    /// 戻らないと、古い文字の上でカーソルだけが動き、シェルが止まったように見えるためである。
+    /// 戻らないと、古い出力の表示の上でカーソルだけが動き、シェルが止まったように見えるためである。
     #[test]
     fn writing_returns_the_view_to_the_bottom() {
         let cwd = std::env::temp_dir();
@@ -554,7 +554,7 @@ mod scroll_tests {
             return;
         };
         let session = std::sync::Arc::new(std::sync::Mutex::new(session));
-        // 遡れるだけの出力を出させる。
+        // 1画面に収まらない量を出力させ、遡れるようにする。
         {
             let mut s = session.lock().unwrap();
             for _ in 0..80 {

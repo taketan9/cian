@@ -1,5 +1,5 @@
 //! OS のクリップボードにあるファイルを読み書きする。macOS は AppleScript、Windows は PowerShell の Set-Clipboard を使う。
-//! 両前端が使うため cian-core に置く。前端ごとに書き写すと、OS の分岐が片方だけ欠けるためである。
+//! 両前端が使うため cian-core に置く。前端ごとに書くと、片方だけが一部の OS に対応しなくなるためである。
 
 use std::path::PathBuf;
 
@@ -7,7 +7,7 @@ use anyhow::Result;
 use std::process::Stdio;
 
 /// エクスプローラーや Finder でコピーされ、OS のクリップボードにあるファイルの一覧を返す。
-/// OS の問い合わせは文字列もパスとして返すため、実在するパスだけを返す（「hello」が `/hello` になる）。
+/// OS は、コピーされた文字列もパスとして返す場合がある（「hello」が `/hello` になる）。そのため、実在するパスだけを返す。
 pub fn files() -> Vec<PathBuf> {
     keep_existing(files_raw())
 }
@@ -162,7 +162,7 @@ pub fn put_files(paths: &[PathBuf]) -> Result<()> {
     if paths.is_empty() {
         return Ok(());
     }
-    // パスは PowerShell の単一引用符の文字列で渡す。エスケープは引用符を重ねるだけで、空白と円記号はそのまま通る。
+    // パスは PowerShell の単一引用符の文字列で渡す。エスケープが必要なのは引用符だけで、空白と `\` はそのまま書ける。
     let list = paths
         .iter()
         .map(|p| format!("'{}'", p.display().to_string().replace('\'', "''")))

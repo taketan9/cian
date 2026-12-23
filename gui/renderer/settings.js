@@ -1,5 +1,5 @@
 'use strict';
-// 設定画面を持つ。
+// 設定画面を表示し、編集した設定を保存する。
 
 /// 設定画面は `init.lua` を直接編集する。別の設定ファイルを増やすと、どちらの設定が適用されるかが分からなくなるためである。
 /// 項目はスキーマ（`cian-lua` の `Options`）から作り、編集した項目だけをエンジンへ送る。読めないファイルは保存させない。
@@ -7,38 +7,38 @@ const settings = {
     on: false,
     /// 保存を断られた理由を、パネルの中に残す。状態行の理由は次のメッセージで消えるためである。
     failed: null,
-    /// エンジンが渡した項目の表。
+    /// エンジンから受け取った、設定の項目の一覧である。
     fields: [],
-    /// AI の設定の欄の値を持つ。`endpoint` が空の場合は、AI を未設定（オフ）として扱う。
+    /// AI の設定の欄の値である。`endpoint` が空の場合は、AI を未設定（オフ）として扱う。
     ai: {},
-    /// 画面で触った項目だけである。`null` は「書いてあるのを消す」。
+    /// 画面で変更した項目だけを入れる。値が `null` の項目は、init.lua から削除する。
     touched: new Map(),
     touchedAi: new Map(),
-    /// Lua として読めなかった訳。あるあいだは保存させない。
+    /// init.lua を Lua として読めなかった理由である。理由がある間は保存させない。
     error: null,
     path: '',
-    /// 設定画面で編集できない設定の一覧と、編集する場所を持つ。表示しないと、利用者が設定できないものと判断するためである。
+    /// 設定画面で編集できない設定の一覧と、編集する場所である。表示しないと、利用者が設定できないものと判断するためである。
     elsewhere: [],
-    /// SSH ホストの設定を持つ。cian は `ssh.lua` を `init.lua` の直後に読むため、書き込み先は `cian.ssh{}` があるファイルにする。
+    /// SSH ホストの設定である。cian は `ssh.lua` を `init.lua` の直後に読むため、書き込み先は `cian.ssh{}` があるファイルにする。
     /// 書き込み先のファイルの名前は画面に表示する。
     ssh: { path: '', writes: '', hosts: [], worldReadable: false, error: null },
-    /// 触ったホスト。`名前 → 行 or null（消す）`。
+    /// 画面で変更したホストを `名前 → 行` で持つ。行が `null` のホストは削除する。
     touchedHosts: new Map(),
-    /// キー割当。`{ path, writes, binds: [{action,label,key}] }`。
+    /// キー割当の設定である。形は `{ path, writes, binds: [{action,label,key}] }` である。
     keys: { path: '', writes: '', binds: [], error: null },
-    /// 触った割当。`動作 → キー or null（外す）`。
+    /// 画面で変更した割当を `動作 → キー` で持つ。キーが `null` の動作は、割当を外す。
     touchedKeys: new Map(),
-    /// いま打鍵を待っている動作。`null` なら待っていない。
+    /// 割り当てるキーの入力を待っている動作である。待っていない場合は `null` にする。
     capturing: null,
-    /// スニペット。`{ path, writes, snips: [{name,cmd,enter,confirm}] }`。
+    /// スニペットの設定である。形は `{ path, writes, snips: [{name,cmd,enter,confirm}] }` である。
     snips: { path: '', writes: '', snips: [], error: null },
     touchedSnips: new Map(),
     newSnips: [],
-    /// 画面で足した、まだ名前の決まっていない行のぶん。
+    /// 画面で追加し、まだ名前を入力していないホストの行である。
     newHosts: [],
 };
 
-/// 書いてある字面を、欄に入れる形へ直す。`"nvim"` → `nvim`、`8` → `8`、
+/// init.lua に書いてある値を、入力欄に表示する形に変える。`"nvim"` → `nvim`、`8` → `8`、
 /// `{ "bak", "dmp" }` → `bak, dmp`。
 function seShow(kind, written) {
     if (written === null || written === undefined) { return ''; }
@@ -52,7 +52,7 @@ function seShow(kind, written) {
     return s;
 }
 
-/// いま欄に入っている値（触っていなければ、書いてあるもの）。
+/// 入力欄に表示する値を返す。画面で変更した場合は変更後の値、していない場合は init.lua の値である。
 function seValue(f) {
     if (settings.touched.has(f.name)) { return settings.touched.get(f.name) ?? ''; }
     return seShow(f.kind, f.written);
@@ -314,7 +314,7 @@ function settingsSnipsHtml(wasOpen) {
     return snips;
 }
 
-// 設定画面では直せない設定と、直す場所を並べた HTML を返す。
+// 設定画面では編集できない設定と、編集する場所を並べた HTML を返す。
 function settingsElsewhereHtml(L, wasOpen) {
     const esc = seEsc;
     // 設定画面で編集できない設定も、編集する場所を表示する。表示しないと、設定が無いものと判断されるためである。
@@ -432,7 +432,7 @@ function bindSettingsBody() {
     }
 }
 
-// 設定 f が init.lua に書いてあるかを返す。画面で触った設定は、触った値で判断する。
+// 設定 f が init.lua に書いてあるかを返す。画面で変更した設定は、変更後の値で判断する。
 // 読み込んだ値には計算した既定が混じるため、値の有無では数えない。
 function seIsSet(f) {
     return (settings.touched.has(f.name)
@@ -440,13 +440,13 @@ function seIsSet(f) {
         : f.written !== null && f.written !== undefined);
 }
 
-// 設定 f の1行（名前・入力欄・消すボタン・説明）の HTML を返す。
-// 既定が決まっている設定は、既定の値を選んだ形で出す。決まっていない設定だけ、先頭に事情を書いた選択肢を置く。
+// 設定 f の1行（名前・入力欄・削除のボタン・説明）の HTML を返す。
+// 既定値がある設定は、既定値を選択した状態で表示する。既定値が無い設定だけ、先頭に未設定の場合の動作を書いた選択肢を置く。
 function settingsRowHtml(f, L) {
     const esc = seEsc;
     const isSet = seIsSet;
         const v = seValue(f);
-        // 何も書いていないときに選ばれているものである。
+        // init.lua に書いていない場合は、既定値を表示する。
         const shown = v !== '' ? v : (f.default_value ?? '');
         let input;
         const pick = (opts) => `<select data-k="${esc(f.name)}">`
@@ -464,7 +464,7 @@ function settingsRowHtml(f, L) {
             input = `<input type="text" data-k="${esc(f.name)}" value="${esc(v)}" `
                 + `placeholder="${esc(f.default[L])}" autocomplete="off" spellcheck="false">`;
         }
-        // init.lua に書いてある設定には、行を消すボタンを付ける。依頼は「更新・登録・削除」で、削除も要るためである。
+        // init.lua に書いてある設定には、行を削除するボタンを付ける。既定の動作に戻せるようにするためである。
         const drop = isSet(f)
             ? `<button class="sdrop" data-drop="${esc(f.name)}" `
               + `title="${esc(tr('remove this line from init.lua', 'この行を init.lua から削除します'))}">`
@@ -523,7 +523,7 @@ function drawSettings() {
         const open = wasOpen.has(g.name) || (first && i === 0);
         return `<details class="sgrp" data-g="${esc(g.name)}"${open ? ' open' : ''}>`
             + `<summary>${esc(g.name)}<span class="snum">${g.items.length}</span>`
-            // 「通知 2 1 件」と読めてしまったので、何の数か言う。
+            // 件数には「設定済み」を付ける。隣の項目数と並び、数だけでは何の件数か分からないためである。
             + (n ? `<span class="sset">${esc(tr(`${n} set`, `${n} 件設定済み`))}</span>` : '')
             + '</summary>' + g.items.map(rowHtml).join('') + '</details>';
     }).join('') + keys + ai + ssh + snips + elsewhere;
@@ -576,7 +576,7 @@ function captureKey(e) {
         drawSettings();
         return;
     }
-    // 修飾キーそのものは、押している途中。
+    // 修飾キーだけの打鍵は無視する。組み合わせの入力の途中のためである。
     if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) { return; }
     // IME が入力を処理している間は、文字がウィンドウ版に届かないため、IME をオフにするよう表示する。
     if (e.key === 'Process' || e.isComposing) {
@@ -616,7 +616,7 @@ async function saveSettings() {
         const s2 = await ask('settings_snips_write', { snips });
         if (!s2) { refused(); return; }
     }
-    // キーも別の呼び出しである。書く先が `keymap.lua` のことがある。
+    // キー割当も別の要求で書き込む。書き込み先が `keymap.lua` の場合があるためである。
     if (keys.length) {
         const k = await ask('settings_keys_write', { keys });
         if (!k) { refused(); return; }

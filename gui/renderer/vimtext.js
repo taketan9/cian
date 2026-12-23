@@ -1,5 +1,5 @@
 'use strict';
-// エディタの vim の取り消しとテキストオブジェクトと、行の変換のコマンドを持つ。
+// エディタの vim の取り消しとテキストオブジェクトと、行の変換のコマンドを定義する。
 
 /// `ci{` などの括弧の内側を monaco-vim へ割り当てたかを記録する。
 /// monaco-vim は割り当てを表の先頭に積むため、エディタを開き直すたびに足さない。
@@ -58,8 +58,8 @@ function noteVimMode(e, ed = viewer.ed) {
     if (!model || !e) return;
     const now = model.getAlternativeVersionId();
     const inserting = e.mode === 'insert' || e.mode === 'replace';
-    // 挿入に入るたびに見る。`resetVimGlobalState_` で枠が作り直されたときも、
-    // 次の挿入で掛け直る（`neutraliseIgnoreCount` の註）。
+    // 挿入に入るたびに `ignoreCount` を無効にする（`neutraliseIgnoreCount` を参照）。
+    // `resetVimGlobalState_` が状態を作り直すと、無効にした設定が失われるためである。
     if (inserting) neutraliseIgnoreCount();
     if (inserting && !vimInsert) {
         vimFrom = vimPre ?? now;

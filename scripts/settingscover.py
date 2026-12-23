@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""cian の設定 API と設定ファイルのうち、設定画面が触るか行き先を出すものの割合を調べる。
-画面から見えない設定は、API_OK・FILE_OK に理由を書いた分だけ免除する（--list で一つずつ出す）。
+"""cian の設定の API と設定ファイルを、設定画面で変更できるか、変更する場所を画面に表示しているかを調べる。
+設定画面に出さないものは、API_OK と FILE_OK に理由を書く（`--list` で1つずつ表示する）。
 """
 
 from __future__ import annotations
@@ -20,26 +20,26 @@ METHODS = ROOT / "crates" / "cian-server" / "src" / "methods"
 
 # 設定画面に出さない API と、出さない理由の表である。
 API_OK = {
-    "set_option": "画面の本体。20 個ぜんぶ出ている",
-    "ai": "AI の項目で出ている",
-    "ssh": "SSH の項目で出ている",
-    "set_keymap": "キー割当の項目で出ている（押して決める）",
-    "snippets": "スニペットの項目で出ている",
-    # 次の API は、画面より良い手段があるか、欄に収まらない形のため画面に出さない。
-    "set_theme": "`:theme` のギャラリーで選ぶ。21 個を一覧から選ぶのは画面の仕事ではない",
-    "font": "`cian.font{ face }` はウィンドウ版だけ。書体の一覧を出す手段がまだ無い",
-    "ime": "IME の切替は外部コマンドを呼ぶ設定で、動くかどうかは機械による（`:ime` で試す）",
-    "sharepoint": "会社ごとの対応表。行が長く、画面より init.lua が読みやすい",
-    "open": "拡張子ごとの開き方。同上",
-    "on_open": "Lua の関数そのもの。欄には入らない",
-    "ai_context": "AI に渡す文脈。長い文章なので init.lua で",
-    "spawn": "設定ではなく、init.lua から外部コマンドを起こすためのツール",
+    "set_option": "設定画面の各項目で変更できる",
+    "ai": "設定画面の AI の項目で変更できる",
+    "ssh": "設定画面の SSH の項目で変更できる",
+    "set_keymap": "設定画面のキー割当の項目で変更できる",
+    "snippets": "設定画面のスニペットの項目で変更できる",
+    # 次の API は、別の手段で設定するか、入力欄に収まらない形のため、設定画面に出さない。
+    "set_theme": "`:theme` の一覧で、見た目を確かめながら選ぶ",
+    "font": "`cian.font{ face }` はウィンドウ版だけの設定で、書体の一覧を表示する画面が無い",
+    "ime": "IME を切り替える外部コマンドの設定で、使えるコマンドがパソコンごとに違う（`:ime` で試す）",
+    "sharepoint": "会社ごとの対応表。1行が長いため、init.lua に書く",
+    "open": "拡張子ごとの開き方の対応表。1行が長いため、init.lua に書く",
+    "on_open": "Lua の関数を渡す設定のため、入力欄に書けない",
+    "ai_context": "AI に渡す説明の文章。長いため、init.lua に書く",
+    "spawn": "設定ではなく、init.lua から外部コマンドを起動する関数",
 }
 
 # 設定画面が行き先を出さないファイルと、出さない理由の表である。
 FILE_OK = {
-    "init.lua": "画面の本体",
-    "ssh.lua": "SSH の項目が読み書きする",
+    "init.lua": "設定画面の各項目が読み書きする",
+    "ssh.lua": "設定画面の SSH の項目が読み書きする",
 }
 
 
@@ -53,7 +53,7 @@ def api_names() -> list[str]:
 
 def where_files() -> list[str]:
     """cian が読む設定ファイルの全部を、`cian-lua` の `CONFIG_FILES` から読む。
-    `:log` と `:where` も同じ一覧を使うため、ほかの場所の配列は読まない。"""
+    `:log` と `:where` も CONFIG_FILES を使うため、ほかの配列は調べない。"""
     text = CONFIG_FILES_AT.read_text(encoding="utf-8")
     m = re.search(r"pub const CONFIG_FILES: \[&str; \d+\] = \[([^\]]*)\]", text)
     if not m:
@@ -62,13 +62,13 @@ def where_files() -> list[str]:
 
 
 def named_in_screen() -> set[str]:
-    """画面が「どこで直すか」を出しているファイル（`elsewhere` の表）。"""
+    """設定画面が「変更する場所」として表示するファイルの名前を、`elsewhere` の表から返す。"""
     text = SCHEMA.read_text(encoding="utf-8")
     return set(re.findall(r'file:\s*"([a-z_]+\.(?:lua|toml))"', text))
 
 
 def screen_touches() -> set[str]:
-    """画面が実際に読み書きする API。エンジンの入口から数える。"""
+    """設定画面から変更できる API の名前を返す。エンジンに読み書きの処理があるかで判断する。"""
     text = "\n".join(p.read_text(encoding="utf-8")
                      for p in [SERVER, *sorted(METHODS.glob("*.rs"))])
     out = set()
@@ -92,13 +92,14 @@ def main() -> int:
     touched = screen_touches()
     named = named_in_screen()
 
-    # 数える元の件数に下限を置き、下回ったら「読めていない」として失敗する。
-    # 被覆率は読んだ一覧の割合しか表さず、一覧が縮んでも緑のままになるためである。
+    # 読み取った件数に下限を置く。割合だけを見ると、API やファイルの一覧を
+    # 読み取れずに件数が減っても合格になるためである。
     if len(api) < 10 or len(files) < 7 or not touched:
         print("=" * 72)
-        print(f"  数える元が読めていません。API {len(api)} 個 / ファイル {len(files)} 個"
-              f" / 画面が触る {len(touched)} 個")
-        print("  `cian.set(` の書き方か `cian_lua::CONFIG_FILES` が変わった可能性があります")
+        print(f"  設定の一覧を読み取れません。API {len(api)} 個（下限 10）/ ファイル {len(files)} 個（下限 7）"
+              f" / 設定画面で変更できる API {len(touched)} 個（下限 1）")
+        print("  `cian.set(` の書き方か `cian_lua::CONFIG_FILES` が変わった場合は、"
+              "scripts/settingscover.py を直してください")
         print("=" * 72)
         return 1
 
@@ -108,13 +109,13 @@ def main() -> int:
     stale = [a for a in API_OK if a not in api]
 
     print("=" * 72)
-    print(f"  設定画面の被覆：API {len(touched)}/{len(api)} 個を直接触り、"
-          f"ファイル {len(named)}/{len(files)} 個の行き先を出しています")
+    print(f"  設定画面で変更できる API {len(touched)}/{len(api)} 個、"
+          f"設定画面が変更する場所を表示するファイル {len(named)}/{len(files)} 個")
     print("=" * 72)
     if listing:
         print()
-        print("  画面が直接触る   : " + " ".join(sorted(touched)))
-        print("  画面が場所を出す : " + " ".join(sorted(named)))
+        print("  設定画面で変更できる API       : " + " ".join(sorted(touched)))
+        print("  変更する場所を表示するファイル : " + " ".join(sorted(named)))
         print()
         for a in api:
             if a in touched:
@@ -124,25 +125,25 @@ def main() -> int:
     if api_gap:
         bad = True
         print()
-        print(f"  ✗ 画面からも見えず、理由も書かれていない API {len(api_gap)} 個:")
+        print(f"  ✗ 設定画面で変更できず、理由も書かれていない API {len(api_gap)} 個:")
         for a in api_gap:
             print(f"      cian.{a}")
-        print("    触るか、`API_OK` に**なぜ出さないのか**を書いてください")
+        print("    設定画面に足すか、scripts/settingscover.py の `API_OK` に、出さない理由を書いてください")
     if file_gap:
         bad = True
         print()
-        print(f"  ✗ 画面がどこで直すかを言っていない設定ファイル {len(file_gap)} 個:")
+        print(f"  ✗ 設定画面が変更する場所を表示していない設定ファイル {len(file_gap)} 個:")
         for f in file_gap:
             print(f"      {f}")
-        print("    `settings_schema::elsewhere` に足すか、`FILE_OK` に理由を")
+        print("    `settings_schema::elsewhere` に足すか、scripts/settingscover.py の `FILE_OK` に理由を書いてください")
     if stale:
         bad = True
         print()
-        print(f"  ✗ 免除が古くなっています（もう API にありません）: {' '.join(stale)}")
+        print(f"  ✗ `API_OK` に、cian-lua に無い API が残っています。行を消してください: {' '.join(stale)}")
     print("=" * 72)
     if bad:
         return 1
-    print("  cian が読む設定は、画面が触るか、どこで直すかを画面が言っています")
+    print("  cian が読む設定は、設定画面で変更できるか、変更する場所か理由が書いてあります")
     print("=" * 72)
     return 0
 

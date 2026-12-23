@@ -1,4 +1,4 @@
-//! Windows で、アクセスを拒否されたファイルのコピーを、管理者権限で UAC の確認を経てやり直す。
+//! Windows でアクセスを拒否されたファイルのコピーを、UAC の確認を出して、管理者権限でやり直す。
 //! cian はコピーを PowerShell のスクリプトに書いて `Start-Process -Verb RunAs` で起動し、終わるまで待つ。
 
 use std::path::PathBuf;
@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use anyhow::{anyhow, Result};
 
 /// エラーの原因の連なりのどれかが、OS の「アクセス拒否」かを返す。
-/// Windows では、アクセス拒否は管理者権限でやり直せば通る場合があるためである。
+/// Windows では、管理者権限でやり直すとコピーできる場合があるためである。
 pub fn is_permission_denied(err: &anyhow::Error) -> bool {
     err.chain().any(|cause| {
         cause
@@ -32,7 +32,7 @@ fn ps_single_quote(s: &str) -> String {
 /// 引用符の扱いを Windows 以外でも試験できるよう、起動の処理とは分けてある。
 fn build_ps_script(items: &[CopyItem], move_after: bool) -> String {
     let mut s = String::new();
-    // 最初の誤りで止める。robocopy の結果は、robocopy の終了コードで判定する。
+    // 最初のエラーで止める。robocopy の結果は、robocopy の終了コードで判定する。
     s.push_str("$ErrorActionPreference = 'Stop'\n");
     s.push_str("try {\n");
     for it in items {

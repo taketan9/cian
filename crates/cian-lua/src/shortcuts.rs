@@ -5,8 +5,8 @@ use std::path::Path;
 
 use mlua::{Lua, Table, Value};
 
-/// ブックマークの1項目を表す。`target` があれば行き先、`children` があればフォルダである。
-/// 端末版の `Shortcut` と同じ形を、端末版に依存せずに持つ。
+/// `s` のメニューの1項目を表す。`target` があればブックマーク、`children` があればフォルダである。
+/// 端末版の `Shortcut` と同じ項目を持つ。`cian-lua` が端末版に依存しないように、別の型にしてある。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Node {
     pub name: String,

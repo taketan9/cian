@@ -31,7 +31,7 @@ impl App {
         }
     }
 
-    /// `:edit` と `:e` の処理で、使用中のペインのカーソルの下にあるファイルを編集する。
+    /// `:edit` と `:e` の処理で、アクティブなペインのカーソルの下にあるファイルを編集する。
     pub(crate) fn edit_selected_file(&mut self) {
         let Some(p) = self.active_pane() else { return };
         match p.selected().filter(|e| !e.is_parent) {

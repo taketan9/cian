@@ -132,7 +132,7 @@ use super::*;
             app.handle_key(code(KeyCode::Char(c))).unwrap();
         }
         app.handle_key(code(KeyCode::Enter)).unwrap();
-        // 読み取ったユーザー・ホスト・ポートを持って、伏せ字のパスワードの入力へ進む。
+        // ユーザー・ホスト・ポートを読み取り、パスワードを伏せ字で表示する入力欄へ進む。
         match &app.popup {
             Popup::TextInput { kind: InputKind::ManualSshPass { user, host, port, for_scp }, .. } => {
                 assert_eq!(user, "deploy");
@@ -299,14 +299,14 @@ use super::*;
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
         terminal.draw(|f| crate::render::draw(f, &mut app)).unwrap();
         let buf = terminal.backend().buffer().clone();
-        // 左ペインの左上の角。枠の色そのものである。
+        // 左のペインの左上の角のセルから、枠の色を取り出す。
         let corner = buf[(0, 0)].fg;
         assert_eq!(
             corner,
             ratatui::style::Color::Rgb(214, 45, 70),
-            "焦点のあるリモートペインの角がカーマインでない: {corner:?}",
+            "フォーカスのあるリモートペインの枠が、カーマインの色ではない: {corner:?}",
         );
-        // そして、焦点があること自体は変わっていない（シアンに戻っていない）。
+        // 左のペインにフォーカスがある状態で調べたことを確かめる。
         assert!(matches!(app.focused, FocusedPane::Left));
     }
 
@@ -337,27 +337,27 @@ use super::*;
             is_parent: false,
         };
         let folder = cian_core::Entry { is_dir: true, ..here.clone() };
-        assert!(app.start_remote_diff(&here, &folder), "引き受けた");
+        assert!(app.start_remote_diff(&here, &folder), "リモートの比較として扱っていない");
         let said = app.message.clone().unwrap_or_default();
-        assert!(said.contains("folder on the server"), "ディレクトリは断る: {said}");
+        assert!(said.contains("folder on the server"), "ディレクトリを断る理由が出ていない: {said}");
 
         let huge = cian_core::Entry { len: cian_core::grepedit::MAX_BYTES + 1, ..here.clone() };
         app.message = None;
-        assert!(app.start_remote_diff(&here, &huge), "引き受けた");
+        assert!(app.start_remote_diff(&here, &huge), "リモートの比較として扱っていない");
         let said = app.message.clone().unwrap_or_default();
-        assert!(said.contains("8 MB"), "大きすぎるものは断る: {said}");
-        assert!(app.remote_diff.is_none(), "落としにいっていない");
+        assert!(said.contains("8 MB"), "大きすぎるファイルを断る理由が出ていない: {said}");
+        assert!(app.remote_diff.is_none(), "断ったのに取得を始めている");
 
         // 4MB を超えるファイルは、取得する前に確認する。
         let mid = cian_core::Entry { len: cian_scp::ASK_ABOVE_BYTES + 1, ..here.clone() };
         app.message = None;
-        assert!(app.start_remote_diff(&here, &mid), "引き受けた");
+        assert!(app.start_remote_diff(&here, &mid), "リモートの比較として扱っていない");
         assert!(
             matches!(app.popup, Popup::ConfirmFetchDiff { .. }),
-            "訊いている: {:?}",
+            "確認のダイアログが出ていない: {:?}",
             app.popup
         );
-        assert!(app.remote_diff.is_none(), "答える前に落としにいっていない");
+        assert!(app.remote_diff.is_none(), "確認に答える前に取得を始めている");
     }
 
 /// リモートペインで項目を開く操作の試験である。行のパスはサーバーのもので、手元のディスクを探してはならない。

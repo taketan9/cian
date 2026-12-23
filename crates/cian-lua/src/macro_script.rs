@@ -23,7 +23,7 @@ pub struct Ctx {
 /// スクリプトマクロを実行した結果である。呼び出し側がペインとステータスに反映する。
 #[derive(Default)]
 pub struct Outcome {
-    /// `cx.message(...)` の文である。マクロが終わった後に表示する。
+    /// `cx.message(...)` に渡された文である。マクロが終わった後に表示する。
     pub messages: Vec<String>,
     /// マクロが失敗した場合の Lua のエラー（構文か実行時）である。
     /// ファイルの操作は取り消せないため、エラーの前に行った操作はそのまま残る。
@@ -162,9 +162,8 @@ fn build_cx(lua: &Lua, shared: &Rc<RefCell<Shared>>) -> mlua::Result<Table> {
     Ok(cx)
 }
 
-/// マクロの `cx` に、場所と選択を尋ねる関数（dir・other・marked・cursor・list・glob）を入れる。
+/// マクロの `cx` に、場所と選択を取得する関数（dir・other・marked・cursor・list・glob）を入れる。
 fn cx_query(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> mlua::Result<()> {
-    // 場所と選択を尋ねる関数
     {
         let sh = Rc::clone(shared);
         cx.set("dir", lua.create_function(move |_, ()| Ok(s(&sh.borrow().ctx.dir)))?)?;
@@ -230,9 +229,8 @@ fn cx_query(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> 
     Ok(())
 }
 
-/// マクロの `cx` に、ファイルを操作する関数（copy・move・delete・rename・mkdir・zip）を入れる。どれもペインに読み直しを求める。
+/// マクロの `cx` に、ファイルを操作する関数（copy・move・delete・rename・mkdir・zip）を入れる。どの関数も、終わった後にペインを読み直させる。
 fn cx_operations(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> mlua::Result<()> {
-    // ファイルを操作する関数は、どれもペインに読み直しを求める。
     // copy(paths, dest_dir) は paths を dest_dir へコピーする。
     {
         let base = dir.to_path_buf();
@@ -358,7 +356,7 @@ fn cx_files(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> 
     Ok(())
 }
 
-/// マクロの `cx` に、シェルのコマンドを実行する関数（sh）と、利用者に伝える関数を入れる。
+/// マクロの `cx` に、シェルのコマンドを実行する関数（sh）と、画面に表示する文を受け取る関数（message）を入れる。
 fn cx_process(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -> mlua::Result<()> {
     // sh(cmd) は作業ディレクトリでシェルのコマンドを実行し、{code,out,err} を返す。
     {
@@ -375,14 +373,14 @@ fn cx_process(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -
                 t.set("code", out.status.code().unwrap_or(-1))?;
                 t.set("out", String::from_utf8_lossy(&out.stdout).into_owned())?;
                 t.set("err", String::from_utf8_lossy(&out.stderr).into_owned())?;
-                // シェルのコマンドはファイルを変えることがあるため、ペインに読み直しを求める。
+                // シェルのコマンドはファイルを変えることがあるため、ペインを読み直させる。
                 sh.borrow_mut().touched = true;
                 Ok(t)
             })?,
         )?;
     }
 
-    // 利用者に伝える関数
+    // message(text) は、マクロが終わった後に表示する文を足す。
     {
         let sh = Rc::clone(shared);
         cx.set(
@@ -396,9 +394,9 @@ fn cx_process(lua: &Lua, cx: &Table, dir: &Path, shared: &Rc<RefCell<Shared>>) -
     Ok(())
 }
 
-/// マクロの `cx` に、パスを扱う関数（名前・拡張子・結合・在るか・大きさ）を入れる。
+/// マクロの `cx` に、パスを扱う関数（名前・拡張子・結合・有無・種類・大きさ）を入れる。
 fn cx_paths(lua: &Lua, cx: &Table, dir: &Path) -> mlua::Result<()> {
-    // パスを扱う関数（ファイルには触れない）
+    // パスを扱う関数は、ファイルの中身を読まず、ファイルを変えない。
     cx.set(
         "basename",
         lua.create_function(|_, p: String| {
@@ -544,7 +542,7 @@ mod tests {
             return;
         }
         let src = std::fs::read_to_string(&path).unwrap();
-        // 見本はどれも、`run` 関数を持ちペインを持たないスクリプトマクロとして読める。
+        // 見本はどれも、`run` 関数を持つスクリプトマクロとして読める。
         let macros = crate::macros::parse(&src).expect("Escript.lua parses");
         assert!(macros.len() >= 8, "a good handful of samples");
         assert!(macros.iter().all(|m| m.is_script()), "every sample is a script macro");

@@ -8,7 +8,7 @@ impl App {
     pub(crate) fn tick_background(&mut self) -> bool {
         let mut redraw = self.tick_shell_output();
         redraw |= self.tick_jobs();
-        // 文字を入力する場面では IME を入れ、cian を操作する場面では切る。状態が変わった場合だけ切り替える。
+        // 文字を入力する場面では IME を ON に、cian を操作する場面では OFF にする。状態が変わった場合だけ切り替える。
         self.sync_ime();
         redraw |= self.tick_transitions();
         redraw
@@ -164,7 +164,7 @@ impl App {
                 self.flash = None;
             }
         }
-        // 操作中のペインのシェルが `exit` などで終了したら、ペインを閉じる。シェルのペインが無くなればファイルへ戻る。
+        // アクティブなペインのシェルが `exit` などで終了したら、ペインを閉じる。シェルのペインが無くなればファイルへ戻る。
         // 閉じないと、終了したシェルに入力し続けることになり、入力がどこにも届かない。
         if self.focused == FocusedPane::Shell {
             let exited = self
@@ -173,7 +173,7 @@ impl App {
                 .map(|s| !s.is_alive())
                 .unwrap_or(false);
             // 閉じる動きの間も終了したペインが残るため、`anim_then` が空の場合だけ閉じ、二重に閉じるのを防ぐ。
-            // 閉じる動きは Shift+F10 と同じで、ペインを縮めて隣のペインに場所を戻す。
+            // 閉じる動きは Shift+F10 と同じで、ペインを縮め、空いた場所まで隣のペインを広げる。
             if exited && self.anim_then.is_none() {
                 self.close_shell_pane_animated();
                 self.message =

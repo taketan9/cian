@@ -1,5 +1,5 @@
 'use strict';
-// 結果の一覧（検索・比較などの報告）を持つ。
+// 結果の一覧（検索・比較などの報告）を表示する。
 
 // 結果を一覧で返すもの（検索・使用量・チェックサム・履歴など）を、1つの画面で表示する。
 // 一覧ごとに違うのは Enter で起きること（`pick`）だけで、行の表示と j/k と Esc は共通である。
@@ -21,9 +21,9 @@ function show(title, about, rows, opts = {}) {
     report.at = Math.max(0, Math.min(rows.length - 1, Number.isInteger(opts.at) ? opts.at : 0));
     report.pick = opts.pick || null;
     report.act = opts.act || null;
-    // カーソルが行を通るたびに呼ぶ処理を持つ。配色の一覧のように、名前ではなく画面で見て選ぶ一覧に使う。
+    // カーソルが行を通るたびに呼ぶ処理である。配色の一覧のように、名前ではなく画面で見て選ぶ一覧に使う。
     report.move = opts.move || null;
-    // 一覧を選ばずに閉じたときに呼ぶ処理を持つ。見ている間に設定を変えていく一覧が、元に戻すために使う。
+    // 一覧を選ばずに閉じたときに呼ぶ処理である。見ている間に設定を変えていく一覧が、元に戻すために使う。
     report.leave = opts.leave || null;
     // 検索から開いた一覧は、検索の色で表示する。`Ctrl+F` と `Shift+F` は一覧で終わり、一覧の中でも検索を続けるためである。
     if (opts.mode) el.report.dataset.mode = opts.mode;
@@ -38,8 +38,8 @@ function show(title, about, rows, opts = {}) {
         delete el.report.dataset.align;
         el.report.style.removeProperty('--name-w');
     }
-    // 折り返すか、1行で切るか。パスの一覧は切るのが正しく（末尾のほうが手がかりになる）、
-    // 説明の一覧は折り返すのが正しい（後半が本文であるため）。
+    // パスの一覧は1行に収めて先頭を省略し、説明の一覧は折り返す。
+    // パスは末尾のファイル名で見分けられ、説明は後半まで読まないと意味が分からないためである。
     if (opts.wrap) el.report.dataset.wrap = '1';
     else delete el.report.dataset.wrap;
     el.rName.textContent = title;
@@ -82,7 +82,7 @@ function drawCheckCount() {
 
 function closeReport(abandoned = false) {
     if (abandoned && report.leave) report.leave();
-    // 比較のために落としたサーバーのファイルの複製は、シートを閉じたときに消す。
+    // 比較のためにダウンロードしたサーバーのファイルのコピーは、シートを閉じたときに消す。
     // 並べた画面が開いている間は、保存でアップロードし直す元のため消さない。
     if (comparing && !pair.on) {
         comparing = false;

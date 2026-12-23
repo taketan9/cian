@@ -386,13 +386,13 @@ use super::*;
         let lines = manual_lines(&HashMap::new(), Lang::Ja).join("\n");
         let en = manual_lines(&HashMap::new(), Lang::En).join("\n");
         if cfg!(windows) {
-            assert!(lines.contains("エクスプローラー"), "日本語で、エクスプローラーと言っていません");
-            assert!(!lines.contains("Finder"), "Windows の一覧が Finder を名乗っています");
-            assert!(!en.contains("Finder"), "英語の一覧が Finder を名乗っています");
+            assert!(lines.contains("エクスプローラー"), "日本語の一覧に、エクスプローラーの名前がありません");
+            assert!(!lines.contains("Finder"), "Windows の日本語の一覧に、Finder の名前が出ています");
+            assert!(!en.contains("Finder"), "Windows の英語の一覧に、Finder の名前が出ています");
         } else {
-            assert!(lines.contains("Finder"), "日本語で、Finder と言っていません");
-            assert!(!lines.contains("エクスプローラー"), "macOS の一覧がエクスプローラーを名乗っています");
-            assert!(!en.contains("Explorer"), "英語の一覧が Explorer を名乗っています");
+            assert!(lines.contains("Finder"), "日本語の一覧に、Finder の名前がありません");
+            assert!(!lines.contains("エクスプローラー"), "macOS の日本語の一覧に、エクスプローラーの名前が出ています");
+            assert!(!en.contains("Explorer"), "macOS の英語の一覧に、Explorer の名前が出ています");
         }
     }
 
@@ -959,7 +959,7 @@ mod ctrl_r_redoes {
     }
 
     /// `u` で取り消したコピーを、Ctrl+R でやり直せることを確かめる。
-    /// コピー元は残っているため、同じコピーをもう一度行えば元に戻せる。
+    /// コピー元は残っているため、同じコピーをもう一度実行すればやり直せる。
     #[test]
     fn it_puts_back_a_copy_it_took_away() {
         let src = tempfile::tempdir().unwrap();

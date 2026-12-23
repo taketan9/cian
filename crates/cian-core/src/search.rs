@@ -1,5 +1,5 @@
-//! ディレクトリから下を再帰的に検索する。深い階層の検索は時間がかかり、誤って始めることもあるため、
-//! 見つけた結果を順に返し、1段ごとに取り消しの指定を確かめる。
+//! ディレクトリから下を再帰的に検索する。検索には時間がかかる場合があるため、
+//! 見つけた結果を順に返し、途中で取り消せるようにする。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub struct Hit {
     /// 項目の絶対パスを持つ。
     pub path: PathBuf,
-    /// 検索の起点からの相対パスを持つ。結果の一覧は相対パスを表示する。絶対パスは起点の繰り返しが大半のためである。
+    /// 検索の起点からの相対パスを持つ。結果の一覧は相対パスを表示する。絶対パスで表示すると、どの行も起点の長いパスで始まるためである。
     pub rel: PathBuf,
     pub is_dir: bool,
     /// 内容の一致では、1から数えた行番号と行の文字列を持つ。
@@ -37,12 +37,12 @@ pub enum Matcher {
 
 impl Matcher {
     /// 利用者の入力から照合方法を作る。`/re/` と `/re/i` は正規表現になる。
-    /// 誤った正規表現は部分一致に切り替えずエラーを返す。別の物に一致して誤った結果を返さないためである。
+    /// 誤った正規表現は部分一致に切り替えずエラーを返す。利用者の意図と違う検索の結果を表示しないためである。
     pub fn parse(input: &str) -> Result<Matcher, String> {
         let Some(body) = input.strip_prefix('/') else {
             return Ok(Matcher::Literal(input.to_lowercase()));
         };
-        // 最後の `/` で正規表現を閉じ、後ろをフラグとして読む。`/a/b/` のようなパス風の正規表現も書けるためである。
+        // 最後の `/` で正規表現を閉じ、後ろをフラグとして読む。`/a/b/` のように、途中に `/` を含む正規表現も書けるようにするためである。
         let Some(end) = body.rfind('/') else {
             return Err("unterminated pattern — close it with / (e.g. /ORA-\\d+/)".to_string());
         };
@@ -64,7 +64,7 @@ impl Matcher {
         }
     }
 
-    /// `hay` が一致するかを返す。一覧の常設マスクも同じ関数で名前を照合し、照合の規則を1つに保つ。
+    /// `hay` が一致するかを返す。一覧のマスク（`*.log` など）も `matches` で名前を照合する。
     pub fn matches(&self, hay: &str) -> bool {
         match self {
             Matcher::Literal(s) => hay.to_lowercase().contains(s),
@@ -73,7 +73,7 @@ impl Matcher {
     }
 
     /// `hay` の中の一致を、文字の位置の `(start, end)`（end は含まない）で順に返す。
-    /// ビューアが強調と n/N の移動に使う。幅 0 の正規表現の一致は、強調する物が無いため除く。
+    /// ビューアが強調と n/N の移動に使う。長さが 0 の一致は、強調する文字が無いため除く。
     pub fn find_ranges(&self, hay: &str) -> Vec<(usize, usize)> {
         let char_at = |byte: usize| hay[..byte].chars().count();
         match self {
@@ -81,7 +81,7 @@ impl Matcher {
                 if s.is_empty() {
                     return Vec::new();
                 }
-                // 小文字にした文字列のバイト位置は、小文字にしてもバイト長が変わらない場合だけ元の文字列で使える。
+                // 小文字にしてもバイト長が変わらない場合だけ、小文字にした文字列のバイト位置を、元の文字列でも使える。
                 // バイト長が変わる文字を含む場合は、1文字ずつ照合する。
                 let lower = hay.to_lowercase();
                 if lower.len() == hay.len() {
@@ -168,14 +168,14 @@ impl Query {
 }
 
 /// 内容の検索は、`MAX_GREP_BYTES` より大きいファイルを読まない。
-/// データベースのダンプやディスクイメージで検索が止まるのを防ぐためである。
+/// データベースのダンプやディスクイメージを読むと、検索に時間がかかりすぎるためである。
 pub const MAX_GREP_BYTES: u64 = 8 * 1024 * 1024;
 
 /// バイナリかを判定するため、ファイルの先頭から NUL を探すバイト数を表す。
 const SNIFF: usize = 8000;
 
 /// `path` の中で検索語に一致する行をすべて報告する。大きすぎるファイルとバイナリは飛ばす。
-/// UTF-8 で読めないファイルは Shift_JIS で読み直す。業務の日本語のログは SJIS が多く、飛ばすと「一致なし」と誤って報告するためである。
+/// UTF-8 で読めないファイルは Shift_JIS で読み直す。業務の日本語のログは SJIS が多く、読まずに飛ばすと、「一致なし」と誤って報告するためである。
 fn grep_file(
     path: &Path,
     matcher: &Matcher,
@@ -210,14 +210,14 @@ fn grep_file(
             return;
         }
         if matcher.matches(line) {
-            // 長い行は一覧で読めず、持ち回る量も増えるため、300字で切る。
+            // 長い行は一覧に収まらず、メモリも多く使うため、300字で切る。
             let shown: String = line.trim().chars().take(300).collect();
             on_line(i + 1, shown);
         }
     }
 }
 
-/// 結果がスクロールで追えないほど増えた場合は、`MAX_HITS` 件で検索を止める。
+/// 検索の結果の件数の上限である。上限に達すると、検索を止める。上限を超える一覧は、スクロールして読めないためである。
 pub const MAX_HITS: usize = 5000;
 
 /// How a search ended.
@@ -229,8 +229,8 @@ pub enum Outcome {
     Truncated,
 }
 
-/// `root` から幅優先で辿り、一致を `on_hit` で報告する。浅い一致は求める物であることが多く、
-/// 先に届くため、早く取り消しても役に立つ結果が残る。
+/// `root` から幅優先で辿り、一致を `on_hit` で報告する。目的のファイルは浅い階層にある場合が多く、
+/// 浅い順に報告すれば、途中で取り消しても役に立つ結果が残るためである。
 pub fn search(
     root: &Path,
     query: &Query,
@@ -289,7 +289,7 @@ pub fn search(
                     }
                 }
             }
-            // シンボリックリンクのディレクトリは辿らない。上の階層を指すリンクで無限に巡回するためである。
+            // シンボリックリンクのディレクトリは辿らない。上の階層を指すリンクがあると、検索が終わらなくなるためである。
             if is_dir && !path.is_symlink() && (query.include_hidden || !hidden) {
                 queue.push_back(path);
             }
@@ -339,7 +339,7 @@ mod tests {
         assert_eq!(names, vec!["readme.md"]);
     }
 
-    /// 浅い階層の結果が先に届くことを確かめる。早く取り消しても、有力な一致が画面に残るためである。
+    /// 浅い階層の結果が先に届くことを確かめる。途中で取り消しても、浅い階層の一致が画面に残るようにするためである。
     #[test]
     fn results_come_back_shallowest_first() {
         let d = tree();
@@ -383,7 +383,7 @@ mod tests {
     #[test]
     fn an_unreadable_directory_does_not_abort_the_search() {
         let d = tree();
-        // 検索の途中で消えるパスを、読めないディレクトリと同じく飛ばすことを確かめる。
+        // 作ってから消したディレクトリがあっても、検索が最後まで終わることを確かめる。
         let ghost = d.path().join("ghost");
         fs::create_dir(&ghost).unwrap();
         fs::remove_dir(&ghost).unwrap();
@@ -433,7 +433,7 @@ mod grep_tests {
         );
     }
 
-    /// バイナリのファイルを飛ばすことを確かめる。バイナリの中の一致は読めない「行」しか返さないためである。
+    /// バイナリのファイルを飛ばすことを確かめる。バイナリの中で一致しても、読めない文字の並びしか表示できないためである。
     #[test]
     fn binary_files_are_skipped() {
         let d = tree();
@@ -517,7 +517,7 @@ mod grep_tests {
         assert!(msg.lines().count() == 1, "one line, fit for a status bar: {msg:?}");
     }
 
-    /// 範囲はバイトではなく文字の位置で返る。日本語を含む行では、バイトで返すと強調の位置がずれるためである。
+    /// 範囲はバイトではなく文字の位置で返る。バイトの位置で返すと、日本語を含む行で強調の位置がずれるためである。
     #[test]
     fn find_ranges_reports_char_columns() {
         let lit = Matcher::parse("エラー").unwrap();

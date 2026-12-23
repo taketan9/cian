@@ -1,5 +1,5 @@
-// cian.ime{} の helper として、Mac の入力ソースの ID を引数なしで表示し、引数の ID があれば切り替える。
-// Windows では cian-ime.ps1 が同じ役目を持つ。どちらも OS の API を直接呼び、他のツールの導入を要らなくする。
+// cian.ime{} の helper に指定する macOS 用のツールである。引数が無ければ今の入力ソースの ID を表示し、ID があれば切り替える。
+// Windows では cian-ime.ps1 を使う。どちらも OS の API を直接呼ぶため、ほかのツールは不要である。
 
 import Carbon
 import Foundation
@@ -18,7 +18,7 @@ guard args.count > 1 else {
 }
 
 let wanted = args[1]
-// 有効な入力ソースから先に探す。入っているだけのソースは選べないため、選べない理由を自分で伝える。
+// 有効な入力ソースを先に探し、無ければ、インストールだけされている入力ソースも探す。有効でない入力ソースには切り替えられず、理由を表示する。
 func find(_ id: String, installedToo: Bool) -> TISInputSource? {
     let filter = [kTISPropertyInputSourceID as String: id] as CFDictionary
     let list = TISCreateInputSourceList(filter, installedToo)?.takeRetainedValue()

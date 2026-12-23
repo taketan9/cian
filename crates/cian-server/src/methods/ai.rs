@@ -11,7 +11,7 @@ pub(super) const METHODS: &[(&str, super::Handler)] = &[
 
 impl Session {
     // AI の機能は、設定で AI を指定した場合だけ動作する。プロンプトは端末版と同じ文を使う。
-    // 前端ごとにプロンプトが違うと、同じ質問に違う答えが返り、原因を調べられないためである。
+    // 前端ごとにプロンプトが違うと、同じ質問でも答えが変わり、原因を調べにくくなるためである。
     pub(super) fn on_ai(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let cfg = ai_config()?;
         if !cian_ai::available(&cfg) {
@@ -42,7 +42,7 @@ impl Session {
             ),
             other => anyhow::bail!("対応していない AI の操作です: {other}"),
         };
-        // それまでの会話（古い順）と、貼り付けた画像である。端末版も同じ形で `cian_ai` に渡す。
+        // それまでの会話（古い順）と貼り付けた画像を、質問と一緒に AI へ渡す。
         let images = pasted_images(&req.params["images"]);
         let prior = prior_turns(&req.params["prior"]);
         // 別のスレッドで問い合わせ、答えは通知で返す。AI の応答を待つ間に、エンジンが他の要求を止めないためである。
@@ -51,12 +51,12 @@ impl Session {
     }
 
     /// AI にコマンドを作らせる際の、指示（system）と依頼（user）を作る。
-    /// 依頼には、ペインの場所・一覧・印と、利用者が書いたやりたいこと `want` を入れる。
+    /// 依頼には、ペインの場所・ファイルの一覧・マークした名前と、利用者が入力した説明 `want` を入れる。
     fn ai_cmd_prompt(&mut self, which: &str, want: &str) -> anyhow::Result<(String, String)> {
         if want.trim().is_empty() {
             anyhow::bail!("やりたいことを入力してください");
         }
-        // シェルが今どこにあるか（ssh の先・su の後）を、題名と画面から読む。読んだ場所は、AI へのプロンプトに貼るためである。
+        // シェルの接続先（ssh の接続先や、su で切り替えたユーザー）を、タイトルと画面から読む。AI へのプロンプトに入れるためである。
         let (title, screen) = match self.shell_now() {
             Some(sh) => (sh.title(), sh.contents()),
             None => (None, None),
@@ -71,11 +71,11 @@ impl Session {
             .unwrap_or(started.clone());
         let hosts = cian_lua::load().ssh_hosts;
         let target = cian_lua::describe_shell(&hosts, title.as_deref(), screen.as_deref(), &started);
-        // ペインの一覧と印も渡す。「古いログを消す」「選んだものを zip に」は、名前と印が無いと答えられないためである。
+        // ペインの一覧とマークも渡す。「選んだものを zip に」のような依頼には、ファイルの名前とマークが必要なためである。
         let (cwd, remote, listing, marked) = {
             let pane = self.pane_mut(which)?;
             let cwd = pane.cwd.display().to_string();
-            // サーバのペインは手元のシェルから触れないため、プロンプトの規則が使えるように、サーバのペインであることを渡す。
+            // サーバのペインかどうかも渡す。サーバのファイルは手元のシェルでは操作できず、作るコマンドが変わるためである。
             let remote = pane
                 .remote_view()
                 .map(|(host, path)| format!("{host}:{path}"));
@@ -118,7 +118,7 @@ impl Session {
     }
 
     // AI の会話の履歴は、端末版と同じ `ai_history.json` を `cian_core::chatlog` で読み書きする。
-    // 前端ごとに履歴を分けると、前に訊いたことを探す際に、どちらの前端で訊いたかで見つからなくなるためである。
+    // 前端ごとに履歴を分けると、もう片方の前端で行った会話を探せなくなるためである。
     pub(super) fn on_aihistory(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let path = cian_lua::config_read_path("ai_history.json");
         let mut all = cian_core::chatlog::load(path.as_deref());
@@ -152,7 +152,7 @@ impl Session {
                 );
                 Ok(serde_json::json!({ "left": all.len() }))
             }
-            // 会話をしまう際に、ウィンドウ版が保存を頼む。端末版が書いた履歴を消さないため、書き込む前に記録ファイルを読み直す。
+            // 会話を保存する。端末版が書いた履歴を上書きで消さないように、書き込む前に履歴のファイルを読み直してある。
             "save" => {
                 let one: cian_core::chatlog::Stored =
                     serde_json::from_value(req.params["chat"].clone())
@@ -168,7 +168,7 @@ impl Session {
         }
     }
 
-    // シェルで直前に失敗したコマンドを、AI が説明する。
+    // シェルの画面を AI に渡し、直前に失敗したコマンドの原因を説明させる。
     pub(super) fn on_aierror(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         let cfg = ai_config()?;
         let Some(text) = self.shell_now().and_then(|sh| sh.contents()) else {
@@ -185,7 +185,7 @@ impl Session {
 }
 
 /// 会話に貼り付けた画像（base64 の PNG）を一時ファイルに書き、パスの一覧を返す。
-/// AI の補助プログラムはパスを受け取る。ファイル名は時刻から作り、送信の後に補助プログラムが読んでいるファイルと重ならないようにする。
+/// AI の補助プログラムには、画像をパスで渡すためである。補助プログラムが読んでいる画像を上書きしないように、名前に時刻を入れる。
 fn pasted_images(v: &serde_json::Value) -> Vec<String> {
     v.as_array()
         .map(|a| {

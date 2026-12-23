@@ -1,5 +1,5 @@
 'use strict';
-// `:` コマンドの一覧と、タブ・ショートカット・AI・リモートのコマンドを持つ。
+// `:` コマンドの一覧と、タブ・ショートカット・AI・リモートのコマンドを定義する。
 
 // コマンドの一覧を、今の言語で作って返す。`:` で名前を入力しても、`C` のパレットで探しても、同じ一覧を使う。
 // `findCommand` は `:` の打鍵ごとに呼ぶため、言語ごとに作った一覧を記録して使い回す。
@@ -89,7 +89,7 @@ function buildCommandsFirst() {
     { name: 'where', alias: ['config'], about: tr("where cian reads and writes its config", 'cian が読み書きする設定ファイルの場所'), run: cmdWhere },
     // 設定画面を開くコマンドである。主な入口は右クリックと Shift+Enter のメニューで、`:settings` は名前を知っている利用者のための近道である。
     { name: 'settings', alias: ['prefs'], about: tr("the settings screen (also right-click / Shift+Enter)", '設定画面（右クリック / Shift+Enter でも）'), run: openSettings },
-    // 同じく `:select`。cian の語彙では「選択」はマークのこと。
+    // `:select` は、端末版と同じく `:mark` の別名にする。cian では「選択」はマークを指すためである。
     { name: 'mark', alias: ['select'], about: tr("mark by wildcard (:mark *.rs)", 'ワイルドカードでマーク（:mark *.rs）'), arg: tr('pattern', 'パターン'), run: (a) => cmdMarkGlob(a, true) },
     { name: 'unmark', alias: ['deselect'], about: tr("unmark by wildcard", 'ワイルドカードでマークを外す'), arg: tr('pattern', 'パターン'), run: (a) => cmdMarkGlob(a, false) },
     { name: 'copyto', about: tr("copy to a named place", '指定した場所へコピー'), arg: tr('where to', '行き先'), run: (a) => cmdTo('copyto', a) },
@@ -152,8 +152,8 @@ function buildCommandsSecond() {
     { name: 'unexpand', about: tr("leading spaces \u2192 tabs", '行頭のスペース → タブ'), run: () => textOp('unexpand') },
     { name: 'reindent', about: tr("re-indent to a consistent step", 'インデントを揃える'), run: () => textOp('reindent') },
     { name: 'lf', about: tr("line endings to LF", '改行を LF にする'), run: () => setEol('lf') },
-    // 端末版のビューアが `cr` を持っている（Eol::Cr）。CRLF とは別の改行で、
-    // 別名にすると「CR にしたつもりで CRLF になる」が起きる。
+    // `:cr` は CRLF とは別の改行（古い Mac の CR）にする。端末版のビューアにも同じコマンドがある（Eol::Cr）。
+    // `:crlf` の別名にすると、CR を指定した利用者のファイルが CRLF になる。
     { name: 'cr', about: tr("line endings to CR (old Mac)", '改行を CR にする（古い Mac）'), run: () => setEol('cr') },
     { name: 'crlf', about: tr("line endings to CRLF", '改行を CRLF にする'), run: () => setEol('crlf') },
     { name: 'update', alias: ['svnupdate'], about: tr("svn update the working copy. svn only", 'svn update で作業コピーを更新。svn のみ'), run: () => cmdSvn('update') },
@@ -264,7 +264,7 @@ async function cmdLs(arg) {
     await reread();
 }
 
-/// grep の結果の一覧と今の位置を持つ。結果の画面を閉じた後も、ビューアーから次の結果へ移れるようにする。
+/// grep の結果の一覧と今の位置である。結果の画面を閉じた後も、ビューアから次の結果へ移れるようにする。
 const hits = { list: [], at: -1, needle: '' };
 
 /// `Ctrl+N` / `Ctrl+Shift+N` で、次（前）の grep の結果を開き、結果の行までスクロールする。
@@ -413,7 +413,7 @@ async function goTab(which, how) {
 let scPath = [];
 
 // エンジンが深さ優先で返したショートカットの行 rows を階層に組み直し、開いていた階層（scPath）の中身を返す。
-// 開いていたまとめが改名・削除で無くなった場合は、無くなった階層から先を閉じる。
+// 開いていたグループが名前の変更や削除で無くなった場合は、無くなった階層から先を閉じる。
 function shortcutLevel(rows) {
     const roots = [];
     const stack = [{ kids: roots, depth: -1 }];
@@ -527,7 +527,7 @@ async function cmdBookmark(name) {
 // ---- AI（AI を設定した場合だけ使う） ----
 // AI へのプロンプトはエンジンが持ち、端末版と同じ文を使う。両前端で同じ質問に違う答えを返さないためである。
 
-/// AI の答えが届いたときに呼ぶ処理を持つ。エンジンは AI を別のスレッドで動かすため、答えは後から届く。
+/// AI の答えが届いたときに呼ぶ処理である。エンジンは AI を別のスレッドで動かすため、答えは後から届く。
 let aiWaiting = null;
 
 /// 右クリックのメニューから選んだ場合は、先にやりたいことを入力させる（端末版の `start_ai_shell_prompt` と同じ）。
@@ -572,14 +572,14 @@ async function cmdAiLog() {
 }
 
 /// `:ai <質問>` で会話を開き、質問を入力欄に入れる。送信は利用者が Enter を押下したときに行う（端末版の `new_ai_chat_with` と同じ）。
-/// 機械から外へ出る文を、送信の前に利用者が確認できるようにするためである。
+/// AI に送る文を、送信の前に利用者が確認できるようにするためである。
 async function cmdAiAsk(question) {
     openChat(tr('Chat', 'チャット'));
     const q = (question || '').trim();
     if (q) {
         el.cIn.value = q;
         el.cIn.focus();
-        // キャレットは末尾に。打ち足してから送れる。
+        // キャレットを末尾に置き、利用者が文を足してから送れるようにする。
         el.cIn.setSelectionRange(q.length, q.length);
     }
 }
@@ -614,7 +614,7 @@ function aiOverText() {
     };
 }
 
-/// `:mermaid` で、開いているファイルの図だけを、ビューアーのパネルに全幅で描く。
+/// `:mermaid` で、開いているファイルの図だけを、ビューアのパネルに全幅で描く。
 /// ブラウザで開くのは `:mermaid!` で、印刷や、ウィンドウより大きく表示する場合に使う。
 async function cmdMermaid() {
     if (!viewer.on || !viewer.ed) {
@@ -804,7 +804,7 @@ async function cmdSshPicker() {
     });
 }
 
-/// 今接続中の処理と、接続の完了を待つ Promise を持つ。接続は1つずつで、新しい接続を始めると前の接続の答えを待たない。
+/// 今接続中の処理と、接続の完了を待つ Promise である。接続は1つずつで、新しい接続を始めると前の接続の答えを待たない。
 /// エンジンは前の接続も最後まで進めるが、ペインには反映しない。
 let connectWaiting = null;
 

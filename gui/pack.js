@@ -1,5 +1,5 @@
 /*
- * 配布物を、Electron 本体の同梱とコピーとリネームで組み立て、最後に中身を検査する。
+ * 配布物を組み立てる。Electron 本体とアプリのファイルをコピーして名前を変え、最後に中身を検査する。
  * exe の隣に .lua を置くと全員の設定が `resources/app` へ保存されるため、checkOut が .lua を見つけたら止める。
  */
 const fs = require('fs');
@@ -32,7 +32,7 @@ const SKIP_IN_GUI = new Set([
     'REQUESTS.ja.md', 'ROADMAP.ja.md',        // 開発者向けの文書
 ]);
 
-/// 上の階から持っていくものである。`[元, 先]`。
+/// リポジトリの最上位からコピーするものである。`[コピー元, コピー先]` の形で書く。
 function topFiles(platform) {
     const win = platform === 'win32';
     const rows = [
@@ -119,7 +119,7 @@ function engineFile(platform) {
     return null;
 }
 
-/// 指定されたエンジンが在るかを、出力先を消す前に確かめる。パスを間違えると、前のビルドが消えて新しいものも作られないためである。
+/// 指定されたエンジンがあるかを、出力先を消す前に確かめる。パスを間違えると、前のビルドが消えて新しいものも作られないためである。
 /// 無い場合は解決した絶対パスと、よくある原因を表示する。
 function checkEngine(platform) {
     const given = arg('engine');
@@ -127,7 +127,7 @@ function checkEngine(platform) {
     const at = path.resolve(given);
     if (fs.existsSync(at)) return;
     console.error(`NG: エンジンが見つかりません: ${at}`);
-    // `.zip` が隣に在る場合は、展開していないことを伝える。パスだけを疑わせないためである。
+    // 隣に `.zip` がある場合は、展開していないことを伝える。利用者がパスの誤りだけを疑わないようにするためである。
     if (fs.existsSync(`${at}.zip`)) {
         console.error(`  ${path.basename(at)}.zip があります。まだ展開していません`);
         console.error('  展開してできた .exe を指定してください。');
@@ -164,8 +164,8 @@ function layApp(appDir, platform) {
         const from = path.join(ROOT, n);
         if (fs.existsSync(from)) fs.copyFileSync(from, path.join(appDir, n));
     }
-    // 同梱版の package.json は `main` さえ正しければいい。devDependencies を
-    // 残すと、中を見た人が「npm install が要るのか」と読む。
+    // 同梱版の package.json から、実行に使わない項目を除く。
+    // devDependencies を残すと、中を見た利用者が npm install が必要だと誤解するためである。
     const pkg = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8'));
     delete pkg.devDependencies;
     delete pkg.dependencies;
@@ -192,7 +192,7 @@ function checkOut(target, appDir, platform) {
     const launcher = platform === 'win32' ? path.join(target, `${NAME}.exe`)
                                           : path.join(target, `${NAME}.app`);
     if (!fs.existsSync(launcher)) bad.push(`${path.basename(launcher)} が無い`);
-    // Windows では vim/ が在るかを検査する。無いと `:vim` が使えない cian が配られる。多くは git の作業ツリーから組み立てた場合である。
+    // Windows では vim/ があるかを検査する。無いと `:vim` が使えない cian が配られる。多くは git の作業ツリーから組み立てた場合である。
     if (platform === 'win32' && !fs.existsSync(path.join(target, 'vim'))) {
         bad.push('vim/ が無い。python3 scripts/fetch-vim.py でダウンロードするか、cian-src-win.zip から組み立てる');
     }
@@ -253,7 +253,7 @@ function packWindows(target, dist) {
     return path.join(target, 'resources', 'app');
 }
 
-/// ディレクトリの中身の合計。同梱の vim の大きさを言うためだけにある。
+/// ディレクトリの中身の合計のバイト数を返す。組み立てたものの大きさを表示するために使う。
 function dirSize(dir) {
     let n = 0;
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -295,7 +295,7 @@ function packMac(target, dist) {
     fs.mkdirSync(target, { recursive: true });
     fs.rmSync(app, { recursive: true, force: true });
     copyDir(path.join(dist, 'Electron.app'), app);
-    // 中身を変えたあとの古い署名は「壊れている」と読まれる。
+    // 元の署名を消す。中身を変えた後に残すと、OS が .app を「壊れている」と表示するためである。
     fs.rmSync(path.join(app, 'Contents', '_CodeSignature'), { recursive: true, force: true });
     const macos = path.join(app, 'Contents', 'MacOS');
     if (fs.existsSync(path.join(macos, 'Electron'))) {
@@ -426,7 +426,7 @@ function main() {
         process.exit(1);
     }
     console.log(`Electron: ${dist}`);
-    // Windows では、前に組んだ `cian.exe` が動いていると実体がロックされ、消せない（EBUSY）。
+    // Windows では、前に組み立てた `cian.exe` が動いているとファイルがロックされ、消せない（EBUSY）。
     // 数回待ってから再試行し、失敗した場合は使っていそうなプロセスを表示する。
     try {
         fs.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

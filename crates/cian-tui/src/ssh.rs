@@ -68,7 +68,7 @@ impl App {
         self.open_popup(Popup::SshHosts { cursor: 0, filter: String::new() });
     }
 
-    /// 使用中のシェルの接続先を、設定のホストの番号とユーザー名で返す。シェルの題名の `user@host` から判定する。
+    /// 選択中のシェルのペインの接続先を、設定のホストの番号とユーザー名で返す。シェルの題名の `user@host` から判定する。
     /// パスワードか鍵を設定に持つユーザーだけを対象にする。
     fn connected_shell_host(&self) -> Option<(usize, String)> {
         let title = self.shell.active_title()?;
@@ -94,7 +94,7 @@ impl App {
             Some(p) => p,
             None if u.key_path().is_some() => String::new(),
             None => {
-                // ダッシュでつながず2文に（`tr()` の doc の規則）。
+                // 2つの事柄をダッシュでつながず、2文に分ける（`tr()` の doc コメントの決まり）。
                 self.message = Some(if self.lang == Lang::Ja {
                     format!(
                         "{}@{} のパスワードも鍵も設定されていません。転送するには init.lua に設定してください",
@@ -329,7 +329,7 @@ impl App {
 
     // リモートペイン（SFTP でサーバーの中を表示し続けるペイン）の処理である。
 
-    /// リモートペインを開く側を返す。シェルを使用中の場合は、最後に使ったファイルのペインの側にする。
+    /// リモートペインを開く側を返す。シェルにフォーカスがある場合は、最後に使ったファイルのペインの側にする。
     fn remote_side(&self) -> FocusedPane {
         match self.focused {
             FocusedPane::Left | FocusedPane::Right => self.focused,
@@ -927,7 +927,7 @@ impl App {
         true
     }
 
-    /// 取り寄せが終わったら差分を開く。`poll_remote_view` と同じ形である。
+    /// 比較するファイルの取得が終わったら、差分を開く。処理の形は `poll_remote_view` と同じである。
     pub(crate) fn poll_remote_diff(&mut self) -> bool {
         let Some(rd) = &self.remote_diff else { return false };
         match rd.rx.try_recv() {
@@ -1050,7 +1050,7 @@ impl App {
                 .map_err(|e| e.to_string());
             let _ = tx.send(r.map(str::to_string));
         });
-        // 使用中のペインを記録する。リモートペインの場合は、`poll_remote_mut` が一覧を取り直す。
+        // アクティブなペインを記録する。リモートペインの場合は、`poll_remote_mut` が一覧を取り直す。
         self.remote_mut = Some((self.focused, rx));
         self.message =
             Some(tr(self.lang, "remote: uploading your edit…", "リモート: 編集をアップロード中…").into());

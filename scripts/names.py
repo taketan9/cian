@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""両前端が同じ機能を同じ名前で打たせるかを、本名の食い違い・片方だけの名前・別名の落差の3つで数える。
+"""両前端が同じ機能を同じコマンド名で受け付けるかを、本名の食い違い・片方だけの名前・片方だけの別名の3つで数える。
 使い方は `python3 scripts/names.py [--list]` である。--list を付けると、名前を1つずつ表示する。"""
 
 from __future__ import annotations
@@ -15,11 +15,11 @@ TUI = ROOT / "crates" / "cian-tui" / "src" / "commands.rs"
 PALETTE = ROOT / "crates" / "cian-tui" / "src" / "palette.rs"
 VIEWER = ROOT / "crates" / "cian-tui" / "src" / "viewer" / "mod.rs"
 
-# ②と③の件数の上限である。片方の前端にしか無い名前を足すと、検査が失敗する。
+# ②と③の件数の上限である。片方の前端にだけ名前を足すと、検査が失敗する。
 ONLY_ONE_SIDE_CEILING = 0
 ALIAS_GAP_CEILING = 0
 
-# 同じ機能の、意図した別名と理由である。ALIAS_OK に書いた別名は③に数えない。
+# 片方の前端だけにあってよい別名と、理由である。ALIAS_OK に書いた別名は③に数えない。
 ALIAS_OK = {
     "chat": "`:ai` の別名。ウィンドウ版だけが持つが、端末版の `:ai` と同じ機能",
 }
@@ -50,7 +50,7 @@ def tui_commands() -> list[list[str]]:
 
 
 def viewer_verbs() -> list[list[str]]:
-    """ビューアの `:` が答える語を `VIEWER_VERBS` の表から返す。端末版は一覧の `:` でも同じ語を受けるため、打てる名前に数える。
+    """ビューアの `:` で使えるコマンド名を `VIEWER_VERBS` の表から返す。端末版は一覧の `:` でも同じ名前を受け付けるため、数に入れる。
     `commands.rs` の分岐は `VIEWER_VERBS` を見るガードで、名前を直接書いていないためである。"""
     text = VIEWER.read_text(encoding="utf-8")
     m = re.search(r"pub\(crate\) const VIEWER_VERBS: &\[&\[&str\]\] = &\[(.*?)\n\];", text, re.DOTALL)
@@ -60,7 +60,7 @@ def viewer_verbs() -> list[list[str]]:
 
 
 def gui_commands() -> list[list[str]]:
-    """ウィンドウ版の `buildCommands()`。`name` が本名、`alias` が別名。"""
+    """ウィンドウ版の `buildCommands()` から、コマンドごとの名前を [本名, 別名…] の形で返す。"""
     text = guisrc.renderer_text()
     # 表は `buildCommandsFirst()` などに分けてあるため、名前が buildCommands で始まる関数をすべて読む。
     body = "".join(text[m.start():text.index("\n}", m.start())]
@@ -80,8 +80,8 @@ def main() -> int:
     gui = gui_commands()
     if len(tui) < 50 or len(gui) < 50:
         print("=" * 72)
-        print(f"  数える元が読めていません。端末版 {len(tui)} 個 / ウィンドウ版 {len(gui)} 個")
-        print("  `run_command` の match か `buildCommands()` の形が変わった可能性があります")
+        print(f"  コマンドを読み取れません。端末版 {len(tui)} 個 / ウィンドウ版 {len(gui)} 個（下限はどちらも 50 個）")
+        print("  `run_command` の match か `buildCommands()` の書き方が変わった場合は、scripts/names.py を直してください")
         print("=" * 72)
         return 1
 
@@ -91,8 +91,8 @@ def main() -> int:
     tui_of = {n: arm for arm in tui for n in arm}
     gui_of = {n: arm for arm in gui for n in arm}
 
-    # ① 本名の食い違いである。両前端が知っている名前を手がかりに機能を突き合わせ、
-    #    突き合わせた機能の「先頭の名前」が違うものを出す。
+    # ① 両前端に共通する名前を手がかりに同じ機能を対応させ、
+    #    本名（先頭に書いた名前）が違うものを挙げる。
     primary_clash = []
     seen = set()
     for name in sorted(tui_all & gui_all):
@@ -102,11 +102,11 @@ def main() -> int:
             seen.add(key)
             primary_clash.append((t[0], g[0], name))
 
-    # ② 片方にしか無い名前
+    # ② 片方の前端にしか無い名前を挙げる。
     only_tui = sorted(tui_all - gui_all)
     only_gui = sorted(gui_all - tui_all)
 
-    # ③ 別名の落差（本名が一致している機能のなかで）
+    # ③ 本名が一致している機能について、片方の前端にしか無い別名を挙げる。
     alias_gap = []
     for name in sorted(tui_all & gui_all):
         t, g = tui_of[name], gui_of[name]
@@ -121,18 +121,18 @@ def main() -> int:
     alias_gap = sorted(set(alias_gap))
 
     print("=" * 72)
-    print(f"  打つ名前：端末版 {len(tui_all)} 個 / ウィンドウ版 {len(gui_all)} 個")
+    print(f"  コマンド名：端末版 {len(tui_all)} 個 / ウィンドウ版 {len(gui_all)} 個")
     print("=" * 72)
     print(f"  ① 本名の食い違い   {len(primary_clash)} 件（上限 0）")
     print(f"  ② 片方にしか無い   端末版だけ {len(only_tui)} / ウィンドウ版だけ {len(only_gui)}"
           f"（合計の上限 {ONLY_ONE_SIDE_CEILING}）")
-    print(f"  ③ 別名の落差       {len(alias_gap)} 件（上限 {ALIAS_GAP_CEILING}）")
+    print(f"  ③ 片方だけの別名   {len(alias_gap)} 件（上限 {ALIAS_GAP_CEILING}）")
 
     if listing or primary_clash:
         print()
-        print("  ① 同じ機能を、別の名前で「正」としているもの")
+        print("  ① 同じ機能の本名が、2つの前端で違うもの")
         for t, g, via in primary_clash:
-            print(f"    端末版 :{t}   ↔   ウィンドウ版 :{g}      （どちらも :{via} で届く）")
+            print(f"    端末版 :{t}   ↔   ウィンドウ版 :{g}      （:{via} はどちらでも使える）")
     if listing:
         print()
         print("  ② 端末版にしか無い名前")
@@ -141,7 +141,7 @@ def main() -> int:
         print("  ② ウィンドウ版にしか無い名前")
         print("    " + "  ".join(f":{n}" for n in only_gui))
         print()
-        print("  ③ 別名の落差")
+        print("  ③ 片方だけの別名")
         for primary, extra, side in alias_gap:
             print(f"    :{primary} の別名 :{extra} は {side}")
 
@@ -154,9 +154,9 @@ def main() -> int:
         bad = True
     print("=" * 72)
     if bad:
-        print("  同じ機能は、同じ名前で呼べるようにしてください")
+        print("  --list で一覧を表示します。両方の前端に、同じ本名と別名を付けてください")
     else:
-        print("  同じ機能を、両前端が同じ名前で呼んでいます")
+        print("  両方の前端で、同じ機能を同じコマンド名で実行できます")
     print("=" * 72)
     return 1 if bad else 0
 

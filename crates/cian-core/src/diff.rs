@@ -1,5 +1,5 @@
-//! 左右のペインのカーソル位置のファイルを比べ、左右に並べた行で返す。2画面のファイラーは、2つのファイルを並べて比べるのに向くためである。
-//! 比較は最長共通部分列で行い、先に共通の先頭と末尾を削る。2乗の大きさの表は、違う中央の部分だけに使う。
+//! 左右のペインのカーソル位置のファイルを比べ、左右に並べた行で返す。2つのペインで選んだファイルを、同じ位置で見比べられるようにするためである。
+//! 比較は最長共通部分列で行い、先に共通の先頭と末尾を削る。行数の2乗の大きさの表は、違う中央の部分だけに作る。
 
 use std::path::Path;
 
@@ -36,7 +36,7 @@ impl Row {
     }
 }
 
-/// 1つのファイルの各行が、反対側から見てどうかを表す。比較の結果を、別のウィンドウではなくファイルの中に印として表示するために使う。
+/// ファイルの1行が、反対側のファイルと同じかどうかを表す。編集中のファイルの行に、比較の結果を印として表示するために使う。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mark {
     /// 反対側にも同じ行がある。
@@ -48,7 +48,7 @@ pub enum Mark {
 }
 
 /// 両側の各行に [`Mark`] を1つずつ返す。並べた表示と違い、揃えるための空行を入れない。
-/// 空行はファイルに無い行である。編集する画面に空行を入れると、空行の近くで入力した文字の扱いを誤る。
+/// 編集する画面に、ファイルに無い空行を入れると、利用者が空行に入力した文字を書き戻す行が無いためである。
 pub fn marks(a: &[String], b: &[String]) -> (Vec<Mark>, Vec<Mark>) {
     let d = diff_lines(a, b);
     let mut left = vec![Mark::Same; a.len()];
@@ -86,14 +86,14 @@ pub struct Diff {
     pub binary: bool,
     /// 読んだ範囲で、2つのファイルの中身が同じである。
     pub identical: bool,
-    /// 違う中央の部分が、1行ずつの比較には大きすぎる場合に true である。全体を1つの置き換えとして報告する。
+    /// 違う中央の部分が大きすぎて、1行ずつ比べなかった場合に true である。中央の部分の全体を、置き換えとして報告する。
     pub too_large: bool,
 }
 
-/// 2乗の大きさの表のセルの上限である。`u32` で 4M セルは 16 MB で、1回のキー入力で使うメモリの上限とする。
+/// 行数の2乗の大きさの表に作るセルの上限である。4M セルは `u32` で 16 MB になり、1回の比較で使うメモリの上限とする。
 const MAX_CELLS: usize = 4_000_000;
 
-/// 違いの前後に残す同じ行の数である。残りは畳む。多くの diff ツールと同じく3行にする。
+/// 違いの前後に残す同じ行の数である。残りの同じ行は畳む。多くの diff ツールと同じく3行にする。
 pub const CONTEXT: usize = 3;
 
 /// 2つのファイルを1行ずつ比べる。
@@ -111,7 +111,7 @@ pub fn diff_files_with_encoding(
     diff_files_as(left, right, Some(enc))
 }
 
-/// 上の2つの関数の共通の処理である。違いは、両側を指定の文字コードで読み直すかだけである。
+/// [`diff_files`] と [`diff_files_with_encoding`] の共通の処理である。`enc` があれば、両側を指定の文字コードで読み直す。
 fn diff_files_as(
     left: &Path,
     right: &Path,
@@ -148,8 +148,8 @@ fn diff_files_as(
 
 /// 行の比較を、ファイルの読み込みから分けたものである。直接試験できるようにするためである。
 pub fn diff_lines(a: &[String], b: &[String]) -> Diff {
-    // 共通の先頭と末尾を削り、計算を軽くする。同じファイルの2つの版は、たいてい数行しか違わない。
-    // 2乗の計算に入るのは、違う中央の部分だけである。
+    // 共通の先頭と末尾を削り、計算を軽くする。同じファイルの2つの版は、数行しか違わない場合が多く、
+    // 時間のかかる比較を、違う中央の部分だけで済ませられる。
     let mut head = 0;
     while head < a.len() && head < b.len() && a[head] == b[head] {
         head += 1;
@@ -177,14 +177,14 @@ pub fn diff_lines(a: &[String], b: &[String]) -> Diff {
     let pairs = if mid_a.is_empty() || mid_b.is_empty() {
         Vec::new()
     } else if mid_a.len().saturating_mul(mid_b.len()) > MAX_CELLS {
-        // 断らずに、中央の部分を全体の置き換えとして報告する。粗いが正しい結果で、画面には `too_large` の印を表示する。
+        // 比較をやめずに、中央の部分の全体を置き換えとして報告する。画面には、細かく比べていないことを表示する。
         too_large = true;
         Vec::new()
     } else {
         lcs(mid_a, mid_b)
     };
 
-    // 両方の中央の部分を進み、一致と一致の間の違いを出力する。
+    // 両側の中央の部分を順に進み、一致する行と行の間を違いとして出力する。
     let mut ia = 0;
     let mut ib = 0;
     for &(ma, mb) in &pairs {
@@ -233,7 +233,7 @@ struct Tally {
 }
 
 /// 一致する行の間の差（`mid_a` の `dels` 行と `mid_b` の `adds` 行）を行に並べ、`tally` に数える。
-/// 削除と追加が両方ある場合は1行ずつ組にし、変更として前後を並べる。左右に並べる比較は、変更の前後を1行で読むためである。
+/// 削除と追加が両方ある場合は1行ずつ組にし、変更として扱う。左右に並べた表示で、変更の前後を同じ行で見比べるためである。
 fn emit_hunk(
     rows: &mut Vec<Row>,
     tally: &mut Tally,
@@ -371,7 +371,7 @@ pub fn common_affixes(a: &str, b: &str) -> (usize, usize) {
     (p, s)
 }
 
-// 比較の結果を、読める報告に書き出す。HTML（色と、変わった部分の強調つき）と Markdown の表の2つの形にする。
+// 比較の結果を、HTML（色と、変わった部分の強調つき）か Markdown の表に書き出す。
 // どちらも WinMerge と同じく左右2列で並べる。Markdown は GitHub と cian のビューアで表として表示される。
 
 pub(crate) fn html_escape(s: &str) -> String {
@@ -395,7 +395,7 @@ fn changed_html(text: &str, prefix: usize, suffix: usize) -> String {
     let suffix = suffix.min(n.saturating_sub(prefix));
     let mid_end = n - suffix;
     if prefix >= mid_end {
-        // 変わった行の片側に違う文字が無い場合（反対側に挿入しただけの場合）も、変わった位置に空の印を置く。
+        // 違う文字が片側に無い場合（反対側に挿入しただけの場合）は、`<mark>` を付けずに行の文字だけを返す。
         return html_escape(text);
     }
     let seg = |a: usize, b: usize| chars[a..b].iter().collect::<String>();
@@ -511,7 +511,7 @@ pub(crate) fn md_code(text: &str) -> String {
     if text.is_empty() {
         return " ".to_string();
     }
-    // インラインのコードの中の `` ` `` はコードを途中で終わらせるため、似た字に置き換える。
+    // `` ` `` があるとインラインのコードが途中で終わるため、形の似た別の文字に置き換える。
     let t = text.replace('|', "\\|").replace('`', "\u{02bc}");
     format!("`{}`", t)
 }
@@ -578,7 +578,7 @@ mod tests {
         s.iter().map(|x| x.to_string()).collect()
     }
 
-    /// 試験で使う短い表示である。期待する値を、画面と同じ見た目で書くためである。
+    /// 行の一覧を短い文字列に変える。期待する値を、画面に近い形で書けるようにするためである。
     fn render(rows: &[Row]) -> Vec<String> {
         rows.iter()
             .map(|r| match r {
@@ -593,7 +593,7 @@ mod tests {
 
     #[test]
     fn common_affixes_isolates_the_edited_middle() {
-        // Shared "let x = " ... ";" wrapping a changed value.
+        // 先頭の `let x = ` と末尾の `;` が共通で、間の値だけが違う。
         assert_eq!(common_affixes("let x = 1;", "let x = 42;"), (8, 1));
         // 先頭と末尾の共通部分が、同じ文字を重ねて数えないことを確かめる。
         assert_eq!(common_affixes("ab", "aXb"), (1, 1));
@@ -674,7 +674,7 @@ mod tests {
         assert_eq!((d.changed, d.added, d.removed), (0, 0, 1));
     }
 
-    /// 行番号が各ファイル自身の番号であることを確かめる。エディタで該当の場所へ移動するときに入力する番号のためである。
+    /// 行番号が各ファイル自身の番号であることを確かめる。利用者が、表示された番号をエディタに入力して、該当の行へ移動できるようにするためである。
     #[test]
     fn line_numbers_follow_each_file_separately() {
         let a = lines(&["a", "b", "c", "d"]);
@@ -762,7 +762,7 @@ mod tests {
         assert_eq!(right, b);
     }
 
-    /// 削った末尾より後ろでも、行番号が正しいことを確かめる。削った長さの分だけずれる誤りが起きやすい場所である。
+    /// 削った末尾より後ろでも、行番号が正しいことを確かめる。削った長さを足し忘れると、行番号がずれるためである。
     #[test]
     fn suffix_line_numbers_are_not_shifted_by_the_trim() {
         let a = lines(&["a", "x", "t1", "t2"]);
@@ -828,7 +828,7 @@ mod tests {
 
     #[test]
     fn a_middle_too_big_to_align_still_reports_the_files_differ() {
-        // MAX_CELLS を超えると表を使わないが、結果は正しいことを確かめる。
+        // MAX_CELLS を超える場合は表を作らないが、違うことと変更の行数は正しく報告することを確かめる。
         let a: Vec<String> = (0..2100).map(|i| format!("a{}", i)).collect();
         let b: Vec<String> = (0..2100).map(|i| format!("b{}", i)).collect();
         let d = diff_lines(&a, &b);
@@ -838,7 +838,7 @@ mod tests {
         assert!(summary(&d).contains("too large"));
     }
 
-    /// 大きさの確かめの前に共通の先頭と末尾を削ることを確かめる。
+    /// 大きさの上限と比べる前に共通の先頭と末尾を削ることを確かめる。
     /// 1行だけ違う大きな2つのファイルを、大きすぎるとせずに揃えて表示する。
     #[test]
     fn big_files_with_a_small_difference_are_still_aligned() {
@@ -868,7 +868,7 @@ mod file_tests {
         assert!(!r.binary);
     }
 
-    /// 16進の表示を1行ずつ比べても、1バイトの挿入ですべての行が違いになる。「違う」とだけ返すことを確かめる。
+    /// バイナリは「違う」とだけ返すことを確かめる。16進の表示を1行ずつ比べると、1バイトの挿入で後の行がすべて違いになるためである。
     #[test]
     fn a_binary_file_is_reported_as_binary_rather_than_hex_diffed() {
         let d = tempfile::tempdir().unwrap();

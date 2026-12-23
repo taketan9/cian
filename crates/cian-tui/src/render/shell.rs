@@ -1,4 +1,4 @@
-//! シェルの端末のペインを描く（分割・スクロールバック・色）。
+//! シェルパネルのペインを描く（分割・スクロールバック・色）。
 
 use super::*;
 
@@ -72,7 +72,7 @@ fn tint_reset_cells(f: &mut Frame, area: Rect, bg: Color, fg: Option<Color>) {
     }
 }
 
-/// シェルの枠の色を決める。枠が囲むペインが記録中の場合は、脈打つ赤にする。
+/// シェルの枠の色を決める。枠が囲むペインが記録中の場合は、明るさが周期で変わる赤にする。
 fn shell_border_style(shell: &ShellPane, focused: bool, log_border: Color) -> Style {
     let panel_logs = shell
         .active_tab()
@@ -182,7 +182,7 @@ fn draw_zoomed_leaf(f: &mut Frame, area: Rect, inner: Rect, shell: &mut ShellPan
     }
 }
 
-/// シェルのパネルを描いてから、背景の色を塗る。端末の部品が色の無いマスに `Reset` を書くため、塗るのは描いた後である。
+/// シェルのパネルを描いてから、背景の色を塗る。端末を描く部品が色の無いマスに `Reset` を書くため、塗るのは描いた後である。
 /// `Reset` のマスだけを塗り、シェルが決めた色（ls の色や vim の配色）は変えない。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_shell(
@@ -221,7 +221,7 @@ pub(super) fn draw_shell(
     if draw_shell_placeholder(f, inner, shell, lang) {
         return;
     }
-    // 拡大の切り替えの動きの間は、分割を背景として描くため拡大しない。
+    // 拡大を切り替えるアニメーションの間は、分割を背景として描くため拡大しない。
     if shell.zoom_pane && !ov.show_splits {
         draw_zoomed_leaf(f, area, inner, shell, focused);
         if let Some(bg) = theme().base_bg {
@@ -232,7 +232,7 @@ pub(super) fn draw_shell(
 
     let active = shell.active;
     let root = shell.tabs[active].root;
-    // 動きの表示中は PTY の大きさを変えず、終わった次の描画で変える。
+    // アニメーションの間は PTY の大きさを変えず、終わった次の描画で変える。
     if !ov.freeze_pty {
         if let Some(tab) = shell.tabs.get_mut(active) {
             resize_node(tab, active, root, inner, false, ov);
@@ -275,7 +275,7 @@ pub(super) fn resize_node(tab: &mut ShellTab, tab_idx: usize, i: usize, area: Re
     }
 }
 
-/// 分割の階層をたどってペインを描く。分割の中のペインには枠を付け、使用中のペインの枠を目立たせる。
+/// 分割の階層をたどってペインを描く。分割の中のペインには枠を付け、選択中のペインの枠を目立たせる。
 /// 分割していないペインは、枠を付けずに領域の全体を使う。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_node(

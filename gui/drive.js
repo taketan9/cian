@@ -1,23 +1,23 @@
-// 本物のウィンドウ版にキーを送り、画面に起きたことを読み返す（`node gui/drive.js [キー…]`）。
-// Electron をデバッグ用のポートつきで起動し、パッケージを足さず Node の WebSocket と CDP で操作する。
+// ウィンドウ版を起動して本物のキー入力を送り、画面の変化を読み取って確かめる（`node gui/drive.js [キー…]`）。
+// Electron は、デバッグ用のポートを開けて起動する。操作には Node の WebSocket と CDP を使う。
 
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-/// 走行ごとに pid から別のポートを決める。固定すると、前の走行で残ったウィンドウが応答するためである。
-/// `whose()` は、接続したウィンドウが自分の走行のものかを確かめる。
+// ポート番号は、実行のたびに pid から決める。固定すると、前の実行で残ったウィンドウに接続する場合がある。
+// 接続したウィンドウが今回起動したものかは、`settle()` が作業用ディレクトリの名前で確かめる。
 const PORT = 9200 + (process.pid % 300);
 const ROOT = path.join(__dirname, '..');
 
-/// 人が呼ぶキーの名前を、CDP が受け取る形に変える表である。
+// 手順に書くキーの名前を、CDP に渡す名前に変える表である。
 const NAMED = {
     Esc: 'Escape', Enter: 'Enter', Tab: 'Tab', Space: ' ',
     Down: 'ArrowDown', Up: 'ArrowUp', Left: 'ArrowLeft', Right: 'ArrowRight',
     Bksp: 'Backspace', F5: 'F5',
-    // ページ送りと行頭・行末。ヘルプが名前を挙げているのに、綴りが無いだけで
-    // 押せなかった。押していないキーと、押せないキーは別のこと。
+    // ヘルプに書いてあるページ送り・行頭・行末のキーである。
+    // 表に無い名前は送れないため、試せないキーになる。
     PgUp: 'PageUp', PgDn: 'PageDown', Home: 'Home', End: 'End',
     Del: 'Delete',
 };
@@ -26,7 +26,7 @@ function parseKey(spec) {
     // `Mod` は OS ごとの修飾キーで、macOS では Cmd、Windows では Ctrl に変える。
     // Monaco も同じ規則で Ctrl+S を割り当てるため、macOS で Ctrl を送ると保存のキーが動作しない。
     spec = spec.replace(/^Mod\+/, process.platform === 'darwin' ? 'Meta+' : 'Ctrl+');
-    // `+` はキーでもあり、修飾キーの区切りでもある。そのまま `+` で分けると `"+"` のキーが空になるため、最後の `+` を除けてから分ける。
+    // `+` は、キーと修飾キーの区切りの両方に使う。`Ctrl++` を区切りで分けるとキーが空になるため、最後の `+` を先に取り出す。
     let plus = false;
     if (spec.endsWith('+') && spec.length > 1 ? spec[spec.length - 2] === '+' : spec === '+') {
         plus = true;
@@ -53,8 +53,8 @@ function parseKey(spec) {
     };
 }
 
-/// キーの番号と物理的な位置（code）の表である。CDP は番号を省くと keyCode 0 を送る。
-/// Monaco は番号でキーの割り当てを引くため、番号が無いと Ctrl+S などが通知なしに動作しない。
+// キーの番号と、キーボード上の位置（code）の表である。CDP は、番号を省くと keyCode 0 を送る。
+// Monaco は番号でキーの割り当てを探すため、番号が無いと Ctrl+S などが動作しない。
 const VKEY = {
     Escape: 27, Enter: 13, Tab: 9, Backspace: 8, ' ': 32,
     ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40,
@@ -81,19 +81,19 @@ function virtual(key) {
             return { code: `Digit${up}`, windowsVirtualKeyCode: up.charCodeAt(0) };
         }
     }
-    // 記号の番号である。cian のハンドラは `e.key` を読むが、Monaco は番号を読むため、`]` や `,` を含む組み合わせの検査に要る。
+    // 記号のキーの番号である。cian は `e.key` を読むが、Monaco は番号を読むため、`]` や `,` を含む組み合わせに要る。
     const PUNCT = {
         ';': ['Semicolon', 186], '=': ['Equal', 187], ',': ['Comma', 188],
         '-': ['Minus', 189], '.': ['Period', 190], '/': ['Slash', 191],
         '`': ['Backquote', 192], '[': ['BracketLeft', 219], '\\': ['Backslash', 220],
         ']': ['BracketRight', 221], "'": ['Quote', 222],
-        // Shift と一緒に打つ記号である。番号が無いと、ページに空の `key` が届く。
+        // Shift と一緒に入力する記号である。番号が無いと、ページに空の `key` が届く。
         '+': ['Equal', 187, true], ':': ['Semicolon', 186, true], '?': ['Slash', 191, true],
         '<': ['Comma', 188, true], '>': ['Period', 190, true], '~': ['Backquote', 192, true],
         '_': ['Minus', 189, true], '"': ['Quote', 222, true], '|': ['Backslash', 220, true],
     };
     const p = PUNCT[key];
-    // 3つ目の要素は、記号が Shift つきの文字であることを示す。修飾キーに Shift を入れないと、Chromium が `+` の代わりに `=` を届けるためである。
+    // 3つ目の要素は、Shift と一緒に入力する記号であることを示す。Shift を付けないと、Chromium が `+` の代わりに `=` を送る。
     if (p) return { code: p[0], windowsVirtualKeyCode: p[1], needsShift: !!p[2] };
     return {};
 }
@@ -102,20 +102,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const argText = (a) => a.value ?? a.description ?? a.unserializableValue ?? JSON.stringify(a.preview ?? '');
 
-/// 文字列を Shift_JIS のバイト列にする。Node は Shift_JIS に変換できず、試験のために iconv を足さないため、表を引いて変換する。
+// 文字列を Shift_JIS のバイト列にする。Node には Shift_JIS に変換する機能が無いため、変換表を引く。
 function sjis(text) {
     const out = [];
     for (const ch of text) {
         const code = ch.codePointAt(0);
         if (code < 0x80) { out.push(code); continue; }
         const found = SJIS_TABLE.get(ch);
-        if (found === undefined) throw new Error(`no Shift_JIS byte pair for ${ch}`);
+        if (found === undefined) throw new Error(`Shift_JIS で表せない文字です: ${ch}`);
         out.push(found >> 8, found & 0xff);
     }
     return Buffer.from(out);
 }
 
-/// 2バイトの組をすべて復号させて、Shift_JIS の表を作る。エンジンと同じ復号器から作るため、表と読み返しの結果が食い違わない。
+// 2バイトの組み合わせをすべて復号し、文字から Shift_JIS のバイト列を引く表を作る。
 const SJIS_TABLE = (() => {
     const dec = new TextDecoder('shift_jis', { fatal: false });
     const map = new Map();
@@ -136,25 +136,25 @@ async function target() {
             const res = await fetch(`http://127.0.0.1:${PORT}/json`);
             const page = (await res.json()).find((t) => t.type === 'page');
             if (page) return page.webSocketDebuggerUrl;
-        } catch { /* not up yet */ }
+        } catch { /* まだ起動していない */ }
         await sleep(250);
     }
-    throw new Error('the window never appeared on the debugging port');
+    throw new Error(`ウィンドウ版が起動しません。15秒待ちましたが、デバッグ用のポート ${PORT} に接続できません`);
 }
 
-/// ウィンドウが自分の走行の作業用ディレクトリを表示するまで待ち、表示しない場合は報告する。
-/// 別のウィンドウに接続すると、報告がすべて別のディレクトリの内容になるためである。
+// 接続したウィンドウが、今回の作業用ディレクトリを表示するまで待つ。約8秒待っても表示しない場合は、エラーで終わる。
+// 前の実行で残ったウィンドウに接続したまま、別のフォルダの内容を調べるのを防ぐためである。
 async function settle(cdp, sand) {
     for (let i = 0; i < 40; i++) {
-        // renderer/core.js を評価する前は `state` が未定義で、読むと例外になる。例外は「まだ準備中」と扱い、走行を止めずに待ち続ける。
+        // renderer/core.js を読み込む前は `state` が無く、例外になる。例外は「準備中」とみなして待ち続ける。
         let cwd = null;
         try {
             cwd = await cdp.read('state?.left?.cwd ?? null');
-        } catch { /* the page is still loading */ }
+        } catch { /* ページを読み込んでいる途中である */ }
         if (cwd && cwd.endsWith(path.join(path.basename(sand), 'from'))) return;
         await sleep(200);
     }
-    throw new Error('the window never opened on this run\'s sandbox');
+    throw new Error('接続したウィンドウが、今回の作業用ディレクトリを表示しません。残っている Electron を終了してください');
 }
 
 class Cdp {
@@ -166,7 +166,7 @@ class Cdp {
         const cdp = new Cdp(ws);
         ws.onmessage = (e) => {
             const msg = JSON.parse(e.data);
-            // ページが出す警告とエラーをすべて集める。stderr だけを見ると、Monaco の例外のような画面の中の失敗を取りこぼすためである。
+            // ページが出した警告とエラーを集める。Monaco の例外のような画面の中の失敗は、Electron の stderr に出ないためである。
             if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type !== 'log') {
                 cdp.said.push(`${msg.params.type}: ${msg.params.args.map(argText).join(' ')}`);
             }
@@ -175,7 +175,7 @@ class Cdp {
                     || msg.params.exceptionDetails.text}`);
             }
             if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') {
-                // URL も一緒に出す。「failed to load resource」だけでは、どのファイルが読めなかったかが分からないためである。
+                // URL も表示する。「failed to load resource」だけでは、読めなかったファイルが分からないためである。
                 const e = msg.params.entry;
                 cdp.said.push(`${e.source}: ${e.text}${e.url ? '  ← ' + e.url : ''}`);
             }
@@ -187,15 +187,15 @@ class Cdp {
         return cdp;
     }
 
-    /// CDP の呼び出しに時間の上限を付け、超えたら例外を投げる。返事の無い呼び出しで走行全体が止まるためである。
-    /// 例外を投げると、走行は失敗した段だけを記録して先へ進む。
+    // CDP の命令を送り、返事を待つ。ms ミリ秒を過ぎても返事が無い場合は、例外にする。
+    // 上限が無いと、返事の無い命令が1つあるだけで、試験の全体が止まる。
     send(method, params = {}, ms = 30000) {
         const id = ++this.id;
         this.ws.send(JSON.stringify({ id, method, params }));
         return new Promise((ok, no) => {
             const bell = setTimeout(() => {
                 this.waiting.delete(id);
-                no(new Error(`${method} が ${ms}ms 返しません`));
+                no(new Error(`CDP の ${method} の返事が ${ms} ミリ秒以内に来ません`));
             }, ms);
             this.waiting.set(id, {
                 ok: (r) => { clearTimeout(bell); ok(r); },
@@ -205,8 +205,8 @@ class Cdp {
     }
 
     async press(spec) {
-        // `type:…` は入力欄に文字列を1字ずつ打つ。それ以外の段は1つのキーを押す。
-        // `wait:1200` は指定したミリ秒だけ待つ。エディタは初回の読み込みに約1秒かかるためである。
+        // `type:…` は文字列を1字ずつ入力し、`wait:1200` は指定したミリ秒だけ待つ。
+        // エディタの初回の読み込みに約1秒かかるため、待つ手順が要る。
         if (spec.startsWith('wait:')) {
             await sleep(Number(spec.slice(5)));
             return;
@@ -216,7 +216,7 @@ class Cdp {
             return;
         }
         // `raw:{"key":"(","code":"Key(","vk":40,"text":"("}` は、送るキーの値をそのまま指定する。
-        // 録画ツールが `(` を番号 40（↓）で送る場合のように、他のツールが送る形を再現して確かめるために使う。
+        // 録画ツールが `(` を番号 40（↓）で送る場合のように、ほかのツールが送るキーを再現するために使う。
         if (spec.startsWith('raw:')) {
             const k = JSON.parse(spec.slice(4));
             for (const type of ['keyDown', 'keyUp']) {
@@ -229,8 +229,8 @@ class Cdp {
             await sleep(120);
             return;
         }
-        // `jis:(` は、JIS キーボードが送る code で記号を打つ。`press` は US 配列の位置で打つため、`e.code` で判定するハンドラの違いが出ない。
-        // JIS の表には、US と位置が違う記号だけを置く。
+        // `jis:(` は、JIS キーボードの位置（code）で記号を入力する。`press` は US 配列の位置で送る。
+        // 位置が違う記号だけを JIS の表に書く。`e.code` で判定する処理が、JIS でも動くかを確かめるために使う。
         if (spec.startsWith('jis:')) {
             const JIS = {
                 '"': ['Digit2', 50], '&': ['Digit6', 54], "'": ['Digit7', 55],
@@ -273,7 +273,7 @@ class Cdp {
             expression: expr, returnByValue: true, awaitPromise: true,
         });
         if (r.exceptionDetails) {
-            // `.text` だけでは「Uncaught」としか出ず、原因が分からないため、例外の中身を取り出して出す。
+            // `.text` は「Uncaught」だけの場合があるため、例外の説明を優先して表示する。
             const d = r.exceptionDetails;
             throw new Error(d.exception?.description || d.exception?.value || d.text);
         }
@@ -281,17 +281,17 @@ class Cdp {
     }
 }
 
-/// ウィンドウの状態（状態行と、開いているダイアログ）を読む式である。キーが動作したか、何も起きなかったかを見分けるために使う。
+// 画面の状態（状態行・開いているダイアログなど）を読む式である。キーを送る前後で比べ、画面が変わったかを調べる。
 const LOOK = `({
     status: document.querySelector('#status')?.textContent?.trim() ?? '',
     sheet: document.querySelector('#find:not([hidden])') ? 'sheet' : null,
-    // 確認のダイアログが最前面にあるかを見る。hidden が外れているだけでは、エディタの後ろに隠れていても「開いている」と読むためである。
+    // 確認のダイアログが最前面にあるかを調べる。hidden の属性だけでは、エディタの後ろに隠れていることが分からない。
     asking: (() => {
         const head = document.querySelector('#ask:not([hidden]) .head');
         if (!head) return null;
         const b = head.getBoundingClientRect();
         const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-        return head.contains(at) || at === head ? head.textContent : '(裏に隠れている)';
+        return head.contains(at) || at === head ? head.textContent : '(ほかのパネルに隠れています)';
     })(),
     rows: document.querySelectorAll('#find:not([hidden]) .hit').length,
     at: [...document.querySelectorAll('#find:not([hidden]) .hit')].findIndex((e) => e.classList.contains('on')),
@@ -335,7 +335,7 @@ const LOOK = `({
             first: document.querySelector('.view-line')?.textContent,
             lines: document.querySelectorAll('.view-line').length }
         : null,
-    // ビューアの状態（開いているか・開く途中か）を、DOM ではなく viewer の値で読む。「F3 で何も起きない」の原因を2つに分けるためである。
+    // ビューアが開いているか、開く途中かを、DOM ではなく viewer の値で読む。F3 で開かない場合の原因を見分けるためである。
     // LOOK はテンプレートリテラルのため、中でバッククォートを使わない。
     vstate: (() => { try { return (viewer.on ? 'on' : 'off') + (viewer.opening ? '+opening' : ''); } catch { return null; } })(),
     marks: state?.[state.focus]?.entries?.filter((x) => x.marked).map((x) => x.name) ?? [],
@@ -352,7 +352,7 @@ function screenSource() {
         .map((m) => fs.readFileSync(path.join(__dirname, m[1]), 'utf8')).join('\n');
 }
 
-// 画面で `sel` に当たる最初の要素の真ん中の座標を返す。当たる要素が無い場合は null を返す。
+// 画面で `sel` に一致する最初の要素の、中央の座標を返す。一致する要素が無い場合は null を返す。
 async function centreOf(cdp, sel) {
     return cdp.read(`(() => {
         const n = document.querySelector(${JSON.stringify(sel)});
@@ -362,30 +362,30 @@ async function centreOf(cdp, sel) {
     })()`);
 }
 
-// 作業用ディレクトリを作り、一周で開くファイル（Shift_JIS・Markdown・差分の組・画像）を置く。作業用ディレクトリのパスを返す。
+// 作業用ディレクトリを作り、試験で開くファイルを置いて、パスを返す。
 function makeSandbox() {
-    // 走行ごとに作業用ディレクトリを作る。一巡はコピー・移動・削除のキーを押し、ホームで動かすとホームのファイルを変える。
+    // 実行のたびに新しい作業用ディレクトリを作る。試験はコピー・移動・削除のキーを送るため、利用者のフォルダでは実行できない。
     const sand = fs.mkdtempSync(path.join(os.tmpdir(), 'cian-drive-'));
-    // `from` にはファイルだけを置き、`Space` が常にファイルをマークするようにする。フォルダをマークすると貼り付けが断られ、何も起きなかったように見えるためである。
+    // `from` にはファイルだけを置く。`Space` でフォルダをマークすると貼り付けが断られ、画面が変わらない場合があるためである。
     fs.mkdirSync(path.join(sand, 'from'));
     fs.mkdirSync(path.join(sand, 'to'));
-    // mermaid のプレビューで開く図のファイルを作る。
+    // mermaid のプレビューを確かめるファイルを作る。
     fs.writeFileSync(path.join(sand, 'from', 'zu.md'),
         '# 図\n\n```mermaid\ngraph LR\n  A[開始] --> B{判定}\n  B -->|yes| C[実行]\n  B -->|no| D[終了]\n```\n\nおわり\n');
-    // Brackets, for `%`.
+    // 対になる括弧へ移る `%` を確かめるファイルを作る。
     fs.writeFileSync(path.join(sand, 'from', 'k.rs'),
         'fn main() {\n    let x = (1 + 2);\n    println!("hi");\n}\n');
-    // 16進エディタで開くバイナリのファイルを作る。
+    // 16進エディタで開くファイルを作る。
     fs.writeFileSync(path.join(sand, 'from', 'z.bin'), Buffer.from('HELLO WORLD\u0000\u0001', 'latin1'));
-    // 大きな疎ファイルは、`CIAN_DRIVE_BIG=2048`（MB）を指定した場合だけ作る。進捗バーの画像を撮るためのファイルである。
-    // 一巡やコマンドの全件検査がチェックサムや容量の計算に何十秒も使わないよう、既定では作らない。
+    // `CIAN_DRIVE_BIG=2048`（MB）を指定した場合だけ、進捗バーの画像を撮るための大きなファイルを作る。
+    // 初期設定で作ると、チェックサムや容量の計算に何十秒もかかる。
     if (process.env.CIAN_DRIVE_BIG) {
         const fd = fs.openSync(path.join(sand, 'from', 'big.bin'), 'w');
         fs.ftruncateSync(fd, (Number(process.env.CIAN_DRIVE_BIG) || 0) * 1024 * 1024);
         fs.closeSync(fd);
     }
-    // 差分送り（F7）で比べる2つのファイルを作り、離れた場所に3か所だけ違いを置く。
-    // 全体が違うと差分が1つにまとまり、「次へ」が動いたかを見分けられないためである。
+    // 次の差分へ移る F7 を確かめるために、3か所だけ違う2つのファイルを作る。
+    // 違いを離して置くのは、続いた違いが1つの差分にまとまり、移動したかを見分けられなくなるためである。
     {
         const base = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`);
         fs.writeFileSync(path.join(sand, 'from', 'd1.txt'), `${base.join('\n')}\n`);
@@ -393,16 +393,16 @@ function makeSandbox() {
         other[1] = 'line 2 CHANGED';
         other[5] = 'line 6 CHANGED';
         other[9] = 'line 10 CHANGED';
-        // `to/` 側の名前は `d2.txt` にする。一巡の前半が `from/` を `to/` へコピーするため、同じ名前では上書きされて同一になる。
+        // `to/` に置く名前は `d2.txt` にする。前半の手順が `from/` のファイルを `to/` へコピーするため、同じ名前では上書きされる。
         fs.writeFileSync(path.join(sand, 'to', 'd2.txt'), `${other.join('\n')}\n`);
     }
-    // F3 でウィンドウ版が描く画像のファイルを作る。
+    // F3 で表示する画像のファイルを作る。
     fs.writeFileSync(path.join(sand, 'from', 'p.png'), Buffer.from(
         'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAHElEQVQoz2NgGAWjYBSMglEwCkbB'
         + 'KBgFo2AUjAIAB9wAAeEjBaEAAAAASUVORK5CYII=', 'base64'));
     for (const name of ['あ.txt', 'b.md', 'c.rs']) {
-        // G と gg で移動できる長さのファイルを作り、1つは Shift_JIS にする。ビューアは Shift_JIS のログを正しく読む必要があるためである。
-        // Markdown のファイルには見出しを入れ、`:outline` に読ませる。
+        // G と gg で移動できる長さのファイルを作る。1つは Shift_JIS にして、ビューアが文字コードを判別できるかを確かめる。
+        // Markdown のファイルには、`:outline` で表示する見出しを入れる。
         const body = name === 'b.md'
             ? ['# 見出し一', '本文', '## 小見出し A', '本文', '## 小見出し B', '本文',
                '# 見出し二', ...Array.from({ length: 33 }, (_, i) => `${i + 1} 行目`)].join('\n')
@@ -417,8 +417,8 @@ function makeSandbox() {
     return sand;
 }
 
-// `--values` は、設定の欄に Lua で壊れやすい値を入れて保存し、読み直して同じかを確かめる。
-// 中身が変わる壊れ方は、キーを押す全件検査（`--commands`）では見つからないためである。
+// `--values` で設定の欄に入れる値である。Lua の文字列に書くときに、エスケープの誤りで壊れやすい値を集めてある。
+// 保存して読み直した値が、入力した値と同じかを確かめる。
 const NASTY = [
     ['引用符', 'a"b'],
     ['バックスラッシュ', 'C:\\Users\\you\\x'],
@@ -427,15 +427,15 @@ const NASTY = [
     ['閉じ括弧', 'echo } , {'],
     ['長い文字列', 'echo [[x]]'],
     ['複数行', 'cd /var/log\ntail -f messages'],
-    // 前後の空白は試さない。`to_lua` が trim して `x` にするのは正しい動作で、試すと毎回 ✗ が並ぶためである。
+    // 前後の空白は試さない。`to_lua` が前後の空白を取り除くのは、仕様のためである。
     // ['前後の空白', '  x  '],
     ['日本語と絵文字', '日本語 🙂 と混ぜる'],
     ['とても長い', 'x'.repeat(400)],
     ['タブ', 'a\tb'],
 ];
 
-// `--commands` は、辞書にあるコマンドを1つずつすべて打ち、`例外 0 件` だけを確かめる。端末版の `scripts/sweep.py` に当たる検査である。
-// 動作の良し悪しは端末版の全件検査と `parity.py` が見る。2つのツールで同じことを見ると、片方を直したときに他方が報告しなくなるためである。
+// `--commands` の手順を返す。コマンドの一覧にある名前を1つずつ実行し、例外が起きないことだけを確かめる。
+// コマンドの動作は、端末版の `scripts/sweep.py` と、言葉を比べる `parity.py` で確かめる。
 const commandRound = () => {
     const src = screenSource();
     const names = new Set();
@@ -444,7 +444,7 @@ const commandRound = () => {
         const al = /alias:\s*\[([^\]]*)\]/.exec(m[2]);
         if (al) for (const a of al[1].matchAll(/'([^']+)'/g)) names.add(a[1]);
     }
-    // drive.js では確かめられないコマンドである。危険だからではなく、別のツールで確かめるために外す。
+    // 実行しないコマンドである。ウィンドウが閉じるか、別のアプリや接続先のサーバーが要るため、drive.js では確かめられない。
     const skip = new Set([
         'q', 'quit',                                  // ウィンドウを閉じる
         'vi', 'vim', 'nvim', 'e', 'edit',             // 外部エディタ
@@ -455,15 +455,15 @@ const commandRound = () => {
     const out = [];
     for (const name of [...names].sort()) {
         if (skip.has(name)) continue;
-        // 下書き（:new）は、未保存の字を守るため Esc を3回押して閉じる。ほかのコマンドは2回で閉じる。
+        // 下書き（:new）は、未保存の内容を守るため、Esc を3回入力すると閉じる。ほかのコマンドは2回で閉じる。
         const closes = name === 'new' || name === 'scratch' ? 3 : 2;
         out.push([':', ''], [`type:${name}`, ''], ['Enter', `:${name}`], ['wait:350', ''],
                  ...Array.from({ length: closes }, () => ['Escape', '']));
     }
     return out;
 };
-/// 設定画面の欄に壊れやすい値を1つずつ入れ、保存し、読み直して比べる。
-/// 保存が断られた場合も1件と数える。書ける値を断っている場合は誤りのためである。
+// `--values` の手順を返す。設定画面の4つの欄に NASTY の値を1つずつ入れて保存し、読み直した値と比べる。
+// 保存を断られた場合も ✗ と表示する。
 const valueRound = () => {
     const out = [[':', ''], ['type:settings', ''], ['Enter', ''], ['wait:1200', '']];
     for (const [name, value] of NASTY) {
@@ -485,7 +485,7 @@ const valueRound = () => {
             } else {
                 settings.touchedHosts.set('検', { name: '検', host: '10.0.0.1', port: '', notes: one, users: '' });
             }
-            // ③ ふつうの設定（文字列の欄）
+            // ③ 文字列の設定の欄
             settings.touched.set('editor', one);
             // ④ AI のエンドポイント
             settings.touchedAi.set('endpoint', one);
@@ -498,7 +498,7 @@ const valueRound = () => {
             const host = (settings.ssh.hosts.find(h => h.name === '検') || {}).notes;
             const opt = settings.fields.find(f => f.name === 'editor').written;
             const ai = settings.ai.endpoint;
-            // 逃がした字を、正規表現を使わず1字ずつ戻す。正規表現はエスケープを間違えやすく、検査自身が失敗するためである。
+            // エスケープされた文字列を、1字ずつ元に戻す。
             const un = (s) => {
                 if (s == null) { return null; }
                 let v = String(s);
@@ -514,8 +514,8 @@ const valueRound = () => {
                 }
                 return o;
             };
-            // エンジンが返す値は2つの形がある。スニペットと SSH は解いた値、設定の欄と AI は書いてある字面（引用符つき）である。
-            // 同じ扱いにすると、解いた値をもう一度解き、Windows のパスから区切りが消えたように見えるためである。
+            // エンジンが返す値の形は2種類ある。スニペットと SSH は元の値、設定の欄と AI は、引用符の付いた Lua の書き方のままである。
+            // 元の値をもう一度戻すと、Windows のパスの区切りが消えるため、Lua の書き方のものだけを un() で戻す。
             const plain = (got) => got == null ? null : String(got);
             const cmp = (label, got, raw) => {
                 const v = raw ? un(got) : plain(got);
@@ -525,157 +525,156 @@ const valueRound = () => {
             cmp('SSH のメモ', host, false);
             cmp('設定の欄', opt, true);
             cmp('AI の欄', ai, true);
-            if (refused) r.push('断られた: ' + refused.slice(0, 70));
+            if (refused) r.push('保存を断られました: ' + refused.slice(0, 70));
             return ${JSON.stringify(name)} + ': ' + (r.length ? '✗ ' + r.join(' / ') : 'ok');
         })()`, '']);
     }
     return out;
 };
 
-// `--ai` は AI のコマンド生成を、mock の設定（`auth_mode = "mock"`）で答えが返るまで通す。
+// `--ai` の手順を返す。mock の設定（`auth_mode = "mock"`）で、AI のコマンド生成を答えの表示まで確かめる。
 // 実行は `CIAN_CONFIG_DIR=<mock の設定> node gui/drive.js --ai` である。
 const aiRound = () => [
     ['J', 'シェルへ'], ['wait:1200', ''],
-    ['read:(()=>{const r=aiRows().find((x)=>x.value===":aicmd");if(!r)return "行が無い";r.run();return "ダイアログ="+(!el.ask.hidden)})()', 'やりたいことを訊くダイアログ'],
+    ['read:(()=>{const r=aiRows().find((x)=>x.value===":aicmd");if(!r)return "メニューに行がありません";r.run();return "ダイアログの表示="+(!el.ask.hidden)})()', 'やりたいことを入力するダイアログを開く'],
     ['want:!el.ask.hidden', 'ダイアログが開いている'],
-    ['type:ファイルの一覧を出す', ''], ['Enter', '問い合わせる'], ['wait:5000', ''],
+    ['type:ファイルの一覧を出す', ''], ['Enter', 'AI に問い合わせる'], ['wait:5000', ''],
     ['want:!!document.querySelector("#confirm:not([hidden]), #ask:not([hidden])")', '確認のパネルが出る'],
     ['want:/[Mm]ock/.test(document.body.textContent)', 'mock の答えがパネルに表示されている'],
-    ['Enter', 'プロンプトに置く'], ['wait:2500', ''],
-    ['want:/実行はしていません|nothing has run/.test(document.querySelector("#status").textContent)', '置くだけで実行しないと言う'],
-    ['want:/[Mm]ock/.test((document.querySelector("#s-panes .sgrid.on")||document.querySelector("#s-panes .sgrid")).textContent)', '答えがシェルのプロンプトに載った'],
+    ['Enter', 'コマンドをプロンプトに入れる'], ['wait:2500', ''],
+    ['want:/実行はしていません|nothing has run/.test(document.querySelector("#status").textContent)', '実行していないことを状態行に表示する'],
+    ['want:/[Mm]ock/.test((document.querySelector("#s-panes .sgrid.on")||document.querySelector("#s-panes .sgrid")).textContent)', '答えがシェルのプロンプトに入っている'],
 ];
 
-// `--ai-real` は本物のモデルに問い合わせる。設定は `~/.cache/cian-cli` か `~/.cache/cian-ollama` を渡す。
-// 答えが説明の echo でないことを確かめるため、mock の設定で回すと失敗する（変異テストになる）。
+// `--ai-real` の手順を返す。実際の AI のモデルに質問する。設定は `~/.cache/cian-cli` か `~/.cache/cian-ollama` を渡す。
+// 答えが、入力した説明の繰り返しでないことも確かめるため、mock の設定で実行すると失敗する。
 const prompt = () => '(document.querySelector("#s-panes .sgrid.on")'
     + ' || document.querySelector("#s-panes .sgrid")).textContent';
 const aiRealRound = () => [
     ['J', 'シェルへ'], ['wait:1200', ''],
-    ['read:(()=>{const r=aiRows().find((x)=>x.value===":aicmd");if(!r)return "行が無い";r.run();return "ダイアログ="+(!el.ask.hidden)})()', 'やりたいことを訊くダイアログ'],
+    ['read:(()=>{const r=aiRows().find((x)=>x.value===":aicmd");if(!r)return "メニューに行がありません";r.run();return "ダイアログの表示="+(!el.ask.hidden)})()', 'やりたいことを入力するダイアログを開く'],
     ['want:!el.ask.hidden', 'ダイアログが開いている'],
-    ['type:ファイルの一覧を出す', ''], ['Enter', '問い合わせる'], ['wait:90000', ''],
+    ['type:ファイルの一覧を出す', ''], ['Enter', 'AI に問い合わせる'], ['wait:90000', ''],
     ['want:!!document.querySelector("#confirm:not([hidden]), #ask:not([hidden])")', '確認のパネルが出る'],
-    ['read:(()=>{const c=document.querySelector("#confirm:not([hidden]), #ask:not([hidden])");return "パネルの文字: "+(c?c.textContent.trim().slice(0,160):"無い")})()', ''],
-    ['Enter', 'プロンプトに置く'], ['wait:2500', ''],
-    ['want:/実行はしていません|nothing has run/.test(document.querySelector("#status").textContent)', '置くだけで実行しないと言う'],
-    [`read:'プロンプトの字: ' + ${prompt()}.trim().slice(-140)`, ''],
-    [`want:(()=>{const t=${prompt()};return /[A-Za-z]/.test(t) && !/mock/i.test(t) && !t.includes('ファイルの一覧を出す')})()`, '本物の答えが載っている（echo ではない）'],
+    ['read:(()=>{const c=document.querySelector("#confirm:not([hidden]), #ask:not([hidden])");return "パネルの文字: "+(c?c.textContent.trim().slice(0,160):"ありません")})()', ''],
+    ['Enter', 'コマンドをプロンプトに入れる'], ['wait:2500', ''],
+    ['want:/実行はしていません|nothing has run/.test(document.querySelector("#status").textContent)', '実行していないことを状態行に表示する'],
+    [`read:'プロンプトの文字: ' + ${prompt()}.trim().slice(-140)`, ''],
+    [`want:(()=>{const t=${prompt()};return /[A-Za-z]/.test(t) && !/mock/i.test(t) && !t.includes('ファイルの一覧を出す')})()`, 'AI の答えが入っている（入力した説明の繰り返しではない）'],
 ];
 
-// `--hash` は、チェックサムが `hash` の通知で届き、パネルに本物の桁が表示されるまでを確かめる。
-// エンジンは大きなファイルの計算を裏で行う。通知のハンドラが無いと、パネルが空のまま開く。
+// `--hash` の手順を返す。チェックサムの結果が `hash` の通知で届き、パネルに表示されることを確かめる。
+// エンジンは計算を裏で行う。画面に通知の処理が無いと、パネルが空のまま開く。
 const sheet = () => '(report.rows[0] || {})';
 const hashRound = () => [
-    // カーソルが `z.bin` に乗ったことを確かめてから、チェックサムを頼む。乗っていないと、別のファイルを測って通るためである。
+    // カーソルが `z.bin` にあることを確かめてから計算する。別のファイルのチェックサムを確かめないためである。
     [`read:(()=>{const p=state[state.focus];const i=p.entries.findIndex((e)=>e.name==="z.bin");`
         + `if(i<0)return "z.bin が一覧にありません";jumpTo(i);`
-        + `return "カーソル="+p.entries[p.cursor].name;})()`, 'カーソルを実ファイルへ'],
+        + `return "カーソル="+p.entries[p.cursor].name;})()`, 'カーソルを z.bin の行へ'],
     [`want:(state[state.focus].entries[state[state.focus].cursor] || {}).name === 'z.bin'`,
-        'カーソルは測るつもりのファイルにいる'],
-    ['read:(()=>{cmdHash("");return "頼みました";})()', ':hash'],
+        'カーソルが z.bin の行にある'],
+    ['read:(()=>{cmdHash("");return "計算を始めました";})()', ':hash'],
     ['wait:4000', ''],
-    ['top:#report', '結果のパネルがいちばん上に見えている'],
+    ['top:#report', '結果のパネルが最前面にある'],
     [`read:'先頭の行: ' + JSON.stringify(${sheet()})`, ''],
-    [`want:${sheet()}.label === 'z.bin'`, '測ったのは、カーソルが指していたもの'],
+    [`want:${sheet()}.label === 'z.bin'`, 'カーソルの行のファイルを計算している'],
     [`want:/^[0-9a-f]{64}$/.test(String(${sheet()}.sub || ''))`,
-        '本物の sha256 が載っている（裏の仕事から返っている）'],
+        '計算した sha256 が表示されている'],
     ['want:/チェックサム 1 件|1 checksums/.test(document.querySelector("#status").textContent)',
-        '「計算中」のままにならない'],
+        '状態行が「計算中」から結果の件数に変わる'],
     ['Esc', '閉じる'],
 ];
 
 
-// 既定の一周のうち、並べ替え・トグル・メニュー・サーバのペインの枠を確かめる手の並びを返す。
+// 引数の無い試験のうち、並び替え・トグル・メニュー・サーバーのペインの枠を確かめる手順を返す。
 function roundMenusAndToggles(sand) {
     return [
         [',', 'ソート'], [',', 'ソートもう一度'],
         // トグルの1行目は、両前端とも「隠しファイル」である（端末版の `toggle_rows` の順）。
         ['T', 'トグルを開く'], ['Enter', '隠しファイルを切り替える'], ['Esc', '閉じる'],
-        // マウスを8番目の行に止めてからメニューを開き直し、カーソルが1番目にあることを確かめる。
-        // 開いた瞬間に `mouseenter` がカーソルを動かすと、Enter が別の行を切り替える（renderer/menus.js の `openMenu`）。
+        // マウスが8番目の行の上にある状態でメニューを開き直し、カーソルが1番目にあることを確かめる。
+        // 開いた直後に `mouseenter` でカーソルが動くと、Enter で別の行を切り替える（renderer/menus.js の `openMenu`）。
         ['T', ''], ['wait:300', ''], ['hover:#find-hits > :nth-child(8)', 'マウスを8番目の行へ'],
-        ['Esc', ''], ['wait:300', ''], ['T', 'マウスの下で開き直す'], ['wait:300', ''],
-        ['want:menu.at === 0', '開いたときのカーソルはマウスの下ではなく1番目'],
+        ['Esc', ''], ['wait:300', ''], ['T', 'マウスを動かさずに開き直す'], ['wait:300', ''],
+        ['want:menu.at === 0', '開いた直後のカーソルは1番目の行にある'],
         ['Esc', ''], ['wait:300', ''],
-        // 配色を暗くしたら、ウィンドウの枠も暗くなることを確かめる。タイトルバーは OS が描き、CSS では変えられないためである。
-        ['read:\'frame の口: \' + (window.cian && typeof window.cian.frame === \'function\')', ''],
-        // init.lua の値が画面に届いているかを、毎回1つ読み返す。「設定を直したのに適用されない」が最も多いバグのためである。
+        // 配色を変えると、ウィンドウの枠の色も変わることを確かめる。タイトルバーは OS が描くため、CSS では変えられない。
+        ['read:\'枠の色を OS に伝える関数がある: \' + (window.cian && typeof window.cian.frame === \'function\')', ''],
+        // init.lua に書いた値が、画面まで届いているかを表示する。
         ['read:\'init.lua の notify_min_secs: \' + (notifyAfterMs / 1000)', ''],
-        ['read:(()=>{setLook(1, false);return \'陰翳に\';})()', ''], ['wait:500', ''],
+        ['read:(()=>{setLook(1, false);return \'配色を陰翳にしました\';})()', ''], ['wait:500', ''],
         ['read:\'陰翳の ground=\' + getComputedStyle(document.documentElement).getPropertyValue(\'--bg\').trim()', ''],
         ['read:(async()=>\'OS に伝えた: \' + await tellFrame())()', ''],
-        ['read:(()=>{setPalette(\'dracula\', false);return \'dracula に\';})()', ''], ['wait:500', ''],
+        ['read:(()=>{setPalette(\'dracula\', false);return \'配色を dracula にしました\';})()', ''], ['wait:500', ''],
         ['read:\'dracula の ground=\' + getComputedStyle(document.documentElement).getPropertyValue(\'--bg\').trim()', ''],
-        ['read:(()=>{setLook(0, false);return \'白磁に戻す\';})()', ''], ['wait:400', ''],
+        ['read:(()=>{setLook(0, false);return \'配色を白磁に戻しました\';})()', ''], ['wait:400', ''],
         ['read:\'戻した ground=\' + getComputedStyle(document.documentElement).getPropertyValue(\'--bg\').trim()', ''],
         ['read:(async()=>\'OS に伝えた: \' + await tellFrame())()', ''],
-        // IME が文字を保持していても、移動のキーが動作することを確かめる。ウィンドウ版は物理キーを読み、IME を切り替えない。
-        ['ime:j', 'IME 中でも下へ'], ['ime:k', 'IME 中でも上へ'],
-        // 一覧のキー表を見る。行が読めているかは絵でしか分からない。
-        // インデントが崩れているのを一度そのまま出している（`?` の表）。
+        // IME が文字を変換している間も、移動のキーが動作することを確かめる。ウィンドウ版は、物理キーの位置で判定する。
+        ['ime:j', 'IME の変換中でも下へ移る'], ['ime:k', 'IME の変換中でも上へ移る'],
+        // 一覧のキー表を画像に残す。インデントや列のずれは、画像でしか確かめられない。
         ['?', 'ヘルプを開く'], ['wait:500', ''], ['shot:help-list@#find', '一覧のキー表'],
         ['Esc', '閉じる'],
 
-        // サーバーを表示しているペインの枠は、フォーカスがあってもカーマインで描くことを確かめる。端末版と同じ描き方である。
-        ['read:(()=>{document.querySelector(".pane.active").classList.add("remote");return "remote を付けた"})()', ''],
-        ['want:getComputedStyle(document.querySelector(".pane.active"),"::after").borderTopColor.replace(/\\s/g,"") === getComputedStyle(document.documentElement).getPropertyValue("--m-remote").replace(/\\s/g,"")', 'サーバの枠はカーマイン'],
-        ['read:(()=>{document.querySelector(".pane.active").classList.remove("remote");return "戻した"})()', ''],
-        // フォーカスの枠の内側に描く outline が、フォーカスの枠（3px）と重ならないことを、`outline-offset` を測って確かめる。
-        // リモートの枠はフォーカスに関わらず 3px で、アクティブはフォーカスの枠、非アクティブは内側の線で描く。
-        ['want:(()=>{const band=(n)=>{n.classList.add("remote");const cs=getComputedStyle(n),af=getComputedStyle(n,"::after");const o=cs.outlineStyle==="none"?0:parseFloat(cs.outlineWidth)||0;const f=parseFloat(af.borderTopWidth)||0;n.classList.remove("remote");return Math.max(o,f);};return band(document.querySelector(".pane.active"))===3&&band(document.querySelector(".pane:not(.active)"))===3;})()', 'サーバの枠は焦点にかかわらず 3px'],
-        ['want:["remote","dropping"].every((c)=>{const p=document.querySelector(".pane.active");p.classList.add(c);const cs=getComputedStyle(p),af=getComputedStyle(p,"::after");const off=Math.abs(parseFloat(cs.outlineOffset)||0),w=parseFloat(af.borderTopWidth)||0;const ok=cs.outlineStyle==="none"||off>=w;p.classList.remove(c);return ok;})', '内側の outline が焦点枠を避けている'],
-        // サーバーを表示しているペインの上部が、`pane.cwd` ではなくサーバーのパスを表示することを確かめる。
-        // 壊して確かめるには、renderer/core.js の `where` を `pane.cwd` に戻す。
-        ['want:(()=>{const p=state[state.focus];const keep=[p.remote,p.remote_path];p.remote="tak@sakura";p.remote_path="/var/opt/todoke";draw(state.focus);const t=document.querySelector(".pane.active .crumb .path").textContent;p.remote=keep[0];p.remote_path=keep[1];draw(state.focus);return t.includes("tak@sakura:/var/opt/todoke")&&!t.includes(p.cwd);})()', 'サーバのペインの上部はサーバのパス'],
+        // サーバーを表示しているペインの枠が、アクティブな場合もカーマインの色であることを確かめる。端末版と同じ表示である。
+        ['read:(()=>{document.querySelector(".pane.active").classList.add("remote");return "サーバーのペインの表示にしました"})()', ''],
+        ['want:getComputedStyle(document.querySelector(".pane.active"),"::after").borderTopColor.replace(/\\s/g,"") === getComputedStyle(document.documentElement).getPropertyValue("--m-remote").replace(/\\s/g,"")', 'サーバーのペインの枠はカーマインの色'],
+        ['read:(()=>{document.querySelector(".pane.active").classList.remove("remote");return "元の表示に戻しました"})()', ''],
+        // ペインの内側に描く outline が、アクティブなペインの枠（3px）と重ならないことを、`outline-offset` の値で確かめる。
+        // リモートの枠は、アクティブかどうかに関わらず 3px で描く。
+        ['want:(()=>{const band=(n)=>{n.classList.add("remote");const cs=getComputedStyle(n),af=getComputedStyle(n,"::after");const o=cs.outlineStyle==="none"?0:parseFloat(cs.outlineWidth)||0;const f=parseFloat(af.borderTopWidth)||0;n.classList.remove("remote");return Math.max(o,f);};return band(document.querySelector(".pane.active"))===3&&band(document.querySelector(".pane:not(.active)"))===3;})()', 'サーバーのペインの枠は、アクティブかどうかに関わらず 3px'],
+        ['want:["remote","dropping"].every((c)=>{const p=document.querySelector(".pane.active");p.classList.add(c);const cs=getComputedStyle(p),af=getComputedStyle(p,"::after");const off=Math.abs(parseFloat(cs.outlineOffset)||0),w=parseFloat(af.borderTopWidth)||0;const ok=cs.outlineStyle==="none"||off>=w;p.classList.remove(c);return ok;})', '内側の outline が、アクティブなペインの枠と重ならない'],
+        // サーバーを表示しているペインの上部に、`pane.cwd` ではなくサーバーのパスが出ることを確かめる。
+        // 失敗を検知できるかは、renderer/core.js の `where` を `pane.cwd` に戻して確かめられる。
+        ['want:(()=>{const p=state[state.focus];const keep=[p.remote,p.remote_path];p.remote="tak@sakura";p.remote_path="/var/opt/todoke";draw(state.focus);const t=document.querySelector(".pane.active .crumb .path").textContent;p.remote=keep[0];p.remote_path=keep[1];draw(state.focus);return t.includes("tak@sakura:/var/opt/todoke")&&!t.includes(p.cwd);})()', 'サーバーのペインの上部に、サーバーのパスが出る'],
 
-        // 右クリック ▸ AI の「説明からコマンド生成」が入力ダイアログを開くことを確かめ、本物の Esc で閉じる。
-        // 壊して確かめるには、renderer/menus.js の該当行を `run: () => cmdAiCmd('')` に戻す。
-        ['want:(()=>{const keep=[term.on,term.focused];term.on=true;term.focused=true;const r=aiRows().find((x)=>x.value===":aicmd");term.on=keep[0];term.focused=keep[1];if(!r)return "その行が無い";r.run();const head=el.ask.querySelector(".head").textContent;return !el.ask.hidden&&head.length>0&&!head.includes(":aicmd")})()', 'AI のコマンド生成は、やりたいことを訊く'],
-        ['Esc', '訊くウィンドウを閉じる'],
+        // 右クリックのメニューの AI ▸「説明からコマンド生成」で、入力のダイアログが開くことを確かめる。
+        // 失敗を検知できるかは、renderer/menus.js の該当する行を `run: () => cmdAiCmd('')` に戻して確かめられる。
+        ['want:(()=>{const keep=[term.on,term.focused];term.on=true;term.focused=true;const r=aiRows().find((x)=>x.value===":aicmd");term.on=keep[0];term.focused=keep[1];if(!r)return "メニューに行がありません";r.run();const head=el.ask.querySelector(".head").textContent;return !el.ask.hidden&&head.length>0&&!head.includes(":aicmd")})()', 'AI のコマンド生成で、やりたいことの入力欄が開く'],
+        ['Esc', '入力のダイアログを閉じる'],
     ];
 }
 
-// 既定の一周のうち、シェルの状態・キーの無いパネル・シェルから拾った行・AI の会話パネルを確かめる手の並びを返す。
+// 引数の無い試験のうち、シェルの状態の表示・アクティブでないパネルの濃さ・シェルからのコピー・AI の会話パネルを確かめる手順を返す。
 function roundShellAndPanels(sand) {
     return [
 
-        // シェルの状態（記録中・シンクロ）は自分の border で描き、フォーカスの枠と重ならない。border の太さが 0 でないことを確かめる。
-        ['want:(()=>{el.shell.classList.add("logging");const w=parseFloat(getComputedStyle(el.shell).borderTopWidth)||0;el.shell.classList.remove("logging");return w>0;})()', '記録中の上辺が焦点枠の外にある'],
+        // シェルの状態（記録中・シンクロ入力）を示す上の線が、アクティブな枠とは別の border で描かれていることを、太さで確かめる。
+        ['want:(()=>{el.shell.classList.add("logging");const w=parseFloat(getComputedStyle(el.shell).borderTopWidth)||0;el.shell.classList.remove("logging");return w>0;})()', '記録中を示す上の線が表示される'],
 
-        // キーの無いパネル（一覧とシェル）が、同じ `--off-tone` の値で薄くなることを数で確かめる。
-        // 計算後の opacity は打鍵では変わらず、目で見た判断は誤りやすいためである。
-        ['want:(()=>{const t=getComputedStyle(document.documentElement).getPropertyValue("--off-tone").trim();const off=parseFloat(t);return off>0 && off<0.7;})()', '退いたパネルの濃さが1か所で決まっている'],
-        ['want:(()=>{const off=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--off-tone"));const rows=(p)=>parseFloat(getComputedStyle(p.querySelector(".rows")).opacity);return rows(document.querySelector(".pane:not(.active)"))===off && rows(document.querySelector(".pane.active"))===1;})()', '非アクティブの一覧だけが退く'],
-        // シェルは、開いていてキーが無い状態（起動直後）で測る。
-        ['want:(()=>{const off=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--off-tone"));return !el.shell.classList.contains("on") && parseFloat(getComputedStyle(document.getElementById("s-panes")).opacity)===off;})()', 'キーの無いシェルも同じだけ退く'],
-        // カーソル追従の表示パネルは、キーが無くても薄くしないことを確かめる。表示のためのパネルを薄くすると読めなくなるためである。
-        ['want:(()=>{const v=document.getElementById("s-preview");const was=v.hidden;v.hidden=false;const o=parseFloat(getComputedStyle(v).opacity);v.hidden=was;return o===1;})()', '追従表示は退かない'],
+        // キーの入力先でないパネル（一覧とシェル）が、`--off-tone` の濃さで表示されることを確かめる。
+        // 目で見た判断は誤りやすいため、計算後の opacity の値で比べる。
+        ['want:(()=>{const t=getComputedStyle(document.documentElement).getPropertyValue("--off-tone").trim();const off=parseFloat(t);return off>0 && off<0.7;})()', 'アクティブでないパネルの濃さが --off-tone に設定されている'],
+        ['want:(()=>{const off=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--off-tone"));const rows=(p)=>parseFloat(getComputedStyle(p.querySelector(".rows")).opacity);return rows(document.querySelector(".pane:not(.active)"))===off && rows(document.querySelector(".pane.active"))===1;})()', 'アクティブでない一覧だけが薄くなる'],
+        // 起動した直後の、シェルパネルが開いていて、キーの入力先が一覧にある状態で確かめる。
+        ['want:(()=>{const off=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--off-tone"));return !el.shell.classList.contains("on") && parseFloat(getComputedStyle(document.getElementById("s-panes")).opacity)===off;})()', 'キーの入力先でないシェルも同じ濃さになる'],
+        // カーソルの行のファイルを表示するプレビューは、キーの入力先でなくても薄くしないことを確かめる。
+        ['want:(()=>{const v=document.getElementById("s-preview");const was=v.hidden;v.hidden=false;const o=parseFloat(getComputedStyle(v).opacity);v.hidden=was;return o===1;})()', 'カーソルの行のプレビューは薄くならない'],
         ['Shift+J', 'シェルへ'], ['wait:700', ''],
-        ['want:parseFloat(getComputedStyle(document.getElementById("s-panes")).opacity) === 1', 'キーが来たシェルは元の大きさに戻る'],
-        // 元の大きさに戻るのは、キーのあるパネルだけであることを確かめる。`.active` は2つの一覧のどちらかを示すだけである。
-        ['want:(()=>{const off=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--off-tone"));return [el.left,el.right].every((p)=>parseFloat(getComputedStyle(p.querySelector(".rows")).opacity)===off);})()', 'シェルにキーがあるときは一覧が両方とも退く'],
+        ['want:parseFloat(getComputedStyle(document.getElementById("s-panes")).opacity) === 1', 'キーの入力先になったシェルは、元の濃さに戻る'],
+        // シェルにキーを入力している間は、2つの一覧の両方が薄くなることを確かめる。`.active` は、シェルに移っても片方の一覧に残る。
+        ['want:(()=>{const off=parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--off-tone"));return [el.left,el.right].every((p)=>parseFloat(getComputedStyle(p.querySelector(".rows")).opacity)===off);})()', 'シェルに入力している間は、2つの一覧が両方とも薄くなる'],
 
-        // シェルからコピーした 600 字の1行が、画面の桁で改行されずに1行で戻ることを、連なりの長さで確かめる。
-        // 字数の合計は分割されても合うため、合計では誤りを検知できない。
-        ['type:python3 -c "print(\'A\'*600)"', '長い1行を出す'], ['Enter', ''], ['wait:2500', ''],
-        ['read:(async()=>{const g=document.querySelector("#s-panes .sgrid.on")||document.querySelector("#s-panes .sgrid");const sel=window.getSelection();const r=document.createRange();r.selectNodeContents(g);sel.removeAllRanges();sel.addRange(r);shellCopy();await new Promise(x=>setTimeout(x,400));window.__COPIED=await navigator.clipboard.readText();sel.removeAllRanges();return "拾った "+window.__COPIED.length+" 字";})()', ''],
-        ['want:Math.max(...(window.__COPIED.match(/A+/g)||[0]).map((s)=>s.length)) === 600', '折り返した1行が1つながりで戻る'],
-        ['want:window.__COPIED.split(String.fromCharCode(10)).every((l)=>{const c=l.charCodeAt(l.length-1);return c!==32&&c!==9;})', '行末の空白が付いてこない'],
+        // シェルに出した 600 字の1行をコピーすると、画面の幅で改行されずに1行のまま取れることを確かめる。
+        // 合計の字数は改行で分かれても変わらないため、続いている長さを調べる。
+        ['type:python3 -c "print(\'A\'*600)"', '600 字の1行を出力する'], ['Enter', ''], ['wait:2500', ''],
+        ['read:(async()=>{const g=document.querySelector("#s-panes .sgrid.on")||document.querySelector("#s-panes .sgrid");const sel=window.getSelection();const r=document.createRange();r.selectNodeContents(g);sel.removeAllRanges();sel.addRange(r);shellCopy();await new Promise(x=>setTimeout(x,400));window.__COPIED=await navigator.clipboard.readText();sel.removeAllRanges();return "コピーした文字数: "+window.__COPIED.length;})()', ''],
+        ['want:Math.max(...(window.__COPIED.match(/A+/g)||[0]).map((s)=>s.length)) === 600', '画面で折り返した1行を、1行のままコピーする'],
+        ['want:window.__COPIED.split(String.fromCharCode(10)).every((l)=>{const c=l.charCodeAt(l.length-1);return c!==32&&c!==9;})', '行末の空白はコピーしない'],
         ['Esc', 'ファイルへ戻る'], ['wait:500', ''],
 
-        // AI の会話パネルが、AI を設定していなくても開き、最前面にあることを `elementFromPoint` で確かめる。
-        // `report.on` だけを見ると、エディタの裏に開いた場合も開いたと読むためである。
+        // AI を設定していなくても、AI の会話パネルが最前面に開くことを、`elementFromPoint` で確かめる。
+        // `report.on` だけでは、エディタの後ろに隠れていることが分からない。
         [':', 'コマンド'], ['type:ai', ''], ['Enter', '会話を開く'], ['wait:500', ''],
         ['read:\'会話のパネル: \' + chat.on + \' / 見えている: \' + !document.getElementById(\'chat\').hidden', ''],
-        ['top:#chat', '一番手前にあるか'],
+        ['top:#chat', '最前面にあるか'],
         ['shot:ai-chat@#chat', 'AI の会話パネル'],
         ['Escape', '閉じる'], ['wait:300', ''],
         ['read:\'閉じたら一覧に戻る: \' + (!chat.on && (state.left.entries||[]).length > 0)', ''],
     ];
 }
 
-// 既定の一周のうち、コピーの後の一覧とパネルを確かめる手の並びを返す。
+// 引数の無い試験のうち、マークとコピーの操作、エディタを開いて保存する操作を確かめる手順を返す。
 function roundAfterCopy(sand) {
     return [
 
@@ -687,96 +686,96 @@ function roundAfterCopy(sand) {
         ['Tab', '反対ペインへ'],
         ['z', 'パスで移動'], ['wait:600', ''], [`type:${sand}/to`, ''], ['Enter', 'to へ'],
         ['Ctrl+v', '貼り付け'],
-        // 左へ戻り、`c.rs` に名前で移ってから、Enter を挟まずに F3 を押す。カーソルの位置が `ask()` でエンジンに届くかを確かめるためである。
+        // 一覧で動かしたカーソルの位置が、F3 を入力したときにエンジンへ届くことを確かめる。`d1.txt` の行へ移り、続けて F3 を入力する。
         ['Tab', '左へ'],
-        // マークを外してから F3 を押す。F3 はマーク中ならマークしたファイルをすべて開き、カーソルと違うものが開いたように見えるためである。
+        // F3 を入力する前に、マークを外す。マークがあると、カーソルの行ではなく、マークしたファイルがすべて開く。
         ['read:(async()=>{const p=await ask(\'unmarkall\',{pane:state.focus});if(p){state[state.focus]=p;draw(state.focus);}return \'マークを外した\';})()', ''],
         ['read:\'マーク: \' + (state[state.focus].marked||0)', ''],
         ['land:d1.txt', 'd1.txt の行へ'],
-        ['F3', 'Enter を挟まず開く'], ['wait:2500', ''],
+        ['F3', 'F3 で開く'], ['wait:2500', ''],
         ['read:\'F3: on=\' + viewer.on + \' name=\' + (viewer.name||\'?\')', ''],
         ['Esc', ''], ['Esc', ''], ['Esc', ''], ['wait:600', ''],
-        // ファイルは `Enter` だけで開く。ビューアの中の F3 は1回で閉じるためで、ペインから F3 で開く経路は `land:d1.txt` の段が確かめる。
+        // 次は `Enter` で開く。F3 で開く操作は、上の `land:d1.txt` の手順で確かめてある。
         ['land:c.rs', 'c.rs の行へ'], ['Enter', 'ファイルを読む'], ['wait:3000', ''],
         ['top:#view', 'エディタが最前面'],
         // `?` のキー一覧が、エディタの上に表示されることを確かめる。
         ['?', 'キー一覧'], ['wait:600', ''], ['top:#report', '一覧が最前面'],
         ['shot:help-editor@#report', 'エディタのキー表'],
         ['Esc', 'ファイルへ戻る'], ['wait:400', ''],
-        // 両前端とも vim 流が既定のため、挿入モードに入ってから打つ。ノーマルモードで打つと、ファイルを変えずに保存を確かめることになる。
+        // 初期設定は vim のキー操作のため、挿入モードに入ってから入力する。ノーマルモードでは文字が入らず、保存を確かめられない。
         ['i', '挿入モードへ'], ['type:XX', '打つ'], ['Esc', 'ノーマルへ'],
         ['Mod+s', '保存'], ['wait:900', ''],
         ['Esc', ''], ['Esc', ''], ['Esc', '3回で閉じる'],
     ];
 }
 
-// 既定の一周のうち、嵌まったパネルを確かめる手の並びを返す。
+// 引数の無い試験のうち、ペインの場所に収めたビューアを確かめる手順を返す。
 function roundDockedPanels(sand) {
     return [
 
-        // エディタを開いた場所のパネルに収め、キーが一覧とエディタを行き来することを確かめる（端末版の `viewer_dock`）。
-        // 表示モードは保存せずに二画面にし、左から開く。前の設定が残ると結果が変わるためである。
+        // ビューアが、開いた側のペインの場所に収まり、キーの入力先を一覧と切り替えられることを確かめる（端末版の `viewer_dock`）。
+        // 前の手順の設定に左右されないよう、表示を二画面にし、左のペインから開く。
         ['read:(() => { setView("classic", false); focusPane("left"); return "二画面・左から開く"; })()', ''],
         ['land:c.rs', 'c.rs の行へ'], ['Enter', '読む'], ['wait:3000', ''],
-        ['want:el.view.parentElement.id === "panes"', 'ペインの中に嵌まっている'],
-        ['want:el.work.dataset.dock === "left"', '開いたペインに嵌まる'],
-        ['want:Math.round(el.view.getBoundingClientRect().left) === Math.round(el.panes.getBoundingClientRect().left)', '嵌まったのは左'],
-        ['want:el.right.getBoundingClientRect().left > el.view.getBoundingClientRect().left', '一覧は右に残る'],
-        ['want:getComputedStyle(el.shell).display !== "none"', 'シェルも残る'],
+        ['want:el.view.parentElement.id === "panes"', 'ビューアがペインの場所に収まる'],
+        ['want:el.work.dataset.dock === "left"', '開いた側のペインに収まる'],
+        ['want:Math.round(el.view.getBoundingClientRect().left) === Math.round(el.panes.getBoundingClientRect().left)', 'ビューアが左の端にある'],
+        ['want:el.right.getBoundingClientRect().left > el.view.getBoundingClientRect().left', '右の一覧は残る'],
+        ['want:getComputedStyle(el.shell).display !== "none"', 'シェルパネルも残る'],
         ['top:#view', 'パネルが最前面'],
-        ['want:viewerHasKeys() === true', 'キーはパネルにある'],
+        ['want:viewerHasKeys() === true', 'キーの入力先はビューア'],
         ['F12', 'ウィンドウいっぱいに'], ['wait:700', ''],
-        ['want:getComputedStyle(el.right).display === "none"', '広げたら一覧は引っ込む'],
-        ['want:getComputedStyle(el.shell).display === "none"', 'シェルも引っ込む'],
-        ['want:el.view.getBoundingClientRect().width > el.panes.getBoundingClientRect().width - 8', 'パネルが埋める'],
+        ['want:getComputedStyle(el.right).display === "none"', '広げると一覧が隠れる'],
+        ['want:getComputedStyle(el.shell).display === "none"', 'シェルパネルも隠れる'],
+        ['want:el.view.getBoundingClientRect().width > el.panes.getBoundingClientRect().width - 8', 'ビューアがウィンドウの幅いっぱいになる'],
         ['F12', '戻す'], ['wait:700', ''],
         ['want:getComputedStyle(el.shell).display !== "none"', '3つのパネルに戻る'],
         ['Shift+l', '右の一覧へ'], ['wait:500', ''],
-        ['want:state.focus === "right" && viewerHasKeys() === false', 'キーは一覧のもの'],
-        ['want:!el.view.contains(document.activeElement)', 'エディタは焦点を手放す'],
-        ['want:getComputedStyle(el.view).display !== "none"', 'パネルは出たまま'],
-        // 右の一覧で、次の行の名前は決めず、一覧が動いたかだけを見る。並びは周回の前半で変わるためである。
+        ['want:state.focus === "right" && viewerHasKeys() === false', 'キーの入力先は一覧'],
+        ['want:!el.view.contains(document.activeElement)', 'エディタからフォーカスが外れる'],
+        ['want:getComputedStyle(el.view).display !== "none"', 'ビューアは表示されたまま'],
+        // `j` でカーソルが動いたことだけを確かめる。前の手順で一覧の並びが変わるため、次の行の名前は決めない。
         ['land:b.md', '右の一覧で b.md へ'], ['j', '一覧を下へ'],
-        ['want:state.right.entries[state.right.cursor].name !== "b.md"', '一覧の j は一覧を動かす'],
-        ['Tab', 'パネルへ渡る'], ['wait:500', ''],
-        ['want:state.focus === "left" && viewerHasKeys() === true', 'キーはパネルへ'],
-        ['want:el.view.contains(document.activeElement)', 'エディタが焦点を取り戻す'],
+        ['want:state.right.entries[state.right.cursor].name !== "b.md"', 'j で一覧のカーソルが動く'],
+        ['Tab', 'ビューアへ移る'], ['wait:500', ''],
+        ['want:state.focus === "left" && viewerHasKeys() === true', 'キーの入力先がビューアになる'],
+        ['want:el.view.contains(document.activeElement)', 'エディタにフォーカスが戻る'],
         ['Shift+j', 'シェルへ'], ['wait:700', ''],
-        ['want:term.focused === true && viewerHasKeys() === false', 'シェルへ渡る'],
+        ['want:term.focused === true && viewerHasKeys() === false', 'キーの入力先がシェルになる'],
         ['Esc', 'ファイルへ'], ['wait:500', ''],
-        // 挿入の途中でマウスで一覧へ移り、一覧で押した `j` がエディタに入らないことを確かめる。
-        // 挿入に入った直後は Monaco が入力欄を持つまで待ってから打つ。待たないと字が入らない場合がある。
+        // 挿入モードのままマウスで一覧へ移り、一覧で入力した文字がエディタに入らないことを確かめる。
+        // 挿入モードに入った直後は、Monaco の準備が終わるまで待つ。待たないと、文字が入らない場合がある。
         ['i', '挿入へ'], ['wait:400', ''], ['type:AA', '打つ'], ['wait:300', ''],
         ['click:[data-pane="right"] .rows .row', '一覧をクリック'], ['wait:500', ''],
-        ['want:state.focus === "right" && viewerHasKeys() === false', 'クリックでキーが移る'],
-        ['type:;;', '一覧で打つ'], ['wait:400', ''],
-        ['want:viewer.ed.getValue().indexOf(";;") === -1', '一覧で打った字は本文に入らない'],
-        ['click:#view .view-line', 'パネルをクリック'], ['wait:500', ''],
-        ['want:state.focus === "left" && viewerHasKeys() === true', 'クリックでキーが戻る'],
-        ['Esc', 'ノーマルへ'], ['u', '打った分を取り消す'], ['wait:500', ''],
-        ['want:viewer.ed.getValue().indexOf("AA") === -1', '打った分は残さない'],
+        ['want:state.focus === "right" && viewerHasKeys() === false', 'クリックした一覧がキーの入力先になる'],
+        ['type:;;', '一覧で入力する'], ['wait:400', ''],
+        ['want:viewer.ed.getValue().indexOf(";;") === -1', '一覧で入力した文字は、エディタに入らない'],
+        ['click:#view .view-line', 'ビューアをクリック'], ['wait:500', ''],
+        ['want:state.focus === "left" && viewerHasKeys() === true', 'クリックしたビューアがキーの入力先になる'],
+        ['Esc', 'ノーマルへ'], ['u', '入力した文字を取り消す'], ['wait:500', ''],
+        ['want:viewer.ed.getValue().indexOf("AA") === -1', '入力した文字が残っていない'],
         ['Esc', ''], ['Esc', ''], ['Esc', '3回で閉じる'], ['wait:800', ''],
         ['want:el.view.parentElement.id !== "panes"', '閉じたら元の場所へ戻る'],
         ['want:getComputedStyle(el.left).display !== "none" && getComputedStyle(el.right).display !== "none"', '両方の一覧が戻る'],
     ];
 }
 
-// 既定の一周のうち、移動・マーク・見た目・検索のキーを確かめる手の並びを返す。
+// 引数の無い試験のうち、移動・マーク・表示・検索のキーを確かめる手順を返す。
 function roundKeysMoveAndFind(sand) {
     return [
 
-        // 以降の段は、押したことの無いキーを押す一周である（keycover.py の対象）。壊すキーは押さない。
-        // `Ctrl+Enter` はファイルの上では外部アプリを起動するため、ディレクトリの上でだけ押す。
+        // 次の手順からは、ヘルプに書いたキーを1つずつ入力する（`keycover.py` が、入力したキーの割合を数える）。
+        // `Ctrl+Enter` は、ファイルの行では外部のアプリが起動するため、フォルダの行だけで入力する。
 
-        // 移動
+        // 移動のキー
         ['Shift+D', '10行下'], ['Shift+U', '10行上'],
         ['PgDn', '1ページ下'], ['PgUp', '1ページ上'], ['Shift+PgUp', 'シェルの巻き戻し'],
         ['y', 'やり直し（別名）'], ['wait:400', ''],
         ['Shift+S', 'SSH ピッカー'], ['wait:900', ''], ['Esc', ''], ['wait:400', ''],
         ['Ctrl+n', '次の行'], ['Ctrl+p', '前の行'],
-        // 前半が開いたままのパネルを閉じ、作業用ディレクトリの最上位から始める。
-        // 出発点を決めないと、単独では通るのに周回では失敗するためである。
-        ['Esc', '前半の残りを閉じる'], ['wait:500', ''],
+        // 前の手順で開いたパネルを閉じ、作業用ディレクトリの最上位へ移る。
+        // 始める場所を決めておかないと、前の手順によって結果が変わる。
+        ['Esc', '前の手順で開いたパネルを閉じる'], ['wait:500', ''],
         ['Bksp', '親へ'], ['wait:900', ''],
         ['read:\'親 → \' + state[state.focus].cwd.split(/[\\\\/]/).pop()', ''],
         ['Alt+Left', '履歴を戻る'], ['wait:900', ''],
@@ -786,64 +785,64 @@ function roundKeysMoveAndFind(sand) {
                 ['Shift+L', '右ペインへ'], ['Shift+H', '左ペインへ'],
         ['b', 'ブランチ表示'], ['wait:900', ''], ['b', '戻る'], ['wait:600', ''],
 
-        // マークとクリップボード（貼り付けはしない。既存の一周が扱う）
+        // マークとクリップボードのキー。貼り付けは、`roundAfterCopy` の手順で確かめる。
         ['Ctrl+a', '全マーク'], ['Shift+Space', 'マークして上へ'],
         ['Shift+P', 'ファイルをクリップボードへ'], ['wait:400', ''],
         ['Ctrl+x', '切り取り'], ['wait:400', ''],
         ['Ctrl+a', '全マーク'], ['Ctrl+a', '解除'],
 
-        // ウィンドウの見た目
+        // 文字の大きさと、パネルの広さを変えるキー
         ['Ctrl+=', '文字を大きく'], ['Ctrl+-', '小さく'], ['Ctrl+0', '戻す'],
         ['F12', 'ズーム'], ['wait:400', ''], ['F12', '戻す'], ['wait:400', ''],
         ['F11', '全画面'], ['wait:800', ''], ['F11', '戻す'], ['wait:800', ''],
 
-        // 名前で探す。`.rs` は作業用ディレクトリにあり、0件ではシートが開かず `top:` の意味が変わるためである。
+        // 名前で検索する。作業用ディレクトリに `.rs` のファイルがあるため、1件以上見つかり、結果のパネルが開く。
         ['Shift+F', '名前で探す'], ['wait:600', ''],
         ['type:.rs'], ['Enter', ''], ['wait:4000', ''],
         ['read:\'名前で探す → \' + (report.rows||[]).length + \' 件\'', ''],
         ['top:#report', '結果が最前面'], ['Esc', '閉じる'], ['wait:400', ''],
         ['Ctrl+g', 'grep（別名）'], ['wait:500', ''], ['Esc', ''], ['wait:300', ''],
-        // grep の見出しが `:grep` ではなく「何をするか」であることと、入力欄が見切れないことを確かめる。
+        // grep の入力欄の見出しと、欄の幅を表示する。
         ['Ctrl+f', 'grep'], ['wait:500', ''],
         ['read:\'見出し: \' + document.querySelector(\'#ask .head\').textContent', ''],
         ['read:\'欄の幅: \' + Math.round(document.querySelector(\'#ask .field\').getBoundingClientRect().width) + \'px\'', ''],
         ['shot:ask-grep@#ask .sheet', '入力シート'],
         ['type:行目'], ['Enter', ''], ['wait:1800', ''],
         ['top:#report', '結果が最前面'], ['Esc', '閉じる'], ['wait:400', ''],
-        // 接続できない相手（ポート 1）でウィンドウが止まらず、断られた理由が状態行に表示され、`connectWaiting` が残らないことを確かめる。
-        // 本物のサーバーへの接続は `scripts/remote.py` が確かめる。
+        // 接続できない相手（ポート 1）を指定しても、ウィンドウが止まらず、理由が状態行に出ることを確かめる。
+        // サーバーに接続できる場合の動作は、`scripts/remote.py` で確かめる。
         ['read:(async()=>{const r=await connectThrough(state.focus,"x@127.0.0.1",'
             + '{pane:state.focus,user:"x",host:"127.0.0.1",port:1,path:".",password:"x"});'
-            + 'return "繋がらない相手 → "+JSON.stringify(r);})()', '繋がらない相手へ'],
-        ['want:connectWaiting === null', '待っていた印が残らない'],
-        ['want:!state[state.focus].remote', 'ペインはサーバのものにならない'],
-        ['want:/127\.0\.0\.1|接続|connect/.test(document.querySelector("#status").textContent)', '理由が状態行に出る'],
+            + 'return "接続できない相手の結果: "+JSON.stringify(r);})()', '接続できない相手を指定する'],
+        ['want:connectWaiting === null', '接続を待つ状態が残らない'],
+        ['want:!state[state.focus].remote', 'ペインはサーバーの表示に変わらない'],
+        ['want:/127\.0\.0\.1|接続|connect/.test(document.querySelector("#status").textContent)', '接続できない理由が状態行に出る'],
 
         ['C', 'コマンドパレット'], ['wait:600', ''], ['Esc', ''], ['wait:300', ''],
-        ['Ctrl+Shift+P', '同じものの別名'], ['wait:600', ''], ['Esc', ''], ['wait:300', ''],
-        ['Ctrl+,', '同じものの三つ目'], ['wait:600', ''], ['Esc', ''], ['wait:300', ''],
+        ['Ctrl+Shift+P', 'コマンドパレット（別のキー）'], ['wait:600', ''], ['Esc', ''], ['wait:300', ''],
+        ['Ctrl+,', 'コマンドパレット（3つ目のキー）'], ['wait:600', ''], ['Esc', ''], ['wait:300', ''],
     ];
 }
 
-// 既定の一周のうち、タブ・シェル・エディタのキーを確かめる手の並びを返す。
+// 引数の無い試験のうち、タブ・シェル・エディタのキーを確かめる手順を返す。
 function roundKeysTabsShellEditor(sand) {
     return [
 
-        // タブ
+        // タブのキー
         ['F9', '新規タブ'], ['wait:400', ''], ['Enter', '確認'], ['wait:700', ''],
         ['F2', '次のタブ'], ['wait:400', ''], ['F1', '前のタブ'], ['wait:400', ''],
         ['w', 'タブを閉じる'], ['wait:600', ''],
 
-        // ディレクトリの上でだけである。ファイルの上では外部アプリが起動する
+        // フォルダの行で入力する。ファイルの行では、外部のアプリが起動する。
         ['land:from', 'ディレクトリへ'], ['Ctrl+Enter', '反対ペインで開く'], ['wait:800', ''],
 
-        // シェル
+        // シェルのキー
         ['Shift+J', 'シェルへ'], ['wait:1200', ''],
- // 分割が無い状態で、境界が四方向とも動くことを確かめる（依頼 152）。分割があると内側の境界が動き、外側の経路を確かめられない。
+        // シェルを分割する前に、パネルの境界が上下左右に動くことを確かめる。分割した後は、分割の境界が動く。
         ['read:"境界の前: main="+layout.main+" panes="+layout.panes', ''],
         ['Ctrl+Shift+ArrowUp', 'シェルを広げる'], ['wait:500', ''],
         ['Ctrl+Shift+ArrowRight', '左ペインを広げる'], ['wait:500', ''],
-        ['read:"境界の後: main="+layout.main+" panes="+layout.panes+"（両方動いていること）"', ''],
+        ['read:"境界の後: main="+layout.main+" panes="+layout.panes+"（2つの値が、前から変わっていれば正しい）"', ''],
         ['Ctrl+Shift+ArrowDown', '戻す'], ['wait:500', ''],
         ['Ctrl+Shift+ArrowLeft', '戻す'], ['wait:500', ''],
         ['Shift+F8', '左右に分割'], ['wait:800', ''],
@@ -860,154 +859,154 @@ function roundKeysTabsShellEditor(sand) {
         ['F10', 'シェルタブを閉じる'], ['wait:500', ''], ['Enter', '確認'], ['wait:800', ''],
         ['Esc', 'ファイルへ'], ['Esc', ''], ['wait:500', ''],
 
-        // エディタを確かめるため `from` に入る。素の `l` は普通の一覧では割り当てが無く、`Enter/l` はアーカイブの中だけである。
+        // エディタを確かめるために、`from` のフォルダに入る。`l` はアーカイブの中でだけ使えるため、`Enter` で入る。
         ['land:from', 'from へ'], ['Enter', '入る'], ['wait:900', ''],
-        // 見出しの多いほうを開く。`zu.md` は見出しが一つで、`Mod+]` が
-        // 「動かない」のか「行き先が無い」のか区別がつかない。
+        // 見出しの多い `b.md` を開く。見出しが1つだけの `zu.md` では、`Mod+]` が動かない場合と、
+        // 移る先が無い場合を区別できない。
         ['land:b.md', 'md へ'], ['Enter', '開く'], ['wait:3000', ''],
         ['top:#view', 'エディタが最前面'],
         ['Ctrl+e', 'プレビュー'], ['wait:1200', ''],
         ['Ctrl+e', 'ソースへ'], ['wait:800', ''],
-        // 外から書き換えられたファイルには保存せず、利用者に選ばせることを確かめる。cian 自身の保存では衝突しないため、シェルから `date` で書き換える。
-        ['read:(async()=>{await window.cian.call("shellinput",{text:"date > "+viewer.path+"\\n"});return "シェルから書いた";})()', ''],
+        // 開いているファイルをシェルの `date` で書き換え、cian で保存しようとしたときの結果を表示する。上書きせずに断るのが正しい動作である。
+        ['read:(async()=>{await window.cian.call("shellinput",{text:"date > "+viewer.path+"\\n"});return "シェルからファイルを書き換えました";})()', ''],
         ['wait:1800', ''],
-        ['read:(async()=>{const r=await window.cian.call(\'save\',{lines:[\'こちらの編集\']});return \'保存 → \'+(r.conflict?\'断られた: \'+r.conflict:\'書けてしまった\');})()', ''],
-        // ディスクとの差分のガターを確かめる。1行足して、行の脇に印が表示されるかを見る。
-        ['read:(()=>{const p=viewer.ed.getPosition();viewer.ed.executeEdits(\'t\',[{range:new monaco.Range(1,1,1,1),text:\'GUTTER TEST\\n\'}]);return \'1行入れた\';})()', ''],
+        ['read:(async()=>{const r=await window.cian.call(\'save\',{lines:[\'こちらの編集\']});return \'保存 → \'+(r.conflict?\'断られました: \'+r.conflict:\'断られずに上書きしました（誤り）\');})()', ''],
+        // 1行を足し、保存前の変更を示す行の左の印の数を表示する。
+        ['read:(()=>{const p=viewer.ed.getPosition();viewer.ed.executeEdits(\'t\',[{range:new monaco.Range(1,1,1,1),text:\'GUTTER TEST\\n\'}]);return \'1行を足しました\';})()', ''],
         ['wait:1200', ''],
-        ['read:\'ガターの印: \' + document.querySelectorAll(\'.gut-new, .gut-changed\').length + \' 本\'', ''],
-        ['shot:gutter@#view', '差分ガター'],
-        ['read:(()=>{viewer.ed.trigger(\'t\',\'undo\');return \'戻した\';})()', ''], ['wait:900', ''],
-        // 見出しの移動は `Mod+` で押す。Monaco の `KeyMod.CtrlCmd` は Windows では Ctrl、macOS では Cmd のためである。
+        ['read:\'変更を示す行の左の印: \' + document.querySelectorAll(\'.gut-new, .gut-changed\').length + \' 個\'', ''],
+        ['shot:gutter@#view', '変更を示す行の左の印'],
+        ['read:(()=>{viewer.ed.trigger(\'t\',\'undo\');return \'取り消しました\';})()', ''], ['wait:900', ''],
+        // 見出しの移動は `Mod+` で送る。Monaco の `KeyMod.CtrlCmd` は、Windows では Ctrl、macOS では Cmd である。
         ['Mod+]', '次の見出し'], ['wait:400', ''],
-        ['read:\'見出し送り → 行 \' + viewer.ed.getPosition().lineNumber', ''],
+        ['read:\'次の見出しの行: \' + viewer.ed.getPosition().lineNumber', ''],
         ['Mod+[', '前の見出し'], ['wait:400', ''],
         ['Mod+Shift+o', 'アウトライン'], ['wait:1200', ''],
         ['read:\'アウトライン \' + report.rows.length + \' 行\'', ''],
         ['top:#report', '最前面'], ['Esc', ''], ['wait:400', ''],
         ['Mod+Shift+b', 'blame'], ['wait:1200', ''],
         ['Shift+Enter', 'エディタのメニュー'], ['wait:600', ''], ['Esc', ''], ['wait:400', ''],
-        ['u', 'エディタの外へ出す前に'], ['wait:200', ''],
+        ['u', '変更を取り消す'], ['wait:200', ''],
         ['Esc', ''], ['Esc', ''], ['Esc', '閉じる'], ['wait:600', ''],
     ];
 }
 
-// 既定の一周のうち、エディタの filter（`:%!cmd`）と、タグの中身を確かめる手の並びを返す。
+// 引数の無い試験のうち、エディタの `:%!cmd` と、タグの中身を選ぶ操作を確かめる手順を返す。
 function roundEditorFilter(sand) {
     return [
 
-        // `:%!cmd`（vi の filter）を確かめる。monaco-vim の ex が範囲を `defineEx('!')` に渡す部分は、打たないと確かめられない。
-        // 結果は中身に依らない `wc -l` で見て、状態行は言語に依らないコマンド名と `%!` で見る。
+        // `:%!cmd` で、エディタの内容をコマンドに渡し、出力で置き換えられることを確かめる。
+        // 結果はファイルの内容に左右されない `wc -l` で調べ、状態行は、どの言語でも同じコマンド名と `%!` で調べる。
         ['land:d1.txt', 'd1.txt の行へ'], ['Enter', '開く'], ['wait:3000', ''],
-        ['read:(()=>{window.__f=viewer.ed.getValue();return "元 "+window.__f.split("\\n").length+" 行を控えた";})()', ''],
+        ['read:(()=>{window.__f=viewer.ed.getValue();return "元 "+window.__f.split("\\n").length+" 行の内容を記録しました";})()', ''],
         ['Esc', 'ノーマルへ'],
         ['type::%!wc -l', ':%!wc -l'], ['Enter', '流す'], ['wait:2500', ''],
-        ['want:viewer.ed.getValue().trim() === String(window.__f.split("\\n").length)', '% はバッファ全体を渡した'],
-        ['type:u', '一手で取り消す'], ['wait:900', ''],
-        ['want:viewer.ed.getValue() === window.__f', 'u が filter を丸ごと戻した'],
+        ['want:viewer.ed.getValue().trim() === String(window.__f.split("\\n").length)', '% で、ファイル全体をコマンドに渡す'],
+        ['type:u', 'u で取り消す'], ['wait:900', ''],
+        ['want:viewer.ed.getValue() === window.__f', 'u の1回で、元の内容に戻る'],
 
         // `.` はカーソル行だけを対象にする。2行目だけが大文字になり、他の行が変わらないことを確かめる。
         ['read:(()=>{viewer.ed.setPosition({lineNumber:2,column:1});return "カーソルを2行目へ";})()', ''],
         ['type::.!tr a-z A-Z', ':.!tr a-z A-Z'], ['Enter', '流す'], ['wait:2500', ''],
-        ['want:(()=>{const a=window.__f.split("\\n"),b=viewer.ed.getValue().split("\\n");return a.length===b.length&&b.every((l,i)=>i===1?l===a[1].toUpperCase():l===a[i]);})()', '. はカーソル行だけを渡した'],
+        ['want:(()=>{const a=window.__f.split("\\n"),b=viewer.ed.getValue().split("\\n");return a.length===b.length&&b.every((l,i)=>i===1?l===a[1].toUpperCase():l===a[i]);})()', '. で、カーソルの行だけをコマンドに渡す'],
         ['type:u', '取り消す'], ['wait:900', ''],
 
-        // filter が失敗した場合は、バッファを変えずに理由を画面に表示することを確かめる。空の stdout で上書きすると成功と見分けられないためである。
-        ['type::%!cian-no-such-command', '無いコマンドに流す'], ['Enter', ''], ['wait:2500', ''],
-        ['want:viewer.ed.getValue() === window.__f', '失敗してもバッファは元のまま'],
-        ['want:(document.getElementById("status")||{textContent:""}).textContent.includes("cian-no-such-command")', '断った理由が画面に出ている'],
+        // コマンドが失敗した場合に、エディタの内容が変わらず、理由が状態行に出ることを確かめる。
+        ['type::%!cian-no-such-command', '存在しないコマンドを実行する'], ['Enter', ''], ['wait:2500', ''],
+        ['want:viewer.ed.getValue() === window.__f', '失敗しても、エディタの内容は変わらない'],
+        ['want:(document.getElementById("status")||{textContent:""}).textContent.includes("cian-no-such-command")', '失敗の理由が状態行に出る'],
 
-        // 範囲の無い `:!cmd` はエディタでは断り、正しい書き方を表示する。一覧の `:!` が同じ名前で別の動作をするためである。
+        // 範囲の無い `:!cmd` は、エディタでは断り、正しい書き方を案内することを確かめる。一覧の `:!` は、別の動作をする。
         ['type::!date', '範囲なしの :!'], ['Enter', ''], ['wait:1500', ''],
-        ['want:viewer.ed.getValue() === window.__f', '範囲なしは何も変えない'],
-        ['want:(document.getElementById("status")||{textContent:""}).textContent.includes("%!")', '綴りを教えている'],
+        ['want:viewer.ed.getValue() === window.__f', '範囲が無い場合は、内容を変えない'],
+        ['want:(document.getElementById("status")||{textContent:""}).textContent.includes("%!")', '正しい書き方（%!）を状態行で案内する'],
         ['Esc', ''], ['Esc', ''], ['Esc', '閉じる'], ['wait:600', ''],
 
-        // `cit`・`cat` がカーソルを含むタグの中身を対象にすることを、兄弟の2つ目で確かめる（`tagObject`）。
-        // `u` を3回押し、回数ではなく最後に元の中身に戻ったことを見る。
+        // `cit` が、カーソルを含むタグの中身を置き換えることを、並んだタグの2つ目で確かめる（`tagObject`）。
+        // `u` を3回入力し、最後に元の内容に戻ったことを確かめる。
         ['land:d1.txt', 'd1.txt の行へ'], ['Enter', '開く'], ['wait:3000', ''],
-        ["read:(()=>{window.__t=viewer.ed.getValue();const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'<a><b>x</b><c>yy</c></a>'}]);viewer.ed.pushUndoStop();viewer.ed.setPosition({lineNumber:1,column:16});return 'タグを仕込んだ';})()", ''],
+        ["read:(()=>{window.__t=viewer.ed.getValue();const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'<a><b>x</b><c>yy</c></a>'}]);viewer.ed.pushUndoStop();viewer.ed.setPosition({lineNumber:1,column:16});return '試験用のタグを入れました';})()", ''],
         ['Esc', 'ノーマルへ'],
         ['type:cit', 'cit'], ['type:QQ', '打つ'], ['Esc', ''], ['wait:400', ''],
-        ["want:viewer.ed.getValue() === '<a><b>x</b><c>QQ</c></a>'", 'cit がカーソルを含む要素の中身を替えた'],
+        ["want:viewer.ed.getValue() === '<a><b>x</b><c>QQ</c></a>'", 'cit で、カーソルを含むタグの中身が置き換わる'],
         ['type:u', ''], ['type:u', ''], ['type:u', ''], ['wait:600', ''],
-        ['want:viewer.ed.getValue() === window.__t', 'u で元の中身に戻った'],
+        ['want:viewer.ed.getValue() === window.__t', 'u で元の内容に戻る'],
     ];
 }
 
-// 既定の一周のうち、括弧の内側・矩形のあとのマクロ・取り消しの単位・ヘルプに書いたキーを確かめる手の並びを返す。
+// 引数の無い試験のうち、括弧の内側の編集・マクロ・取り消しの単位・ヘルプに書いた vim のキーを確かめる手順を返す。
 function roundEditorObjects(sand) {
     return [
 
-        // 行をまたぐ括弧で `ci{` が括弧を元の行に残すことを確かめる（renderer/vimtext.js の `innerBlock`）。
-        // 期待する結果は、vim 9.1（autoindent あり）で実行して取ったものである。
-        ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'String joined() {\\n    return joinedCache;\\n}'}]);viewer.ed.pushUndoStop();window.__b=viewer.ed.getValue();viewer.ed.setPosition({lineNumber:2,column:8});return '括弧を仕込んだ';})()", ''],
+        // 括弧の中が複数行の場合に、`ci{` が括弧を元の行に残すことを確かめる（renderer/vimtext.js の `innerBlock`）。
+        // 期待する結果は、vim 9.1（autoindent あり）で実行した結果と同じである。
+        ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'String joined() {\\n    return joinedCache;\\n}'}]);viewer.ed.pushUndoStop();window.__b=viewer.ed.getValue();viewer.ed.setPosition({lineNumber:2,column:8});return '試験用の波括弧を入れました';})()", ''],
         ['Esc', ''], ['type:ci{', 'ci{'], ['type:X', ''], ['Esc', ''], ['wait:400', ''],
-        ["want:viewer.ed.getValue() === 'String joined() {\\n    X\\n}'", '複数行の ci{ は括弧を元の行に残す'],
+        ["want:viewer.ed.getValue() === 'String joined() {\\n    X\\n}'", 'ci{ は、複数行でも括弧を元の行に残す'],
         ['type:u', ''], ['wait:400', ''],
-        ['want:viewer.ed.getValue() === window.__b', 'ci{ も u 1回で戻る'],
-        ["read:(()=>{viewer.ed.setPosition({lineNumber:2,column:8});return '中へ';})()", ''],
+        ['want:viewer.ed.getValue() === window.__b', 'ci{ は、u の1回で戻る'],
+        ["read:(()=>{viewer.ed.setPosition({lineNumber:2,column:8});return 'カーソルを2行目に移しました';})()", ''],
         ['type:di{', 'di{'], ['wait:400', ''],
-        ["want:viewer.ed.getValue() === 'String joined() {\\n}'", '複数行の di{ は間の行だけを消す'],
+        ["want:viewer.ed.getValue() === 'String joined() {\\n}'", 'di{ は、複数行でも括弧の間の行だけを消す'],
         ['type:u', ''], ['wait:400', ''],
-        ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'foo(\\n    a,\\n    b\\n);'}]);viewer.ed.pushUndoStop();viewer.ed.setPosition({lineNumber:2,column:6});return '丸括弧を仕込んだ';})()", ''],
+        ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'foo(\\n    a,\\n    b\\n);'}]);viewer.ed.pushUndoStop();viewer.ed.setPosition({lineNumber:2,column:6});return '試験用の丸括弧を入れました';})()", ''],
         ['Esc', ''], ['type:ci(', 'ci('], ['type:X', ''], ['Esc', ''], ['wait:400', ''],
-        ["want:viewer.ed.getValue() === 'foo(\\n    X\\n);'", '複数行の ci( も同じ規則'],
+        ["want:viewer.ed.getValue() === 'foo(\\n    X\\n);'", 'ci( も、複数行で括弧を元の行に残す'],
         ['type:u', ''], ['type:u', ''], ['type:u', ''], ['wait:500', ''],
 
-        // 矩形の編集の後に録ったマクロが、打鍵を取りこぼさないことを確かめる（`neutraliseIgnoreCount`）。
-        ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'aa\\nbb\\ncc\\ndd\\nee\\nff'}]);viewer.ed.pushUndoStop();window.__m=viewer.ed.getValue();viewer.ed.setPosition({lineNumber:1,column:1});return '6行を仕込んだ';})()", ''],
+        // 矩形の編集をした後に記録したマクロが、入力したキーをすべて再生することを確かめる（`neutraliseIgnoreCount`）。
+        ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'aa\\nbb\\ncc\\ndd\\nee\\nff'}]);viewer.ed.pushUndoStop();window.__m=viewer.ed.getValue();viewer.ed.setPosition({lineNumber:1,column:1});return '試験用の6行を入れました';})()", ''],
         ['Esc', ''], ['Ctrl+q', '矩形'], ['type:jjjjj', ''], ['type:$', ''],
         ['type:A', '右端に足す'], ['type:,', ''], ['Esc', ''], ['wait:600', ''],
-        ["want:viewer.ed.getValue() === 'aa,\\nbb,\\ncc,\\ndd,\\nee,\\nff,'", '矩形が6行の右端に足した'],
-        ["read:(()=>{viewer.ed.setPosition({lineNumber:1,column:1});return '1行目へ';})()", ''],
-        ['type:qq', 'マクロを録る'], ['type:A', ''], ['type: // NOT NULL', ''], ['Esc', ''],
-        ['type:j', ''], ['type:q', '録り終える'], ['wait:500', ''],
-        ['type:5@q', '5回流す'], ['wait:1500', ''],
-        ["want:viewer.ed.getValue().split('\\n').every((l)=>l.endsWith(', // NOT NULL'))", '流した5行も、録った1行目と同じ'],
+        ["want:viewer.ed.getValue() === 'aa,\\nbb,\\ncc,\\ndd,\\nee,\\nff,'", '矩形の選択で、6行の右端に文字を足す'],
+        ["read:(()=>{viewer.ed.setPosition({lineNumber:1,column:1});return 'カーソルを1行目に移しました';})()", ''],
+        ['type:qq', 'マクロの記録を始める'], ['type:A', ''], ['type: // NOT NULL', ''], ['Esc', ''],
+        ['type:j', ''], ['type:q', 'マクロの記録を終える'], ['wait:500', ''],
+        ['type:5@q', 'マクロを5回再生する'], ['wait:1500', ''],
+        ["want:viewer.ed.getValue().split('\\n').every((l)=>l.endsWith(', // NOT NULL'))", '再生した5行が、記録した1行目と同じになる'],
         ['type:u', ''], ['type:u', ''], ['type:u', ''], ['type:u', ''], ['type:u', ''],
         ['type:u', ''], ['type:u', ''], ['wait:800', ''],
 
-        // 挿入1回分が `u` の1回で戻ることを、2回の挿入を重ねて確かめる（renderer/vimtext.js の `vimUndo`）。
-        // 戻した後に `x` を押し、カーソルが行末の外に残っていないことも確かめる。
-        ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'aa bb'}]);viewer.ed.pushUndoStop();window.__u=viewer.ed.getValue();viewer.ed.setPosition({lineNumber:1,column:1});return '仕込んだ';})()", ''],
+        // `u` の1回で、挿入の1回分だけが戻ることを、続けて2回挿入して確かめる（renderer/vimtext.js の `vimUndo`）。
+        // 戻した後に `x` を入力し、カーソルが行の外に出ていないことも確かめる。
+        ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'aa bb'}]);viewer.ed.pushUndoStop();window.__u=viewer.ed.getValue();viewer.ed.setPosition({lineNumber:1,column:1});return '試験用の2語を入れました';})()", ''],
         ['Esc', ''], ['type:ciw', ''], ['type:X', ''], ['Esc', ''], ['wait:300', ''],
         ['type:w', ''], ['type:ciw', ''], ['type:Y', ''], ['Esc', ''], ['wait:300', ''],
-        ["want:viewer.ed.getValue() === 'X Y'", '2つ重ねた'],
+        ["want:viewer.ed.getValue() === 'X Y'", '2つの単語を続けて変更した'],
         ['type:u', 'u 1回'], ['wait:400', ''],
-        ["want:viewer.ed.getValue() === 'X bb'", 'u 1回で2つ目の変更だけが戻った'],
+        ["want:viewer.ed.getValue() === 'X bb'", 'u の1回で、2つ目の変更だけが戻る'],
         ['type:u', 'u 2回'], ['wait:400', ''],
-        ['want:viewer.ed.getValue() === window.__u', 'u 2回で元に戻った（行き過ぎない）'],
+        ['want:viewer.ed.getValue() === window.__u', 'u の2回で、変更する前の内容に戻る'],
         ['Ctrl+r', 'やり直し'], ['wait:400', ''],
-        ["want:viewer.ed.getValue() === 'X bb'", 'Ctrl+R 1回で1つ目の変更が戻ってきた'],
+        ["want:viewer.ed.getValue() === 'X bb'", 'Ctrl+R の1回で、1つ目の変更をやり直す'],
         ['type:u', ''], ['wait:400', ''], ['type:x', 'u の後に x'], ['wait:300', ''],
-        ["want:viewer.ed.getValue() === 'a bb'", 'u の後のカーソルは行の中にいる'],
+        ["want:viewer.ed.getValue() === 'a bb'", 'u の後、カーソルが行の中にある'],
         ['type:u', ''], ['type:u', ''], ['wait:500', ''],
 
-        // ヘルプに書いた Ctrl+Q・Ctrl+A・Ctrl+X が書いたとおりに動くことを確かめる。
-        // Ctrl+X が引かないことも確かめ、引くようになったらヘルプの記述と合わなくなるため失敗させる。
-        ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'n = 10'}]);viewer.ed.pushUndoStop();viewer.ed.setPosition({lineNumber:1,column:1});return '数を仕込んだ';})()", ''],
-        ['Esc', ''], ['Ctrl+a', 'vim の足す'], ['wait:400', ''],
-        ["want:viewer.ed.getValue() === 'n = 11'", 'Ctrl+A が数に1を足した'],
-        ['Ctrl+x', '切り取り（引かない）'], ['wait:400', ''],
-        ["want:viewer.ed.getValue() === 'n = 11'", 'Ctrl+X は引かない（ヘルプのとおり）'],
-        ["read:(()=>{viewer.ed.setPosition({lineNumber:1,column:1});return '行頭へ';})()", ''],
-        ['Ctrl+q', 'vim の矩形'], ['type:l', ''], ['wait:400', ''],
-        ['want:viewer.ed.getSelections().some((s)=>!s.isEmpty())', 'Ctrl+Q で矩形選択に入った'],
+        // ヘルプに書いた Ctrl+Q・Ctrl+A・Ctrl+X が、説明のとおりに動作することを確かめる。
+        // Ctrl+X は切り取りで、数を減らさない。数が減るようになった場合は、ヘルプの説明と合わないため失敗にする。
+        ["read:(()=>{const m=viewer.ed.getModel();viewer.ed.executeEdits('t',[{range:m.getFullModelRange(),text:'n = 10'}]);viewer.ed.pushUndoStop();viewer.ed.setPosition({lineNumber:1,column:1});return '試験用の数を入れました';})()", ''],
+        ['Esc', ''], ['Ctrl+a', '数を増やす'], ['wait:400', ''],
+        ["want:viewer.ed.getValue() === 'n = 11'", 'Ctrl+A で、数が1増える'],
+        ['Ctrl+x', '切り取り（数は減らさない）'], ['wait:400', ''],
+        ["want:viewer.ed.getValue() === 'n = 11'", 'Ctrl+X では、数が減らない（ヘルプの説明と同じ）'],
+        ["read:(()=>{viewer.ed.setPosition({lineNumber:1,column:1});return 'カーソルを行頭に移しました';})()", ''],
+        ['Ctrl+q', '矩形選択を始める'], ['type:l', ''], ['wait:400', ''],
+        ['want:viewer.ed.getSelections().some((s)=>!s.isEmpty())', 'Ctrl+Q で、矩形選択になる'],
         ['Esc', ''], ['type:u', ''], ['type:u', ''], ['wait:600', ''],
-        ['want:viewer.ed.getValue() === window.__t', 'u で元の中身に戻った（2回目）'],
+        ['want:viewer.ed.getValue() === window.__t', 'u で元の内容に戻る（2回目）'],
         ['Esc', ''], ['Esc', ''], ['Esc', '閉じる'], ['wait:600', ''],
     ];
 }
 
-// 既定の一周のうち、状態を作らないと届かないキー・grep の結果・差分・並べた画面を確かめる手の並びを返す。
+// 引数の無い試験のうち、grep の結果の移動・差分の移動・2つのファイルを並べた画面を確かめる手順を返す。
 function roundGrepAndDiff(sand) {
     return [
 
-        // grep の結果・差分・アーカイブを開かないと押せない残りの4つのキーを、先に開いてから押す。
+        // 次の手順で使うキーは、grep の結果か、差分の画面を先に開かないと動作しない。
 
-        // grep の結果を渡り歩く（Ctrl+N / Ctrl+Shift+N）
-        ['Esc', '画パネルを閉じる'], ['wait:500', ''],
+        // grep で見つかった箇所を順に移る（Ctrl+N と Ctrl+Shift+N）。
+        ['Esc', 'パネルを閉じる'], ['wait:500', ''],
         ['Ctrl+f', 'grep'], ['wait:600', ''], ['type:行目'], ['Enter', ''], ['wait:3000', ''],
         ['read:\'grep → \' + (report.rows||[]).length + \' 件\'', ''],
         ['Enter', '最初の一致へ'], ['wait:3000', ''],
@@ -1019,15 +1018,15 @@ function roundGrepAndDiff(sand) {
         ['read:\'Ctrl+Shift+N → \' + (hits.at + 1) + \' / \' + hits.list.length', ''],
         ['Esc', ''], ['Esc', ''], ['Esc', '閉じる'], ['wait:700', ''],
 
-        // 差分の中を F7・Shift+F7 で移動する。3か所だけ違う2つのファイルを比べ、「次の差分」が動いたかを見分ける。
+        // F7 と Shift+F7 で差分の箇所を移る。移動したことが分かるよう、3か所だけ違う2つのファイルを比べる。
         ['land:d1.txt', '左'], ['Tab', '右へ'], ['wait:400', ''],
-        // `to` に移ってから `d2.txt` に乗る。右ペインは前の `Ctrl+Enter` で `from` を表示しており、`d2.txt` は `to` にしか無いためである。
+        // 右のペインを `to` に移してから、`d2.txt` の行へ移る。右のペインは、前の `Ctrl+Enter` で `from` を表示している。
         ['z', 'パスで移動'], ['wait:600', ''], [`type:${sand}/to`, ''], ['Enter', 'to へ'], ['wait:900', ''],
         ['land:d2.txt', '右'], ['Tab', '左へ'], ['wait:400', ''],
         ['=', '比較'], ['wait:3500', ''],
         ['read:\'比較: pair=\' + pair.on', ''],
-        // 差分送りはカーソルを動かすだけで、下端の行は変わらない。動いたかは差分エディタに問い合わせて確かめる。
-        ['read:\'差分 \' + pair.ed.getLineChanges().length + \' 箇所\'', ''],
+        // 差分の移動では状態行が変わらないため、差分エディタのカーソルの行を表示する。
+        ['read:\'差分 \' + pair.ed.getLineChanges().length + \' か所\'', ''],
         ['F7', '次の差分'], ['wait:700', ''],
         ['read:\'F7 → \' + (pair.ed.getModifiedEditor().getPosition()||{}).lineNumber + \' 行目\'', ''],
         ['F7', 'さらに次'], ['wait:700', ''],
@@ -1036,100 +1035,99 @@ function roundGrepAndDiff(sand) {
         ['read:\'Shift+F7 → \' + (pair.ed.getModifiedEditor().getPosition()||{}).lineNumber + \' 行目\'', ''],
         ['Esc', '比較を閉じる'], ['wait:800', ''],
 
-        // 並べた画面で書いて保存できることと、Esc が vim の途中では vim に渡り、それ以外では1回で閉じることを確かめる。
+        // 並べた画面で編集と保存ができ、Esc は、挿入モードでは vim の操作になり、それ以外では画面を閉じることを確かめる。
         ['=', '比較をもう一度'], ['wait:3500', ''],
-        ['want:pair.on && pair.ed.getModifiedEditor().hasTextFocus()', '開いた直後の焦点は右のエディタ'],
-        ["read:(()=>{const e=pair.ed.getModifiedEditor();window.__p=e.getValue();e.setPosition({lineNumber:1,column:1});return '控えた';})()", ''],
-        ['type:A', ''], ['type:ZZ', ''], ['Esc', '挿入を抜ける'], ['wait:400', ''],
-        ['want:pair.on', '挿入を抜ける Esc では閉じない'],
+        ['want:pair.on && pair.ed.getModifiedEditor().hasTextFocus()', '開いた直後のフォーカスは、右のエディタにある'],
+        ["read:(()=>{const e=pair.ed.getModifiedEditor();window.__p=e.getValue();e.setPosition({lineNumber:1,column:1});return '内容を記録しました';})()", ''],
+        ['type:A', ''], ['type:ZZ', ''], ['Esc', '挿入モードを終える'], ['wait:400', ''],
+        ['want:pair.on', '挿入モードを終える Esc では、画面を閉じない'],
         ['want:pair.ed.getModifiedEditor().getModel().getLineContent(1).endsWith("ZZ")', '右のエディタで vim が動く'],
         ['Esc', '未保存のまま閉じようとする'], ['wait:700', ''],
-        ['want:!el.ask.hidden && pair.on', '未保存なら訊く'],
+        ['want:!el.ask.hidden && pair.on', '保存していない場合は、確認のダイアログを出す'],
         ['Esc', 'いいえ'], ['wait:500', ''],
-        ['want:pair.on && pair.ed.getModifiedEditor().hasTextFocus()', '断ったら開いたまま、焦点も戻る'],
-        // 並べた画面の足元が表示されていることを確かめる。隠れていると `:` の欄にフォーカスが移らない（renderer/viewer.js の `setStyle`）。
-        ['want:getComputedStyle(el.vFoot).display !== "none"', '並べた画面の足元が見えている'],
+        ['want:pair.on && pair.ed.getModifiedEditor().hasTextFocus()', '「いいえ」では閉じず、フォーカスも右のエディタに戻る'],
+        // 並べた画面の下端の行が表示されていることを確かめる。隠れていると、`:` の入力欄に入力できない（renderer/viewer.js の `setStyle`）。
+        ['want:getComputedStyle(el.vFoot).display !== "none"', '並べた画面の下端の行が表示されている'],
         ['type::w', ':w で保存'],
         ['Enter', ''], ['wait:1800', ''],
-        ['want:!pairDirty()', ':w が両方を保存した'],
+        ['want:!pairDirty()', ':w で両方のファイルを保存する'],
         ['Esc', '閉じる'], ['wait:800', ''],
-        ['want:!pair.on', '保存した後は Esc 1回で閉じる'],
-        // 保存した先の右（modified）の `to/d2.txt` を読み直し、保存が届いたかを確かめる。
+        ['want:!pair.on', '保存した後は、Esc の1回で閉じる'],
+        // 保存した `to/d2.txt` を開き直し、編集した内容がファイルに書かれたかを確かめる。
         ['Tab', '右のペインへ'], ['wait:400', ''],
         ['land:d2.txt', 'd2.txt へ'], ['Enter', '開く'], ['wait:2500', ''],
-        ['want:viewer.ed.getModel().getLineContent(1).endsWith("ZZ")', '書いたものがファイルに残っている'],
+        ['want:viewer.ed.getModel().getLineContent(1).endsWith("ZZ")', '編集した内容がファイルに書かれている'],
         ['Esc', ''], ['Esc', ''], ['Esc', ''], ['wait:600', ''],
         ['Tab', '左へ戻す'], ['wait:400', ''],
     ];
 }
 
-// 既定の一周のうち、アーカイブの中の `l`・コピーの取り消し・全角のあとのカーソルを確かめる手の並びを返す。
+// 引数の無い試験のうち、アーカイブの中の移動・zip への追加・シェルの選択・全角の後のカーソルを確かめる手順を返す。
 function roundArchiveAndWidth(sand) {
     return [
 
-        // アーカイブの中で `l`（素の `l` が「入る」になる唯一の場所）
+        // アーカイブの中で `l` を入力し、フォルダに入れることを確かめる。`l` でフォルダに入れるのは、アーカイブの中だけである。
         ['Bksp', '作業用ディレクトリの最上位へ'], ['wait:800', ''],
         ['land:from', 'ディレクトリを選ぶ'],
-        ['read:(async()=>{const r=await ask(\'compress\',{pane:state.focus,kind:\'zip\',name:\'bag\'});return \'zip: \' + (r ? \'できた\' : \'できず\');})()', ''],
+        ['read:(async()=>{const r=await ask(\'compress\',{pane:state.focus,kind:\'zip\',name:\'bag\'});return \'zip: \' + (r ? \'作成しました\' : \'作成できません\');})()', ''],
         ['wait:1200', ''], ['F5', '読み直し'], ['wait:800', ''],
         ['land:bag.zip', 'zip へ'], ['Enter', '中へ'], ['wait:1500', ''],
-        ['read:\'アーカイブ: \' + (state[state.focus].archive || \'入れていない\').split(/[\\\\/]/).pop()', ''],
-        // アーカイブの中のディレクトリの行に乗ってから `l` を押す。入った直後のカーソルは `..` の上で、`l` が「出る」になるためである。
+        ['read:\'アーカイブ: \' + (state[state.focus].archive || \'開いていません\').split(/[\\\\/]/).pop()', ''],
+        // アーカイブの中のフォルダの行へ移ってから `l` を入力する。アーカイブに入った直後のカーソルは `..` の行にある。
         ['read:\'中身: \' + (state[state.focus].entries||[]).map(e=>e.name).join(\' \')', ''],
         ['land:from', '中のディレクトリへ'],
         ['l', '中へ'], ['wait:900', ''],
         ['read:\'l のあと: \' + (state[state.focus].entries||[]).length + \' 行\'', ''],
-        // zip の中へコピーし、zip の隣に落ちていないことを確かめる。ペインの `cwd` は入る前のディレクトリのままのためである。
+        // zip の中へファイルをコピーし、zip の中の一覧を表示する。ペインの `cwd` は、アーカイブに入っても zip のあるフォルダのままである。
         ['Bksp', 'zip の最上位へ'], ['wait:800', ''],
         ['Tab', '反対ペインへ'],
         ['land:k.rs', 'k.rs の行へ'],
         ['c', 'zip へ追加'], ['wait:700', ''], ['Enter', 'はい'], ['wait:2000', ''],
         ['read:\'zip の中: \' + (state[state.focus === \'left\' ? \'right\' : \'left\'].entries||[]).map(e=>e.name).join(\' \')', ''],
-        ['read:\'コピー元は変わらず: \' + (state[state.focus].entries||[]).length + \' 行\'', ''],
+        ['read:\'コピー元の件数: \' + (state[state.focus].entries||[]).length + \' 行\'', ''],
         ['Tab', 'zip 側へ戻る'],
         ['Bksp', 'ひとつ戻る'], ['wait:700', ''],
         ['Bksp', 'アーカイブを出る'], ['wait:800', ''],
 
-        // コピーの取り消しで、コピーしたファイルが消えたことを確かめる。空の `to/undo` を作り、1つだけコピーする。
-        // 同じ名前が既にあると `copy_creates` が空になり、取り消しが何もしないためである。
+        // シェルパネルに移り、Shift+← と Shift+→ で選択した文字数を確かめる。
         ['Shift+J', 'シェルへ'], ['wait:1200', ''],
-        // 大文字の J でシェルに入り、入ったことを先に確かめてから、シェルの範囲選択（Shift+←）の長さを `Selection` から読む。
-        ['read:\'シェルに居る: \' + term.focused', ''],
-        ['Enter', 'プロンプトを一行進める'], ['wait:900', ''],
-        ['Shift+ArrowLeft', '一文字えらぶ'], ['wait:400', ''],
+        // シェルに移ったかを表示してから、選択を始める。
+        ['read:\'キーの入力先がシェル: \' + term.focused', ''],
+        ['Enter', 'プロンプトを1行進める'], ['wait:900', ''],
+        ['Shift+ArrowLeft', '1文字選択する'], ['wait:400', ''],
         ['Shift+ArrowLeft', 'もう一文字'], ['wait:400', ''],
         ['Shift+ArrowLeft', 'もう一文字'], ['wait:400', ''],
-        ['Shift+ArrowRight', '一文字戻す。反対向きも同じ経路'], ['wait:400', ''],
-        ['must:window.getSelection().toString().length === 2', 'Shift+← ×3 と → ×1 で 2 文字'],
-        ['Escape', '解除。シェルには留まる'], ['wait:500', ''],
-        ['read:\'Esc のあと: \' + (window.getSelection().toString().length) + \' 文字 / シェルに居る=\' + term.focused', ''],
+        ['Shift+ArrowRight', '選択を1文字減らす'], ['wait:400', ''],
+        ['must:window.getSelection().toString().length === 2', 'Shift+← の3回と Shift+→ の1回で、2文字が選択される'],
+        ['Escape', '選択を解除する（キーの入力先はシェルのまま）'], ['wait:500', ''],
+        ['read:\'Esc のあと: \' + (window.getSelection().toString().length) + \' 文字を選択 / キーの入力先がシェル=\' + term.focused', ''],
 
-        // 全角のあとのカーソルが、エンジンの桁（全角は2桁）の位置に置かれることを確かめる。
-        // 色で run を分け、`read` で行を止めて測る。ESC は zsh が取るため、`printf` にバックスラッシュを解釈させる。
+        // 全角の文字の後のカーソルが、エンジンが返す桁（全角は2桁）の位置に表示されることを確かめる。
+        // 色を付けて文字の要素を分け、シェルの `read` で入力待ちにして、カーソルを同じ行に留める。
         ['read:(async()=>{const q=String.fromCharCode(39);const bs=String.fromCharCode(92);'
             + 'await window.cian.call(\'shellinput\',{text:\'printf \'+q+bs+\'033[31mにほんご\'+bs+\'033[0m\'+q'
             + '+\'; read x\'+String.fromCharCode(13)});'
-            + 'return \'色つきの全角を出して、その行で止めた\';})()', ''],
+            + 'return \'色の付いた全角の文字を出し、同じ行で入力待ちにしました\';})()', ''],
         ['wait:1500', ''],
         ['must:(()=>{const g=el.sPanes.querySelector(\'.sgrid\');const cur=g&&g.querySelector(\'.cur\');'
             + 'if(!cur)return false;const line=cur.parentElement;let w=0;'
             + 'for(const n of line.childNodes){if(n===cur)break;w+=cellWidth(n.textContent);}'
             + 'return w===term.at.col;})()', '★ 全角の行でもカーソルの桁が合う'],
-        ['read:(async()=>{await window.cian.call(\'shellinput\',{text:\'\\r\'});return \'read を終わらせた\';})()', ''],
+        ['read:(async()=>{await window.cian.call(\'shellinput\',{text:\'\\r\'});return \'read の入力待ちを終えました\';})()', ''],
         ['wait:600', ''],
     ];
 }
 
-// 既定の一周のうち、全角と半角が混ざった行・F12 で広げたパネル・上書きの確認を確かめる手の並びを返す。
+// 引数の無い試験のうち、全角と半角の混ざった行・F12 で広げたパネル・上書きの確認を確かめる手順を返す。
 function roundWideAndZoom(sand) {
     return [
 
-        // 全角・半角カナ・濁点・絵文字・英数を混ぜた行で、カーソルが打った字の直後にあることを確かめる。
-        // 上の `must` は `cellWidth` で測り直し、`cellWidth` 自身の誤りを検知できないため、`cellWidth` を使わずに測る。
+        // 全角・半角カナ・濁点・絵文字・英数字の混ざった行で、カーソルが、入力した文字の直後にあることを確かめる。
+        // `cellWidth` を使わずに調べる。使うと、`cellWidth` 自身の誤りを検知できないためである。
         ['read:(async()=>{const q=String.fromCharCode(39);const bs=String.fromCharCode(92);'
             + 'await window.cian.call("shellinput",{text:"printf "+q+bs+"033[31mｱｲｳ ｶﾞｷﾞ ✅ あaＡ1"+bs+"033[0m"+q'
             + '+"; read x"+String.fromCharCode(13)});'
-            + 'return "全角と半角を混ぜた行を出して、その行で止めた";})()', ''],
+            + 'return "全角と半角の混ざった行を出し、同じ行で入力待ちにしました";})()', ''],
         ['wait:1500', ''],
         ['must:(()=>{const g=el.sPanes.querySelector(".sgrid");const c=g&&g.querySelector(".cur");'
             + 'if(!c)return false;const line=c.parentElement;let before="";'
@@ -1137,43 +1135,44 @@ function roundWideAndZoom(sand) {
             + 'return before==="ｱｲｳ ｶﾞｷﾞ ✅ あaＡ1" && c.textContent===" ";})()',
             '★ 全角と半角が混ざってもカーソルは打った字の後ろ'],
         ['read:(()=>{const g=el.sPanes.querySelector(".sgrid");const c=g&&g.querySelector(".cur");'
-            + 'if(!c)return "cur が無い";const line=c.parentElement;let before="";'
+            + 'if(!c)return "カーソルの要素がありません";const line=c.parentElement;let before="";'
             + 'for(const n of line.childNodes){if(n===c)break;before+=n.textContent;}'
-            + 'return "手前=" + JSON.stringify(before) + "  カーソルの字=" + JSON.stringify(c.textContent)'
+            + 'return "カーソルの前の文字=" + JSON.stringify(before) + "  カーソルの位置の文字=" + JSON.stringify(c.textContent)'
             + ' + "  エンジンの桁=" + term.at.col + "  ウィンドウ版の桁=" + cellWidth(before);})()', ''],
-        ['read:(async()=>{await window.cian.call("shellinput",{text:String.fromCharCode(13)});return "read を終わらせた";})()', ''],
+        ['read:(async()=>{await window.cian.call("shellinput",{text:String.fromCharCode(13)});return "read の入力待ちを終えました";})()', ''],
         ['wait:600', ''],
-        // 状態行に表示した `Ctrl+Q`（中断）も一度押す。`keycover.py` は押していないキーを「動く証拠が無いキー」と数えるためである。
-        ['Ctrl+q', '中断を送る'], ['wait:600', ''],
+        // 状態行に表示する `Ctrl+Q`（中断）を入力する。`keycover.py` が、入力したキーとして数える。
+        ['Ctrl+q', 'シェルのコマンドを中断する'], ['wait:600', ''],
         ['Escape', 'ファイルへ戻る'], ['wait:600', ''],
 
-        // F12 で広げたパネルが、キーと一緒に移ることを計算後の `display` で確かめる（端末版の `draw_zoomed` と同じ規則）。
-        // `display` で隠すため、状態の値を読むだけでは表示されていると誤って判定する。
+        // F12 で広げた状態でキーの入力先を移すと、広げるパネルも移ることを確かめる（端末版の `draw_zoomed` と同じ動作）。
+        // 実際に表示されているかは、計算後の `display` の値で調べる。
         ['F12', '一覧を広げる'], ['wait:700', ''],
-        ['must:el.work.dataset.zoom === \'files\' && getComputedStyle(el.shell).display === \'none\'', '広げた直後は一覧だけ'],
-        ['Shift+J', '★ 広げたままシェルへ'], ['wait:900', ''],
-        ['must:el.work.dataset.zoom === \'shell\' && getComputedStyle(el.shell).display !== \'none\' && getComputedStyle(el.panes).display === \'none\'', '★ キーを移したらシェルが見える'],
-        ['Escape', 'ファイルへ戻す。逆向きも追う'], ['wait:900', ''],
-        ['must:el.work.dataset.zoom === \'files\' && getComputedStyle(el.panes).display !== \'none\'', '戻したら一覧が見える'],
+        ['must:el.work.dataset.zoom === \'files\' && getComputedStyle(el.shell).display === \'none\'', '広げた直後は、一覧だけが表示される'],
+        ['Shift+J', '広げたままシェルへ移る'], ['wait:900', ''],
+        ['must:el.work.dataset.zoom === \'shell\' && getComputedStyle(el.shell).display !== \'none\' && getComputedStyle(el.panes).display === \'none\'', 'シェルへ移ると、シェルだけが表示される'],
+        ['Escape', 'ファイルの一覧へ戻る'], ['wait:900', ''],
+        ['must:el.work.dataset.zoom === \'files\' && getComputedStyle(el.panes).display !== \'none\'', '一覧へ戻ると、一覧が表示される'],
         ['F12', 'ズームを解く'], ['wait:700', ''],
-        ['must:!el.work.dataset.zoom && getComputedStyle(el.shell).display !== \'none\' && getComputedStyle(el.panes).display !== \'none\'', 'F12 で解けば両方戻る'],
+        ['must:!el.work.dataset.zoom && getComputedStyle(el.shell).display !== \'none\' && getComputedStyle(el.panes).display !== \'none\'', 'F12 をもう一度入力すると、両方が表示される'],
 
-        // 上書き確認が、既にある件数と ↑ 印の両方を表示することを確かめる。`to/` には `from/` と同じ名前を置いてあり、コピーすると衝突する。
+        // 上書きの確認に表示する件数と、↑ の付いた行の数が一致することを確かめる。`to/` には `from/` と同じ名前のファイルがある。
         ['Tab', '右へ'],
         ['z', 'パスで移動'], ['wait:600', ''], [`type:${sand}/to`, ''], ['Enter', 'to へ'], ['wait:800', ''],
         ['Tab', '左へ'], ['z', 'パスで移動'], ['wait:600', ''], [`type:${sand}/from`, ''], ['Enter', 'from へ'], ['wait:800', ''],
         ['Ctrl+a', '全部マーク'], ['wait:400', ''],
         ['c', '反対ペインへコピー'], ['wait:700', ''],
-        ['must:(() => { const t = document.querySelector(\'#ask .body\').textContent; const n = (t.match(/^うち (\\d+) 件は既に/) || [])[1]; const marks = t.split(\'\\n\').filter(l => l.startsWith(\'↑ \')).length; return Number(n) > 0 && Number(n) === marks; })()', '衝突の件数と ↑ 印の行数が一致'],
+        ['must:(() => { const t = document.querySelector(\'#ask .body\').textContent; const n = (t.match(/^うち (\\d+) 件は同じ名前が既に/) || [])[1]; const marks = t.split(\'\\n\').filter(l => l.startsWith(\'↑ \')).length; return Number(n) > 0 && Number(n) === marks; })()', '同じ名前の件数と、↑ の付いた行の数が一致する'],
         ['Esc', 'やめる'], ['wait:500', ''],
         ['Esc', 'マークを外す'], ['wait:400', ''],
-        // 左ペインを作業用ディレクトリの最上位に戻してから次の段へ移る。
-        // 次の段は `land:from` で from の行を選ぶため、from の中にいると別のものを開き、0 行を数える。
+        // 左のペインを、作業用ディレクトリの最上位へ戻す。
+        // 次の手順が、最上位にある `from` の行を選ぶためである。
         ['z', 'パスで移動'], ['wait:600', ''], [`type:${sand}`, ''], ['Enter', '最上位へ戻る'], ['wait:800', ''],
     ];
 }
 
-// 既定の一周のうち、コピーのやり直しを確かめる手の並びを返す。
+// 引数の無い試験のうち、コピーの取り消しとやり直しを確かめる手順を返す。
+// 空の `to/undo` へ1つだけコピーする。同じ名前のファイルがあると、取り消しの対象にならないためである。
 function roundRedoCopy(sand) {
     return [
 
@@ -1183,34 +1182,34 @@ function roundRedoCopy(sand) {
         ['Tab', '左へ'], ['land:from', 'from へ'], ['Enter', '入る'], ['wait:900', ''],
         ['land:k.rs', 'k.rs の行へ'], ['Space', 'マーク'],
         ['c', '反対ペインへコピー'], ['wait:700', ''], ['Enter', 'はい'], ['wait:2000', ''],
-        ['read:\'コピー後の行き先 → \' + (state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length + \' 行\'', ''],
+        ['read:\'コピーした後の右の件数: \' + (state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length + \' 行\'', ''],
         ['Mod+z', 'コピーを取り消す'], ['wait:2000', ''],
-        ['read:\'Ctrl+z のあと → \' + (state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length + \' 行\'', ''],
-        // コピーはやり直せることを確かめる。元のファイルは動いていないため、もう一度コピーするだけである。
+        ['read:\'取り消した後の右の件数: \' + (state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length + \' 行\'', ''],
+        // 取り消したコピーを、やり直せることを確かめる。
         ['Mod+Shift+z', 'コピーをやり直す'], ['wait:2000', ''],
-        ['must:(state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length === 1', 'やり直しでコピーが戻る'],
-        // やり直した後に、もう一度取り消せることを確かめる。やり直しが作ったものの一覧を置き直さないと、1 行のまま残る。
+        ['must:(state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length === 1', 'やり直すと、コピーしたファイルが戻る'],
+        // やり直したコピーを、もう一度取り消せることを確かめる。やり直しがコピーしたファイルを記録しないと、1行が残る。
         ['Mod+z', 'もう一度取り消す'], ['wait:2000', ''],
-        ['must:(state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length === 0', 'やり直した分もまた取り消せる'],
+        ['must:(state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length === 0', 'やり直したコピーを、もう一度取り消せる'],
 
-        // やり直しを vi の Ctrl+R でも押し、同じ処理に着くことを確かめる（keycover.py の対象）。
+        // vim のキーの Ctrl+R でも、同じやり直しになることを確かめる。
         ['Mod+Shift+z', 'もう一度やり直す'], ['wait:1500', ''],
         ['Ctrl+r', 'Ctrl+R も同じやり直し'], ['wait:1500', ''],
-        ['read:\'Ctrl+R のあと → \' + (state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length + \' 行\'', ''],
-        ['Mod+z', '片付け'], ['wait:1500', ''],
+        ['read:\'Ctrl+R の後の右の件数: \' + (state.right.entries||[]).filter(e=>!e.parent && !e.name.startsWith(String.fromCharCode(46))).length + \' 行\'', ''],
+        ['Mod+z', 'コピーを取り消して元に戻す'], ['wait:1500', ''],
 
-        // 点で始まる行は数えない。ゴミ箱へ送ると Finder がディレクトリに `.DS_Store` を作り、cian は隠しファイルも表示するためである。
+        // 件数には、名前が `.` で始まる行を含めない。ゴミ箱へ移すと、Finder がフォルダに `.DS_Store` を作るためである。
     ];
 }
 
-// 引数を付けずに走らせる、既定の一周の手の並びを返す。
+// 引数を付けずに実行した場合の、すべての手順を順に並べて返す。
 function defaultRound(sand) {
     return [...roundMenusAndToggles(sand), ...roundShellAndPanels(sand), ...roundAfterCopy(sand), ...roundDockedPanels(sand),
         ...roundKeysMoveAndFind(sand), ...roundKeysTabsShellEditor(sand), ...roundEditorFilter(sand), ...roundEditorObjects(sand),
         ...roundGrepAndDiff(sand), ...roundArchiveAndWidth(sand), ...roundWideAndZoom(sand), ...roundRedoCopy(sand)];
 }
 
-// 引数（--hash・--ai-real・--ai・--values・--commands・キーの並び）に合わせて、走らせる手の並びを選ぶ。
+// 引数に合わせて、実行する手順を選ぶ。引数がキーの並びの場合は、書かれたキーだけを順に送る。
 function chooseRound(sand) {
     const keys = process.argv.slice(2).filter((a) => !['--commands', '--values', '--ai', '--ai-real', '--hash'].includes(a));
     return process.argv.includes('--hash') ? hashRound()
@@ -1221,26 +1220,26 @@ function chooseRound(sand) {
         : keys.length ? keys.map((k) => [k, '']) : defaultRound(sand);
 }
 
-// 設定のディレクトリを用意し、エンジンを建て、ウィンドウ版を起動する。ウィンドウ版が出した例外は crashes に集める。
+// 設定のフォルダを用意し、エンジンをビルドして、ウィンドウ版を起動する。画面で起きた例外は crashes に集める。
 function launchElectron(sand) {
 
-    // 設定のディレクトリを作業用ディレクトリの中に作る。本物の ~/.config/cian で走らせると、検査が利用者の設定を書き換えるためである。
-    // CIAN_CONFIG_DIR を指定した場合は、指定を優先する（keymap.lua を渡すため）。
+    // 設定のフォルダは、作業用ディレクトリの中に作る。~/.config/cian を使うと、利用者の設定を書き換えるためである。
+    // CIAN_CONFIG_DIR を指定した場合は、指定したフォルダを使う。
     const conf = process.env.CIAN_CONFIG_DIR || path.join(sand, 'config');
     fs.mkdirSync(conf, { recursive: true });
 
-    // 本物の init.lua を書き、走行中のウィンドウから値を読み返す。「設定が適用されない」を検知するためである。
-    // 書く設定は、一巡の他の段に影響しない `notify_min_secs` にする。
+    // init.lua に値を1つ書いておき、起動した画面から同じ値を読めるかを、後の手順で表示する。
+    // ほかの手順に影響しない `notify_min_secs` を使う。
     if (!process.env.CIAN_CONFIG_DIR) {
         fs.writeFileSync(path.join(conf, 'init.lua'),
             'cian.set_option("notify_min_secs", 7)\n', 'utf8');
     }
 
-    // エンジンをビルドしてから起動する。`gui/engine.js` は最も新しい実行ファイルを選ぶため、ビルドしないと前のビルドを測る。
+    // エンジンをビルドしてから起動する。`gui/engine.js` は、ビルド済みの実行ファイルのうち最も新しいものを使う。
     const built = require('node:child_process').spawnSync(
         'cargo', ['build', '-q', '-p', 'cian-server'], { cwd: ROOT, stdio: 'inherit' });
     if (built.status !== 0) {
-        console.error('エンジンを建てられませんでした: cargo build -p cian-server');
+        console.error('エンジンのビルドに失敗しました。`cargo build -p cian-server` を実行して、エラーを確認してください');
         process.exit(1);
     }
 
@@ -1261,7 +1260,7 @@ function launchElectron(sand) {
     return { el, crashes };
 }
 
-// 状態を1行で表す式である。`click:` と `ime:` の段も、状態行と開いているメニューを報告する。
+// 画面の状態を1行の文字列にして返す。手順の結果に付けて表示する。
 function marksOf(after) {
     const asking = after.prompt ? `  ｜: ${after.prompt}  枠 ${after.frame}`
         : (after.asking ? `  ⟨${after.asking}⟩ 焦点=${after.focused}` : null);
@@ -1284,22 +1283,21 @@ function marksOf(after) {
         ?? (after.marks.length ? `  [${after.marks.join(' ')}]` : ''));
 }
 
-// 打った字が、開くはずの入力欄に入ったかを確かめる。`z` の入力欄は非同期に開き、先に打つと字がウィンドウへのキーになるためである。
-// 打ち終えた時点でメニューが開いていれば失敗とする。`:` の入力欄は `menu.spec` を使わないため対象外である。
+// 入力した文字が、入力欄ではなくメニューのキーとして働いていないかを確かめる。`z` の入力欄は、開くまでに少し時間がかかる。
+// 入力の直後にメニューが開いていれば、失敗に数える。`:` の入力欄は `menu.spec` を使わないため、調べる対象に入らない。
 async function typedIntoAMenu(ctx, spec) {
     const open = await ctx.cdp.read('menu.spec ? (menuRows()[0]?.label ?? "(名前なし)") : null');
     if (!open) return false;
-    // `例外` に数える。`bad`（動かなかったキー）は普段から数十件あり、混ぜると見えないためである。
-    ctx.crashes.push(`打った字がメニューに入った: ${JSON.stringify(spec.slice(5, 40))} → 「${open}」が開いている`);
+    // 失敗として `例外` に数える。`動かなかったキー` は正常な場合も数十件あり、混ぜると見落とすためである。
+    ctx.crashes.push(`打った字がメニューに入った: ${JSON.stringify(spec.slice(5, 40))} の入力中に、「${open}」のメニューが開いています`);
     return true;
 }
 
-// `list` は、開いているシートのすべての行を右の列と一緒に読む。メニューの文言を端末版と読み比べるためである。
-// `shot:name` は作業用ディレクトリの隣に PNG を書く。メニューが枠に収まっているかは画像で確かめる。
+// `shot:名前` は、画面を PNG に保存する。メニューが枠に収まっているかなどを、人が画像で確かめるために使う。
 async function stepShot(ctx, key, what) {
     const { cdp } = ctx;
-        // `shot:name@<css>` は、指定した要素だけを3倍で撮る。位置は要素から取る。
-        // 全景では、枠の消失や線の重なりが1画素の違いになり、見分けられないためである。
+        // `shot:名前@<css>` は、指定した要素だけを3倍の大きさで撮る。
+        // 画面の全体では、枠線の欠けや重なりを見分けにくいためである。
         const [name, sel] = key.slice(5).split('@');
         let clip = null;
         if (sel) {
@@ -1317,7 +1315,7 @@ async function stepShot(ctx, key, what) {
             }
             clip = { ...box, scale: 3 };
         }
-        // 撮影に失敗しても走行は続ける。画像は記録であり、検査ではないためである。
+        // 撮影に失敗しても、試験は続ける。画像は合否の判定に使わないためである。
         let png;
         try {
             png = await cdp.send('Page.captureScreenshot',
@@ -1328,7 +1326,7 @@ async function stepShot(ctx, key, what) {
             ctx.unshot++;
             return;
         }
-        // 画像は作業用ディレクトリの外に書く。作業用ディレクトリは走行の終わりに消えるためである。
+        // 画像は、作業用ディレクトリの外に保存する。作業用ディレクトリは、試験の終わりに消える。
         const dir = path.join(os.tmpdir(), 'cian-shots');
         fs.mkdirSync(dir, { recursive: true });
         const at = path.join(dir, `${name}.png`);
@@ -1337,8 +1335,7 @@ async function stepShot(ctx, key, what) {
         return;
 }
 
-// `click:<css>` は、最初に一致した要素をマウスで押す。矢印・パンくず・区切りはマウスでしか操作できないためである。
-// `edit:copy`・`edit:paste`・`edit:selectAll` は、CDP の `commands` で本物の編集命令を送る。
+// `edit:copy`・`edit:paste`・`edit:selectAll` は、CDP の `commands` で、編集の命令をキーと一緒に送る。
 async function stepEdit(ctx, key, what) {
     const { cdp } = ctx;
         const cmd = key.slice(5);
@@ -1361,7 +1358,7 @@ async function stepEdit(ctx, key, what) {
         return;
 }
 
-// `click` の手を処理する。
+// `click:<css>` は、最初に一致した要素の中央を、マウスの左ボタンで押して離す。
 async function stepClick(ctx, key, what) {
     const { cdp } = ctx;
         const sel = key.slice(6);
@@ -1385,7 +1382,7 @@ async function stepClick(ctx, key, what) {
         return;
 }
 
-// `hover:<css>` は、マウスを要素の中央へ動かし、押さない。止まったマウスの下にメニューの行が現れる場合を作るためである。
+// `hover:<css>` は、マウスを要素の中央へ動かす。ボタンは押さない。
 async function stepHover(ctx, key, what) {
     const { cdp } = ctx;
         const sel = key.slice(6);
@@ -1401,8 +1398,8 @@ async function stepHover(ctx, key, what) {
         return;
 }
 
-// `ime:j` は、IME が文字を保持しているときの keydown（`Process`・番号 229・物理キー）を送る。
-// 日本語の IME が無い環境で、IME 中のキーの処理を確かめるためである。
+// `ime:j` は、IME が文字を変換している間の keydown（`Process`・番号 229・物理キー）を送る。
+// 日本語の IME が無い環境でも、変換中のキーの処理を確かめるためである。
 async function stepIme(ctx, key, what) {
     const { cdp } = ctx;
         const ch = key.slice(4);
@@ -1425,7 +1422,7 @@ async function stepIme(ctx, key, what) {
         return;
 }
 
-// `drag:<css>:dx,dy` は、最初に一致した要素を押し、指定した画素だけ動かして離す。区切りとファイルの行を確かめるためである。
+// `drag:<css>:dx,dy` は、最初に一致した要素を押したまま、指定した画素だけ動かして離す。
 async function stepDrag(ctx, key, what) {
     const { cdp } = ctx;
         const cut = key.lastIndexOf(':');
@@ -1440,7 +1437,7 @@ async function stepDrag(ctx, key, what) {
         const before = await cdp.read(LOOK);
         const at = { x: box.x, y: box.y };
         await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
-        // マウスを少しずつ動かす。ポインタを追うハンドラは、1回の移動ではドラッグと判定しないためである。
+        // マウスを5回に分けて動かす。1回の移動では、ドラッグと判定されないためである。
         for (let i = 1; i <= 5; i++) {
             await cdp.send('Input.dispatchMouseEvent', {
                 type: 'mouseMoved',
@@ -1461,7 +1458,7 @@ async function stepDrag(ctx, key, what) {
         return;
 }
 
-// `read:<expr>` は、ページで式を評価して結果を表示する。状態を推論せずに読むためである。
+// `read:<式>` は、ページの中で式を評価し、結果を表示する。合否の判定には使わない。
 async function stepRead(ctx, key, what) {
     const { cdp } = ctx;
         let out;
@@ -1474,8 +1471,8 @@ async function stepRead(ctx, key, what) {
         return;
 }
 
-// `must:<式>` は、式が真でなければ `crashes` に入れて失敗させる。
-// `read:` は値を表示するだけで、誤った値でも `例外 0 件` のまま通るためである。
+// `must:<式>` は、式の値が true でなければ失敗に数える。式が例外になった場合も、失敗に数えて次の手順へ進む。
+// `read:` は、値を表示するだけで失敗にしない。
 async function stepMust(ctx, key, what) {
     const { cdp } = ctx;
         const expr = key.slice(5);
@@ -1488,44 +1485,43 @@ async function stepMust(ctx, key, what) {
             ok = false;
         }
         console.log(`  must    ${what || expr} → ${ok ? 'ok' : JSON.stringify(out)}`);
-        if (!ok) ctx.crashes.push(`満たされなかった: ${what || expr} → ${JSON.stringify(out)}`);
+        if (!ok) ctx.crashes.push(`期待した状態になっていません: ${what || expr} → ${JSON.stringify(out)}`);
         return;
 }
 
-// `top:<css>` はパネルが最前面に見えているかを画素で、`want:<式>` は式が `true` を返すかを確かめる。
-// 壊して確かめるには `gui/index.html` の `.pane.active.remote::after` の行を消し、例外が1件になることを見る。
+// `want:<式>` は、式の値が true でなければ失敗に数える。
+// 失敗を検知できるかは、`gui/index.html` の `.pane.active.remote::after` の行を消して確かめられる。例外が1件になる。
 async function stepWant(ctx, key, what) {
     const { cdp } = ctx;
         const expr = key.slice(5);
         const out = await cdp.read(expr);
         console.log(`  want    ${what || expr.slice(0, 40)} → ${out}`);
         if (String(out) !== 'true') {
-            ctx.crashes.push(`約束が守られていません: ${what || expr} → ${out}`);
+            ctx.crashes.push(`期待した状態になっていません: ${what || expr} → ${out}`);
         }
         return;
 }
 
-// `top` の手を処理する。
+// `top:<css>` は、要素がほかのパネルに隠れず、最前面に表示されているかを `elementFromPoint` で確かめる。
 async function stepTop(ctx, key, what) {
     const { cdp } = ctx;
         const sel = key.slice(4);
         const out = await cdp.read(
             `(() => { const n = document.querySelector(${JSON.stringify(sel)});
-               if (!n || n.hidden) return 'ない';
+               if (!n || n.hidden) return '表示されていません';
                const r = n.getBoundingClientRect();
                const at = document.elementFromPoint(r.left + r.width / 2, r.top + 40);
-               if (!at) return '取れない';
+               if (!at) return '画面の外にあります';
                return at.closest(${JSON.stringify(sel)}) ? 'ok'
                    : ('隠れている ← ' + (at.closest('[id]') || at).id); })()`,
         );
         console.log(`  top     ${sel} → ${out}`);
-        // `例外` に数える。パネルの重なりを確かめるのは `top:` だけで、`bad` に混ぜると数十件に埋もれるためである。
-        // 壊して確かめる手順: `node gui/drive.js land:c.rs Enter wait:2500 ? wait:800 'read:(()=>{el.report.style.zIndex="0";return "裏へ"})()' top:#report`（例外 1 件・終了コード 1）
-        if (out !== 'ok') ctx.crashes.push(`パネルの重なり: ${sel} が最前面にない（${out}）`);
+        // 失敗として `例外` に数える。パネルの重なりは、`top:` でしか確かめていない。
+        if (out !== 'ok') ctx.crashes.push(`パネルが最前面にありません: ${sel}（${out}）`);
         return;
 }
 
-// `land:<name>` は、名前で指定した行にカーソルを置く。どのファイルの上かに依る段は、Down の回数ではなく名前で指定する。
+// `land:<名前>` は、名前の一致する行へカーソルを移す。一覧の並びが変わっても、同じファイルを選べる。
 async function stepLand(ctx, key, what) {
     const { cdp } = ctx;
         const want = key.slice(5);
@@ -1536,12 +1532,12 @@ async function stepLand(ctx, key, what) {
                p.cursor = i; draw(state.focus); return String(i); })()`,
         );
         console.log(`  land    ${want} → 行 ${at}`);
-        // 指定した行が無い場合も例外に数える。行に乗らないまま次の段が走ると、以降の段がすべて別のファイルを対象にするためである。
-        if (at === 'なし') ctx.crashes.push(`${want} がその一覧にない（land が空振り）`);
+        // 行が無い場合は、失敗に数える。カーソルが移らないまま続けると、後の手順が別のファイルを操作するためである。
+        if (at === 'なし') ctx.crashes.push(`アクティブなペインの一覧に ${want} がありません（land:${want}）`);
         return;
 }
 
-// `list` の手を処理する。
+// `list` は、開いているメニューか結果のパネルの、すべての行を表示する。
 async function stepList(ctx, key, what) {
     const { cdp } = ctx;
         const rows = await cdp.read(`[...document.querySelectorAll('#find:not([hidden]) .hit, #report:not([hidden]) .hit')]
@@ -1551,30 +1547,30 @@ async function stepList(ctx, key, what) {
         return;
 }
 
-// キーを1つ押し、画面が変わったかを表示する。変わらなかった手は「動かなかったキー」に数える。
+// キーを1つ送り、画面が変わったかを表示する。変わらなかった場合は「動かなかったキー」に数える。
 async function stepPress(ctx, key, what) {
     const { cdp } = ctx;
     const before = await cdp.read(LOOK);
     await cdp.press(key);
-    // 打ち終わった直後に見る。あとで見ると、次の手が閉じてしまう。
+    // 入力の直後に調べる。次の手順へ進むと、開いたメニューが閉じる場合があるためである。
     if (key.startsWith('type:')) await typedIntoAMenu(ctx, key);
     const after = await cdp.read(LOOK);
-    // `wait:` はキーとして数えない。「何も起きなかったキー」の件数に、待つだけの段を混ぜないためである。
+    // `wait:` は待つだけのため、「動かなかったキー」に数えない。
     const isWait = key.startsWith('wait:');
     const moved = isWait || JSON.stringify(before) !== JSON.stringify(after);
     const note = what ? `  ${what}` : '';
-    // 報告ではビューアをシェルより先に見る。シェルは起動時から開いており、先に見るとビューアを報告できないためである。
+    // シェルよりビューアを先に表示する。シェルは起動した直後から開いているためである。
     console.log(`${moved ? '  ' : '× '}${key.padEnd(8)}${note.padEnd(16)} ${after.status}${marksOf(after)}`);
     if (!moved) ctx.bad++;
 }
 
-// 手の頭（`shot:` など）と、手を処理する関数の対応である。
+// 手順の書き出し（`shot:` など）と、処理する関数の対応表である。
 const STEP_KINDS = [
     ['shot:', stepShot], ['edit:', stepEdit], ['click:', stepClick], ['hover:', stepHover], ['ime:', stepIme], ['drag:', stepDrag],
     ['read:', stepRead], ['must:', stepMust], ['want:', stepWant], ['top:', stepTop], ['land:', stepLand],
 ];
 
-// 1手を、頭に合う関数で処理する。`list` は開いている一覧を読み、ほかはキーとして押す。
+// 手順を1つ、書き出しに合う関数で処理する。一致しないものは、キーの名前として送る。
 async function runStep(ctx, key, what) {
     const kind = STEP_KINDS.find(([head]) => key.startsWith(head));
     if (kind) return kind[1](ctx, key, what);
@@ -1582,10 +1578,10 @@ async function runStep(ctx, key, what) {
     return stepPress(ctx, key, what);
 }
 
-// 一周の後に、遅かった要求と、作業用ディレクトリに残ったファイルを表示する。5秒を超えた要求は例外に数える。
+// すべての手順の後に、時間のかかった要求と、作業用ディレクトリに残ったファイルを表示する。
 async function reportEnd(ctx) {
-    // 5秒の上限を、エンジン自身の記録（`note_slow`）で確かめる。`window.cian.call` は読み取り専用で、包んで測れないためである。
-    // 5秒を超えたものは例外に数え、1秒から5秒のものは情報として表示する。
+    // エンジンが記録した、時間のかかった要求（`note_slow`）を読む。
+    // 5秒を超えたものは失敗に数え、1秒から5秒のものは表示だけにする。
     const diag = await ctx.cdp.read('(async()=>{const r=await ask("diag",{});return r&&r.slow?r.slow:[]})()');
     if (Array.isArray(diag) && diag.length) {
         const over = diag.filter((x) => x.ms > 5000);
@@ -1594,13 +1590,13 @@ async function reportEnd(ctx) {
             console.log(`  遅い要求  ${near.map((x) => `${x.method} ${x.ms}ms`).join('  ')}`);
         }
         for (const one of over) {
-            ctx.crashes.push(`5秒の締切を超えた要求: ${one.method} ${one.ms}ms`);
+            ctx.crashes.push(`返事に5秒を超えてかかった要求: ${one.method} ${one.ms}ms`);
         }
     }
 
-    // 最後のキーで始まったコピーが終わるまで待ってから確かめる。
+    // 最後の手順で始まったコピーが終わるまで待つ。
     await sleep(600);
-    console.log(`\n最後の状態: ${(await ctx.cdp.read(LOOK)).status}`);
+    console.log(`\n最後の状態行: ${(await ctx.cdp.read(LOOK)).status}`);
     console.log('作業用ディレクトリ:');
     for (const extra of ['from/展開先']) {
         const at = path.join(ctx.sand, ...extra.split('/'));
@@ -1608,7 +1604,7 @@ async function reportEnd(ctx) {
             console.log(`  ${extra}/  ${fs.readdirSync(at).sort().join('  ') || '(空)'}`);
         }
     }
-    // 名前だけでなくバイト列を比べる。エディタは、開いたファイルを同じバイト列で書き戻す必要があるためである。
+    // エディタで開いた Shift_JIS のファイルの、大きさと先頭のバイト列を表示する。文字コードが変わっていないかを見るためである。
     const edited = path.join(ctx.sand, 'from', 'あ.txt');
     const raw = fs.readFileSync(edited);
     const head = [...raw.subarray(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join(' ');
@@ -1632,8 +1628,8 @@ async function main() {
         said = cdp.said;
         await cdp.send('Runtime.enable');
         await cdp.send('Log.enable');
-        // CDP の `setFocusEmulationEnabled` で、ページにフォーカスがある状態にする。drive.js が起動するウィンドウは後ろにあるためである。
-        // フォーカスが無いと `navigator.clipboard.writeText` が失敗する。設定できない CDP では報告せずに続ける。
+        // CDP の `setFocusEmulationEnabled` で、ウィンドウが前面に無くても、フォーカスがある状態にする。
+        // フォーカスが無いと、`navigator.clipboard.writeText` が失敗する。使えない環境では、設定せずに続ける。
         await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
         await cdp.send('Page.bringToFront').catch(() => {});
         await settle(cdp, sand);
@@ -1646,16 +1642,16 @@ async function main() {
     }
 
     if (crashes.length) {
-        console.log('\n落ちた:');
+        console.log('\n失敗した項目と例外:');
         crashes.forEach((c) => console.log('  ' + c));
     }
     if (said.length) {
-        console.log('\nページが言ったこと:');
+        console.log('\nページが出した警告とエラー:');
         said.forEach((c) => console.log('  ' + c));
     }
-    // 何も変えなかったキーは報告だけで、失敗にはしない。`,` を2回押すと元に戻るように、正しい動作の場合があるためである。
+    // 画面が変わらなかったキーは、件数を表示するだけで失敗にしない。閉じるものが無いときの Esc のように、正常な場合がある。
     console.log(`\n動かなかったキー ${ctx.bad} 件、例外 ${crashes.length} 件`
-        + (ctx.unshot ? `、撮れなかった写真 ${ctx.unshot} 件` : ''));
+        + (ctx.unshot ? `、撮影できなかった画面 ${ctx.unshot} 件` : ''));
     process.exit(crashes.length ? 1 : 0);
 }
 

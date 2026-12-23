@@ -82,12 +82,12 @@ pub(super) fn first_line(e: &anyhow::Error) -> String {
 }
 
 /// 画面を描く。消す要求があれば先に消し、端末が応答しなければ消さずに全体を塗り直す。
-/// 画面を消せないことを理由に cian を終了させない。サーバへの細い回線では応答が遅れるためである。
+/// 画面を消せないことを理由に cian を終了させない。サーバーへの遅い回線では応答が遅れるためである。
 fn paint_frame<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<()> {
     // 端末の画像はセルの外にあるため、表示をやめた画像は画面を消さないと残る。
     let mut repaint = std::mem::take(&mut app.full_repaint);
     if std::mem::take(&mut app.full_clear) {
-        // `Terminal::clear` はカーソルの位置を端末に訊き、2秒で応答が無いとエラーを返す。
+        // `Terminal::clear` はカーソルの位置を端末に問い合わせ、2秒で応答が無いとエラーを返す。
         if let Err(e) = terminal.clear() {
             app.message = Some(format!(
                 "{} ({e})",
@@ -117,7 +117,7 @@ fn drain_events(app: &mut App) -> Result<bool> {
     loop {
         match event::read()? {
             Event::Key(key) if key.kind == KeyEventKind::Press => {
-                // 入力を動きより優先する。動きの途中なら、すぐに終わらせる。
+                // 入力をアニメーションより優先する。アニメーションの途中なら、すぐに終わらせる。
                 app.finish_anim();
                 // キーの処理の失敗では cian を終了させず、メッセージとして表示する。
                 if let Err(e) = app.handle_key(key) {
@@ -171,7 +171,7 @@ pub(super) fn run_loop<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) ->
             needs_redraw = false;
         }
         // 待ち時間を短くして、シェルの出力を早く画面に出す。描くのは変化があった場合だけのため、負荷は小さい。
-        // 動きの途中とファイル操作・AI の処理中は、表示が滑らかに進むよう間隔を約半分にする。
+        // アニメーションの途中とファイル操作・AI の処理中は、表示が滑らかに進むよう間隔を約半分にする。
         let tick = if app.anim.is_some()
             || app.flash.is_some()
             || app.op_job.is_some()

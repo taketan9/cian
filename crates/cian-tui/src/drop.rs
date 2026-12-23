@@ -1,5 +1,5 @@
 //! 端末のウィンドウに落とされたファイルを受け取る。端末は落とされたファイルのパスを貼り付けとして送るため、貼り付けの字から見分ける。
-//! 端末ごとに違う書き方（`\` で逃がした空白・引用符・`file://` の URI・1行に1つ）をすべて読む。
+//! 端末ごとに違う書き方（`\` でエスケープした空白・引用符・`file://` の URI・1行に1つ）をすべて読む。
 
 use std::path::PathBuf;
 
@@ -9,7 +9,7 @@ pub(crate) fn dropped_paths(text: &str) -> Vec<PathBuf> {
     read_dropped(text, ESCAPES_HERE, |p| p.symlink_metadata().is_ok())
 }
 
-/// `\` が次の字を逃がす OS かを表す。Windows では `\` がパスの区切りのため、逃がす字として読むとパスが壊れる。
+/// `\` が次の字をエスケープする OS かを表す。Windows では `\` がパスの区切りのため、エスケープとして読むとパスが壊れる。
 /// 定数にして引数で渡すのは、どちらの OS の読み方も1つの OS の上で試験するためである。
 const ESCAPES_HERE: bool = !cfg!(windows);
 
@@ -28,12 +28,12 @@ pub(crate) fn read_dropped(
             .map(|l| PathBuf::from(unescape(l.trim_matches(['"', '\''].as_slice()), escapes)))
             .collect()
     };
-    // 空白で区切って読む。名前の中の空白を逃がす端末は、複数のファイルを1行に並べて送るためである。
+    // 空白で区切って読む。名前の中の空白をエスケープする端末は、複数のファイルを1行に並べて送るためである。
     let split = || -> Vec<PathBuf> {
         split_items(text, escapes).iter().map(|s| PathBuf::from(unescape(s, escapes))).collect()
     };
 
-    // `\` が字を逃がす OS では、逃がしていない空白は区切りのため、空白で区切る読み方を先に試す。
+    // `\` でエスケープする OS では、エスケープの無い空白は区切りのため、空白で区切る読み方を先に試す。
     // Windows では空白が名前の一部のため、行ごとの読み方を先に試す。先に空白で区切ると `My Documents` が2つに割れる。
     let (first, second): (Vec<PathBuf>, Vec<PathBuf>) =
         if escapes { (split(), whole()) } else { (whole(), split()) };
@@ -46,7 +46,7 @@ pub(crate) fn read_dropped(
     Vec::new()
 }
 
-/// 貼り付けの字を項目に分ける。行で分け、行の中は、逃がしも引用もしていない空白で分ける。
+/// 貼り付けの字を項目に分ける。行で分け、行の中は、エスケープも引用もしていない空白で分ける。
 fn split_items(text: &str, escapes: bool) -> Vec<String> {
     let mut out = Vec::new();
     for line in text.lines() {
@@ -98,7 +98,7 @@ fn unescape(item: &str, escapes: bool) -> String {
     let mut chars = item.chars();
     while let Some(c) = chars.next() {
         if c == '\\' {
-            // `\` は次の字を逃がす。Windows ではパスの区切りのため、`\` も字として残す。
+            // `\` は次の字をエスケープする。Windows ではパスの区切りのため、`\` も字として残す。
             match chars.next() {
                 Some(n) if escapes => out.push(n),
                 Some(n) => {
@@ -191,7 +191,7 @@ mod tests {
         for form in [raw.clone(), quoted, uri] {
             assert_eq!(dropped_paths(&form), vec![f.clone()], "form: {form}");
         }
-        // `\` で空白を逃がす書き方は、Windows では試さない。`\` がパスの区切りになるためである。
+        // `\` で空白をエスケープする書き方は、Windows では試さない。`\` がパスの区切りになるためである。
         if !cfg!(windows) {
             assert_eq!(dropped_paths(&backslashed), vec![f.clone()]);
         }

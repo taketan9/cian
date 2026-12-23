@@ -35,7 +35,7 @@ fn label_width(s: &str) -> u16 {
     width(s) as u16
 }
 
-/// 有効なタブから外側へ、幅に収まるタブを選ぶ。選んだタブの番号と、左右に隠れた数を返す。
+/// 表示中のタブから外側へ、幅に収まるタブを選ぶ。選んだタブの番号と、左右に隠れた数を返す。
 fn visible_tabs(tabs: &PaneTabs, active: usize, used: u16, max_width: u16) -> (Vec<usize>, usize, usize) {
     let total = tabs.tabs.len();
     let mut shown: Vec<usize> = vec![active];
@@ -92,7 +92,7 @@ fn nav_arrows<'a>(tabs: &PaneTabs, spans: &mut Vec<Span<'a>>) {
     spans.push(Span::raw(" "));
 }
 
-/// タブの見出しの文字の色を決める。有効なタブは、フォーカスの有無で背景を変える。
+/// タブの見出しの文字の色を決める。表示中のタブは、フォーカスの有無で背景を変える。
 fn tab_style(is_active: bool, focused: bool, focus_bg: Color) -> Style {
     if !is_active {
         return Style::default().fg(dim_text(surface())).add_modifier(Modifier::BOLD);
@@ -290,7 +290,7 @@ pub(crate) fn kind_for(entry: &cian_core::Entry) -> FileKind {
     if entry.name.starts_with('.') {
         return FileKind::Muted;
     }
-    // 色もアイコンと同じ判定である（`icon_for` の註を見ること）。
+    // 書庫の判定は `icon_for` と同じ関数を使い、アイコンと色をそろえる。
     if cian_core::archive::is_archive(std::path::Path::new(&entry.name)) {
         return FileKind::Archive;
     }
@@ -440,7 +440,7 @@ impl RowPaint<'_> {
             x = (x + cols.git_w).min(end_x);
         }
         if cols.cloud_w > 0 {
-            // 取り込んでいないファイルに ☁ を付け、ほかは空白で桁を揃える。
+            // ダウンロードしていないファイルに ☁ を付け、ほかは空白で桁を揃える。
             put(buf, x, y, end_x, if e.cloud { cloud_mark() } else { "  " }, Style::default().fg(Color::Rgb(130, 175, 210)));
             x = (x + cols.cloud_w).min(end_x);
         }
@@ -549,7 +549,7 @@ pub(super) fn draw_file_pane(
     crumb_rects: &mut Vec<(FocusedPane, usize, Rect)>,
     nav_rects: &mut Vec<(FocusedPane, bool, Rect)>,
 ) {
-    // 配色を1回だけ読む。`theme()` は鍵を取るため、行ごとに呼ぶと遅くなる。
+    // 配色を1回だけ読む。`theme()` はロックを取るため、行ごとに呼ぶと遅くなる。
     let th = theme();
     let focus_bg = focus_badge_color(mode);
     let bg = bg.or(th.base_bg);
@@ -620,7 +620,7 @@ pub(super) fn draw_file_pane(
     // スクロールバーは、ペインの右の枠線に重ねて描く。
     draw_list_scrollbar(f, area, pane.entries.len(), pane.cursor, pane.scroll, focused, border_style, pane_id, tracks);
 
-    // 有効なタブのパスの区切りごとに、クリックで移れる範囲を記録する。
+    // 表示中のタブのパスの区切りごとに、クリックで移れる範囲を記録する。
     if let Some((ix, tab_col, _)) =
         offsets.iter().copied().find(|(i, _, _)| *i == tabs.active)
     {

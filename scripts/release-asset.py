@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""公開済みの Release に、公開中のバイト列から作った資材を1つ足す（例: v3.0.1 --zip <資材名>）。
-落とす・照合・zip 作成・取り出して一致確認・SHA256SUMS 追記・上げる・落とし直して照合を順に実行する。
+"""公開済みの Release に資材を1つ足す。使い方は `release-asset.py v3.0.1 --zip <資材名>` である。
+ダウンロードした資材を照合して zip にし、SHA256SUMS に1行を足す。アップロードした後に、もう一度照合する。
 """
 
 from __future__ import annotations
@@ -49,10 +49,10 @@ def zip_holds_exactly(zip_path: Path, name: str, want_sha: str) -> None:
     with zipfile.ZipFile(zip_path) as z:
         names = z.namelist()
         if names != [name]:
-            sys.exit(f"✗ zip の中身が {names}。{name} 1つだけであるべき")
+            sys.exit(f"✗ zip の中身が {names} です。{name} の1つだけにしてください")
         got = hashlib.sha256(z.read(name)).hexdigest()
     if got != want_sha:
-        sys.exit(f"✗ zip から取り出したものが元と違う\n  元  {want_sha}\n  zip {got}")
+        sys.exit(f"✗ zip から取り出したファイルが、元のファイルと違います\n  元  {want_sha}\n  zip {got}")
 
 
 def merge_sums(existing: str, name: str, digest: str) -> str:
@@ -60,7 +60,7 @@ def merge_sums(existing: str, name: str, digest: str) -> str:
     lines = [l for l in existing.splitlines() if l.strip()]
     for l in lines:
         if l.split(maxsplit=1)[1:] == [name]:
-            sys.exit(f"✗ {name} は既に {SUMS} にある")
+            sys.exit(f"✗ {name} の行は既に {SUMS} にあります")
     lines.append(f"{digest}  {name}")
     lines.sort(key=lambda l: l.split(maxsplit=1)[1])
     return "\n".join(lines) + "\n"
@@ -72,69 +72,69 @@ def assets_of(tag: str, repo: str) -> list[str]:
 
 
 def prepare_zip(args, have: list, work: Path) -> tuple:
-    """Release に載っている資材を落とし、公開の SHA256SUMS で照合してから zip で包む。(名前, 包んだファイル) を返す。"""
+    """Release の資材をダウンロードし、公開中の SHA256SUMS で照合してから zip にする。(zip の名前, zip のパス) を返す。"""
     if args.zip not in have:
-        sys.exit(f"✗ {args.zip} は {args.tag} に無い")
+        sys.exit(f"✗ {args.tag} の Release に {args.zip} がありません")
     name = args.zip + ".zip"
     if name in have:
-        sys.exit(f"✗ {name} は既にある（差し替えはこのツールの仕事ではない）")
+        sys.exit(f"✗ {name} は既に Release にあります。release-asset.py は、既にある資材を差し替えません")
 
-    # ① 公開されているものを落とす。作り直さない。
-    print(f"① {args.zip} を落とす")
+    # ① 公開中の資材をダウンロードする。ビルドし直すと、公開中の資材と中身が変わるためである。
+    print(f"① {args.zip} をダウンロードします")
     run("gh", "release", "download", args.tag, "-R", args.repo,
         "-p", args.zip, "-p", SUMS, "-D", str(work))
     src = work / args.zip
 
-    # ② 落とした資材を、公開されている SHA256SUMS で照合する。
+    # ② ダウンロードした資材を、公開中の SHA256SUMS で照合する。
     sums = (work / SUMS).read_text()
     want = next((l.split()[0] for l in sums.splitlines()
                  if l.split(maxsplit=1)[1:] == [args.zip]), None)
     if want is None:
-        sys.exit(f"✗ {SUMS} に {args.zip} の行が無い")
+        sys.exit(f"✗ {SUMS} に {args.zip} の行がありません")
     got = sha256(src)
     if got != want:
-        sys.exit(f"✗ 落としたものが公開ハッシュと違う\n  {want}\n  {got}")
-    print(f"② 照合 ok  {got}")
+        sys.exit(f"✗ ダウンロードした資材が {SUMS} と一致しません\n  {SUMS} {want}\n  資材       {got}")
+    print(f"② {SUMS} と一致しました  {got}")
 
-    # ③④ 包んで、取り出して確かめる。
+    # ③④ zip を作り、中身を取り出して元と比べる。
     out = work / name
     make_zip(src, out)
     zip_holds_exactly(out, args.zip, got)
-    print(f"③④ {name}：中身 1つ・{out.stat().st_size:,} バイト・取り出してバイト一致 ok")
+    print(f"③④ {name} を作りました。{out.stat().st_size:,} バイトで、取り出した中身は元と一致します")
     return name, out
 
 
 def prepare_local(args, have: list, work: Path) -> tuple:
-    """手元のファイルを作業用ディレクトリにコピーし、公開の SHA256SUMS を落とす。(名前, コピー) を返す。"""
+    """手元のファイルを作業用ディレクトリにコピーし、公開中の SHA256SUMS をダウンロードする。(名前, コピーのパス) を返す。"""
     local = Path(args.add)
     if not local.is_file():
-        sys.exit(f"✗ {local} が無い")
+        sys.exit(f"✗ {local} がありません")
     name = local.name
     if name in have:
-        sys.exit(f"✗ {name} は既にある（差し替えはこのツールの仕事ではない）")
+        sys.exit(f"✗ {name} は既に Release にあります。release-asset.py は、既にある資材を差し替えません")
     out = work / name
     shutil.copy2(local, out)
     run("gh", "release", "download", args.tag, "-R", args.repo,
         "-p", SUMS, "-D", str(work))
-    print(f"①〜④ {name} をそのまま足す（{out.stat().st_size:,} バイト）")
+    print(f"①〜④ 手元の {name} をそのまま使います（{out.stat().st_size:,} バイト）")
     return name, out
 
 
 def append_sums(work: Path, name: str, out: Path) -> None:
     """SHA256SUMS に1行を足す。既にある行が1つでも変わった場合は中止する。"""
-    # ⑤ SHA256SUMS に追記。既存行は触らない。
+    # ⑤ SHA256SUMS に1行を足し、既にある行が変わっていないことを確かめる。
     before = (work / SUMS).read_text()
     after = merge_sums(before, name, sha256(out))
     kept = [l for l in after.splitlines() if not l.endswith(f"  {name}")]
     if sorted(kept) != sorted(l for l in before.splitlines() if l.strip()):
-        sys.exit("✗ 既存の行が変わってしまった。中止")
+        sys.exit(f"✗ {SUMS} の既にある行が変わったため、アップロードせずに中止しました")
     (work / SUMS).write_text(after)
-    print(f"⑤ {SUMS} に1行追記（既存 {len(kept)} 行は無傷）")
+    print(f"⑤ {SUMS} に1行を足しました（既にある {len(kept)} 行は変えていません）")
 
 
 def verify_release(args, work: Path) -> None:
-    """Release の資材をすべて落とし直し、SHA256SUMS と1点ずつ照合する。合わない場合は中止する。"""
-    # ⑦ Release に載っている資材を落とし直して照合する。照合が通った時点で、資材を置いたと判断する。
+    """Release の資材をすべてダウンロードし、SHA256SUMS と1点ずつ照合する。一致しない場合は失敗で終わる。"""
+    # ⑦ アップロードが途中で壊れていないかを、公開中の資材で確かめる。
     check = work / "verify"
     check.mkdir()
     run("gh", "release", "download", args.tag, "-R", args.repo, "-D", str(check))
@@ -146,12 +146,12 @@ def verify_release(args, work: Path) -> None:
         digest, fname = line.split(maxsplit=1)
         f = check / fname
         if not f.is_file():
-            bad.append(f"{fname}: 落ちてこない")
+            bad.append(f"{fname}: Release にありません")
         elif sha256(f) != digest:
-            bad.append(f"{fname}: ハッシュが合わない")
+            bad.append(f"{fname}: ハッシュが {SUMS} と一致しません")
     if bad:
-        sys.exit("✗ 上げた後の照合で問題:\n  " + "\n  ".join(bad))
-    print(f"⑦ 落とし直して全 {len(sums.splitlines())} 点を照合：ok")
+        sys.exit("✗ アップロードした後の照合が失敗しました:\n  " + "\n  ".join(bad))
+    print(f"⑦ 公開中の資材をダウンロードし、{len(sums.splitlines())} 点すべてが {SUMS} と一致しました")
 
 
 def main() -> int:
@@ -159,20 +159,20 @@ def main() -> int:
     ap.add_argument("tag", nargs="?", help="足す先のタグ（例: v3.0.1）")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--zip", metavar="資材名",
-                   help="その Release に載っている資材を zip で包んで足す")
+                   help="Release にある資材を zip にして足す")
     g.add_argument("--add", metavar="パス", help="手元のファイルをそのまま足す")
     ap.add_argument("--repo", default="taketan9/cian")
     ap.add_argument("--dry-run", action="store_true",
-                    help="上げる直前まで全部やって、上げずに止める")
+                    help="アップロードの直前まで実行して止める")
     ap.add_argument("--self-test", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
 
     if args.self_test:
         return self_test()
     if not args.tag:
-        ap.error("どのタグに足すのかが要ります")
+        ap.error("資材を足すタグを指定してください（例: v3.0.1）")
     if not (args.zip or args.add):
-        ap.error("--zip か --add のどちらかが要ります")
+        ap.error("--zip か --add のどちらかを指定してください")
 
     work = Path(tempfile.mkdtemp(prefix="cian-release-"))
     try:
@@ -186,14 +186,14 @@ def main() -> int:
         append_sums(work, name, out)
 
         if args.dry_run:
-            print(f"\n--dry-run なのでここで止めます。作ったものは {work}")
+            print(f"\n--dry-run のため、アップロードせずに止めました。作ったファイルは {work} にあります")
             return 0
 
-        # ⑥ 上げる。SHA256SUMS だけは既にあるので置き換える。
+        # ⑥ アップロードする。SHA256SUMS は Release に既にあるため、--clobber で置き換える。
         run("gh", "release", "upload", args.tag, str(out), "-R", args.repo)
         run("gh", "release", "upload", args.tag, str(work / SUMS),
             "-R", args.repo, "--clobber")
-        print("⑥ 上げました")
+        print("⑥ アップロードしました")
 
         verify_release(args, work)
         print(f"\n✓ {args.tag} に {name} を足しました")
@@ -204,8 +204,8 @@ def main() -> int:
 
 
 def self_test() -> int:
-    """ネットワークを使わない zip の作成と `SHA256SUMS` の追記を試す。
-    壊れた zip と重複した行を渡し、止まることも確かめる。"""
+    """ネットワークを使わない2つの処理（zip の作成と `SHA256SUMS` の追記）を試す。
+    余計なファイルの入った zip と重複した行を渡し、失敗で終わることも確かめる。"""
     d = Path(tempfile.mkdtemp(prefix="cian-selftest-"))
     try:
         src = d / "cian-server-win-x64.exe"
@@ -216,9 +216,9 @@ def self_test() -> int:
         zip_holds_exactly(z, src.name, want)
         with zipfile.ZipFile(z) as zf:
             assert zf.namelist() == [src.name], zf.namelist()
-        print("  zip: 中身1つ・直下・名前そのまま・バイト一致 ok")
+        print("  zip: ファイルが1つだけ、元の名前で直下に入り、中身も元と一致する ok")
 
-        # 余計なものが入った zip は弾かれるか。
+        # 余計なファイルが入った zip を、失敗にするかを確かめる。
         bad = d / "bad.zip"
         with zipfile.ZipFile(bad, "w") as zf:
             zf.write(src, arcname=src.name)
@@ -226,9 +226,9 @@ def self_test() -> int:
         try:
             zip_holds_exactly(bad, src.name, want)
         except SystemExit:
-            print("  zip: 余計なものが入っていれば止まる ok")
+            print("  zip: 余計なファイルが入っていれば失敗で終わる ok")
         else:
-            sys.exit("✗ 余計なものが入った zip を通してしまった")
+            sys.exit("✗ 余計なファイルが入った zip を、失敗にしませんでした")
 
         before = ("aaa  cian-gui-win-x64.zip\n"
                   "bbb  cian-server-win-x64.exe\n")
@@ -240,15 +240,15 @@ def self_test() -> int:
         ], after
         for line in before.splitlines():
             assert line in after, line
-        print("  sums: 既存行は無傷・辞書順に挿入 ok")
+        print("  sums: 既にある行を変えずに、名前の辞書順に1行を足す ok")
 
         try:
             merge_sums(after, "cian-server-win-x64.exe.zip", "ddd")
         except SystemExit:
-            print("  sums: 二重登録は止まる ok")
+            print("  sums: 同じ名前の行を足そうとすると失敗で終わる ok")
         else:
-            sys.exit("✗ 同じ名前を二度足せてしまった")
-        print("\n✓ ネットワークを使わない部分は全部通りました")
+            sys.exit("✗ 同じ名前の行を2回足しても、失敗になりませんでした")
+        print("\n✓ ネットワークを使わない処理の確認は、すべて合格しました")
         return 0
     finally:
         shutil.rmtree(d, ignore_errors=True)

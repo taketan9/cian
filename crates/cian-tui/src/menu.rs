@@ -1,4 +1,4 @@
-//! 右クリックと `M` のメニューを、操作している場所に合わせて組み立て、選ばれた項目を実行する。
+//! 右クリックと `M` のメニューを、フォーカスのある場所に合わせて組み立て、選ばれた項目を実行する。
 //! ファイルのクリップボードの操作（`clip_targets`・`paste_clip`）と `reload_both` も持つ。
 use super::*;
 
@@ -169,7 +169,7 @@ impl App {
         self.open_popup(Popup::ContextMenu { items, cursor: 0, at: (col, row) });
     }
 
-    /// グループの項目を選んだときに開く、子のメニューの項目を返す。操作している場所によって中身が変わる。
+    /// グループの項目を選んだときに開く、子のメニューの項目を返す。フォーカスのある場所によって中身が変わる。
     /// グループでない項目には None を返す。
     pub(crate) fn submenu_children(&self, item: MenuItem) -> Option<Vec<MenuItem>> {
         match item {
@@ -244,7 +244,7 @@ impl App {
         }
     }
 
-    /// 開いた場所によって中身が変わるメニューの子を返す。AI・端末・書庫・OS・記録のメニューである。
+    /// 開いた場所によって中身が変わるメニューの子を返す。AI・シェル・書庫・OS・記録のメニューである。
     fn context_submenu(&self, item: MenuItem) -> Option<Vec<MenuItem>> {
         match item {
             MenuItem::AiMenu => {
@@ -363,7 +363,7 @@ impl App {
         self.file_clip = Some(FileClipboard { paths, op });
     }
 
-    /// ファイルのクリップボードの中身を、操作中のペインのディレクトリに貼り付ける。
+    /// ファイルのクリップボードの中身を、アクティブなペインのディレクトリに貼り付ける。
     pub(crate) fn paste_clip(&mut self) -> Result<()> {
         // cian の中でコピーした項目があれば優先し、無ければ OS のクリップボードを使う。
         // エクスプローラーや Finder でコピーしたファイルも貼り付けられるようにするためである。
@@ -436,7 +436,7 @@ impl App {
         self.file_menu_item(item)
     }
 
-    /// 端末の分割・タブ・シンクロ入力・記録・文字コードの項目を実行する。実行した場合に true を返す。
+    /// シェルの分割・タブ・シンクロ入力・記録・文字コードの項目を実行する。実行した場合に true を返す。
     fn shell_menu_item(&mut self, item: MenuItem) -> bool {
         match item {
             MenuItem::ShellSplitLR => {
@@ -464,7 +464,7 @@ impl App {
             }
             MenuItem::ShellZoom => {
                 self.focus(FocusedPane::Shell);
-                // 端末で全画面のアプリが動く間は拡大しない。
+                // シェルで全画面のアプリが動いている間は拡大しない。
                 if !self.shell.active_modes().0 {
                     self.toggle_zoom();
                 }
@@ -506,7 +506,7 @@ impl App {
         true
     }
 
-    /// ビューアのメニューの項目を実行する。メニューの間は脇に置いたパネルを戻してから実行する。
+    /// ビューアのメニューの項目を実行する。メニューを開く際に退避させたビューアを戻してから実行する。
     fn viewer_menu_item(&mut self, item: MenuItem) -> bool {
         match item {
             MenuItem::RevealInPane => {
@@ -532,7 +532,7 @@ impl App {
                 self.restore_viewer();
                 self.open_mermaid_in_browser();
             }
-            // 行の変換の項目は、`:` の行で打つ語をそのまま実行する。
+            // 行の変換の項目は、`:` の行に入力する語をそのまま実行する。
             MenuItem::ViewerSort
             | MenuItem::ViewerRsort
             | MenuItem::ViewerUniq
@@ -574,12 +574,12 @@ impl App {
                 self.restore_viewer();
                 self.flip_edit_style();
             }
-            // `close_viewer_file` は `popup` のパネルを閉じるため、脇に置いたパネルを戻してから閉じる。
+            // `close_viewer_file` は `popup` のビューアを閉じるため、退避させたビューアを戻してから閉じる。
             MenuItem::ViewerCloseDiscard => {
                 self.restore_viewer();
                 self.close_viewer_file();
             }
-            // 切り替えの一覧は自分のポップアップを開くため、パネルを戻さない。一覧を閉じるとパネルが戻る。
+            // 切り替えの一覧は別のポップアップで開くため、先にビューアを戻さない。一覧を閉じるとビューアへ戻る。
             MenuItem::TogglesMenu => self.start_toggles(),
             _ => return false,
         }
@@ -654,7 +654,7 @@ impl App {
             }
             MenuItem::Copy => self.clip_targets(ClipOp::Copy),
             MenuItem::Cut => self.clip_targets(ClipOp::Cut),
-            // 端末の「貼り付け」は、クリップボードの文字を動いているプログラムへ送る。
+            // シェルの「貼り付け」は、シェルで動いているプログラムへクリップボードの文字を送る。
             MenuItem::Paste if self.focused == FocusedPane::Shell => self.paste_text_to_shell(),
             MenuItem::Paste => return self.paste_clip(),
             MenuItem::PasteHere => return self.paste_clip(),

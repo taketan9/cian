@@ -1,4 +1,4 @@
-//! `count.lua` を読み、`:count` がファイルと行数を数えるときの設定にする。
+//! `count.lua` を読み、`:count` がファイル数と行数を集計するときの設定に変換する。
 //! `count.lua` は表を返し、書かなかった項目は `cian_core::count::Options` の既定値のままである。
 
 use std::path::Path;

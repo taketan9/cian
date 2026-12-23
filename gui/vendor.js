@@ -18,7 +18,7 @@ const WANTED = [
     // 日本語の文言だけを入れる。英語は editor.main.js に入っており、他の言語は画面が使わないためである。
     ['monaco-editor/min/vs/nls.messages.ja.js', 'monaco/vs/nls.messages.ja.js'],
     ['monaco-vim/dist/monaco-vim.umd.js', 'monaco-vim.js'],
-    // 図を描く mermaid を入れる。端末版は mermaid の図を矢印の一覧に畳むが、ウィンドウ版は図を描く。
+    // 図を描く mermaid を入れる。端末版は mermaid の図を矢印の一覧で表示するが、ウィンドウ版は図を描く。
     ['mermaid/dist/mermaid.min.js', 'mermaid.js'],
     ['mermaid/LICENSE', 'mermaid.LICENSE'],
     // ライセンスの文書をコードと一緒に配る。どちらも MIT で、minify した JavaScript だけを配ると条件を満たさないためである。

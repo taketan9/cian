@@ -77,12 +77,12 @@ impl Session {
             anyhow::bail!("{name} はアーカイブではありません");
         }
         let cwd = self.pane_mut(&which)?.cwd.clone();
-        // 呼び出し側がメンバーを指定した場合は1つだけを、指定が無い場合は書庫全体を展開する。
+        // `member` の指定がある場合は指定の1件だけを、無い場合は書庫全体を展開する。
         let members: Vec<String> = match req.params["member"].as_str() {
             Some(m) if !m.is_empty() => vec![m.to_string()],
             _ => Vec::new(),
         };
-        // 書庫全体は新しいフォルダへ展開する。現在のフォルダへ展開すると、同じ名前の `README.md` を通知せずに上書きするためである。
+        // 書庫全体は新しいフォルダへ展開する。現在のフォルダへ展開すると、同じ名前のファイルを上書きしてしまうためである。
         let into = if members.is_empty() {
             cian_core::archive::unique_dir(&cwd, &cian_core::archive::archive_stem(&name))
         } else {
@@ -98,7 +98,7 @@ impl Session {
         }))
     }
 
-    // 書庫をディレクトリのように開く。行は端末版と同じ cian-core が作る。
+    // 書庫をディレクトリのように開き、中の一覧をペインに表示する。
     pub(super) fn on_enterarchive(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let sub = req.params["sub"].as_str().unwrap_or("").to_string();
@@ -120,7 +120,7 @@ impl Session {
         }))
     }
 
-    // 閲覧中の書庫のメンバーを読む。一時ファイルに展開して開き、保存の際に元のメンバーが分かるよう一時ファイルの場所を記録する。
+    // 書庫の中のファイルを開く。一時ファイルに展開し、保存するときに書き戻せるように、書庫・ファイル名・一時ファイルの場所を記録する。
     pub(super) fn on_archiveview(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let (archive, sub) = {
@@ -152,16 +152,16 @@ impl Session {
         }))
     }
 
-    // 編集したメンバーを、元の書庫へ書き戻す。中のエントリを書き換えると書庫が壊れるため、`zip_modify` で新しい zip を作る。
+    // 編集したファイルを、元の書庫へ書き戻す。一部だけを書き換えると壊れるため、書庫全体を作り直す。
     pub(super) fn on_archivesave(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let Some((archive, member, at)) = self.member.clone() else {
             anyhow::bail!("アーカイブから開いたファイルがありません");
         };
-        // 書き戻せるのは zip だけで、それ以外は断る。`zip_modify` を tar に使うと、tar の名前の zip を書くためである。
+        // 書き戻せない形式の場合は断る。
         if !zip_writable(&archive) {
             anyhow::bail!("この形式のアーカイブには書き戻せません");
         }
-        // ウィンドウ版が持っている内容を一時ファイルに書いてから詰める。一時ファイルを書いた前提で詰めると、展開した直後の内容で上書きするためである。
+        // ウィンドウ版で編集した内容を一時ファイルに書いてから、書庫に入れる。書かないと、展開した直後の内容で書き戻すためである。
         if let Some(lines) = lines_of(req) {
             let original = cian_core::grepedit::read_text(&at)?;
             let file = cian_core::grepedit::TextFile { lines, ..original };
@@ -180,7 +180,7 @@ impl Session {
     }
 
     pub(super) fn on_zipadd(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
-        // コピーと同じく元のペインを受け取り、反対側の書庫はエンジンが探す。ウィンドウ版は zip の中のパスを受け取っていないためである。
+        // コピー元のペインを受け取り、追加先は、反対側のペインが表示している書庫とする。
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let named = paths_of(req);
         let paths = if named.is_empty() { self.targets(&which)? } else { named };
@@ -201,7 +201,7 @@ impl Session {
         if !report.errors.is_empty() {
             anyhow::bail!("{}", report.errors.join(" / "));
         }
-        // ディレクトリではなく zip を読み直す。`reload()` は持っている行を並べ替えるだけで、足したファイルが一覧に出ないためである。
+        // 書庫の中の一覧を読み直す。書庫の表示中は `reload()` が並べ替えしか行わず、足したファイルが一覧に出ないためである。
         let members = cian_core::archive::list(&archive)?;
         for side in ["left", "right"] {
             let pane = self.pane_mut(side)?;
@@ -245,8 +245,8 @@ impl Session {
         if !report.errors.is_empty() {
             anyhow::bail!("{}", report.errors.join(" / "));
         }
-        // ディレクトリではなく zip を読み直す。書庫の一覧は入った時にメンバーの一覧から作るため、`reload()` は並べ替えしか行わない。
-        // zip を読み直さないと、名前を変えた後も古い名前が一覧に残るためである。
+        // 書庫の中の一覧を読み直す。書庫の表示中は `reload()` が並べ替えしか行わず、
+        // 名前を変えた後も古い名前が一覧に残るためである。
         let (archive, sub) = {
             let pane = self.pane_mut(&which)?;
             let Some((a, sub)) = pane.archive_view() else {
@@ -259,7 +259,7 @@ impl Session {
         let pane = self.pane_mut(&which)?;
         let was = pane.cursor;
         pane.enter_archive(archive, sub, rows);
-        // カーソルを元の位置に残す。一覧の先頭へ飛ぶと、3つのファイルの名前を続けて変える際に毎回探し直すためである。
+        // カーソルを元の位置に残す。先頭へ移ると、続けてほかのファイルを操作するときに、毎回探し直すことになるためである。
         pane.cursor = was.min(pane.entries.len().saturating_sub(1));
         let mut reply = self.view(&which)?;
         reply["member"] = serde_json::json!(member);

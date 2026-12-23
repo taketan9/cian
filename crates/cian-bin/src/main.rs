@@ -17,7 +17,7 @@ fn main() -> Result<()> {
         println!("{}", cian_tui::manual_text());
         return Ok(());
     }
-    // 起動時のマクロの指定を取り出し、単独の `*.lua` 引数は `--macro` の指定として扱う。
+    // 起動時に実行するマクロの指定を読む。`.lua` で終わる引数も、`--macro` の指定として扱う。
     // マクロのファイルを cian に関連付けておけば、ダブルクリックで実行できるためである。
     let mut macro_file: Option<PathBuf> = None;
     let mut macro_name: Option<String> = None;
@@ -54,7 +54,7 @@ fn main() -> Result<()> {
     };
     let result = cian_tui::run(left, right, startup);
     // 端末の復元とセッションの保存は済んでいるため、デストラクタを走らせずに即座に終了する。
-    // 応答しないシェルを抱えた疑似コンソールを待つと、cian が終了しなくなるためである。
+    // 応答しないシェルが残っていると、疑似コンソールの終了を待ち続け、cian が終了しなくなるためである。
     match result {
         Ok(()) => std::process::exit(0),
         Err(e) => {

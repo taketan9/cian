@@ -1,15 +1,15 @@
-//! 最後のいくつかの操作を戻す。コピーは削除で戻すが、コピーが新しく作った名前だけをゴミ箱へ送る（`cian_core::ops::copy_creates`）。
-//! 削除はゴミ箱へ送るため戻さない。移動した場所の履歴はパンくずの矢印が持ち、`u` はファイルの操作だけを戻す。
+//! 直前の操作から順に取り消す。コピーの取り消しでは、コピーが新しく作った名前だけをゴミ箱へ送る（`cian_core::ops::copy_creates`）。
+//! `u` はファイルの操作だけを戻す。削除は対象外で、ゴミ箱から戻す。開いた場所の履歴は、パンくずの矢印で戻る。
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-/// 1つの戻す手順である。
+/// 取り消せる操作の1つを表す。
 #[derive(Debug, Clone)]
 pub enum Undo {
-    /// Rename `to` back to `from`.
+    /// 名前の変更である。`to` の名前を `from` に戻す。
     Rename { from: PathBuf, to: PathBuf },
-    /// 作ったばかりのものを削除する。中身を記録していないため、やり直しはできない。
+    /// 新しく作ったファイルかディレクトリを削除する。中身を記録していないため、やり直しはできない。
     Created { path: PathBuf },
     /// 各 `.0`（今の場所）を `.1`（元の場所）へ移動して戻す。
     Moved { pairs: Vec<(PathBuf, PathBuf)> },
@@ -19,7 +19,7 @@ pub enum Undo {
 }
 
 impl Undo {
-    /// 押した人に向けて、戻した手順の名前を返す。向きは引数で受け取る。Ctrl+R も同じ手順を使い、「戻しました」では逆の意味になるためである。
+    /// 利用者に表示する、戻した操作の説明を返す。`undoing` が false の場合は、Ctrl+R のやり直しとして書く。
     pub fn describe(&self, undoing: bool) -> String {
         let verb = if undoing { "戻しました" } else { "やり直しました" };
         match self {
@@ -28,7 +28,7 @@ impl Undo {
             }
             Undo::Created { path } => format!("{} を取り消しました", name_of(path)),
             Undo::Moved { pairs } => format!("{} 件の移動を{}", pairs.len(), verb),
-            // 削除ではなくゴミ箱へ送ったと表示する。誤って押した人は、ファイルを取り戻せる場所を知る必要があるためである。
+            // ゴミ箱へ移したことを表示する。誤って取り消した場合に、どこから戻せるかを利用者に伝えるためである。
             Undo::Copied { srcs, paths, .. } => {
                 if undoing {
                     format!("{} 件のコピーを取り消しました（ゴミ箱へ）", paths.len())
@@ -44,11 +44,11 @@ fn name_of(p: &std::path::Path) -> String {
     p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| p.display().to_string())
 }
 
-/// 手順のスタックで、移動を終えるワーカーのスレッドと共用する。移動の結果は、ワーカーで処理の後に分かるためである。
+/// 手順のスタックで、移動を終えるワーカーのスレッドと共用する。移動の結果は、ワーカーの処理が終わるまで分からないためである。
 #[derive(Clone, Default)]
 pub struct Stack(Arc<Mutex<Vec<Undo>>>);
 
-/// `u` で戻せる手順の数である。誤操作と直前の2つを戻せる深さにし、バックアップの代わりにはしない。
+/// `u` で戻せる手順の数である。誤操作に気づいて戻すための数で、バックアップの代わりにはしない。
 const DEPTH: usize = 32;
 
 impl Stack {
@@ -64,29 +64,29 @@ impl Stack {
         self.0.lock().unwrap().pop()
     }
 
-    /// 一番上の手順が有る場合に、書き換える。やり直したコピーは、実行中に作ったファイルの一覧を、積んだ後で記録するためである。
+    /// 一番上の手順があれば書き換える。やり直したコピーが作ったファイルの一覧を、手順を積んだ後に記録するためである。
     pub fn amend_top(&self, f: impl FnOnce(&mut Undo)) {
         if let Some(top) = self.0.lock().unwrap().last_mut() {
             f(top);
         }
     }
 
-    /// スタックを空にする。戻した後に新しい操作をした場合、やり直しを再生すると、後の作業の上にファイルを戻してしまうためである。
+    /// スタックを空にする。取り消した後に新しい操作をした場合に、古いやり直しが、新しい操作の結果を上書きしないようにするためである。
     pub fn clear(&self) {
         self.0.lock().unwrap().clear();
     }
 }
 
-/// やり直しは、戻した手順を逆向きに読んだものである。名前の変更は2つの名前を、移動は2つの場所を入れ替える。
+/// やり直しの手順は、取り消した手順を逆にして作る。名前の変更は2つの名前を、移動は2つの場所を入れ替える。
 impl Undo {
-    /// 手順を逆向きにして、やり直しのスタックに積む値を返す。戻した際に必要な情報が失われる手順（作成の取り消し）は `None` を返す。
+    /// 手順を逆にして、やり直しのスタックに積む値を返す。やり直しに必要な情報が残らない手順（作成）では `None` を返す。
     pub fn inverted(&self) -> Option<Undo> {
         match self {
             Undo::Rename { from, to } => Some(Undo::Rename { from: to.clone(), to: from.clone() }),
             Undo::Moved { pairs } => Some(Undo::Moved {
                 pairs: pairs.iter().map(|(now, was)| (was.clone(), now.clone())).collect(),
             }),
-            // `Copied` は自分自身が逆向きの手順になる。戻す対象とやり直す内容の両方を持ち、どちらを行うかは置かれたスタックで決まる。
+            // `Copied` は同じ値を返す。取り消しとやり直しの両方に必要な情報を持ち、積まれたスタックでどちらを行うかが決まる。
             Undo::Copied { srcs, dest, paths } => Some(Undo::Copied {
                 srcs: srcs.clone(),
                 dest: dest.clone(),

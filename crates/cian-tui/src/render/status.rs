@@ -14,8 +14,7 @@ pub(crate) fn prompt_style() -> Style {
 pub(super) fn draw_prompt_line(f: &mut Frame, area: Rect, left: &str, right: &str) {
     let style = prompt_style();
     f.render_widget(Paragraph::new(left).style(style), area);
-    // 桁で。いまの `right` は英数字だけだが、測定方法を字数にしておくと
- // 日本語を1語入れた瞬間に右端がずれる（4か所やっている）。
+    // 幅は字数ではなく桁で測る。字数で測ると、`right` に日本語が入った場合に右端がずれるためである。
     let w = crate::util::width(right) as u16 + 1;
     if area.width > w {
         let hint = Rect::new(area.x + area.width - w, area.y, w, 1);
@@ -69,7 +68,7 @@ pub(super) fn fade(c: Color, t: f32) -> Color {
     Color::Rgb(mix(r), mix(g), mix(b))
 }
 
-/// ステータス行のメッセージの色を、成功・注意・失敗の種類で変える。
+/// 状態行のメッセージの色を、成功・注意・失敗の種類で変える。
 /// 多くの箇所が文だけを渡すため、先頭の記号（✔・⚠）と失敗を表す語から種類を判断する。
 pub(crate) fn message_color(msg: &str) -> Color {
     const GOOD: Color = Color::Rgb(110, 200, 130);
@@ -204,7 +203,7 @@ fn viewer_hints(app: &App, d: Pick) -> Vec<(&'static str, &'static str)> {
     }
 }
 
-/// 端末のキーの案内を作る。端末では `?` が字としてプログラムへ届くため、`?` を案内しない。
+/// シェルのキーの案内を作る。シェルでは `?` が字としてプログラムへ届くため、`?` を案内しない。
 fn shell_hints(app: &App, d: Pick) -> Vec<(&'static str, &'static str)> {
     let mut v = vec![("Esc", d("files", "ファイル"))];
     // 選択がある間は、Ctrl+C でコピーできることを案内する。
@@ -473,7 +472,7 @@ fn push_place_chips(app: &App, spans: &mut Vec<Span<'static>>) {
         let color = if changed > 0 { Color::Rgb(240, 210, 120) } else { Color::Rgb(130, 205, 150) };
         spans.push(status_chip(label, color));
     }
-    // 使用率が80%を超えると黄色、95%を超えると赤にする。
+    // 使用率が80%以上で黄色、95%以上で赤にする。
     if let Some(u) = app.disk_for(app.focused) {
         spans.push(status_sep());
         let frac = u.used_fraction();
@@ -566,7 +565,7 @@ pub(super) fn draw_status(f: &mut Frame, area: Rect, app: &App) {
     let p = Paragraph::new(line).style(Style::default().bg(theme().status_bg));
     f.render_widget(p, area);
 
-    // 有効な端末の見出しを右端に重ねて描く。メッセージがある間は、メッセージを隠さないよう描かない。
+    // 選択中のシェルの題名を右端に重ねて描く。メッセージがある間は、メッセージを隠さないよう描かない。
     if let Some(title) = app.shell.active_title().filter(|_| !has_msg) {
         let shown = format!(" {} ", truncate(&title, (area.width / 2).max(8) as usize));
         f.render_widget(

@@ -1,5 +1,5 @@
 'use strict';
-// 空き容量・最近のファイル・版・状態・スクラッチなどのコマンドを持つ。
+// 空き容量・最近のファイル・版・状態・下書きなどのコマンドを定義する。
 
 async function cmdDf() {
     const r = await ask('df', { pane: state.focus });
@@ -101,7 +101,7 @@ async function cmdState(arg = '') {
         // 表示の不具合の原因を調べる際は、Chromium の版が要る。
         { label: tr('Front end', 'フロントエンド'), sub: (navigator.userAgent.match(/Electron\/[\d.]+|Chrome\/[\d.]+/g) || []).join('  ') || navigator.userAgent },
         { label: tr('Typeface', '書体'), sub: `${resolvedFace()}   ${FONT.at}px` },
-        // 遅かった要求を表示する。エンジンは要求を1件ずつ処理するため、固まっている間に実行中の1件が原因を示す。
+        // 遅かった要求を表示する。エンジンは要求を1件ずつ処理するため、時間のかかった要求が、画面が反応しなかった原因を示す。
         // 診断ログを事前に開始していなくても、遅かった要求を読める。
         {
             label: tr('Slow requests', '遅かった要求'),

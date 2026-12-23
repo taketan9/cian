@@ -235,8 +235,8 @@ impl App {
         true
     }
 
-    /// マクロの次のペインのために、端末を分割する。`from = N` を書いた場合は、N 番目のペインを分割する。
-    /// 分割は非同期に行うので、分割する葉を名指しする。待つ間に有効なペインが変わっても、同じペインを分割するためである。
+    /// マクロの次のペインのために、シェルのペインを分割する。`from = N` を書いた場合は、N 番目のペインを分割する。
+    /// 分割するペインは番号で指定する。シェルの起動を待つ間に、選択中のペインが変わる場合があるためである。
     fn macro_split_for(&mut self, cwd: &std::path::Path, run: &MacroRun, next: &PaneStep) {
         let target = next
             .from
@@ -260,7 +260,7 @@ impl App {
         }
     }
 
-    /// 有効なペインに色とログを設定し、コマンドと手順を読み込む。後の `from` のためにペインの番号も記録する。
+    /// 選択中のシェルのペインに色とログを設定し、コマンドと手順を読み込む。後の `from` のためにペインの番号も記録する。
     fn apply_pane(&mut self, step: &PaneStep, run: &mut MacroRun) {
         // ペインの番号を、作った順に記録する。
         if let Some(id) = self.shell.active_leaf_id() {
@@ -288,7 +288,7 @@ impl App {
         run.steps.extend(step.steps.iter().cloned());
     }
 
-    /// 有効なシェルのペインに、`needle`（小文字）が表示されているかを返す。`expect` の待ちに使う。
+    /// 選択中のシェルのペインに、`needle`（小文字）が表示されているかを返す。`expect` の待ちに使う。
     fn shell_screen_has(&self, needle: &str) -> bool {
         self.shell
             .active_session()
@@ -297,7 +297,7 @@ impl App {
             .unwrap_or(false)
     }
 
-    /// 有効なシェルのペインに1行を入力し、Enter を送る。Enter は実際のキーと同じ `\r` で送る。
+    /// 選択中のシェルのペインに1行を入力し、Enter を送る。Enter は実際のキーと同じ `\r` で送る。
     /// `\n` だけでは、パスワードの入力を受け付けないプログラムがある。
     fn type_line_in_active(&mut self, line: &str) {
         if let Some(s) = self.shell.active_session_mut() {

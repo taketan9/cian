@@ -1,4 +1,4 @@
-//! 書庫の中を一覧し、取り出し、書き換える。2画面のファイラーで、書庫をディレクトリのように見て回るためである。
+//! 書庫の中を一覧し、取り出し、書き換える。ペインで、書庫をディレクトリと同じ操作で開けるようにするためである。
 //! 扱う形式は zip と tar（tar.gz）だけで、[`kind`] が開ける形式を決める。
 
 use std::fs;
@@ -45,8 +45,8 @@ pub fn kind(path: &Path) -> Option<Kind> {
     }
 }
 
-/// 一覧のアイコンと色が書庫として扱う拡張子である。[`kind`] が開ける形式だけを並べる。開けない形式を書庫の見た目で表示すると、開けないためである。
-/// `.tar.gz` は [`is_archive`] が名前で判定する。ウィンドウ版の `ARCHIVE_EXTS` とずれると、試験が失敗する。
+/// 一覧のアイコンと色が書庫として扱う拡張子である。開けない形式を並べると、利用者が開けると誤解する。
+/// `.tar.gz` は [`is_archive`] が名前で判定する。ウィンドウ版の `ARCHIVE_EXTS` と違う場合は、試験が失敗する。
 pub const ICON_EXTS: &[&str] = &["zip", "jar", "xpi", "whl", "epub", "tar", "tgz"];
 
 /// cian が中を見られるファイルかを、拡張子で判定する。キーの動作を、ファイルを開く前に決めるためである。
@@ -56,7 +56,7 @@ pub fn is_archive(path: &Path) -> bool {
 }
 
 /// `path` が、暗号化したメンバーを1つ以上持つ zip かを返す。呼び出し側が、取り出す前にパスワードを訊くためである。
-/// tar は暗号化を持たない。
+/// tar には暗号化の仕組みが無い。
 pub fn zip_needs_password(path: &Path) -> bool {
     if kind(path) != Some(Kind::Zip) {
         return false;
@@ -104,7 +104,7 @@ fn list_zip_from<R: std::io::Read + std::io::Seek>(path: &Path, f: R) -> Result<
         .with_context(|| format!("not a readable zip: {}", path.display()))?;
     let mut out = Vec::with_capacity(zip.len());
     for i in 0..zip.len() {
-        // `by_index_raw` は復号せずにメタデータを読む。名前と大きさは中央ディレクトリにあり、パスワード付きの zip も一覧にできる。
+        // `by_index_raw` は復号せずにメタデータを読む。名前と大きさは中央ディレクトリにあるため、パスワード付きの zip も一覧にできる。
         let e = zip.by_index_raw(i).with_context(|| format!("entry {} of {}", i, path.display()))?;
         out.push(Member {
             name: member_name(e.name(), e.name_raw()),
@@ -137,8 +137,8 @@ fn list_tar(reader: Box<dyn Read>) -> Result<Vec<Member>> {
     Ok(out)
 }
 
-/// 取り出し先のディレクトリの外へ出るメンバーのパスを断る。zip は `../../etc/passwd` や絶対パスを名前に持てるためである。
-/// パスは `dest` の下の相対パスに直すか、断る。
+/// メンバーの名前を `dest` の下のパスに変える。取り出し先の外へ出る名前は `None` を返して断る。
+/// zip は `../../etc/passwd` や絶対パスを、メンバーの名前に持てるためである。
 fn safe_join(dest: &Path, name: &str) -> Option<PathBuf> {
     let mut out = dest.to_path_buf();
     for part in name.split(['/', '\\']) {
@@ -191,7 +191,7 @@ fn link_to(to: &Path, at: &Path) -> Result<(), String> {
     }
 }
 
-/// tar の中のシンボリックリンク（`symlink` が false なら固いリンク）を、展開先の `target` に作る。
+/// tar の中のシンボリックリンク（`symlink` が false ならハードリンク）を、展開先の `target` に作る。
 /// 行き先が展開先の外を指すリンクは作らない。後ろのメンバーがリンクを通って外へ書けるためである。
 fn make_link<R: Read>(
     e: &tar::Entry<R>,
@@ -220,13 +220,13 @@ fn make_link<R: Read>(
             return;
         }
     }
-    // 同じ名前のものが先に在ると `symlink` は失敗する（tar は同じパスを
-    // 二度持てる）。作り直すほうが、通知なしに元のままより分かりやすい。
+    // 同じ名前のファイルがあると `symlink` は失敗するため、先に消す。
+    // tar は同じパスを2回含む場合があり、後のメンバーを優先するためである。
     let _ = fs::remove_file(target);
     let made = if symlink {
         link_to(&to, target)
     } else {
-        // 固いリンクの行き先は、同じ書庫の中で先に展開したファイルである。
+        // ハードリンクの行き先は、同じ書庫の中で先に展開したファイルである。
         fs::hard_link(dest.join(&to), target).map_err(|e| e.to_string())
     };
     match made {
@@ -236,7 +236,7 @@ fn make_link<R: Read>(
     }
 }
 
-/// tar（`gz` なら展開しながら）を順に読み、求めたメンバーを書く。tar は順にしか読めないため、書庫全体を1回たどる。
+/// tar（`gz` なら展開しながら）を順に読み、指定したメンバーを書き出す。tar は先頭から順にしか読めないため、書庫全体を読む。
 fn extract_tar(
     archive: &Path,
     gz: bool,
@@ -248,7 +248,7 @@ fn extract_tar(
     let mut report = OpReport::default();
     let wants = |name: &str| members.is_empty() || members.iter().any(|m| m == name);
 
-    // 見出しだけを読んで全体の数を出す。.gz は展開し直すが、進捗バーの分母のためには軽い処理である。
+    // 先に一覧を読み、進捗バーの分母にする件数と大きさを求める。.gz は、展開を2回行うことになる。
     let (files_total, bytes_total) = match tar_reader(archive, gz).and_then(list_tar) {
         Ok(list) => (
             list.iter().filter(|m| !m.is_dir && wants(&m.name)).count(),
@@ -329,7 +329,7 @@ enum Wrote {
 }
 
 /// 展開で、書庫の1つのメンバーを `target` へ 256KB ずつ書き出し、進捗を送る。
-/// 大きなメンバーの途中でも進捗が動き、取り消しが届くためである。取り消された場合は書きかけのファイルを消す。
+/// 大きなメンバーの途中でも、進捗の表示を更新し、取り消しを受け付けるためである。取り消された場合は書きかけのファイルを消す。
 fn write_member(
     e: &mut impl Read,
     target: &Path,
@@ -423,7 +423,7 @@ fn extract_zip(
         if ctl.cancel.load(Ordering::Relaxed) {
             break;
         }
-        // パスワードで復号するのは、暗号化したエントリだけである。パスワードが違う場合はメンバーごとの誤りになり、報告に載る。
+        // パスワードで復号するのは、暗号化したエントリだけである。パスワードが違う場合はメンバーごとのエラーとして報告に載る。
         let encrypted = zip.by_index_raw(i).map(|e| e.encrypted()).unwrap_or(false);
         let opened = if encrypted {
             match password {
@@ -616,14 +616,14 @@ pub fn zip_modify(
             Err(e) => return { fail(&mut report, &tmp, e); report },
         }
     } else {
-        // 一般の経路では、残すメンバーを新しい zip に格納したバイトのまま写す。圧縮し直さない。
+        // 一般の経路では、残すメンバーを圧縮されたバイトのまま新しい zip にコピーする。圧縮し直さない。
         match zip_copy_kept(archive, &tmp, drop_members, rename_members, &jobs, ctl, &mut report) {
             Some(z) => z,
             None => return report,
         }
     };
 
-    // 追加するファイルを足す。速い経路と一般の経路の両方が、追加の処理に合流する。
+    // ファイルを追加する。追加の処理は、速い経路と一般の経路で共通である。
     let base_opts: zip::write::FileOptions<()> =
         zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     for (path, name) in &jobs {
@@ -728,7 +728,7 @@ fn zip_copy_kept(
             }
         };
         let name = member_name(entry.name(), entry.name_raw());
-        // 削除するメンバーか、同じ名前の追加で置き換えるメンバーは写さない。
+        // 削除するメンバーか、同じ名前の追加で置き換えるメンバーはコピーしない。
         if dropped.contains(name.as_str()) || added.contains(name.as_str()) {
             continue;
         }
@@ -745,8 +745,8 @@ fn zip_copy_kept(
     Some(zip)
 }
 
-/// 書庫に入れる元のファイルとフォルダを、`prefix` を頭に付けたメンバーの一覧に平らにし、進捗の合計を数える。
-/// ファイルを作る前に集めるのは、進捗に合計を出し、空の選択を先に見つけるためである。
+/// 書庫に入れる元のファイルとフォルダを、`prefix` を頭に付けたメンバーの一覧にし、進捗の合計を数える。
+/// ファイルを作る前に集めるのは、進捗に合計を表示し、追加するファイルが無い場合を先に見つけるためである。
 fn gather_sources(sources: &[PathBuf], prefix: &str, report: &mut OpReport) -> (Vec<(PathBuf, String)>, Progress) {
     let mut jobs: Vec<(PathBuf, String)> = Vec::new();
     for src in sources {
@@ -974,7 +974,7 @@ pub fn archive_rows(archive: &Path, members: &[Member], sub: &str) -> Vec<crate:
         }
     }
     files.sort();
-    // `..` の行のパスは書庫か親の行き先である。パスに触れる前に、移動の処理が `..` の行を受け取る。
+    // `..` の行のパスには、書庫のパスを入れておく。`..` での移動は前端の処理が行い、パスは使わない。
     let up = crate::Entry::remote("..", archive.display().to_string(), true, 0, true);
     let mut out = vec![up];
     for d in dirs {
@@ -1001,7 +1001,7 @@ pub fn members_under<'a>(members: &'a [Member], prefix: &str) -> Vec<&'a Member>
 
 
 /// 書庫の拡張子を除いた名前を返す（`proj.tar.gz` → `proj`）。
-/// `.tar.gz`・`.tar.bz2`・`.tar.xz`・`.tgz` のような2つの部分の拡張子も除く。
+/// `.tar.gz`・`.tar.bz2`・`.tar.xz`・`.tgz` のように2つ続く拡張子も除く。
 pub fn archive_stem(name: &str) -> String {
     let low = name.to_lowercase();
     for suf in [".tar.gz", ".tar.bz2", ".tar.xz", ".tgz"] {
@@ -1032,7 +1032,7 @@ pub fn unique_dir(parent: &Path, stem: &str) -> PathBuf {
 }
 
 
-/// メンバーの名前を、人が読める形で返す。日本語の Windows のエクスプローラーは CP932 で名前を書き、UTF-8 の印を付けない。
+/// メンバーの名前を、人が読める形で返す。日本語の Windows のエクスプローラーは CP932 で名前を書き、UTF-8 であることを示すビットを付けないためである。
 /// 正しい UTF-8 はそのまま使い、次に CP932 で読めれば CP932 を、どちらでもなければ zip クレートの読みを使う。
 fn member_name(read: &str, raw: &[u8]) -> String {
     if let Ok(s) = std::str::from_utf8(raw) {
@@ -1044,7 +1044,7 @@ fn member_name(read: &str, raw: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    /// 書庫の見た目が、開ける形式とちょうど一致することを確かめる。見た目が書庫なのに `Enter` で入れないと、壊れて見えるためである。
+    /// 書庫の見た目が、開ける形式とちょうど一致することを確かめる。書庫の見た目のファイルを `Enter` で開けないと、利用者が故障と受け取るためである。
     /// `ICON_EXTS`・ウィンドウ版の `ARCHIVE_EXTS`・[`kind`] の3つを比べる。ウィンドウ版の一覧はソースの文字を読む。
     #[test]
     fn the_archive_look_matches_what_can_be_opened() {
@@ -1056,7 +1056,7 @@ mod tests {
                 "ICON_EXTS の {ext} を kind() が開けません"
             );
         }
-        // ② 開けない形式は、ひとつも入っていない。
+        // ② 開けない形式は、`ICON_EXTS` に1つも入っていない。
         for ext in ["7z", "rar", "bz2", "xz", "zst", "gz", "lzh", "cab"] {
             assert!(
                 !ICON_EXTS.contains(&ext),
@@ -1068,7 +1068,7 @@ mod tests {
                 "{ext} を kind() が開けると答えています"
             );
         }
-        // ③ `.tar.gz` は名前で拾う（最後の拡張子は `gz` である）。
+        // ③ `.tar.gz` は名前の全体で判定する（最後の拡張子は `gz` である）。
         assert!(is_archive(std::path::Path::new("sample.tar.gz")));
 
         // ④ ウィンドウ版の一覧が同じであること。
@@ -1234,7 +1234,7 @@ mod tests {
     fn creates_tar_and_tar_gz_that_round_trip() {
         for gz in [false, true] {
             let d = tempfile::tempdir().unwrap();
-            // zip にするディレクトリとして、proj/main.rs と proj/sub/mod.rs を作る。
+            // tar にするディレクトリとして、proj/main.rs と proj/sub/mod.rs を作る。
             let proj = d.path().join("proj");
             fs::create_dir_all(proj.join("sub")).unwrap();
             fs::write(proj.join("main.rs"), b"fn main() {}").unwrap();
@@ -1405,12 +1405,12 @@ mod tests {
         let mut n = |_: &Progress| {};
         create_zip(&[d.path().join("secret.txt")], &out, Some("hunter2"), &mut ctl(&cancel, &mut n));
 
-        // 一覧はパスワードなしで作れ（F3 が使う）、zip はパスワードが要るものとして印が付く。
+        // 一覧はパスワードなしで作れる（F3 が使う）。zip は、パスワードが必要と判定される。
         assert!(zip_needs_password(&out), "flagged encrypted");
         let names: Vec<String> = list(&out).unwrap().into_iter().map(|m| m.name).collect();
         assert_eq!(names, vec!["secret.txt"], "lists despite encryption");
 
-        // パスワードが無いか違う場合は、誤りを報告し、何も書かない。
+        // パスワードが無いか違う場合は、エラーを報告し、何も書かない。
         let none = d.path().join("none");
         let r = extract(&out, &[], &none, None, "", &mut ctl(&cancel, &mut n));
         assert!(!r.errors.is_empty(), "no password is refused");
@@ -1438,8 +1438,8 @@ mod tests {
         assert!(!out.exists(), "a cancelled zip is cleaned up");
     }
 
-    /// `zip_modify` の取り決めを、関心ごとに1つの場面で確かめる（追加・削除・名前の変更・同名の置き換え）。
-    /// 誤りや取り消しの後も、元の書庫は変わらない。
+    /// `zip_modify` の操作（追加・削除・名前の変更・同じ名前の置き換え）を、順に確かめる。
+    /// 取り消した場合に、元の書庫が変わらないことも確かめる。
     #[test]
     fn zip_modify_adds_deletes_renames_and_replaces() {
         let d = tempfile::tempdir().unwrap();
@@ -1451,7 +1451,7 @@ mod tests {
             v
         };
 
-        // Add a file and a directory under a prefix.
+        // ファイルとディレクトリを、書庫の中の `sub/` の下に追加する。
         fs::write(d.path().join("new.txt"), b"fresh").unwrap();
         fs::create_dir(d.path().join("pack")).unwrap();
         fs::write(d.path().join("pack/one.log"), b"1").unwrap();
@@ -1513,7 +1513,7 @@ mod tests {
         assert!(!z.with_extension("cian-zip-tmp").exists(), "temp cleaned up");
     }
 
-    /// パスワード付きの zip は断ることを確かめる。AES の書庫に平文を足すと、保護されて見えて保護されないためである。
+    /// パスワード付きの zip は断ることを確かめる。AES の書庫に平文を足すと、保護されていないメンバーが、保護されているように見えるためである。
     #[test]
     fn zip_modify_refuses_encrypted_archives() {
         let d = tempfile::tempdir().unwrap();
@@ -1570,7 +1570,7 @@ mod tests {
     }
 
     /// 書き直しに失敗しても、元の書庫が残ることを確かめる。
-    /// 古い書庫を消してから新しい書庫を書く途中で失敗すると、唯一のコピーが失われる。
+    /// 元の書庫を先に消すと、新しい書庫を書く途中で失敗した場合に、中身がすべて失われる。
     #[test]
     fn a_refused_rewrite_leaves_the_original_alone() {
         let d = tempfile::tempdir().unwrap();
@@ -1584,7 +1584,7 @@ mod tests {
         create_tar(&[src], &at, false, &mut ctl);
         let before = fs::read(&at).unwrap();
 
-        // 途中で取り消した場合は誤りを返し、書庫は変わらない。
+        // 途中で取り消した場合はエラーを返し、書庫は変わらない。
         let stopped = AtomicBool::new(true);
         let mut ctl = Ctl { cancel: &stopped, on_progress: &mut none };
         let r = tar_modify(&at, &["t/a.txt".to_string()], &[], &[], "", &mut ctl);

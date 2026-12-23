@@ -1,7 +1,7 @@
 'use strict';
-// 画面全体の状態（state・el）と、言語・状態行・一覧の描画・エンジンへの問い合わせを持つ。
+// 画面全体の状態（state・el）と、言語・状態行・一覧の描画・エンジンへの問い合わせを定義する。
 
-/// 画面の言語を持つ。初期設定は日本語で、init.lua の `cian.set_option("lang", "en")` で英語にする。
+/// 画面の言語である。初期設定は日本語で、init.lua の `cian.set_option("lang", "en")` で英語にする。
 /// `tr(en, ja)` の形は端末版と同じにする。メニューで切り替えた言語は保存しない。言語は両前端が読む init.lua が決めるためである。
 let lang = 'ja';
 
@@ -10,7 +10,7 @@ function tr(en, ja) {
 }
 
 /// 言語を切り替え、文字を含む画面をすべて描き直す。切り替えた言語は保存しない（端末版の `ToggleId::Lang` と同じ）。
-/// 保存すると、同じ機械の端末版と言語が食い違うためである。
+/// 保存すると、同じパソコンの端末版と言語が食い違うためである。
 function setLang(next) {
     if (next === lang) return;
     lang = next;
@@ -100,7 +100,7 @@ const el = {
     vFoot: document.getElementById('v-foot'),
 };
 
-/// 実行中の操作を持つ。進捗の表示先と、Esc で中断する対象にするためである。
+/// 実行中の操作である。進捗の表示先と、Esc で中断する対象にするためである。
 let running = null;
 
 /// 実行の前に確認する。利用者が明示的に実行を選んだ場合だけ true を返す。
@@ -120,7 +120,7 @@ function confirm(head, body, choices = {}) {
         yesBtn.before(b);
     }
     el.ask.hidden = false;
-    // 焦点を Enter と同じ「実行」のボタンに置く。Enter は焦点に関係なく実行を選ぶため、焦点を「やめる」に置くと表示と動作が食い違う。
+    // フォーカスを「実行」のボタンに置く。Enter はフォーカスに関係なく実行を選ぶため、「キャンセル」に置くと表示と動作が食い違う。
     yesBtn.focus();
     return new Promise((resolve) => {
         const done = (answer) => {
@@ -162,7 +162,7 @@ function messageKind(msg, bad) {
     return '';
 }
 
-/// 状態行のメッセージの部分を持つ。チップは drawStatus() が状態から描き直し、メッセージは処理が報告した文を表示する。
+/// 状態行のメッセージの部分である。チップは drawStatus() が状態から描き直し、メッセージは処理が報告した文を表示する。
 const status = { msg: '', bad: false };
 
 function say(text, bad = false) {
@@ -207,14 +207,14 @@ async function freshenDisk(which) {
 function drawStatus() {
     const which = state.focus;
     const pane = state[which];
-    // モードの表示は、キーがある画面と、画面のモードを表す。
+    // モードのチップは、フォーカスのある画面と、画面のモードを表す。
     const mode = term.on && term.focused ? ['S', '']
         : visual.on ? [which === 'left' ? 'L' : 'R', ' VISUAL']
         : filter.on ? [which === 'left' ? 'L' : 'R', ' FILTER']
         : [which === 'left' ? 'L' : 'R', ''];
     el.stBadge.textContent = mode[0] + mode[1];
     el.stBadge.className = mode[1] === ' VISUAL' ? 'visual' : mode[1] === ' FILTER' ? 'filter' : '';
-    // キーがある画面の枠も、モードと同じ色にする（端末版の `focus_badge_color` と同じ）。
+    // フォーカスのある画面の枠も、モードと同じ色にする（端末版の `focus_badge_color` と同じ）。
     // `/` では絞り込んでいるペインの枠が緑に、`:` では紫になる。利用者は入力行ではなく一覧を見ているためである。
     el.work.dataset.mode = term.on && term.focused ? 'shell'
         : visual.on ? 'visual'
@@ -280,15 +280,15 @@ function size(row) {
     return (i === 0 ? n : n.toFixed(n < 10 ? 1 : 0)) + u[i];
 }
 
-/// 1つの画面がウィンドウを埋めているか（`F12`）を持つ。どの画面かは記録せず、描く時点でキーがある画面を使う。
-/// 画面の名前を記録すると、F12 の後に Shift+J でキーを移した場合に、表示とキーがずれるためである。
+/// 1つの画面がウィンドウを埋めているか（`F12`）を表す。どの画面かは記録せず、描く時点でフォーカスのある画面を使う。
+/// 画面の名前を記録すると、F12 の後に Shift+J でフォーカスを移した場合に、表示とフォーカスがずれるためである。
 let zoomOn = false;
 
-/// 読むためのパネルを並べたペインを持つ（端末版の `viewer_dock` と同じ）。値は `'left'`・`'right'`・`null` である。
+/// 読むためのパネルを並べたペインである（端末版の `viewer_dock` と同じ）。値は `'left'`・`'right'`・`null` である。
 /// core.js に置く。起動直後に呼ぶ `markFocus()` が、後で定義する `viewer` を読むと ReferenceError になるためである。
 let viewerDock = null;
 
-/// キーがある画面を、CSS が読む要素に書く。F12 で広げる対象も同じ関数で決め、焦点の移動と別に設定されないようにする。
+/// フォーカスのある画面を、CSS が読む要素に書く。F12 で広げる対象も同じ関数で決め、フォーカスとずれないようにする。
 function markFocus() {
     const where = term.on && term.focused ? 'shell' : 'files';
     el.work.dataset.focus = where;
@@ -298,8 +298,8 @@ function markFocus() {
     syncDockFocus();
 }
 
-/// 並べたパネルと一覧の間で、DOM の焦点も移す。Monaco が焦点を持ったままだと、一覧で処理しなかった文字がファイルに入るためである。
-/// 焦点は、キーの場所が変わった時だけ移す。`draw()` のたびに移すと、パネルの `:` 欄の入力中に焦点がエディタへ移るためである。
+/// 並べたパネルと一覧の間で、DOM のフォーカスも移す。Monaco にフォーカスが残ると、一覧で処理しなかった文字がファイルに入るためである。
+/// 移すのは、操作する画面が変わった時だけにする。`draw()` のたびに移すと、パネルの `:` 欄の入力中にエディタへ移るためである。
 let dockHadKeys = null;
 function syncDockFocus() {
     const has = !!viewerDock && viewerHasKeys();
@@ -310,8 +310,8 @@ function syncDockFocus() {
         const ed = pair.on ? pair.ed : viewer.ed;
         if (ed) ed.focus();
     } else {
-        // 挿入モードのまま一覧へ移る場合は、挿入モードを抜ける。マウスで一覧を押下すると、挿入中のままキーが一覧に移るためである。
-        // 下の blur と合わせ、焦点が外れなかった場合も本文に文字が入らないようにする。
+        // 挿入モードのまま一覧へ移る場合は、挿入モードを抜ける。マウスで一覧を押下すると、挿入モードのままフォーカスが一覧に移るためである。
+        // 下の blur と合わせ、フォーカスが外れなかった場合も本文に文字が入らないようにする。
         leaveVimInsert();
         if (document.activeElement && el.view.contains(document.activeElement)) {
             document.activeElement.blur();
@@ -319,17 +319,17 @@ function syncDockFocus() {
     }
 }
 
-/// シェルにキーを渡す唯一の入口である。`term.focused` と枠の class を同じ関数で切り替え、2つがずれないようにする。
+/// シェルにフォーカスを移す唯一の関数である。`term.focused` と枠の class を同じ関数で切り替え、2つがずれないようにする。
 function setShellFocus(on) {
     term.focused = on;
     el.shell.classList.toggle('on', on);
-    // プレビューはシェルのパネルを使うため、シェルにキーを渡すとプレビューを消し、キーを外すと再び表示する（端末版の preview.rs と同じ）。
+    // プレビューはシェルのパネルを使うため、シェルにフォーカスを移すとプレビューを消し、外すと再び表示する（端末版の preview.rs と同じ）。
     if (preview.on) {
         if (on) paintPreview(null);
         else { preview.at = null; showPreview(); }
     }
     markFocus();
-    // 広げている間にキーを移すと、ウィンドウを埋める画面が変わるため、新しく表示した画面に大きさを伝える。
+    // 広げている間にフォーカスを移すと、ウィンドウを埋める画面が変わるため、新しく表示した画面に大きさを伝える。
     if (zoomOn) afterZoom();
 }
 
@@ -374,7 +374,7 @@ function drawTabStrip(which, root, pane) {
 }
 
 // ペインが見ている場所を、パンくずと履歴の ◀ ▶ で描く。
-// リモートペインは `cwd` ではなく接続先とサーバのパスを出す。`cwd` は繋ぐ前の手元のフォルダを指すためである。
+// リモートペインは `cwd` ではなく接続先とサーバのパスを出す。`cwd` は接続する前の手元のフォルダを指すためである。
 function drawCrumb(which, root, pane) {
     const where = pane.remote
         ? `${pane.remote}:${pane.remote_path ?? ''}`
@@ -611,10 +611,10 @@ function draw(which) {
     placeGrips();
 }
 
-/// エンジンへの要求のうち、時間がかかっている件数を持つ。`:du` のような長い処理の間に、動いていることを表示するためである。
+/// エンジンへの要求のうち、時間がかかっている件数である。`:du` のような長い処理の間に、動いていることを表示するためである。
 /// 0.25 秒以内に終わる要求は数えない。打鍵のたびにチップが点滅するためである。
 const busy = { n: 0 };
-/// `:mirror` の状態を持つ。状態の正はエンジンにあり、ウィンドウ版の変数はチップを描くためのコピーである。
+/// `:mirror` の状態である。状態の正はエンジンにあり、ウィンドウ版の変数はチップを描くためのコピーである。
 let mirrorOn = false;
 const BUSY_AFTER_MS = 250;
 
@@ -688,7 +688,7 @@ async function mark(all, step = 1) {
     say(next.marked ? tr(`${next.marked} marked`, `${next.marked} 件マーク`) : tr('nothing marked', 'マークなし'));
 }
 
-/// 操作の実行中の進捗バーを持つ。`b` で中断せずに隠し、残りは状態行のチップで表示する（端末版の `op_bar_hidden` と同じ）。
+/// 操作の実行中に出す進捗バーの状態である。`b` で中断せずに隠し、残りは状態行のチップで表示する（端末版の `op_bar_hidden` と同じ）。
 const prog = { hidden: false, stalledAt: 0 };
 
 /// パスを、両端を残して中央を省く（端末版の `truncate_middle` と同じ）。先頭でボリュームを、末尾でファイルを読めるようにするためである。

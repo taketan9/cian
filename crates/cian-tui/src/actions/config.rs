@@ -141,8 +141,8 @@ impl App {
                         set_theme(t);
                     }
                     self.theme_name = name.to_string();
-                    // 「(saved)」と言い切らない。書けていないのに書けたと
- // 言うのがいちばん高くつく。
+                    // 保存できたかどうかを `theme_said` で表示する。保存に失敗しても成功と表示すると、
+                    // 次の起動で配色が元に戻る理由を、利用者が確かめられない。
                     let why = save_theme_pref(name);
                     self.message = Some(theme_said(self.lang, name, why));
                 }

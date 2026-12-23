@@ -1,33 +1,33 @@
-//! 設定画面に並べる項目の表 `FIELDS` を持つ。`FIELDS` と `Options` が1対1であることを試験が照合する。
-//! 項目の名前・説明・分類は、日本語と英語の両方を `FIELDS` に置く。2つのファイルに分けると、片方だけ直したときにずれるためである。
+//! 設定画面に並べる項目の表 `FIELDS` を持つ。`FIELDS` と `Options` の項目が1対1であることは試験が確かめる。
+//! 項目の名前・説明・分類は、日本語と英語の両方を `FIELDS` に置く。2つのファイルに分けると、片方だけ直したときに内容が食い違うためである。
 
-/// 何を入れる欄か。
+/// 設定画面の欄の種類である。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Kind {
-    /// 自由な文字列である。
+    /// 文字列を自由に入力する欄である。
     Text,
-    /// ディレクトリやコマンド。ウィンドウ版は「参照」を添える。
+    /// ディレクトリやコマンドを入力する欄である。
     Path,
-    /// 入／切。
+    /// 入か切を選ぶ欄である。
     Bool,
-    /// 数である。
+    /// 整数を入力する欄である。
     Int,
     /// いくつかの中から1つを選ぶ欄である。`(init.lua に書く値, 画面に出す名前)` の組で持つ。
-    /// 2つに分けるのは、シェルのように画面の名前（Windows PowerShell）と書く値（`powershell.exe`）が違うためである。
+    /// 組にするのは、シェルのように、画面の名前（Windows PowerShell）と書く値（`powershell.exe`）が違う項目があるためである。
     Choice(&'static [(&'static str, &'static str)]),
-    /// 文字列の並び（`{ "bak", "dmp" }`）。
+    /// 複数の文字列（`{ "bak", "dmp" }`）を入力する欄である。
     List,
 }
 
 /// 項目がどちらの前端に適用されるかを表す。
-/// 適用されない前端の設定画面には項目を出さない。直しても何も変わらない項目を並べないためである。
+/// 設定画面はウィンドウ版にあり、片方の前端だけの項目には「端末版だけ」「ウィンドウ版だけ」と表示する。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Applies {
-    /// 両方。
+    /// 端末版とウィンドウ版の両方である。
     Both,
-    /// 端末版だけである。ウィンドウ版は書体も枠も自前なので、届いても使い道が無い。
+    /// 端末版だけである。ウィンドウ版は書体と枠を自分で描くため、端末の表示に合わせる設定を使わない。
     Tui,
-    /// ウィンドウ版だけである。端末版には「一覧の形」という選択肢が無い。
+    /// ウィンドウ版だけである。端末版には、表示モードの選択肢が無い。
     Gui,
 }
 
@@ -37,13 +37,13 @@ pub struct Field {
     /// `cian.set_option("…")` に渡す名前である。
     pub name: &'static str,
     pub kind: Kind,
-    /// 既定が1つの値に決まる場合は、既定の値を持つ。選ぶ欄は既定の値を選んだ状態で表示する。
-    /// 決まらない場合（枠の角は端末ごとに違うなど）は `None` で、欄の先頭に `default_ja` の文を表示する。
+    /// 既定が1つの値に決まる場合の、既定の値である。選択の欄は、既定の値を選んだ状態で表示する。
+    /// 決まらない場合（枠の角は端末ごとに違うなど）は `None` で、欄に `default_ja` の文を表示する。
     pub default_value: Option<&'static str>,
     /// どちらの前端に適用されるか。
     pub applies: Applies,
-    /// 何も書かなかった場合にどうなるかを、利用者の言葉で書く。値そのものは書かない。
-    /// `home` の既定（デスクトップ、無ければ作業ディレクトリ）のように、値で書けないものがあるためである。
+    /// 設定を書かなかった場合の動作を、利用者が読む文で書く。
+    /// `home` の既定（デスクトップ、無ければホーム）のように、1つの値で表せない項目があるためである。
     pub default_en: &'static str,
     pub default_ja: &'static str,
     pub category_en: &'static str,
@@ -59,7 +59,7 @@ pub fn fields() -> &'static [Field] {
     FIELDS
 }
 
-/// 設定画面の項目の表である。関数ではなく定数に置くのは、処理ではなく値の並びであるためである。
+/// 設定画面の項目の表である。値を並べただけで処理が無いため、関数ではなく定数にする。
 const FIELDS: &[Field] = &[
     // 表示
     Field {
@@ -165,8 +165,8 @@ const FIELDS: &[Field] = &[
         name: "shell",
         default_value: None,
         applies: Applies::Both,
-        // 選択肢にするのは、自由入力では綴りを間違えたシェルが警告を出さずに起動しないためである。値はコマンド名で持つ。
-        // 既定を None にするのは、Mac で「Windows PowerShell」が選ばれて見えないためである。空ならエンジンが OS の既定のシェルを選ぶ。
+        // 自由入力にすると、綴りを間違えたシェルが起動しない。誤りを防ぐため、選択肢にする。値はコマンド名で持つ。
+        // 既定は OS ごとに違うため None にする。値を決めると、Mac でも「Windows PowerShell」が選択済みに見えるためである。
         kind: Kind::Choice(&[
             ("powershell.exe", "Windows PowerShell"),
             ("pwsh.exe", "PowerShell 7"),
@@ -328,7 +328,7 @@ const FIELDS: &[Field] = &[
         help_en: "notifies when a job took at least this many seconds",
         help_ja: "処理にかかった時間が、入力した秒数以上の場合に通知します",
     },
-    // 言葉
+    // 言語
     Field {
         name: "lang",
         default_value: Some("ja"),
@@ -363,11 +363,11 @@ const FIELDS: &[Field] = &[
 /// 設定画面の最後に直す場所を表示し、`scripts/settingscover.py` が `:where` の一覧と突き合わせる。
 #[derive(Debug, Clone, Copy)]
 pub struct Elsewhere {
-    /// `:where` に出るファイル名。init.lua に直接書くものは "init.lua"。
+    /// `:where` に表示されるファイル名である。init.lua に直接書く設定は "init.lua" とする。
     pub file: &'static str,
     pub what_en: &'static str,
     pub what_ja: &'static str,
-    /// 設定をどうやって直すかの説明である。
+    /// 設定を変更する方法の説明である。
     pub how_en: &'static str,
     pub how_ja: &'static str,
 }
@@ -426,11 +426,11 @@ pub fn elsewhere() -> &'static [Elsewhere] {
     ]
 }
 
-/// 設定画面が受け取った値を、`init.lua` に書く Lua の字面にする。空の値は書かないため `None` を返す。
+/// 設定画面で入力された値を、`init.lua` に書く Lua の形にする。空の値は書かないため `None` を返す。
 /// 型は `kind` で決め、文字列の `"true"` を真偽値にしない。
 pub fn to_lua(kind: Kind, value: &str) -> Option<String> {
     // 前後の空白を除いてから、空かどうかを判定する。`" "` を値として書かないためである。
-    // コマンドやアドレスで前後の空白が要る場面は無く、打ち間違いのほうが多い。
+    // コマンドやアドレスに前後の空白は不要で、入力の誤りとして扱う。
     let v = value.trim();
     if v.is_empty() {
         return None;
@@ -494,7 +494,7 @@ pub fn config_reference_markdown() -> String {
     out
 }
 
-/// 生成する文書の前半を持つ。文書の側に散文を書くと、生成し直したときに消えるためである。
+/// 生成する文書の前半である。文書のファイルに直接書いた説明は、生成し直すと消えるため、ソースに置く。
 const HEADER: &str = r#"# 設定リファレンス（自動生成）
 
 **このファイルは `CIAN_UPDATE_DOCS=1 cargo test -p cian-lua config_reference` で
@@ -551,23 +551,23 @@ const FOOTER: &str = r#"
 [README.ja.md](../README.ja.md) を参照してください。
 "#;
 
-// 文字列のエスケープは `settings_list::quote` だけを使う。自前の関数を別に持つと、
-// 片方だけ直したときに、複数行の値を保存すると設定ファイルが壊れるためである。
+// 文字列のエスケープは `settings_list::quote` だけを使う。別の関数を作ると、
+// 片方だけ直したときに、複数行の値を保存した設定ファイルが壊れるためである。
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// `FIELDS` の表と `Options` の項目が1対1であることを確かめる。
-    /// Rust は doc コメントを実行時に読めないため、`lib.rs` のソースの文字を読む。
+    /// Rust では構造体の項目の名前を実行時に取得できないため、`lib.rs` のソースの文字を読む。
     #[test]
     fn every_option_has_a_row_and_no_row_is_invented() {
         let src = include_str!("lib.rs");
         let start = src.find("pub struct Options {").expect("the Options struct");
         let body = &src[start..start + src[start..].find("\n}").expect("its end")];
         let mut in_struct: Vec<&str> = Vec::new();
-        // 見出しの行（`pub struct Options {`）も `pub ` で始まる。
-        // そのため `pub 名前: 型,` の形で、名前が英小文字と `_` だけの行を項目とする。
+        // `pub 名前: 型,` の形で、名前が英小文字と `_` だけの行を項目とする。
+        // 構造体の先頭の行（`pub struct Options {`）も `pub ` で始まり、項目と区別する必要があるためである。
         for line in body.lines() {
             let t = line.trim();
             let Some(rest) = t.strip_prefix("pub ") else { continue };
@@ -609,7 +609,7 @@ mod tests {
         );
     }
 
-    /// 値が型のとおりの字面になる。文字列の `"true"` を真偽値にしない。
+    /// 欄の種類に合った Lua の値になる。文字列の `"true"` を真偽値にしない。
     #[test]
     fn values_become_the_lua_they_should() {
         assert_eq!(to_lua(Kind::Bool, "true").as_deref(), Some("true"));
@@ -643,7 +643,7 @@ mod tests {
         assert_eq!(to_lua(Kind::Text, "a\"b").as_deref(), Some(r#""a\"b""#));
     }
 
-    /// 分類は、表に並べた順のままひとまとまりで出る。
+    /// 同じ分類の項目が、表の中で離れずに並んでいることを確かめる。
     #[test]
     fn categories_are_not_scattered() {
         let mut seen: Vec<&str> = Vec::new();

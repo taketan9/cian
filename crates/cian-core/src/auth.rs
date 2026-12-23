@@ -1,13 +1,13 @@
-//! 端末の画面に出たパスワードの入力要求を見つけ、`init.lua` に設定したパスワードを入力する規則である。
+//! 端末の画面に出たパスワードの入力要求を見つけ、`init.lua` に設定したパスワードを入力するための判定を行う。
 //! OpenSSH は端末からパスワードを読むので、両前端は画面を監視して入力する。規則を両前端で共用するため cian-core に置く。
 
 use std::time::Duration;
 
 /// パスワードの入力要求を監視する時間の上限である。
-/// 遅い名前解決と接続を待てる長さで、パスワードを長く待機させない長さである。
+/// 名前解決と接続が遅い場合も間に合い、パスワードを送れる状態が長く続かない長さにしている。
 pub const AUTH_WINDOW: Duration = Duration::from_secs(20);
 
-/// 画面の最後の空でない行が、パスワードの入力要求かを返す。ログに流れた「password」の語では送信しない。
+/// 画面の最後の空でない行が、パスワードの入力要求かを返す。ログの途中に出た「password」の語は、入力要求とみなさない。
 /// ホスト鍵の確認（yes/no・fingerprint）もコロンで終わるが、利用者が答えるため false を返す。
 pub fn looks_like_password_prompt(screen: &str) -> bool {
     let Some(last) = screen.lines().map(|l| l.trim_end()).rfind(|l| !l.is_empty()) else {
@@ -45,7 +45,7 @@ mod tests {
 
     #[test]
     fn things_that_must_not_be_mistaken_for_a_password_prompt() {
-        // 出力に流れた「password」の語は、入力要求として扱わない。
+        // 出力の途中に出た「password」の語は、入力要求として扱わない。
         assert!(!looks_like_password_prompt("password rotation done\n$ "));
         assert!(!looks_like_password_prompt("Failed password for root\n$ "));
         assert!(!looks_like_password_prompt("password: hunter2\n$ "));

@@ -1,5 +1,5 @@
-# cian.ime{} の helper として、手前のウィンドウの IME の状態を "on" か "off" で表示し、引数があれば切り替える。
-# Windows の IME はウィンドウごとに開閉するため、Mac の cian-ime.swift と違い入力ソースの ID ではなく on・off を使う。
+# cian.ime{} の helper に指定するツールで、最前面のウィンドウの IME を操作する。引数が無ければ状態を "on" か "off" で表示し、あれば切り替える。
+# Windows の IME はウィンドウごとにオンとオフを切り替える。macOS 用の cian-ime.swift と違い、入力ソースの ID は使わない。
 
 param([string]$Want)
 
@@ -42,14 +42,14 @@ public static class CianIme {
 Add-Type -TypeDefinition $sig -Language CSharp | Out-Null
 
 if ([string]::IsNullOrWhiteSpace($Want)) {
-    # 引数が無い場合は今の状態を表示する。cian は表示された値を保存し、後で引数として返す。
+    # 引数が無い場合は今の状態を表示する。cian は表示された値を記録し、元に戻すときに引数として渡す。
     if ([CianIme]::IsOpen()) { Write-Output "on" } else { Write-Output "off" }
     exit 0
 }
 
 $want = $Want.Trim().ToLowerInvariant()
 if ($want -ne "on" -and $want -ne "off") {
-    # on・off 以外は推測せず、誤りとして名前を挙げて終了する。
+    # on・off 以外の引数は、エラーを表示して終了する。
     Write-Error "cian-ime: expected 'on' or 'off', got '$Want'"
     exit 1
 }

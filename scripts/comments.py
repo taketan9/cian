@@ -104,7 +104,7 @@ def main() -> int:
     total = sum(sum(v.values()) for v in counts.values())
     seen = len(files(cd))
     if seen < LEAST_FILES:
-        print(f"NG: 数えたファイルが {seen} 個しかありません（下限 {LEAST_FILES}）。対象の取りこぼしを疑ってください")
+        print(f"NG: 数えたファイルが {seen} 個しかありません（下限 {LEAST_FILES}）。files() が対象を取りこぼしていないかを確認してください")
         return 1
     ledger = json.loads(LEDGER.read_text(encoding="utf-8")) if LEDGER.exists() else {}
     rose = [(f, item, n, ledger.get(f, {}).get(item, 0))

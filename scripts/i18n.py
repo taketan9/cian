@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""ウィンドウ版と端末版の画面の文字列のうち、日本語しか持たないものを数える（`--list [件数]` で一覧を表示する）。
-`tr()` の外の文字列は、言語を切り替えても変わらず、句点の検査にも掛からないためである。
+"""ウィンドウ版と端末版の画面の文字列のうち、日本語しか無いものを数える（`--list [件数]` で一覧を表示する）。
+`tr()` の外に書いた文字列は、言語を切り替えても変わらず、句点の検査の対象にもならないためである。
 """
 
 import re
@@ -11,7 +11,7 @@ import guisrc
 
 ROOT = Path(__file__).resolve().parent.parent
 JA = re.compile(r"[぀-ヿ一-鿿]")
-# `'…'` `"…"` `` `…` ``、ただし改行をまたぐ単引用符は文字列ではない。
+# `'…'`・`"…"`・`` `…` `` の文字列に一致する。改行をまたぐ単引用符は、文字列とみなさない。
 LIT = re.compile(r"'((?:[^'\\\n]|\\.)*)'|\"((?:[^\"\\\n]|\\.)*)\"|`((?:[^`\\]|\\.)*)`")
 
 
@@ -25,7 +25,7 @@ def source_without_comments(text):
 
 
 def spans_inside_tr(text):
-    """`tr(` の丸括弧の中。入れ子とテンプレート文字列があるので、括弧を数える。"""
+    """`tr(` の丸括弧の中の範囲を返す。引数の中にも括弧があるため、括弧の対応を数えて終わりを求める。"""
     spans = []
     for m in re.finditer(r"\btr\(", text):
         depth = 0
@@ -43,19 +43,18 @@ def spans_inside_tr(text):
     return spans
 
 
-# 訳さない文字列と理由である。配色の名前と切替のラベルは、書かれた言語自体に意味がある。
+# 訳さない文字列と理由である。
 KEEP = {
     "白磁": "ウィンドウ版の配色の名前。dracula や nord と同じで、名前は訳さない",
     "陰翳": "同上",
     "端末譲り": "同上",
-    "日本語": "スイッチの値。いまの言語の名を、その言語で言う",
-    "日本語に切替": "切り替わる先の言葉で書く（英語のときだけ出る）",
-    # キーの名前である。IME オンで j を2回押すと出る文字そのもので、
-    # 「訳した ｊｊ」は存在しない。配色の名前と同じ理由である。
-    "っｊ": "キーの名前。IME が j×2 から作る文字そのもの",
+    "日本語": "言語の切り替えの値。言語の名前は、その言語で表示する",
+    "日本語に切替": "切り替え先の言語で表示する（英語の表示のときだけ出る）",
+    # IME がオンの状態で j を2回押下すると入力される文字である。キーの説明に使うため、訳さない。
+    "っｊ": "キーの名前。IME がオンのときに j を2回押下すると入力される文字",
     "jj  /  ｊｊ  /  っｊ": "同上。ヘルプのキー列",
-    # 書体が入っているかを `faceIsHere` が幅で測る文字列で、画面に出ない。
-    # 和欧を混ぜてあるため、訳すと欧文専用の書体を見分けられなくなる。
+    # `faceIsHere` が文字の幅を測り、書体が入っているかを調べる文字列である。画面には出ない。
+    # 日本語を除くと、欧文だけの書体を見分けられなくなる。
     "MMMMMWWWWWiiiii日本語0123": "書体の有無を測る文字列。表示しない",
 }
 
@@ -76,7 +75,7 @@ def untranslated(path):
 
 
 def nested(path):
-    """`tr(en, tr(en, ja))` の入れ子を挙げる。英語を直すときに片方しか直らなくなるためである。"""
+    """`tr(en, tr(en, ja))` の入れ子を挙げる。英語が2か所にあり、片方だけを直す誤りが起きるためである。"""
     text = source_without_comments((ROOT / path).read_text(encoding="utf-8"))
     return [
         (text[: m.start()].count("\n") + 1, m.group(0)[:80])
@@ -106,7 +105,7 @@ def frozen(rel):
                 break
             j += 1
         body = "\n".join(buf)
-        # `=>` より前に出る `tr(` だけが凍る。矢印の右側は毎回評価される。
+        # `=>` より前の `tr(` は、読み込み時に1回だけ評価される。`=>` の右側は呼ぶたびに評価される。
         head = body.split("=>")[0] if "=>" in body else body
         if "tr(" in head:
             out.append((i + 1, m.group(2)))
@@ -114,8 +113,8 @@ def frozen(rel):
     return out
 
 
-# 端末版は `entry(…, en, ja)` や `Lang::Ja =>` など書き方が複数あるため、前後6行に英語のリテラルがあれば相方とみなす。
-# 訳した行の隣に未訳が1行だけある場合は、相方が6行以内にいるため `tui_japanese_only` は検知できない。
+# 端末版は `entry(…, en, ja)` や `Lang::Ja =>` など書き方が複数あるため、前後6行に英語の文字列があれば対の英語とみなす。
+# 訳した文字列の6行以内に、訳していない文字列が1つだけある場合は検知できない。
 TUI_DIR = ROOT / "crates" / "cian-tui" / "src"
 # 端末版で日本語しか持たない文字列の件数の上限である。上限を超えたら失敗にする。
 TUI_CEILING = 0
@@ -127,7 +126,7 @@ def _english_ish(s):
 
 
 def tui_japanese_only():
-    """端末版のうち、英語の相方が見当たらない日本語の文字列を挙げる。
+    """端末版の文字列のうち、対になる英語が見つからない日本語を挙げる。
 
     テストの日本語は画面に出ないため、テストは見ない。
     """
@@ -136,8 +135,8 @@ def tui_japanese_only():
         if path.name == "tests.rs" or path.parent.name == "tests":
             continue
         text = path.read_text(encoding="utf-8")
-        # `#[cfg(test)] mod tests { … }` から先も落とす（同じ理由）。
-        # 中身を持つ試験のモジュール（`mod x {`）だけで切る。`mod x;` で切ると、それより後ろを読まない。
+        # `#[cfg(test)] mod tests { … }` から後も除く。`mod x;` の形では切らない。
+        # 宣言だけの行で切ると、後ろにある本体のソースを読まなくなるためである。
         m = re.search(r"#\[cfg\(test\)\]\s*mod \w+ \{", text)
         if m:
             text = text[:m.start()]
@@ -148,11 +147,11 @@ def tui_japanese_only():
             if not JA.search(v):
                 continue
             n = text[: m.start()].count("\n")
-            # `Lang::Ja =>` と `Lang::En =>` の分岐は、同じ match に相方があるため数えない。
+            # `Lang::Ja =>` と `Lang::En =>` の分岐は、同じ match に対の文字列があるため数えない。
             if "Lang::Ja" in lines[n] or "Lang::En" in lines[n]:
                 continue
-            # `if lang == Lang::Ja { … } else { … }` の分岐は註を挟むと4〜5行離れるため、±6行を見る。
-            # 範囲を広げすぎると、本当に未訳の文字列を相方つきとみなしてしまう。
+            # `if lang == Lang::Ja { … } else { … }` は、コメントを挟むと英語が4〜5行離れるため、前後6行を見る。
+            # 範囲を広げると、訳していない文字列を、離れた英語と対になっているとみなす。
             near = "\n".join(lines[max(0, n - 6) : n + 7])
             if any(_english_ish(x.group(1) or "") for x in RS_LIT.finditer(near)):
                 continue
@@ -180,17 +179,17 @@ def main():
     pct = 100 * done // total if total else 100
     print("=" * 72)
     for f, n, t in bad:
-        print(f"  ■ tr が入れ子になっています  {f}:{n}  {t}")
+        print(f"  ■ tr が入れ子になっています  {f}:{n}  {t}  外側の tr だけを残してください")
     for f, n, t in stuck:
-        print(f"  ■ tr が読み込み時に凍っています  {f}:{n}  {t}"
-              "  関数にして、描くたびに訊いてください")
+        print(f"  ■ tr を読み込み時に1回だけ評価しています  {f}:{n}  {t}"
+              "  言語の切り替えが反映されないため、関数に変えて表示のたびに呼んでください")
     if bad or stuck:
         print()
-    print(f"  ウィンドウ版: 両方の言葉で言えるもの {done} / {total}（{pct}%）"
-          f"（まだ日本語だけ {len(left)} 件）"
+    print(f"  ウィンドウ版: 日本語と英語の両方がある文字列 {done} / {total}（{pct}%）"
+          f"（日本語だけ {len(left)} 件）"
           + (f"（訳さないと決めたもの {len(KEEP)} 件は除く）" if not left else ""))
     over = len(tui) > TUI_CEILING
-    print(f"  端末版: 日本語しか言えないもの {len(tui)} 件"
+    print(f"  端末版: 日本語だけの文字列 {len(tui)} 件"
           + ("（上限 %d を超えています）" % TUI_CEILING if over else f"（上限 {TUI_CEILING}）"))
     if over or "--list" in sys.argv:
         for name, n, line in tui:

@@ -1,5 +1,5 @@
 //! F3 のプレビューのために、画像を読み込んで端末の文字の格子に縮める。
-//! 画像は半角の上半分ブロック（`▀`）で1文字に2画素を描くため、24ビット色だけで多くの端末に表示できる。
+//! 画像は半角の上半分ブロック（`▀`）で1文字に2画素を描くため、24ビット色を使える端末なら、画像用の機能が無くても表示できる。
 
 use std::path::Path;
 
@@ -96,7 +96,7 @@ mod tests {
 
         let t = thumbnail(&p, 8, 8).unwrap();
         assert_eq!((t.src_w, t.src_h), (40, 20));
-        // Landscape 2:1 → width-limited: scale 0.2 → 8×4 px → 8 cols, 2 rows.
+        // 横長の画像のため、幅の8文字に合わせて0.2倍になる。8×4画素は、8文字×2行に収まる。
         assert_eq!(t.cols, 8);
         assert_eq!(t.rows, 2);
         assert_eq!(t.cells.len(), 16);

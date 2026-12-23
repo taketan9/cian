@@ -10,7 +10,7 @@ use fs_extra::file::{self, CopyOptions as FileCopyOptions};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Conflict {
-    /// 行き先に同じ名前が既にある場合は、該当の1件を飛ばす。
+    /// 行き先に同じ名前がある場合は、同じ名前の1件だけを飛ばす。
     Skip,
     /// 行き先に同じ名前があっても、問い合わせずに上書きする。
     Overwrite,
@@ -22,10 +22,10 @@ pub struct OpReport {
     pub skipped: usize,
     pub errors: Vec<String>,
     /// 結果の行に添える補足である（転送に使った手段など）。
-    /// 誤りではなく、表示のためだけに使う。
+    /// エラーではない情報を、利用者に表示するために使う。
     pub note: Option<String>,
-    /// 誤りの1つ以上が OS の「権限がない」である場合に true になる。
-    /// Windows では、管理者として再実行する案内を出す判断に使う。
+    /// 権限の不足によるエラーが1件以上ある場合に true になる。
+    /// Windows では、管理者として再実行する案内を表示するかの判断に使う。
     pub permission_denied: bool,
 }
 
@@ -44,7 +44,7 @@ impl OpReport {
     }
 }
 
-/// `src` の更新日時を `dst` に付ける。日時はバックアップの読み方や新旧の判断に使うため、コピーでも保つ。
+/// `src` の更新日時を `dst` に付ける。利用者は、バックアップの整理や新旧の比較に日時を使うためである。
 /// 日時を付けられなくても中身のコピーは正しいため、失敗は無視して操作全体は続ける。
 pub fn copy_times(src: &Path, dst: &Path) {
     if let Ok(t) = fs::symlink_metadata(src).and_then(|m| m.modified()) {
@@ -112,7 +112,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// `src` を `dest_dir` に置けない場合に、理由を返す（既に同じ場所にある・フォルダを自分の中に入れる）。
-/// `transfer_one` と `progress::copy_many` / `move_many` が共に呼び、空のファイルや削除を成功と報告しない。
+/// 置けないまま続けると、コピーではファイルの中身が空になり、移動では元のファイルが消える。
 pub fn cannot_place(src: &Path, dest_dir: &Path) -> Option<String> {
     if same_file(src, &dest_for(src, dest_dir)) {
         return Some(format!("{} は同じ場所です。自分自身にはコピーできません", src.display()));
@@ -141,7 +141,7 @@ pub fn copy_one(src: &Path, dest_dir: &Path, on_conflict: Conflict) -> Result<bo
     transfer_one(src, dest_dir, on_conflict, false)
 }
 
-/// `srcs` を `dest_dir` へコピーした場合に新しく生まれる行き先を返す。既にある行き先は上書きか飛ばしで他人の物を含むため除き、取り消しの削除が届かないようにする。
+/// `srcs` を `dest_dir` へコピーした場合に新しく生まれる行き先を返す。既にある行き先は除く。コピーの取り消しで、前からあったファイルを削除しないためである。
 /// コピーの後では全部が存在して区別できないため、作業の前に求める。
 pub fn copy_creates(srcs: &[PathBuf], dest_dir: &Path) -> Vec<PathBuf> {
     srcs.iter()
@@ -222,8 +222,8 @@ fn transfer_one(
 /// 削除が対象をどう片付けるかを表す。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeleteMode {
-    /// OS のゴミ箱（Finder のゴミ箱・Windows の Recycle Bin）へ移し、利用者が誤りを戻せるようにする。
-    /// `d` は1打で作業を消せるため、初期設定はゴミ箱である。
+    /// OS のゴミ箱（Finder のゴミ箱・Windows の Recycle Bin）へ移し、誤って削除した場合に戻せるようにする。
+    /// `d` は1回のキー操作で削除できるため、初期設定はゴミ箱である。
     Trash,
     /// すぐに削除する。元に戻せない。
     Permanent,
@@ -259,21 +259,20 @@ pub fn rename_in_place(src: &Path, new_name: &str) -> Result<PathBuf> {
     Ok(dest)
 }
 
-/// 一括リネームが断る理由である。core は何が起きたかだけを返し、利用者への文は前端が書く。
-/// core が文を書くと、日本語の文が英語の画面にそのまま出るためである。
+/// 一括リネームが断る理由である。cian-core は理由の種類だけを返し、利用者に表示する文は前端が作る。
+/// cian-core が日本語の文を作ると、英語の画面にも日本語で表示されるためである。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
-    /// 新しい名前が既にあり、今回動かす対象でもない（通すと既にあるファイルが消える）。
+    /// 新しい名前のファイルが既にあり、一括リネームの対象にも入っていない。続けると、既にあるファイルが消える。
     Exists(String),
-    /// 同じ名前へ行くものが2つある（あとの1件が前の1件を消す）。
+    /// 2つのファイルに、同じ新しい名前が指定されている。続けると、後の1件が前の1件を消す。
     Duplicate(String),
-    /// OS が断った（権限や、ファイルシステムが受け付けない名前）。
+    /// OS が名前の変更に失敗した。権限の不足や、ファイルシステムで使えない名前などである。
     Failed { name: String, why: String },
 }
 
 impl std::fmt::Display for Refused {
-    /// 英語。`rename_in_place` の `{} already exists` と同じ流儀で、
-    /// 日本語が要る画面は中身を見て自分で言う。
+    /// 理由を英語の文で書く。日本語で表示する前端は、[`Refused`] の種類から文を作る。
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Refused::Exists(name) => write!(f, "{name} already exists"),
@@ -283,8 +282,8 @@ impl std::fmt::Display for Refused {
     }
 }
 
-/// 一括リネームを、全件を一時名へ移してから新しい名前へ移す二段で行う。`a↔b` の入れ替えや巡回も通すためである。
-/// 既にある名前と同じ名前へ行く2件は始める前に断り、途中で失敗した場合は一時名の全件を元に戻す。
+/// 一括リネームを行う。全件を一時的な名前に変えてから、新しい名前に変える。`a` と `b` の名前を入れ替える指定も、処理できるようにするためである。
+/// 新しい名前が、対象ではない既存のファイルか、ほかの1件と重なる場合は、始める前に断る。
 pub fn rename_batch(dir: &Path, pairs: &[(String, String)]) -> Result<usize, Refused> {
     use std::collections::HashSet;
     let moving_away: HashSet<&str> = pairs.iter().map(|(from, _)| from.as_str()).collect();
@@ -311,7 +310,7 @@ pub fn rename_batch(dir: &Path, pairs: &[(String, String)]) -> Result<usize, Ref
     let mut done = 0usize;
     for ((orig, tmp), (_, to)) in staged.iter().zip(pairs) {
         if let Err(e) = fs::rename(tmp, dir.join(to)) {
-            // 新しい名前へ移せなかったものは元の名前へ戻す（権限や、使えない名前）。
+            // 新しい名前に変えられなかった1件を、元の名前に戻す。後に続く項目は、一時的な名前のまま残る。
             let _ = fs::rename(tmp, orig);
             return Err(Refused::Failed { name: to.clone(), why: e.to_string() });
         }
@@ -355,7 +354,7 @@ pub fn create_dir(parent: &Path, name: &str) -> Result<PathBuf> {
 }
 
 /// `mkdir` を行い、`parents` が true なら `mkdir -p` として親も作る。`spec` は `a/b/c` のように区切りを含んでよい。
-/// `parents` が false なら最後以外は存在している必要があり、true なら既にある行き先を誤りにしない。
+/// `parents` が false なら最後以外は存在している必要があり、true なら既にあるディレクトリをエラーにしない。
 pub fn make_dir(parent: &Path, spec: &str, parents: bool) -> Result<PathBuf> {
     let p = parent.join(spec);
     if parents {
@@ -387,15 +386,15 @@ pub fn touch(parent: &Path, name: &str) -> Result<PathBuf> {
     Ok(p)
 }
 
-/// 一方のペインが `was` から `now` へ移ったとき、もう一方のペインの移り先を同じ一歩として返す。
-/// 両前端で意味が揃うように cian-core に置き、関係のないパスへの移動には `NotAStep` を返す。
+/// 一方のペインが `was` から `now` へ移ったとき、もう一方のペインの移り先を同じ動きから求める。
+/// 上下の階層への移動ではない場合は `NotAStep` を返す。両前端の動作を同じにするため、cian-core に置く。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MirrorStep {
-    /// 移り先が存在するので、相手のペインも移り先へ移る。
+    /// 移り先がある。もう一方のペインも移る。
     Go(PathBuf),
-    /// 一歩としては合っているが、相手のペインの側に移り先が無い。
+    /// 上下の階層への移動だが、もう一方のペインの側に移り先が無い。
     Missing(PathBuf),
-    /// 一歩の移動ではないため、相手のペインは動かない。
+    /// 上下の階層への移動ではないため、もう一方のペインは移らない。
     NotAStep,
 }
 
@@ -494,7 +493,7 @@ pub fn delete_many(srcs: &[PathBuf], mode: DeleteMode) -> OpReport {
     for src in srcs {
         match delete_one(src, mode) {
             Ok(()) => report.ok += 1,
-            // `{e:#}` で原因まで表示する。`{e}` では外側の文脈しか出ず、
+            // `{e:#}` で原因まで表示する。`{e}` では一番外側の説明しか出ず、
             // 権限の不足とゴミ箱が無いボリュームを利用者が区別できないためである。
             Err(e) => report.note_error(format!("{}: {:#}", src.display(), e)),
         }
@@ -507,7 +506,7 @@ mod transfer_tests {
     use super::*;
 
     /// 同じフォルダの中へのコピーは、中身を空にせずに断る。
-    /// 2つのペインが同じフォルダを表示していると、`c` の1打で起きる操作である。
+    /// 2つのペインが同じフォルダを表示していると、`c` を押下するだけで起きる操作である。
     #[test]
     fn a_copy_onto_itself_is_refused_rather_than_emptying_the_file() {
         let d = tempfile::tempdir().unwrap();
@@ -545,7 +544,7 @@ mod make_touch_tests {
         let made = make_dir(d.path(), "a/b/c", true).unwrap();
         assert!(made.is_dir());
         assert!(d.path().join("a/b/c").is_dir());
-        // -p を2回実行しても誤りにならない。
+        // -p を付けると、2回実行してもエラーにならない。
         assert!(make_dir(d.path(), "a/b/c", true).is_ok());
     }
 
@@ -556,7 +555,7 @@ mod make_touch_tests {
         assert!(make_dir(d.path(), "x/y", false).is_err());
         make_dir(d.path(), "x", false).unwrap();
         make_dir(d.path(), "x/y", false).unwrap();
-        // Existing: refused without -p.
+        // 既にあるディレクトリは、-p が無ければ断る。
         assert!(make_dir(d.path(), "x", false).is_err());
     }
 
@@ -616,7 +615,7 @@ mod renaming {
         assert_eq!(fs::read_to_string(d.path().join("a.txt")).unwrap(), "AAA");
     }
 
-    /// 改名が権限で失敗した場合は、「すでにあります」ではなく権限の理由で断る。Unix でだけ試験する。
+    /// 改名が権限で失敗した場合は、「既にあります」ではなく権限の理由で断る。Unix でだけ試験する。
     /// Windows ではディレクトリの読み取り専用属性が改名を止めず、権限の失敗を作れないためである。
     #[cfg(unix)]
     #[test]
@@ -637,7 +636,7 @@ mod renaming {
             "権限の失敗を名前の衝突として報告している: {said}"
         );
 
-        // 後始末のために戻す。
+        // 一時ディレクトリを削除できるように、権限を戻す。
         fs::set_permissions(&ro, fs::Permissions::from_mode(0o700)).unwrap();
     }
 
@@ -671,7 +670,7 @@ mod renaming {
         assert!(left.is_empty(), "一時名が残っている: {left:?}");
     }
 
-    /// 巡回の外に居るファイルは、一括でも消さない。
+    /// 一括リネームの対象ではないファイルを、上書きしないことを確かめる。
     #[test]
     fn a_batch_refuses_to_clobber_a_bystander() {
         let d = tempfile::tempdir().unwrap();
@@ -683,7 +682,7 @@ mod renaming {
         assert!(d.path().join("a.txt").exists(), "断った場合、元のファイルは変わらない");
     }
 
-    /// 同じ名前へ行くものが2つあれば、始める前に止める。
+    /// 2つのファイルに同じ新しい名前を指定した場合は、始める前に断ることを確かめる。
     #[test]
     fn a_batch_refuses_two_names_going_to_one() {
         let d = tempfile::tempdir().unwrap();

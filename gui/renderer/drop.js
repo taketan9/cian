@@ -1,8 +1,8 @@
 'use strict';
-// ペインのマウス操作と、デスクトップからのファイルの受け取りを持つ。
+// ペインのマウス操作と、デスクトップからのファイルの受け取りを処理する。
 
-// デスクトップから落としたファイルを、落とした先のペインのフォルダへ移動する。
-// 落とす操作は誤って起きやすいため、移動の前に名前を並べて確認を出す。
+// デスクトップからドロップしたファイルを、ドロップ先のペインのフォルダへ移動する。
+// ドロップは誤って起きやすい操作のため、移動の前に名前を並べて確認を出す。
 for (const which of ['left', 'right']) {
     const pane = el[which];
     // ペインのどこを押下しても、キー入力を押下したペインへ移す。行ごとではなくペインに一度だけ登録し、空のペインとパスの行も対象にする。
@@ -51,7 +51,7 @@ for (const which of ['left', 'right']) {
         if (!paths.length) { say(tr('the dropped items have no path I can read', 'ドロップされた項目の場所が分かりません'), true); return; }
         const dest = state[which];
         if (!dest) return;
-        // リモートのペインでは、落としたファイルをアップロードする。`pane.cwd` へ移動すると、画面に見えない手元のディレクトリへ移るためである。
+        // リモートのペインでは、ドロップしたファイルをアップロードする。`pane.cwd` へ移動すると、画面に見えない手元のディレクトリへ移るためである。
         const names = paths.map((p) => p.split(/[\\/]/).pop());
         if (dest.remote) {
             if (!await confirm(tr(`Upload ${paths.length} to ${dest.remote}`, `${paths.length} 件を ${dest.remote} へアップロードします`), names.join('\n'))) {

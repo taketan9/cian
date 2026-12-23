@@ -11,11 +11,11 @@ use mlua::{Lua, Table, Value};
 pub struct Macro {
     pub name: String,
     pub panes: Vec<PaneStep>,
-    /// レイアウトを作り終えたら、作ったペインへの入力の同時送信を有効にする。
+    /// レイアウトを作り終えた後に、全ペインへ同じ入力を同時に送る（シンクロ入力）かを持つ。
     pub sync: bool,
-    /// レイアウトを作る前に、F12 と同じくシェルのパネルを最大化する。
+    /// レイアウトを作る前に、F12 と同じくシェルパネルを最大化するかを持つ。
     pub zoom: bool,
-    /// スクリプトマクロの場合に、定義したファイルのソースを持つ。呼び出し側が評価し直して `run` を呼ぶ。
+    /// スクリプトマクロの場合に、マクロを書いたファイルのソースを持つ。呼び出し側がソースを評価し直して `run` を呼ぶ。
     pub script: Option<String>,
 }
 
@@ -32,18 +32,18 @@ pub struct PaneStep {
     /// 元のペインから分割する向きである。1つ目のペインでは使わない。
     pub dir: Split,
     /// 分割する元のペインの番号（1 始まり、`panes` の順）である。`None` なら直前に作ったペインを使う。
-    /// 番号を指定すると、ペイン1を右に分けてペイン2、ペイン1を下に分けてペイン3のような格子を作れる。
+    /// 番号を指定すると、ペイン1の右にペイン2、ペイン1の下にペイン3を置くような格子を作れる。
     pub from: Option<usize>,
-    /// ペインで実行するコマンドの行である（入力してから Enter を押す）。`steps` より先に実行する。
+    /// ペインで実行するコマンドである。cian が入力して Enter を送り、`steps` より先に実行する。
     pub cmd: Option<String>,
-    /// `cmd` の後にペインで順に行う操作である。行の入力・待機・表示の待ち合わせを並べ、
+    /// `cmd` の後にペインで順に行う操作である。行の入力・秒数の待機・文字が表示されるまでの待機を並べ、
     /// ツールの中でのログイン（`sqlplus /nolog` → `connect …`）などに使う。
     pub steps: Vec<Step>,
     /// ペインの背景色である（`"#rrggbb"`・色の名前・`"r,g,b"`）。解釈は前端が行う。
     pub bg: Option<String>,
-    /// ペインのセッションのログを書き始めるディレクトリである。
+    /// ペインの出力を記録するログの保存先のディレクトリである。`None` なら記録しない。
     pub log: Option<String>,
-    /// 分割の元のペインが残す割合（5〜95 の百分率）である。`None` なら半分ずつにする。
+    /// 分割した後に、分割の元のペインに残す大きさの割合（5〜95 の百分率）である。`None` なら半分ずつにする。
     /// 33 の後に 50 を指定すると、3等分の列を作れる。
     pub ratio: Option<u16>,
 }
@@ -52,12 +52,12 @@ pub struct PaneStep {
 /// 表は `{ send = }`・`{ wait = 秒 }`・`{ expect = "文字", timeout = 秒 }` のどれかである。
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
-    /// 1行を入力して Enter を押す。
+    /// 1行を入力し、Enter を送る。
     Send(String),
     /// 次の操作の前に、指定した秒数だけ待つ。
     Wait(f64),
-    /// ペインに `text` が表示されるか（大文字と小文字を区別しない）、`timeout` 秒が過ぎるまで待つ。
-    /// 準備ができると文字を表示するログインやツールに使う。
+    /// ペインに `text` が表示されるまで待つ。大文字と小文字は区別せず、`timeout` 秒が過ぎたら次へ進む。
+    /// パスワードの入力の要求など、表示を確かめてから次の行を送る場合に使う。
     Expect { text: String, timeout: f64 },
 }
 
@@ -114,7 +114,7 @@ pub fn parse(src: &str) -> Result<Vec<Macro>, String> {
         Value::Nil => Vec::new(),
         other => return Err(format!("a macro file must return a table, got {}", other.type_name())),
     };
-    // スクリプトマクロは、ファイルを評価し直して実行するため、元のソースを持たせる。
+    // スクリプトマクロは実行のたびにファイルを評価し直すため、元のソースを持たせる。
     // `run` のクロージャは、`parse` の中の `Lua` より長く生きられないためである。
     for m in &mut out {
         if m.is_script() {
@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn shipped_grid_macro_parses() {
-        // 2×2 の SSH ログインの見本を読む。4つのペインで同時送信は無効、
+        // 2×2 の SSH ログインの見本を読む。4つのペインを作り、シンクロ入力は無効で、
         // どのペインも expect と send の組でログインする。
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/macro/Cgrid4.lua");

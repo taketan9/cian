@@ -1,5 +1,5 @@
-//! `:version` が commit と時刻でビルドを見分けられるように、build.rs が印を埋め込む。版番号は版の間で変わらないためである。
-//! git や `.git` が無いソース（オフライン用のソース一式）では commit を空にし、時刻だけで見分ける。
+//! `:version` でビルドを見分けられるように、commit と時刻を実行ファイルに埋め込む。版番号は次の版まで変わらないためである。
+//! git か `.git` が無い場合（オフライン用のソース一式）は commit を空にし、時刻だけで見分ける。
 
 use std::process::Command;
 
@@ -20,7 +20,7 @@ fn main() {
         .unwrap_or_default();
     println!("cargo:rustc-env=CIAN_COMMIT={commit}");
 
-    // ビルドの時刻を epoch からの秒で渡す。日付の crate を1行のために足さないため、整形は表示する側が行う。
+    // ビルドの時刻を epoch からの秒で渡す。日付を整形する crate を増やさないため、整形は表示する側が行う。
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())

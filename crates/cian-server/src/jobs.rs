@@ -1,4 +1,4 @@
-//! 呼び出しより長く続く処理を扱う。呼び出しにはすぐ操作の番号を返し、処理はスレッドで行い、番号を付けて進捗を通知する。
+//! 呼び出しより長く続く処理を扱う。呼び出しにはすぐ操作の番号を返す。処理は別のスレッドで行い、番号を付けて進捗を通知する。
 //! 一度に実行するのは1つで、ほかは列で待つ（`:queue`）。長いコピーの最中に、ほかの操作を断らずに受け付けるためである。
 
 use std::collections::VecDeque;
@@ -12,7 +12,7 @@ use cian_core::progress::{self, Ctl, Progress};
 use crate::undo::{Stack, Undo};
 use crate::wire::Out;
 
-/// 実行中の操作が進捗を通知する間隔（ミリ秒）である。ファイルごとに通知すると、パイプに大量の行が流れるためである。
+/// 実行中の操作が進捗を通知する間隔（ミリ秒）である。ファイルごとに通知すると、前端に大量の行を送ることになるためである。
 const REPORT_EVERY_MS: u128 = 80;
 
 /// 前端に伝える、実行中の操作の状態である。
@@ -33,7 +33,7 @@ impl Kind {
     }
 }
 
-/// 操作と、確認のダイアログの2つの質問への答えである。既にある名前をどう扱うかと、削除したものをどこへ送るかである。
+/// 操作の種類と、確認のダイアログの答え（同じ名前がある場合の扱いと、削除の方法）である。
 #[derive(Clone, Copy)]
 pub struct Plan {
     pub kind: Kind,
@@ -48,7 +48,7 @@ impl Plan {
     }
 }
 
-/// スレッドで実行する前の操作が必要とする情報である。
+/// 列で待っている操作を、後で実行するために必要な情報である。
 struct Pending {
     op: u64,
     plan: Plan,
@@ -73,7 +73,7 @@ impl Pending {
     }
 }
 
-/// 今スレッドで実行中の操作である。
+/// スレッドで実行中の操作である。
 struct Live {
     op: u64,
     kind: &'static str,
@@ -85,22 +85,22 @@ struct Live {
 #[derive(Default)]
 struct Inner {
     next: AtomicU64,
-    /// 実行中の操作で、最大1つである。同じディスクを2つのコピーが取り合っても早く終わらず、両方の進捗が読めなくなるためである。
+    /// 実行中の操作で、最大1つである。同じディスクで2つのコピーを同時に行っても、全体の時間は短くならないためである。
     running: Mutex<Option<Live>>,
     waiting: Mutex<VecDeque<Pending>>,
-    /// ジョブの列の実行枠を取らない長い処理の一覧である。チェックサムは読むだけのため、コピーの後ろで待たせない。
-    /// 待つジョブは進捗を通知しないためである。一覧に載せ、取り消しはできる。
+    /// ジョブの列に入れずに実行する、長い処理の一覧である。チェックサムは読むだけのため、コピーが終わるのを待たせない。
+    /// 列で待つジョブとは別に持ち、`:queue` への表示と取り消しに使う。
     side: Mutex<Vec<Live>>,
 }
 
-/// 実行中の操作の一覧で、番号を付け、一覧を返し、取り消すために持つ。
+/// 操作に番号を付けて実行し、一覧の取得と取り消しを受け付ける。
 #[derive(Default)]
 pub struct Jobs {
     inner: Arc<Inner>,
 }
 
 impl Jobs {
-    /// 操作を始めるか、列に入れる。ファイルに触れる前に、報告に使う番号と、前に待っているジョブの数（`0` は開始済み）を返す。
+    /// 操作を始めるか、列に入れる。ファイルを変える前に、通知に付ける番号と、前に待っているジョブの数（`0` は開始済み）を返す。
     pub fn start(
         &self,
         plan: Plan,
@@ -191,7 +191,7 @@ impl Jobs {
     }
 
     /// 選択したファイルのチェックサムを、要求を処理するスレッドの外で計算する。すぐに操作の番号を返し、結果は番号の付いた `hash` の通知で送る。
-    /// エンジンは要求を1つずつ処理し、中で計算するとウィンドウ全体が止まるためである。大きいファイル1つでも進むように、バイト数も通知する。
+    /// エンジンは要求を1つずつ処理し、中で計算するとウィンドウ全体が止まるためである。大きいファイル1つでも進捗バーが動くように、バイト数も通知する。
     pub fn start_hash(
         &self,
         paths: Vec<PathBuf>,
@@ -255,7 +255,7 @@ impl Jobs {
                 };
                 match hash_file_watching(path, kind, &cancel, &mut tell) {
                     Ok(Some(sum)) => rows.push(serde_json::json!({ "name": name, "sum": sum })),
-                    // ファイルの途中で取り消した場合は、計算済みの行を返す。途中と分かる結果は、何も無いより役に立つためである。
+                    // ファイルの途中で取り消した場合は、計算済みの行を返す。取り消すまでに計算した結果を、利用者が使えるようにするためである。
                     Ok(None) => break,
                     // 読めないファイルは、ファイルの行だけを失敗にする。要求全体を失敗にすると、ほかのファイルのチェックサムが返らないためである。
                     Err(e) => rows.push(serde_json::json!({
@@ -264,8 +264,8 @@ impl Jobs {
                     })),
                 }
             }
-            // 実行枠を空けてから通知する。理由は上の経路と同じである。`hash` を受けて
-            // `:queue` を読み直した前端に、終わった仕事が「実行中」で見える。
+            // 一覧から外してから通知する。順序が逆だと、`hash` を受けて `:queue` を
+            // 読み直した前端に、終わった処理が「実行中」と表示される。
             inner.side.lock().unwrap().retain(|j| j.op != op);
             out.event(
                 "hash",
@@ -282,8 +282,8 @@ impl Jobs {
     }
 }
 
-/// コピーと移動の取り消しの記録を、作業の前に作る。作業の後では、行き先の様子からどちらの記録か決められないためである。
-/// 移動は元へ戻す組を持ち、コピーは作るものを `copy_creates` で数える。作るものが無いコピーと削除は記録を作らない。
+/// コピーと移動の取り消しの記録を、作業の前に作る。作業の後では、行き先のファイルを、コピーが作ったのか元からあったのか判別できないためである。
+/// 移動は元の場所と移動先の組を持ち、コピーは新しく作るファイルを `copy_creates` で調べる。作るものが無いコピーと削除は記録を作らない。
 fn undo_step_for(kind: Kind, paths: &[PathBuf], dest: Option<&std::path::Path>) -> Option<Undo> {
     match (kind, dest) {
         (Kind::Move, Some(d)) => Some(Undo::Moved {
@@ -302,7 +302,7 @@ fn undo_step_for(kind: Kind, paths: &[PathBuf], dest: Option<&std::path::Path>) 
 }
 
 /// 権限が足りずに失敗したコピーか移動を、画面が管理者で再実行できるように、元・先・競合の答えを返す。
-/// 競合の答えも渡すのは、「飛ばす」と答えたファイルを再実行で上書きしないためである。
+/// 競合の答えも渡す。利用者が「飛ばす」と答えたファイルを、再実行で上書きしないためである。
 fn elevate_json(plan: &Plan, paths: &[PathBuf], dest: Option<&std::path::Path>) -> serde_json::Value {
     serde_json::json!({
         "kind": if matches!(plan.kind, Kind::Move) { "move" } else { "copy" },
@@ -312,8 +312,8 @@ fn elevate_json(plan: &Plan, paths: &[PathBuf], dest: Option<&std::path::Path>) 
     })
 }
 
-/// 仕事が終わった通知の中身（成功・飛ばした数・失敗・取り消したか・管理者で再実行するための値・かかった時間）を作る。
-/// かかった時間を返すのは、進捗が来なかった理由が「進まない」か「すぐ終わった」かを、画面が区別するためである。
+/// 操作が終わった通知の中身（成功・飛ばした数・失敗・取り消したか・管理者で再実行するための値・かかった時間）を作る。
+/// かかった時間は、進捗の通知が無かった理由が、停滞か、すぐ終わったためかを画面が区別するために返す。
 fn done_json(
     op: u64,
     report: &OpReport,
@@ -357,7 +357,7 @@ fn run(inner: Arc<Inner>, job: Pending) {
 
         let undo_step = undo_step_for(plan.kind, &paths, dest.as_deref());
 
-        // 通知の頻度を絞り、今のファイルの名前は正しく送る。コピーは1MB ごとにコールバックを呼び、画面は同じ頻度で表示できないためである。
+        // 通知の間隔を空ける。コールバックは1MB ごとに呼ばれ、毎回通知しても画面の表示が追いつかないためである。
         let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
         let out_for_progress = out.clone();
         let mut on_progress = |p: &Progress| {
@@ -380,7 +380,7 @@ fn run(inner: Arc<Inner>, job: Pending) {
         };
         let mut ctl = Ctl { cancel: &cancel, on_progress: &mut on_progress };
 
-        // cian-core で、バイト数を数えながらコピーする。ファイル単位の `copy_one` では、大きなファイル1つの進捗が終わるまで動かないためである。
+        // バイト数を数えながらコピーする cian-core の関数を使う。`copy_one` では、大きなファイル1つが終わるまで進捗が動かないためである。
         let report: OpReport = match (plan.kind, dest.as_ref()) {
             (Kind::Copy, Some(d)) => progress::copy_many(&paths, d, plan.conflict, &mut ctl),
             (Kind::Move, Some(d)) => progress::move_many(&paths, d, plan.conflict, &mut ctl),
@@ -400,7 +400,7 @@ fn run(inner: Arc<Inner>, job: Pending) {
             }
         }
         // 実行枠を空けてから `done` を送る。逆の順では、`done` を受けて `:queue` を読み直した前端に、終わったジョブが「実行中」と表示される。
-        // `Drop` で空けずに `run` の中で空ける。次のジョブが、終わったスレッドの持つロックの上で始まらないためである。
+        // `Drop` に任せずに `run` の中で空ける。終わったスレッドがロックを持ったまま、次のジョブが始まるのを防ぐためである。
         *inner.running.lock().unwrap() = None;
         out.event("done", done_json(op, &report, stopped, &plan, &paths, dest.as_deref(), began));
 
@@ -421,7 +421,7 @@ struct RemoteTally {
 /// 進捗を送る関数である。引数は（済んだ数・全体の数・名前・済んだバイト・全体のバイト・間引かずに送るか）。
 type RemoteReport<'a> = dyn FnMut(usize, usize, &str, u64, u64, bool) + 'a;
 
-/// サーバとの1回の転送の、向きによらない条件（移動か・取り消し・速度の上限・仕事の番号）である。
+/// サーバとの1回の転送の、向きによらない条件（移動か・取り消し・速度の上限・操作の番号）である。
 struct RemoteRun<'a> {
     cut: bool,
     cancel: &'a AtomicBool,
@@ -432,13 +432,13 @@ struct RemoteRun<'a> {
 impl RemoteRun<'_> {
     /// 手元のファイルとフォルダを、サーバの `dest` へ送る。フォルダは先に計画を立て、フォルダを作ってからファイルを送る。
     fn up(&self, target: &cian_scp::Target, files: &[PathBuf], dest: &str, t: &mut RemoteTally, report: &mut RemoteReport) {
-        // SFTP にはフォルダごと送る命令が無いため、先にフォルダを辿ってフォルダとファイルの一覧を作る。進捗バーの全体の数も、最初から正しくなる。
+        // SFTP にはフォルダごと送る命令が無いため、先に中を調べて一覧を作る。進捗バーの全体の数も、最初から正しく表示できる。
         let mut steps: Vec<(std::path::PathBuf, String)> = Vec::new();
         for f in files {
             match cian_scp::plan_upload(f, dest) {
                 Ok(p) => {
                     for d in &p.dirs {
-                        // 既にあるフォルダは失敗にしない。`mkdir -p` を1段ずつ行うためであり、同じ転送の2回目はすべてのフォルダが既にある。
+                        // 既にあるフォルダは失敗にしない。同じ転送の2回目では、すべてのフォルダが既にあるためである。
                         let _ = cian_scp::make_dir(target, d);
                     }
                     steps.extend(p.files);
@@ -459,7 +459,7 @@ impl RemoteRun<'_> {
                 Err(e) => t.errors.push(format!("{shown}: {e}")),
             }
         }
-        // 移動の場合は、すべて届いた後でだけ送り元を消す。途中で消すと、どれが移ったかを判別できない半端な状態が両側に残るためである。
+        // 移動の場合は、すべて届いた後でだけ送り元を消す。途中で消すと、ファイルが両側に分かれ、どれを移し終えたか分からなくなるためである。
         if self.cut && t.errors.is_empty() && !self.cancel.load(Ordering::Relaxed) {
             for f in files {
                 let r = if f.is_dir() {
@@ -531,7 +531,7 @@ impl RemoteRun<'_> {
                 break;
             }
             let name = f.rsplit('/').next().unwrap_or(f).to_string();
-            // 手元の一時ファイルを経由して送る。2つ目の送信が失敗した場合も一時ファイルを消す。残すと、誰も見ていないディスクが埋まるためである。
+            // 手元の一時ファイルを経由して送る。2つ目の送信が失敗した場合も一時ファイルを消す。残すと、利用者が気づかないうちにディスクの空きが減るためである。
             let tmp = std::env::temp_dir()
                 .join(format!("cian-relay-{}-{}-{}", std::process::id(), self.op, i));
             let shown = name.clone();
@@ -560,14 +560,14 @@ impl RemoteRun<'_> {
     }
 }
 
-/// ローカルとリモートをまたぐ転送である。リモートのペインの `cwd` はローカルの元の場所を指すため、`other_cwd()` で送るとローカルにコピーされる。
+/// ローカルとリモートをまたぐ転送である。リモートのペインの `cwd` は、接続前のローカルの場所のままである。`other_cwd()` を行き先にすると、ローカルにコピーされる。
 /// 端末版の `try_remote_pane_transfer` と同じ4つの場合を、エンジンで扱う。
 pub enum Remote {
     /// ローカルのファイルをサーバのディレクトリへ送る。
     Up { target: cian_scp::Target, files: Vec<PathBuf>, dest: String },
     /// リモートのファイルをローカルのディレクトリへ受け取る。
     Down { target: cian_scp::Target, files: Vec<String>, dest: PathBuf },
-    /// サーバからサーバへ、cian の動く機械を経由して送る。SFTP にはサーバ間の転送が無く、分かれたネットワークでは直接届かないためである。
+    /// サーバからサーバへ、手元の PC を経由して送る。SFTP にはサーバ間の転送が無く、サーバ同士が接続できないこともあるためである。
     Across {
         src: cian_scp::Target,
         dst: cian_scp::Target,
@@ -594,8 +594,8 @@ impl Remote {
 }
 
 impl Jobs {
-    /// ローカルとリモートをまたぐ転送を始める。ローカルの操作と同じ `started`・`progress`・`done` の通知と、同じ番号の連番を使う。
-    /// ローカルの列には入れない。ネットワークのコピーとディスクのコピーは同じ資源を取り合わないためである。
+    /// ローカルとリモートをまたぐ転送を始める。ローカルの操作と同じ `started`・`progress`・`done` で通知し、番号も同じ連番を使う。
+    /// ローカルの列には入れない。ネットワークの転送とディスクのコピーは、同時に行っても互いに遅くなりにくいためである。
     pub fn start_remote(
         &self,
         plan: Remote,
@@ -604,7 +604,7 @@ impl Jobs {
         out: Out,
     ) -> (u64, usize) {
         let op = self.inner.next.fetch_add(1, Ordering::Relaxed) + 1;
-        // 頼まれた数を進捗の合計にする。フォルダは計画を作ると多数のファイルになり、計画を作った後に実際の数を進捗バーに送る。
+        // 始めは、選択した項目の数を進捗の合計にする。フォルダの中のファイルを数え終えたら、実際の数を進捗バーに送る。
         let total = plan.count();
         let kind = plan.kind();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -620,9 +620,9 @@ impl Jobs {
         std::thread::spawn(move || {
             out.event("started", serde_json::json!({ "op": op, "kind": kind, "total": total }));
             let began = std::time::Instant::now();
-            // ローカルのコピーと同じく、通知の頻度を絞る。コールバックはまとまりごとに呼ばれ、画面は同じ頻度で表示できないためである。
+            // ローカルのコピーと同じく、通知の頻度を絞る。コールバックは少量のデータごとに呼ばれ、毎回通知しても画面の表示が追いつかないためである。
             let mut last = std::time::Instant::now() - std::time::Duration::from_secs(1);
-            // `of`（合計）はクロージャに借用させず、引数で渡す。辿り終えた後に計画が `of` を書き換えるためである。
+            // `of`（合計）はクロージャに借用させず、引数で渡す。ファイルを数え終えた後に、合計が変わるためである。
             let mut report = |done: usize, all: usize, name: &str, bytes: u64, of: u64, force: bool| {
                 if !force && last.elapsed().as_millis() < REPORT_EVERY_MS {
                     return;
@@ -651,7 +651,7 @@ impl Jobs {
             let RemoteTally { ok, errors, total } = t;
             let stopped = cancel.load(Ordering::Relaxed);
             report(ok, total, "", 0, 0, true);
-            // 実行枠を空けてから `done`。理由は上の経路と同じである。
+            // 実行枠を空けてから `done` を送る。理由は、ローカルのジョブの `run` と同じである。
             {
                 let mut running = inner.running.lock().unwrap();
                 if running.as_ref().map(|j| j.op) == Some(op) {
@@ -694,8 +694,8 @@ mod tests {
     use crate::wire::Line;
     use std::sync::mpsc::Receiver;
 
-    /// 次の文が実行される前にコピーが終わらない大きさのファイルを1つ持つ、作業用ディレクトリを作る。
-    /// 2つの `start` の間は数マイクロ秒で、コピーは数十ミリ秒かかる。試験が確かめるのは、両方のジョブが終わりファイルが届くことである。
+    /// コピーに時間のかかる大きさのファイルを2つ入れた、作業用ディレクトリを作る。
+    /// 小さいファイルでは、2つ目の `start` を呼ぶ前に1つ目のコピーが終わり、列で待つ動作を確かめられないためである。
     fn sandbox(name: &str) -> (PathBuf, PathBuf, Vec<PathBuf>) {
         let root = std::env::temp_dir().join(format!("cian-jobs-{}-{}", name, std::process::id()));
         let from = root.join("from");
@@ -781,14 +781,14 @@ mod tests {
             assert_eq!(row["name"], path.file_name().unwrap().to_string_lossy().as_ref());
             assert_eq!(row["sum"], want, "the sum is the file's own");
         }
-        // `:queue` に場所を持つジョブが残らないことを確かめる。
+        // 終わった後に、`:queue` の一覧が空になることを確かめる。
         assert!(jobs.listing().is_empty());
         std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]
     fn a_checksum_is_listed_and_stoppable_without_taking_the_copy_s_seat() {
-        // チェックサムが実行枠を取らず、`:queue` に載ることを確かめる。実行枠を取るとコピーが Ctrl+C で止められず、載らないとチェックサムが止められない。
+        // チェックサムが、コピーの実行枠を使わず、`:queue` に載ることを確かめる。載っていない処理は、利用者が止められないためである。
         let (root, to, big) = sandbox("side");
         let (out, rx) = Out::piped();
         let (undo, redo) = (Stack::default(), Stack::default());
@@ -807,7 +807,7 @@ mod tests {
         assert!(ops.contains(&hash), "and the checksum has one of its own");
         assert!(jobs.cancel(hash), "a checksum can be called off");
 
-        // 2つの通知を届いた順に受け取る。1つずつ待つと、ジョブの速さで結果が変わり、最初の待ちが他方の通知を読み落とすためである。
+        // 2つの通知を届いた順に受け取る。1つずつ待つと、先に届いたもう一方の通知を読み落とし、ジョブの速さで結果が変わるためである。
         let (mut said_hash, mut said_copy) = (false, false);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while (!said_hash || !said_copy) && std::time::Instant::now() < deadline {
@@ -831,7 +831,7 @@ mod tests {
 
     #[test]
     fn a_second_operation_waits_its_turn_and_then_runs() {
-        // 実行中に始めた2つ目の操作が列に入り、列が最後まで進むことを確かめる。2つ目が断られて実行されない誤りを検知するためである。
+        // 実行中に始めた2つ目の操作が列に入り、1つ目の後に実行されることを確かめる。
         let (root, to, paths) = sandbox("queue");
         let (out, rx) = Out::piped();
         let (undo, redo) = (Stack::default(), Stack::default());

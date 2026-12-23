@@ -1,5 +1,5 @@
 'use strict';
-// ファイルの操作（コピー・移動・削除など）と、入力欄・絞り込み・ファインダーを持つ。
+// ファイルの操作（コピー・移動・削除など）と、入力欄・絞り込み・ファイルの検索を処理する。
 
 // 反対ペインが開いている zip へ、rows を足す。zip へは移動できないため、移動の場合は断る。
 // 書庫の中を見ているペインは入る前のフォルダを記録しているため、普通のコピーでは書庫の隣に置いてしまう。
@@ -116,7 +116,7 @@ async function operate(kind) {
         await addToArchive(which, kind, rows, dest);
         return;
     }
-    // リモートペインの行き先は、接続先とサーバのパスで書く。`cwd` は繋ぐ前の手元のフォルダを指すためである。
+    // リモートペインの行き先は、接続先とサーバのパスで書く。`cwd` は接続する前の手元のフォルダを指すためである。
     const where = dest.remote
         ? `${dest.remote}:${dest.remote_path ?? ''}`
         : dest.archive ? dest.archive : dest.cwd;
@@ -137,7 +137,7 @@ async function operate(kind) {
     await startOperation(which, kind, verb, rows, dest, answer);
 }
 
-/// 拒否された転送を、別の方法でやり直すかを利用者に訊く。確認では、実行するツールの名前（robocopy）を示す。
+/// 拒否された転送を、別の方法でやり直すかを利用者に確認する。確認では、実行するツールの名前（robocopy）を示す。
 /// 先に `robocopy /B` を勧め、拒否された場合だけ管理者での再実行を勧める。ACL に名前が無い共有は robocopy で通るためである。
 async function offerRetry(msg, verb) {
     const what = msg.elevate;
@@ -146,7 +146,7 @@ async function offerRetry(msg, verb) {
         ? tr('Same names already there are overwritten', '同じ名前が既にある項目は上書きします')
         : tr('Same names already there are skipped', '同じ名前が既にある項目はスキップします');
 
-    // 1つ目の提案として、robocopy をバックアップモードで実行するかを訊く。
+    // 1つ目の提案として、robocopy をバックアップモードで実行するかを確認する。
     const why = (msg.errors || []).join('  /  ');
     const ok = await confirm(
         tr(`${names.length} could not be ${verb}ed`, `${names.length} 件を${verb}できませんでした`),
@@ -169,7 +169,7 @@ async function offerRetry(msg, verb) {
         return;
     }
 
-    // 2つ目の提案として、管理者の権限で新しいプロセスを起動するかを訊く。robocopy が止まった理由は `ask` が既に表示している。
+    // 2つ目の提案として、管理者の権限で新しいプロセスを起動するかを確認する。robocopy が止まった理由は `ask` が既に表示している。
     if (!await confirm(
         tr('robocopy could not either', 'robocopy でも失敗しました'),
         tr('Retry through an elevated process? Windows will ask for permission.\nThis is the answer when cian is not running as administrator.',
@@ -187,7 +187,7 @@ async function offerRetry(msg, verb) {
 }
 
 /// エンジンが受け付けた処理を、画面で追い始める。キューで待っている処理には進捗バーを出さない。
-/// 進捗バーは、今動いている処理のものだからである。
+/// 進捗バーは、実行中の処理だけに使うためである。
 function beginOp(started, kind, verb) {
     if (started.queued) {
         say(tr(`queued. ${started.queued} waiting (:queue lists them)`, `キューに追加しました。${started.queued} 件待ちです（:queue で一覧）`));
@@ -246,12 +246,12 @@ async function enter() {
     // リモートのペインの行は、サーバーのパスを持つ。手元のディレクトリとして開かないため、別の処理に回す。
     if (pane.remote) {
         if (row.parent) { await remoteStep({ up: true }); return; }
-        // リモートのファイルは、ダウンロードしてビューアーで開く。Ctrl+S で保存すると、サーバーへアップロードし直す。
+        // リモートのファイルは、ダウンロードしてビューアで開く。Ctrl+S で保存すると、サーバーへアップロードし直す。
         if (!row.is_dir) { await lookInside(); return; }
         await remoteStep({});
         return;
     }
-    // 書庫の中のファイルで Enter を押下した場合は、ほかのファイルと同じくビューアーで開く。
+    // 書庫の中のファイルで Enter を押下した場合は、ほかのファイルと同じくビューアで開く。
     if (pane.archive && !row.is_dir && !row.parent) {
         await lookInside();
         return;
@@ -265,7 +265,7 @@ async function enter() {
         say(tr(`inside ${r.archive.split(/[\\/]/).pop()}`, `${r.archive.split(/[\\/]/).pop()} の中`));
         return;
     }
-    // ファイルで Enter を押下した場合は、デスクトップに渡さずビューアーで開く（端末版と同じ）。デスクトップに渡すのは Ctrl+Enter である。
+    // ファイルで Enter を押下した場合は、デスクトップに渡さずビューアで開く（端末版と同じ）。デスクトップに渡すのは Ctrl+Enter である。
     if (!row.is_dir && !row.parent) {
         await lookInside();
         return;
@@ -454,7 +454,7 @@ async function applySort(key, reverse) {
     say(tr(`sort: ${word} ${r.reverse ? '▼' : '▲'}`, `並び: ${word} ${r.reverse ? '▼' : '▲'}`));
 }
 
-/// 下端の入力行の状態と、入力中のもの（`/` の絞り込み・`//` の探索・`:` のコマンド）を持つ。
+/// 下端の入力行の状態と、入力の種類（`/` の絞り込み・`//` の探索・`:` のコマンド）である。
 /// 入力行の色で区別する（探す2つは緑、実行する `:` は紫。端末版と同じ）。
 const filter = { on: false, mode: null, resolve: null };
 

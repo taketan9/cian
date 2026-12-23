@@ -41,7 +41,7 @@ use crate::ai::StoredChatExt;
 
 /// 簡易の AI の画面（会話・入力欄・結果の一覧）に使う水色である。`cian.ai` に設定した AI の答えだと見分けるためである。
 const AI_SIMPLE: Color = Color::Rgb(0, 190, 205);
-/// リモートのペインに使う赤である。サーバーの一覧を、手元のディスクの一覧と見間違えないためである。
+/// crmaine との会話と、リモートのペインの枠に使う赤である。サーバーの一覧を、手元の一覧と見間違えないためである。
 const CRMAINE: Color = Color::Rgb(214, 45, 70);
 /// cian のシアンで、通常のモードでキーを受けているペインの枠に使う。アイコンのグラデーションの明るい側の色である。
 /// 配色から取らずに固定する。枠の色が配色ごとに変わると、どちらのペインがキーを受けているかを色で見分けられない。
@@ -141,7 +141,7 @@ fn draw_split(f: &mut Frame, main_area: Rect, app: &mut App, ov: AnimOverride) {
     app.put_git(FocusedPane::Right, git_r);
     // スクロールバーの位置を、マウスの処理のために記録する。
     app.scroll_tracks = std::mem::take(&mut tracks);
-    // プレビューが ON でファイルのペインを操作中なら、シェルパネルの場所にカーソルのファイルを表示する。
+    // プレビューが ON でファイルのペインにフォーカスがあれば、シェルパネルの場所にカーソルのファイルを表示する。
     let log_border = recording_pulse(app.started.elapsed());
     if app.preview_on && app.focused != FocusedPane::Shell {
         draw_preview_panel(f, shell_area, app);
@@ -157,7 +157,7 @@ fn draw_split(f: &mut Frame, main_area: Rect, app: &mut App, ov: AnimOverride) {
     app.nav_rects = nav_rects;
 }
 
-/// 拡大の動きの途中で、操作中のペインかシェルを `rect` に重ねて描く。
+/// 拡大のアニメーションの途中で、アクティブなペインかシェルを `rect` に重ねて描く。
 /// `app.layout_rects` は変えない。クリックの判定は、動いている枠ではなく、動き終わった配置で行うためである。
 fn draw_zoom_overlay(f: &mut Frame, rect: Rect, app: &mut App, ov: AnimOverride) {
     let mut sink = Vec::new();
@@ -189,7 +189,7 @@ fn draw_zoom_overlay(f: &mut Frame, rect: Rect, app: &mut App, ov: AnimOverride)
     }
 }
 
-/// 操作中のシェルの画面だけを、枠を付けて `rect` に描く。拡大の動きで、1つのシェルが広がるように見せるためである。
+/// 選択中のシェルのペインだけを、枠を付けて `rect` に描く。拡大の途中で、1つのペインが広がるように見せるためである。
 fn draw_pane_zoom_overlay(f: &mut Frame, rect: Rect, app: &mut App) {
     if rect.width < 2 || rect.height < 2 {
         return;
@@ -222,7 +222,7 @@ fn draw_pane_zoom_overlay(f: &mut Frame, rect: Rect, app: &mut App) {
     }
 }
 
-/// 拡大表示を描く。操作中のペインかシェルだけを、画面全体に出す。
+/// 拡大表示を描く。アクティブなペインかシェルだけを、画面全体に出す。
 fn draw_zoomed(f: &mut Frame, area: Rect, app: &mut App, ov: AnimOverride) {
     let mut rects = LayoutRects::default();
     // 拡大中にドラッグで動かせる境界は、シェルの中の分割だけである。ほかの境界は画面に出ていない。
@@ -348,7 +348,7 @@ fn draw_frame(f: &mut Frame, app: &mut App) {
         .constraints([Constraint::Min(1), Constraint::Length(bottom.lines)])
         .split(area);
     draw_main_area(f, vertical[0], app);
-    // 端末の文字の選択は、描いた上から反転する。
+    // シェルの文字の選択は、描いた後に色を反転して示す。
     if let Some(sel) = app.shell_sel {
         highlight_shell_selection(f, &sel);
     }
@@ -406,7 +406,7 @@ fn bottom_rows(app: &mut App, area: Rect) -> BottomRows {
     BottomRows { lines, prompt_line, hint_line, docked_prompt }
 }
 
-/// ペインと端末を描く。拡大の動きの途中は、通常の配置の上に拡大中の領域を描く。
+/// ペインとシェルパネルを描く。拡大のアニメーションの途中は、通常の配置の上に拡大中の領域を描く。
 fn draw_main_area(f: &mut Frame, main_area: Rect, app: &mut App) {
     let ov = app.anim_override();
     if let Some(Anim { kind: AnimKind::Zoom { from, to }, .. }) = app.anim {

@@ -18,8 +18,8 @@ pub(super) const METHODS: &[(&str, super::Handler)] = &[
 ];
 
 impl Session {
-    // 現在のディレクトリより下のファイルを、1ファイル1行で返す。検索とは別の方法にする。
-    // 検索は空の語を断る。ディレクトリは一覧では行になるが、ブランチの表示では不要な行になるためである。
+    // 現在のディレクトリより下の全ファイルを、ペインに一覧で表示する。`search` は使わない。
+    // `search` は検索する語が必要で、結果にディレクトリも含むためである。
     pub(super) fn on_branch(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let root = self.pane_mut(&which)?.cwd.clone();
@@ -40,7 +40,7 @@ impl Session {
         }))
     }
 
-    // git と svn を同じ方法で扱う。どちらを使うかは、利用者が選ぶものではなく、ディレクトリで決まるためである。
+    // ディレクトリが git と svn のどちらの管理下かを判別し、変更の状態を返す。
     pub(super) fn on_vcs(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let (dir, paths) = {
@@ -49,8 +49,8 @@ impl Session {
         };
         let git = cian_core::git::status(&dir);
         let svn = cian_core::svn::is_working_copy(&dir);
-        // 行ごとの印は、パスの正規化を知っている `mark_for` を使ってエンジンが決め、行と同じ `path` の文字列で引けるようにする。
-        // 変更を含むディレクトリには `~` を付ける。中に入らずに、次に見る場所が分かるためである。
+        // ファイルごとの変更の印を `mark_for` で求め、一覧の `path` と同じ文字列をキーにして返す。
+        // 中に変更があるディレクトリには `~` を付ける。中を開かなくても、変更のある場所が分かるようにするためである。
         let mut marks = serde_json::Map::new();
         if let Some(g) = git.as_ref() {
             for p in &paths {
@@ -70,7 +70,7 @@ impl Session {
             "kind": if git.is_some() { Some("git") } else if svn { Some("svn") } else { None },
             "branch": git.as_ref().map(|g| g.branch.clone()),
             "root": git.as_ref().map(|g| g.root.display().to_string()),
-            // 端末版が状態行に出す内容（ブランチ・先行・遅れ）を返す。ブランチ名だけでは、ウィンドウ版が残りを描けないためである。
+            // 端末版の状態行と同じ表示ができるように、ブランチ名に加えて、リモートより進んでいる数と遅れている数を返す。
             "ahead": git.as_ref().map(|g| g.ahead),
             "behind": git.as_ref().map(|g| g.behind),
             "changed": git.as_ref().map(|g| g.changed_count()),
@@ -98,7 +98,7 @@ impl Session {
         }))
     }
 
-    // 1つのファイルのコミット済みの内容との差分か、1つのコミットの差分を返す。
+    // ファイルとコミット済みの内容の差分か、指定したコミットの差分を返す。
     pub(super) fn on_vcsdiff(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let dir = self.pane_mut(&which)?.cwd.clone();
@@ -147,7 +147,7 @@ impl Session {
         }))
     }
 
-    // svn だけの3つの操作（git と共用しないもの）を扱う。
+    // svn の3つの操作（update・commit・resolve）を実行する。
     pub(super) fn on_svn(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let dir = self.pane_mut(&which)?.cwd.clone();
@@ -156,7 +156,7 @@ impl Session {
         }
         let paths = self.targets(&which).unwrap_or_default();
         let what = req.params["what"].as_str().unwrap_or("");
-        // svn の3つの操作は `()` を返すため、表示する文はエンジンが作る。
+        // 操作が終わったことを伝える文を作る。
         let said = match what {
             "update" => {
                 cian_core::svn::update(&dir)?;

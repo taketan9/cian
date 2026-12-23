@@ -522,7 +522,7 @@ impl App {
             }
             UndoAction::Copied { srcs, dest, .. } => {
                 // 同じ名前のファイルがある場合は、ほかの操作で作られたものとみなし、上書きせずに飛ばす（`Skip`）。
-                // 作るファイルの一覧はコピーの前に調べる。後では全部が存在し、次の `u` で取り消す対象が空になる。
+                // 作るファイルの一覧はコピーの前に調べる。コピーの後では全部が存在し、次の `u` で取り消す対象が空になる。
                 let made = cian_core::ops::copy_creates(&srcs, &dest);
                 let (mut ok, mut fail) = (0usize, 0usize);
                 for src in &srcs {
@@ -558,7 +558,7 @@ impl App {
         // 権限の不足で失敗した場合に、管理者の権限でのやり直しを勧めるために保存する。
         // 権限の不足でなければ、操作の終了の処理が消す。
         self.pending_elevation = Some((op, targets.clone(), dest.clone(), conflict));
-        // 取り消しの内容は、転送の前に決める。後では、コピーで増えたファイルと元からあるファイルを区別できない。
+        // 取り消しの内容は、転送の前に決める。転送の後では、コピーで増えたファイルと元からあるファイルを区別できない。
         // 移動の取り消しは元の場所へ戻し、コピーの取り消しは `copy_creates` が返す増えた分だけを取り除く。
         let undo = match op {
             PendingOp::Move => Some(UndoAction::Moved {

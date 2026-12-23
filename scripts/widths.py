@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""画面の幅を字数で測っている箇所を、Rust と JS のソースから挙げる（`--list` で全件を表示する）。
-英語では字数と桁数が一致するため、日本語でだけ桁がずれる誤りは `cargo test` でも目視でも検知できない。
+"""画面の幅を文字数で測っている箇所を、Rust と JS のソースから挙げる（`--list` で全件を表示する）。
+英語では文字数と桁数が一致し、日本語でだけ桁がずれる。英語の試験では検知できないため、ソースの書き方を調べる。
 """
 
 from __future__ import annotations
@@ -14,58 +14,57 @@ import guisrc
 ROOT = Path(__file__).resolve().parent.parent
 RUST = sorted((ROOT / "crates").glob("*/src/**/*.rs"))
 
-# 桁の話ではない行を、関数名ではなく行の全文で免除する。関数名で免除すると、中身が変わっても免除が残るためである。
+# 画面の桁を測っていない行の一覧である。関数名ではなく行の全文で書く。関数名で除くと、中身が変わっても除いたままになる。
 WAIVED = {
-    # 数字の0詰め。文字幅ではなく桁揃えの話で、どちらも半角。
+    # 数字の先頭を 0 で埋める行である。中身は半角だけである。
     "const one = (x, y) => Math.round(x + (y - x) * t).toString(16).padStart(2, '0');",
     "const p = (n) => String(n).padStart(2, '0');",
-    # 詰めている中身が作りからして半角の行である。日本語が入ることが無い。
-    'format!("{:<10}: {}", "state", state),',            # 見出しは英字の即値
+    # 桁を揃える文字列が、固定の英字か、半角しか入らない値の行である。
+    'format!("{:<10}: {}", "state", state),',            # 見出しは固定の英字
     'format!("{:<10}: {}", "remembered", remembered),',
     'format!("{:<10}: {}", "query", cfg.query_cmd().unwrap_or_else(|| dash.clone())),',
     'format!("{:<10}: {}", "set", cfg.set_cmd("<id>").unwrap_or_else(|| dash.clone())),',
     'format!("{:<10}: {}", "off", cfg.off.clone().unwrap_or(dash)),',
     'format!("{:<10}: {}", "restore", cfg.restore),',
     'format!("{:<10}: {}", "last", last),',
-    # 以下は render.rs で画面の桁ではなく文字列の何文字目かを数える行である。桁に直すとカーソルがずれる。
-    # 伏字の行は、1文字を1つの `•` に置き換えるため、字の数そのものを数える。
+    # 次の行からは、画面の桁ではなく、文字列の何文字目かを数える行である。桁に直すとカーソルがずれる。
+    # パスワードを隠す行は、1文字を1つの `•` に置き換えるため、文字数を数える。
     'let shown: String = if secret { "•".repeat(buffer.chars().count()) } else { buffer.to_string() };',
-    # カーソルの位置を、行の文字数で止める。
+    # カーソルの位置を、行の文字数以下に抑える行である。
     "let cur = cursor.min(shown.chars().count());",
     "*col = (*col).min(view.lines.get(*line).map(|l| l.chars().count()).unwrap_or(0));",
-    # 行末の空白がどこから始まるか。空白は半角なので桁と字が一致する。
+    # 行末の空白が始まる位置を求める行である。
     "l.chars().count() - l.chars().rev().take_while(|c| *c == ' ').count()",
-    # 選択範囲の長さ。`sel_cols` に渡すのは文字の添字である。
+    # 選択範囲の長さを求める行である。`sel_cols` には、何文字目かを渡す。
     "let len = l.chars().count();",
     "if marks && len == l.chars().count() {",
-    # 桁の目盛りそのものである。中身は数字と `|` だけなので字数＝桁数である。
+    # 桁の目盛りを作る行である。中身は数字と `|` だけのため、文字数と桁数が一致する。
     "while scale.chars().count() < avail {",
     "let c = scale.chars().count() + 1; // 1-based, as the corner reads",
     'let badge = format!("{:<6} ", c.mode().badge());',  # badge() は "simple" だけ
     'format!("{:<7} {} ", shown_hash, pad_to(&shown_who, 11)),',  # git のハッシュ
     'format!("{:08x}  {:<49}|{}|", index * 16, hex, ascii)',      # 16進ダンプ
-    # `{:<w$}` のうち、詰める中身が作りからして半角で、中身が変わらない行である。
-    # マーメイドの定義行である。詰めているのは即値の英字で、`lang` すら通らない。
+    # `{:<w$}` のうち、桁を揃える文字列が固定の英字の行である。mermaid の図の見出しに使う。
     'format!("{:<w$}", " mermaid flow ", w = width),',
-    # 差分の「N 行同じ」。英字と数字だけで、`tr()` を通っていない。`⋯` は
-    # East Asian Width が曖昧で `unicode-width` は1桁と答えるので、字＝桁。
+    # 差分で省いた行数を表示する行である。中身は英字と数字と `⋯` で、`unicode-width` は `⋯` を1桁と数えるため、
+    # 文字数と桁数が一致する。
     'format!("{:^w$}", format!("⋯ {} identical lines", lines), w = inner.width as usize),',
 }
 
 RUST_SUSPECT = re.compile(
     r"chars\(\)\.count\(\)\s+as\s+u16"
-    # `{:<9}` は9桁ではなく9字で詰めるため、日本語の行だけ列がずれる。右詰め `{:>N}` は数字に使う形なので見ない。
+    # `{:<9}` は9桁ではなく9文字に揃えるため、日本語の行だけ列がずれる。数字に使う右詰めの `{:>N}` は調べない。
     r"|\{:[<^]\d+\}"
-    # 幅を変数で渡す `{:<w$}` も字で詰める。`truncate()` は桁で切るため、組にしても単位が合わない。
+    # 幅を変数で渡す `{:<w$}` も文字数で揃える。桁で切る `truncate()` と組み合わせると、単位が合わない。
     # 桁で揃えるには `fit()`（= `pad_to(&truncate(s, w), w)`）を使う。
     r"|\{:[<^][A-Za-z_][A-Za-z0-9_]*\$\}"
 )
-# 描画のフォルダ（render）では、`as u16` が同じ行に無い `chars().count()` も疑う。render の「長さ」はたいてい桁のためである。
-# 文字の位置（カーソル・選択の範囲・伏字の数）は桁ではないため、WAIVED に行の全文と理由を書いて外す。
+# 描画のフォルダ（render）では、`as u16` が同じ行に無い `chars().count()` も挙げる。render で使う長さは、多くが桁のためである。
+# 文字の位置（カーソル・選択の範囲・`•` の数）を数える行は、WAIVED に行の全文と理由を書いて除く。
 DRAW = sorted((ROOT / "crates" / "cian-tui" / "src" / "render").glob("*.rs"))
-# `chars().take(n)` も、桁の予算を字で切る形として疑う。
+# `chars().take(n)` も、桁数の上限に合わせて文字数で切っている可能性があるため挙げる。
 DRAW_SUSPECT = re.compile(r"chars\(\)\.count\(\)|chars\(\)\.take\(")
-# JS は `.length` を桁の予算と比べる形だけを疑う。`slice` は配列やバイト数の打ち切りにも使うため、指摘が当てにならない。
+# JS は、`.length` を桁数の上限と比べる形と、`padEnd`・`padStart` を挙げる。`slice` は配列にも使うため挙げない。
 JS_SUSPECT = re.compile(
     r"\.padEnd\(|\.padStart\(|\.length\s*(?:<=|<|>=|>)\s*(?:max|width|cols)\b"
 )
@@ -95,7 +94,7 @@ def hits():
             if t.startswith("//") or t.startswith("///") or t in WAIVED:
                 continue
             if JS_SUSPECT.search(line):
-                # 数字を作っている行は桁の話ではない。
+                # 数字の文字列を作る行は、中身が半角のため除く。
                 if re.search(r"toString\(\d+\)|String\(\w+\)|\bNumber\b", line):
                     continue
                 out.append((guisrc.rel(js), n, t))
@@ -107,20 +106,20 @@ def main() -> int:
     listing = "--list" in sys.argv
     print("=" * 72)
     if not found:
-        print("  画面の幅は、どこも桁で測っています"
-              f"（免除 {len(WAIVED)} 行。数字の0詰めと、半角しか入らない欄）")
+        print("  画面の幅を文字数で測っている箇所はありません"
+              f"（WAIVED に書いて除いた行は {len(WAIVED)} 行）")
         print("=" * 72)
         return 0
-    print(f"  字数で測っているかもしれないところ {len(found)} 件")
+    print(f"  画面の幅を文字数で測っている可能性がある箇所 {len(found)} 件")
     print()
     for path, n, line in found if listing else found[:20]:
         print(f"    {path}:{n}")
         print(f"      {line[:88]}")
     print()
-    print("  桁で測るなら: Rust は `crate::util::width(s)` / `pad_to(s, n)`、"
-          "JS は `cellWidth(s)` / `padCells(s, n)`")
-    print("  桁の話でないなら、その行を `scripts/widths.py` の WAIVED に"
-          "理由つきで書く")
+    print("  画面の幅を測る行は、桁で測る関数に直してください。"
+          "Rust は `crate::util::width(s)` と `pad_to(s, n)`、JS は `cellWidth(s)` と `padCells(s, n)` です")
+    print("  画面の幅を測っていない行は、`scripts/widths.py` の WAIVED に、"
+          "行の全文と理由を書いてください")
     print("=" * 72)
     return 1
 

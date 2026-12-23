@@ -18,8 +18,8 @@ pub fn reveal(path: &Path) -> Result<()> {
     #[cfg(target_os = "windows")]
     let mut cmd = {
         use std::os::windows::process::CommandExt;
-        // エクスプローラーは `/select,PATH` の全体を引用符で囲むと受け付けず、ドキュメントを開く。そのため `raw_arg` でパスだけを囲む。
-        // Windows のパスは `"` を含まない。エクスプローラーは成功しても 1 で終わるため、起動だけして終了コードを見ない。
+        // エクスプローラーは `/select,PATH` の全体を引用符で囲むと受け付けず、ドキュメントを開く。そのため、`raw_arg` でパスだけを囲む。
+        // Windows のパスは `"` を含まない。エクスプローラーは成功しても 1 で終わるため、起動だけを行い、終了コードは確かめない。
         let mut c = crate::proc::quiet("explorer");
         c.raw_arg(format!("/select,\"{}\"", path.display()));
         c
@@ -36,7 +36,7 @@ pub fn reveal(path: &Path) -> Result<()> {
 }
 
 /// `path` について、OS の「プログラムから開く」の選択画面を表示する。共通のコマンドがあるのは Windows（`OpenAs_RunDLL`）だけである。
-/// ほかの OS では未対応のエラーを返し、メニューは項目を出さずに済ませる。
+/// ほかの OS では、使えないことを示すエラーを返す。
 #[allow(unused_variables)]
 pub fn open_with(path: &Path) -> Result<()> {
     #[cfg(target_os = "windows")]
@@ -63,7 +63,7 @@ pub const fn open_with_supported() -> bool {
 }
 
 /// `path` のプロパティ（情報）のパネルを開く。macOS は Finder の情報ウィンドウを開く。
-/// Windows は PowerShell でシェルの「プロパティ」を呼ぶ。動詞の名前は言語で変わるため、開けない場合がある。
+/// Windows は PowerShell でシェルの「プロパティ」を呼ぶ。「プロパティ」の名前は Windows の表示言語で変わるため、開けない場合がある。
 #[allow(unused_variables)]
 pub fn properties(path: &Path) -> Result<()> {
     #[cfg(target_os = "macos")]
@@ -104,7 +104,7 @@ pub fn properties(path: &Path) -> Result<()> {
     }
     #[cfg(target_os = "linux")]
     {
-        // Linux では上の2つの塊がビルドから外れ、`path` が未使用の警告になって CI の `-D warnings` で失敗する。
+        // Linux では上の2つの処理がビルドから外れ、`path` が未使用の警告になり、`-D warnings` のビルドが失敗する。
         // 関数に `#[allow]` を付けるとほかの未使用も警告されなくなるため、`let _ = path;` で1度だけ読む。
         let _ = path;
         anyhow::bail!("プロパティはこの OS では使えません");

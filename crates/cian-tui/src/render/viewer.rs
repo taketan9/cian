@@ -476,7 +476,7 @@ impl<'a> ViewerRows<'a> {
             Some(ViewVisual::Line) => {
                 if i >= s0.0 && i <= e0.0 { Some((0, len)) } else { None }
             }
-            // 行ごとの字の範囲は矩形の側に求めさせる。強調と編集の範囲をそろえるためである。
+            // 行ごとの字の範囲は、矩形の編集と同じ計算で求める。強調と編集の範囲をそろえるためである。
             Some(ViewVisual::Block) => {
                 if i >= s0.0 && i <= e0.0 {
                     let b = cian_core::textops::Block::between(&self.view.lines, self.anchor, (self.line, self.col));

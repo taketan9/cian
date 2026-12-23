@@ -1,5 +1,5 @@
 'use strict';
-// フォルダとファイルの比較と、比較の結果からの複写と保存を持つ。
+// フォルダとファイルの比較と、比較の結果からのコピーと保存を処理する。
 
 /// ファイルの比較を読む文字コードの候補である（端末版の比較画面の `e` と同じ）。
 /// Shift_JIS のファイルを UTF-8 で読むと、日本語を含む行がすべて違うと表示されるためである。
@@ -7,8 +7,8 @@ const DIFF_ENCS = [null, 'sjis', 'utf8', 'utf16le', 'utf16be'];
 const ENC_NAME = { sjis: 'Shift_JIS', utf8: 'UTF-8', utf16le: 'UTF-16LE', utf16be: 'UTF-16BE' };
 let diffEnc = null;
 
-/// サーバーのファイルが 20MB を超える場合、比較のための転送を始めてよいかを利用者に訊く。
-/// エンジンは画面を持たず `needs_ok` を返すため、承知したら `ok` 付きで呼び直す（`cian-scp::ASK_ABOVE_BYTES`）。
+/// サーバーのファイルが 20MB を超える場合、比較のための転送を始めてよいかを利用者に確認する。
+/// エンジンは確認が必要な場合に `needs_ok` を返す。利用者が承認したら `ok` 付きで呼び直す（`cian-scp::ASK_ABOVE_BYTES`）。
 async function okToFetch(r) {
     if (!r || !r.needs_ok) return false;
     return confirm(
@@ -57,7 +57,7 @@ function showFolderComparison(r) {
 }
 
 // ファイルの比較の結果 r を、行の一覧で出す。同じ行が続く部分は、エンジンが1行にまとめて返す。
-// 一覧から Enter で差分エディタへ移り、f・e で畳み方と文字コードを変えて比べ直す。
+// 一覧から Enter で差分エディタへ移り、f・e で折りたたみと文字コードを変えて比較し直す。
 function showFileComparisonList(r) {
     const glyph = { same: ' ', changed: '~', removed: '-', added: '+', skipped: '⋯' };
     const rows = r.rows.map((x) => {
@@ -115,17 +115,17 @@ async function cmdCompare() {
                 `${r.left}  ↔  ${r.right}`, [], { foot: tr('Esc close', 'Esc 閉じる') });
             return;
         }
-        // 取り寄せの承知は差分エディタへ引き継ぐ。引き継がないと、同じファイルについて二度訊くためである。
+        // 取り寄せの承認は差分エディタへ引き継ぐ。引き継がないと、同じファイルについて2回確認するためである。
         if (!compareAsList) { closeReport(); await cmdDiffEdit(agreed); return; }
         compareAsList = false;
     }
     showFileComparisonList(r);
 }
 
-/// 次の比較を一度だけ差分のエディタではなく一覧で表示するかを記録する。エディタの `L` で立て、一覧を描いたら下ろす。
+/// 次の比較を一度だけ差分のエディタではなく一覧で表示するかを記録する。エディタの `L` で true にし、一覧を描いたら false に戻す。
 let compareAsList = false;
 
-/// ファイルの比較で、同じ内容が続く行を畳むかを記録する（端末版の `f` と同じ）。差分は違う行を読むため、初期値は畳む。
+/// ファイルの比較で、同じ内容が続く行を折りたたむかを記録する（端末版の `f` と同じ）。差分は違う行を読むため、初期値は折りたたむ。
 let diffFolded = true;
 
 /// `]` / `[` で、片側のフォルダの内容をもう片側へまとめて揃える。
@@ -244,8 +244,8 @@ async function saveReport(title) {
 /// 比較の結果を見ながら別のウィンドウで直すと、違う側を直す誤りが起きるためである。
 const pair = { on: false, ed: null, vims: null, base: null };
 
-/// 並べた画面に、保存していない編集があるか。版の番号で見る。取り消して
-/// 元に戻したなら、編集は無かったことになる（ふつうのエディタと同じ規則）。
+/// 並べた画面に、保存していない編集があるかを、モデルの版の番号で判定する。
+/// 編集を取り消して元に戻した場合は、未保存と判定しない（通常のエディタと同じ規則）。
 function pairDirty() {
     if (!pair.on || !pair.ed || !pair.base) return false;
     const m = pair.ed.getModel();
@@ -253,7 +253,7 @@ function pairDirty() {
         || m.modified.getAlternativeVersionId() !== pair.base[1];
 }
 
-/// いま比べている最中か。落とした複製を、いつ消してよいかの目印である。
+/// 比較を始めてから画面を閉じるまで true にする。サーバーから取り寄せたコピーを、閉じるときに消すためである。
 let comparing = false;
 
 async function cmdDiffEdit(agreed = false) {
@@ -280,13 +280,13 @@ async function cmdDiffEdit(agreed = false) {
     el.vPic.hidden = true;
     el.vName.textContent = viewer.name;
     el.vAbout.textContent = tr('both sides are editable. Ctrl+S saves both', '左右とも編集できます。Ctrl+S でどちらも保存');
-    // Esc は1回で閉じる（下の keydown の註）。案内の文と実際の操作を揃える。
+    // Esc は1回で閉じる（viewer.js の keydown を参照）。案内の文と実際の操作を揃える。
     el.vFoot.textContent = tr('F7 / Shift+F7 next / previous difference   ·   L as a list   ·   Ctrl+S saves   ·   Esc closes', 'F7 / Shift+F7 次 / 前の相違   ·   L 一覧で見る   ·   Ctrl+S 保存   ·   Esc 閉じる');
 
     const lang = MONACO_LANG[r.lang] || 'plaintext';
     // 並べた画面を開くたびに差分のエディタを作り直す。使い回すと、閉じたファイルのモデルが残るためである。
     if (pair.ed) pair.ed.dispose();
-    // ふつうのエディタを先に破棄する。`replaceChildren()` は要素を空にするだけで、エディタは要素を持ち続ける。
+    // 通常のエディタを先に破棄する。`replaceChildren()` は要素を空にするだけで、エディタは要素を持ち続ける。
     // 破棄しないと、同じ要素に差分のエディタを作るたびにコンソールへエラーが出るためである。
     if (viewer.ed) { viewer.ed.dispose(); viewer.ed = null; viewer.vim = null; }
     el.vBody.replaceChildren();
@@ -305,7 +305,7 @@ async function cmdDiffEdit(agreed = false) {
     });
     const m = pair.ed.getModel();
     pair.base = [m.original.getAlternativeVersionId(), m.modified.getAlternativeVersionId()];
-    // 左右のエディタを、ふつうのエディタと同じ設定（vim のキー・保存のキー・フォーカス）で扱う。
+    // 左右のエディタを、通常のエディタと同じ設定（vim のキー・保存のキー・フォーカス）で扱う。
     const sides = [pair.ed.getOriginalEditor(), pair.ed.getModifiedEditor()];
     for (const ed of sides) ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveFile());
     if (STYLES[style][0] === 'vim') {
@@ -314,7 +314,7 @@ async function cmdDiffEdit(agreed = false) {
         el.vAbout.textContent = tr('both sides are editable. Ctrl+S or :w saves both   ·   F7 / Shift+F7 differences   ·   Esc in normal mode closes',
             '左右とも編集できます。Ctrl+S か :w でどちらも保存   ·   F7 / Shift+F7 相違   ·   ノーマルモードの Esc で閉じる');
         el.vFoot.textContent = '';
-        // 状態行は表示されないままになる場合がある（`setStyle` の註）。
+        // 状態行は表示されないままになる場合がある（`setStyle` を参照）。
         // 並べた画面の vim の状態行は `el.vFoot` の中に作るため、隠れていると `:` の欄にフォーカスが移らず、`:w` を入力できない。
         el.vFoot.style.display = '';
         armVimGrammar();

@@ -1,7 +1,7 @@
 'use strict';
-// 操作の一覧と、init.lua のキーの割り当てを読んで一覧のキーを処理する部分を持つ。
+// 操作の一覧と、init.lua のキー割当の読み込みと、一覧のキーの処理を定義する。
 
-/// `cian.set_keymap` が受け付ける動作の名前と、ウィンドウ版の処理の対応を持つ。端末版も同じ init.lua から同じ名前を読む。
+/// `cian.set_keymap` が受け付ける動作の名前と、ウィンドウ版の処理の対応である。端末版も同じ init.lua から同じ名前を読む。
 /// `unbind` は何もしない動作で、キーの既定の動作を止めるために使う。
 const ACTIONS = {
     cursor_down: () => move(1),
@@ -152,7 +152,7 @@ document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') { e.preventDefault(); closeSettings(); }
         return;
     }
-    // パネルにキーがある間は、一覧のキーを処理しない。パネルを並べて表示していても、焦点が一覧にあれば一覧がキーを受け取る。
+    // パネルにフォーカスがある間は、一覧のキーを処理しない。パネルを並べて表示していても、フォーカスが一覧にあれば一覧がキーを受け取る。
     // 判定は端末版の `docked_elsewhere`（keys.rs）と同じである。
     if (viewerHasKeys()) return;
     // ペインの一覧が届く前は、キーを処理しない。下の分岐はペインの項目を読み、ペインが null の場合に例外を出すためである。

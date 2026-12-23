@@ -1,4 +1,4 @@
-"""コンパイラが検知しない死にコード・重複・名前の散らかり・JS の誤りを、毎回同じ基準で候補として出す（判断は人がする）。
+"""コンパイラが検知しない未使用のコード・重複・名前の不統一・JS の誤りを、毎回同じ基準で候補として出す（判断は人がする）。
 使い方は `python3 scripts/audit.py [dead|dup|naming|js]` である。名前を指定しない場合は全部を実行する。"""
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def _members() -> list:
 
 
 CRATES = _members()
-#: 本体のソース。tests.rs は読み手が違う（テストが唯一の利用者でも死んではいない）
+#: 本体のソースである。試験（tests.rs と tests/）は TESTS に分け、指摘の対象にしない。
 SRC = sorted(p for c in CRATES
              for p in glob.glob(os.path.join(ROOT, 'crates', c, 'src', '**', '*.rs'),
                                 recursive=True)
@@ -82,10 +82,10 @@ def _functions(src: str):
         yield m.group(1), src[:m.start()].count('\n') + 1, _body(src, m.end())
 
 
-# ① 死にコード
+# ① 使われていないコード
 def dead() -> int:
     print('=' * 72)
-    print('① 死にコード（コンパイラに見えないもの）')
+    print('① 使われていないコード（コンパイラが警告しないもの）')
     print('=' * 72)
     found = 0
     all_src = {p: _read(p) for p in SRC}
@@ -93,13 +93,13 @@ def dead() -> int:
     stripped = {p: _strip(s) for p, s in all_src.items()}
     everything = '\n'.join(stripped.values()) + '\n' + _strip(all_test)
 
-    # (a) 誰も使っていない `pub`。dead_code は pub について何も報告しないため、
-    #     ワークスペースの誰も呼んでいない公開 API は (a) でだけ出る。
-    print('  ■ ワークスペースの誰も使っていない pub')
+    # (a) どこからも使われていない `pub` を探す。コンパイラの dead_code は pub を警告しないため、
+    #     使われていない公開 API は (a) でしか見つからない。
+    print('  ■ ワークスペースのどこからも使われていない pub')
     pub = re.compile(r'^[ \t]*pub (?:const |async |unsafe )*'
                      r'(fn|struct|enum|trait|const|type) ([A-Za-z_][A-Za-z0-9_]*)', re.M)
     for p, src in all_src.items():
-        # バイナリクレートの pub は外から呼ばれない前提なので数えない
+        # バイナリのクレートの pub は、ほかのクレートから呼ばれないため数えない。
         if '/cian-bin/' in p or '/cian-gui/' in p:
             continue
         for m in pub.finditer(src):
@@ -114,8 +114,8 @@ def dead() -> int:
                 print(f'    ★ {_rel(p)}:{line} pub {kind} {name}')
                 found += 1
 
-    # (b) 握り潰した dead_code。1つずつ、残す理由を DEAD_OK に書く必要がある。
-    print('  ■ #[allow(dead_code)]（残す理由が要る）')
+    # (b) `#[allow(dead_code)]` で警告を止めた箇所を探す。残す場合は、理由を DEAD_OK に書く。
+    print('  ■ #[allow(dead_code)]（残す場合は、理由を DEAD_OK に書く）')
     for p, src in all_src.items():
         for m in re.finditer(r'#\[allow\([^)]*dead_code[^)]*\)\]', src):
             line = src[:m.start()].count('\n') + 1
@@ -126,16 +126,16 @@ def dead() -> int:
             print(f'    ★ {_rel(p)}:{line} → {what}')
             found += 1
 
-    # (c) 人間が辿り着けないメニュー項目とコマンド。関数が呼ばれていても、
-    #     押す手段が無ければ利用者は使えないためである。
-    print('  ■ 辿り着けないメニュー項目・コマンド')
+    # (c) どのメニューにも無い項目と、文書に載っていないコマンドを探す。
+    #     関数が残っていても、呼び出す手段が分からなければ利用者は使えないためである。
+    print('  ■ メニューに無い項目・文書に無いコマンド')
     lib = stripped.get(os.path.join(ROOT, 'crates', 'cian-tui', 'src', 'lib.rs'), '')
     menu = _body(lib, lib.find('enum MenuItem'))
     reachable = '\n'.join(v for k, v in stripped.items() if not k.endswith('lib.rs'))
     for m in re.finditer(r'^\s*([A-Z][A-Za-z0-9]*)[,({]', menu, re.M):
         name = m.group(1)
         if not re.search(r'MenuItem::' + re.escape(name) + r'\b', reachable):
-            print(f'    ★ MenuItem::{name} — どのメニューにも入っていない')
+            print(f'    ★ MenuItem::{name}（どのメニューにも入っていない）')
             found += 1
 
     # match の分岐ごとに見て、どの名前も文書に載っていない分岐だけを出す。
@@ -150,7 +150,7 @@ def dead() -> int:
         if any(v in pal or f':{v}' in readme
                or re.search(r'[:`]' + re.escape(v) + r'\b', manual) for v in arm):
             continue
-        print(f'    ★ :{" / :".join(sorted(arm))} — どの名前も文書に無い')
+        print(f'    ★ :{" / :".join(sorted(arm))}（どの名前も文書に載っていない）')
         found += 1
 
     print(f'  → {found} 件' if found else '  なし')
@@ -182,11 +182,10 @@ def _verbs() -> set[str]:
     return {v for arm in _arms() for v in arm}
 
 
-#: 似ているが分けたままでよい関数の組である。
-# DUP_OK には、まとめると読みにくくなる組と、まとめない理由を書く。
+#: 似ているが、分けたままでよい関数の組と、まとめない理由である。
 DUP_OK = {
-    # 前後の鏡像である。1本にすると、呼ぶメソッド・矢印・メッセージで `if back` が3つ入り、
-    # 読む人が毎回どちらの方向かを追う必要があるためである。
+    # 戻ると進むの組である。1つにまとめると、メソッド・矢印・メッセージの3か所に `if back` が入り、
+    # 読む人が毎回どちらの方向かを追うことになる。
     ('pane_go_back', 'pane_go_forward'),
     # 共通の処理は `json_array` にある。残りは別々の構造体を組み立てる部分で、
     # 1つの型にまとめると、移動先と理由のどちらかの欄が常に空になるためである。
@@ -200,28 +199,28 @@ LINE_OK = {
     # 画面に出る文言である。関数にまとめると、何と表示されるかがその場で読めなくなる。
     # 文言はコードより頻繁に直すため、直す人が探す場所に置く。
     'self.message = Some(tr(',
-    # 別々のポップアップが、同じキーに同じ意味を与えているだけである。1つの
-    # ハンドラにまとめるには、中身の違うリストを1つの型にするしかない
+    # 別々のポップアップが、同じキーに同じ動作を割り当てている行である。
+    # 1つのハンドラにまとめるには、中身の違うリストを1つの型にする必要がある。
     "KeyCode::Char('k') | KeyCode::Up",
     'let base = if sel {',
-    # 転送ごとに違うクロージャを載せる制御構造体。共有できるのは名前だけ
+    # 転送ごとに違うクロージャを渡す構造体である。共通なのは型の名前だけである。
     'cian_scp::Ctl {',
     # エラーに文脈を付ける定型である。付け忘れた箇所は「No such file」とだけ表示するためである。
     '.with_context(|| format!(',
-    # 選択範囲の矩形である。オペレータごとに anchor が違う
+    # 選択範囲の矩形を作る行である。オペレータごとに anchor が違う。
     'cian_core::textops::Block::between(',
-    # 転送の入口である。4つの操作が同じ一文で SFTP を開くだけ
+    # 4つの操作が、SFTP を開くために同じ文を書いている。
     'open_sftp(&handle)',
-    # パスから表示名を取る定型
+    # パスから表示名を取る定型である。
     'path.file_name().map(|s| s.to_string_lossy()',
-    # レビュー行のチェックボックスの色。4つのレビューが同じ見た目を持つ
+    # レビューの行のチェックボックスの色を決める行である。4つのレビューの見た目が同じである。
     'let box_c = if it.selected {',
-    # リモートペインの現在地。左右それぞれで前後を見るので4回出る
+    # リモートペインの現在のパスを取る行である。左右のペインの前後で読むため、4回出る。
     '.remote_view().map(|(_, p)|',
 }
 
 
-#: 握り潰したままでよい dead_code（理由つき）
+#: `#[allow(dead_code)]` を残してよい行と、残す理由である。
 DEAD_OK = {
     # Lua ランタイムを app の生存期間だけ保持する欄で、読まずに持つことが役目である。
     # 欄を消すと、Lua ランタイムと一緒に ext_open のハンドルも解放されるためである。
@@ -246,7 +245,7 @@ def dup() -> int:
             src = src[:m.start()]
         funcs = {}
         for name, line, body in _functions(src):
-            # テスト専用のヘルパは、本体の関数を真似て作るので似ていて当然
+            # テスト専用のヘルパは、本体の関数に似せて作るため比べない。
             head = src.splitlines()[max(0, line - 3):line - 1]
             if any('#[cfg(test)]' in h for h in head):
                 continue
@@ -257,7 +256,7 @@ def dup() -> int:
         names = sorted(funcs)
         for i, a in enumerate(names):
             for b in names[i + 1:]:
-                # 入れ子の関数は本体を含むので似ていて当然
+                # 入れ子の関数は、外側の関数の本体に含まれるため比べない。
                 if (funcs[a][1] <= funcs[b][1] <= funcs[a][1] + funcs[a][2]
                         or funcs[b][1] <= funcs[a][1] <= funcs[b][1] + funcs[b][2]):
                     continue
@@ -269,12 +268,12 @@ def dup() -> int:
                     print(f'  ★ {r:.2f} {_rel(p)}: {a}:{funcs[a][1]} ↔ {b}:{funcs[b][1]}')
                     found += 1
 
-    # 同じ行が何度も出てくる（コピペの跡）
+    # 同じ行が4回以上出てくる箇所を探す。
     c = collections.Counter(
         l.strip() for p in SRC for l in _read(p).splitlines()
         if len(l.strip()) > 70 and not l.strip().startswith(('//', '///', '*')))
     # 上位10件だけを表示し、省いた種類の数も表示して総数を数える。
-    # 省いた数を表示しないと、表示した分で全部だと読めるためである。
+    # 省いた数が無いと、読む人は表示した分がすべてだと受け取るためである。
     over = [(n, l) for l, n in c.items()
             if n >= 4 and not any(k in l for k in LINE_OK)]
     over.sort(reverse=True)
@@ -287,8 +286,7 @@ def dup() -> int:
     return found
 
 
-# ③ 名前の散らかり。同じものを別の名前で呼んでいる組を探す。
-# 意図しない呼び分けは、読む人に毎回どちらの意味かを考えさせるためである。
+# ③ 名前の不統一を探す。同じものを2つの名前で呼ぶと、読む人が別のものだと受け取るためである。
 TERM_FAMILIES = {
     'ペイン':     ['ペイン', '枠'],
     'フォルダ':   ['フォルダー', 'フォルダ', 'ディレクトリ', 'ノートブック'],
@@ -307,27 +305,27 @@ TERM_FAMILIES = {
     '作る':       ['新しい', '新規', '作成', '作る'],
 }
 
-#: 使い分けているもの（意図があるので指摘しない）
+#: 意図して使い分けている語と、使い分ける理由である。
 TERM_OK = {
     # 粒度が違う。「枠」は画面上の四角（ビューアやポップアップの枠）で、
     # 「ペイン」はファイル一覧を持つ左右の単位である。
     'ペイン': {'ペイン', '枠'},
-    # 「マーク」は Space で付ける印（操作の対象）、「選択」はビューアの範囲選択とメニューの行選びである。
-    # 1つの語に揃えると、操作の対象が何か分からなくなる。
+    # 「マーク」は Space で付ける印（操作の対象）、「選択」はビューアの範囲選択とメニューの行の選択である。
+    # 1つの語に揃えると、何が操作の対象かが分からなくなる。
     'マーク': {'マーク', '選択'},
-    # 3つとも別物である。ビューアは読む状態、エディタは書く状態（同じ枠の2つの状態）で、
-    # パネルはペインに嵌まっている状態を指す。
+    # 指すものが違う。ビューアは読む状態、エディタは書く状態（同じ枠の2つの状態）で、
+    # パネルは、ペインの場所に収めて表示している状態を指す。
     'ビューア': {'ビューア', 'エディタ', 'パネル'},
-    # 「シェル」は内蔵のシェル枠、「端末」は cian が動いている外側の端末である。
+    # 「シェル」は cian の中のシェルパネル、「端末」は cian を起動しているターミナルのアプリである。
     # 混ぜると、IME やキーの説明がどちらの話か読めなくなる。
     'シェル': {'シェル', '端末', 'ターミナル'},
-    # 画面に出る「リスト」は :renamelist の名前一覧である。一覧表示のことではない
+    # 画面に出る「リスト」は :renamelist の名前の一覧で、ファイルの一覧のことではない。
     '一覧': {'一覧', 'リスト'},
-    # ファイラは漢語（ディレクトリ）、cian モードは和語（フォルダ）で、読む人が違う。
-    # `フォルダー` と `ノートブック` は単なる揺れのため除外せず、1つでも出たら指摘する。
+    # ファイラは「ディレクトリ」、cian モードは「フォルダ」と書き分けている。
+    # `フォルダー` と `ノートブック` は使わない表記のため、1つでも出たら指摘する。
     'フォルダ': {'フォルダ', 'ディレクトリ'},
     # 「元に戻す」は undo のボタンの名前（macOS と Windows の両方の呼び方）で、「取り消し」は中止の報告である。
-    # 混ぜると、報告の文が押せるものに見える。
+    # 混ぜると、報告の文がボタンに見える。
     '取り消し': {'取り消し', '元に戻す'},
     # ファイラは `新規タブ`、cian モードは `新しいノート` と書く。
     # `作成` と `作る` は、利用者が指定した組である。
@@ -338,13 +336,13 @@ TERM_OK = {
 PLURAL_OK = {
     # init.lua が `view = "details"` と書き、エクスプローラも同じ名前で呼ぶため、複数形を正名とする。
     'details', 'icons',
-    # 本家 vim の実名
+    # vim にある同じ名前のコマンドに合わせる。
     'oldfiles', 'files',
-    # 名詞そのもの
+    # 複数形で1つの名詞として使う語である。
     'toggles', 'keys', 'vimkeys', 'colors', 'always',
-    # 置き場所は自分専用と共用の複数がある。単数の `:note` は「1つのノート」に読め、`:newnote` と紛れる。
+    # 置き場所が自分専用と共用の2つある。単数の `:note` は1つのノートを指すように読め、`:newnote` と紛らわしい。
     'notes',
-    # 複数形ではない。unix のコマンド名と "save as"
+    # 語尾の s は複数形ではない。unix のコマンド名と "save as" などである。
     'ls', 'saveas', 'less', 'ps', 'gitstatus', 'status',
     # ウィンドウ版の名前で、両前端の綴りを揃える `names.py` の規則を単数形の規則より優先する。
     # `prefs` は `settings` の別名、`revealos` は「reveal + OS」で複数形ではない。
@@ -354,22 +352,21 @@ PLURAL_OK = {
 
 def _ui_text() -> str:
     """Rust の文字列とウィンドウ版の `tr()` の日本語から、画面に出る文言だけを取り出す。
-    コメントと変数名を混ぜて数えると、散らかっていない語まで指摘して信用されなくなるためである。"""
+    コメントと変数名まで数えると、画面に出ない語を指摘することになるためである。"""
     out = []
     for p in SRC:
         src = _read(p)
         src = re.sub(r'^\s*//[^\n]*', '', src, flags=re.M)
         out += [m.group(1) for m in re.finditer(r'"((?:[^"\\\n]|\\.)*)"', src)]
 
-    # ウィンドウ版は `tr(英語, 日本語)` の日本語だけを読む。英語側や変数名を数えると、
-    # TERM_FAMILIES の語がコードの英単語に当たるためである。
+    # ウィンドウ版は `tr(英語, 日本語)` の日本語だけを読む。TERM_FAMILIES の語はすべて日本語である。
     src = guisrc.renderer_text()
     q = r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|`(?:[^`\\]|\\.)*`"
     for m in re.finditer(rf'tr\(\s*(?:{q})\s*,\s*({q})', src):
         out.append(m.group(1)[1:-1])
 
-    # 3つの前端すべてから読む形のうち、電話の Swift は別リポジトリ（amber）にあり読まない。
-    # 無いディレクトリを通知せずに飛ばす書き方にすると、数える対象の取りこぼしに気づけないためである。
+    # 3つの前端すべてからは読まない。スマートフォン用の Swift のソースは別のリポジトリ（amber）にある。
+    # 存在しないフォルダを飛ばす処理を足すと、対象を取りこぼしても気づけない。
 
     return '\n'.join(x for x in out if re.search(r'[ぁ-んァ-ヶ一-龯]', x))
 
@@ -377,7 +374,7 @@ def _ui_text() -> str:
 def naming() -> int:
     print()
     print('=' * 72)
-    print('③ 名前・用語の散らかり')
+    print('③ 名前・用語の不統一')
     print('=' * 72)
     found = 0
     ui = _ui_text()
@@ -391,24 +388,24 @@ def naming() -> int:
             print(f'    ★ {label}: ' + ' / '.join(f'{w} {n}回' for w, n in hit.items()))
             found += 1
 
-    print('  ■ コマンド名（基本単数。複数形は理由が要る）')
+    print('  ■ コマンド名（単数形にする。複数形を残す場合は、理由を PLURAL_OK に書く）')
     for v in sorted(_verbs()):
         if v in PLURAL_OK or not v.endswith('s') or v.endswith('ss'):
             continue
         if v[:-1] in _verbs():
             print(f'    ★ :{v} と :{v[:-1]} が両方ある')
         else:
-            print(f'    ★ :{v} — 複数形')
+            print(f'    ★ :{v} は複数形')
         found += 1
 
-    # 「メニューにはあるがコマンドが無い」は測らず、人が見る。メニュー項目と関数名に
-    # 命名の対応が無く（`MenuItem::Copy` は `clip_targets()` を呼ぶ）、名前の照合では測れないためである。
+    # メニューにあってコマンドが無い機能は調べない。`MenuItem::Copy` が `clip_targets()` を呼ぶように、
+    # メニュー項目と関数の名前に対応が無いためである。
 
     print(f'  → {found} 件' if found else '  揃っています')
     return found
 
 
-#: ブラウザと Electron が用意している名前である。JS_GLOBALS にも定義にも無い名前の呼び出しは、
+#: ブラウザと Electron に組み込みの名前である。JS_GLOBALS にも定義にも無い名前の呼び出しは、
 #: 書き間違いか消し忘れの候補として出す。
 JS_GLOBALS = {
     'window', 'document', 'navigator', 'console', 'setTimeout', 'clearTimeout',
@@ -416,8 +413,7 @@ JS_GLOBALS = {
     'Promise', 'Array', 'Object', 'String', 'Number', 'Boolean', 'Math', 'JSON',
     'Date', 'Map', 'Set', 'Error', 'RegExp', 'Intl', 'parseInt', 'parseFloat',
     'isNaN', 'encodeURIComponent', 'decodeURIComponent', 'structuredClone',
-    # 組み込みの名前は、同じ仲間を漏れなく並べる。漏れると呼び出しを誤検出し、
-    # 誤検出が残る報告は読み飛ばされるためである。
+    # 似た組み込みの名前は、まとめて全部書く。漏れた名前の呼び出しは、誤って候補に出る。
     'decodeURI', 'encodeURI', 'Symbol', 'CSS',
     'require', 'module', 'process', 'Buffer', '__dirname', 'queueMicrotask',
     'getComputedStyle', 'URL', 'Blob', 'TextDecoder', 'TextEncoder',
@@ -479,10 +475,10 @@ def _strip_js(src: str) -> str:
 
 def js() -> int:
     """ウィンドウ版の JS から、二度定義した関数・定義の無い呼び出し・似た関数を字面で探す。
-    `node --check` はどれも検知せず、実行してその行に来るまで何も起きないためである。"""
+    `node --check` はどれも検知せず、該当の行を実行するまで失敗しないためである。"""
     print()
     print('=' * 72)
-    print('④ レンダラの JS（重複定義・呼べない呼び出し）')
+    print('④ ウィンドウ版の JS（重複した定義・定義の無い呼び出し）')
     print('=' * 72)
     n = 0
     # 画面のファイルは名前を共有するので、つなげて1つとして調べる。
@@ -496,18 +492,18 @@ def js() -> int:
         dupes = [name for name, c in collections.Counter(defs).items() if c > 1]
         if dupes:
             n += len(dupes)
-            print(f'  ■ {_rel(path)}: 二度定義されている関数')
+            print(f'  ■ {_rel(path)}: 2回定義している関数')
             for name in sorted(dupes):
-                print(f'      {name}()。後ろの定義が前を警告なく置き換える')
+                print(f'      {name}()（後ろの定義が、警告なしに前の定義を置き換える）')
 
-        # 定義されている名前 = 関数宣言 + const/let/var + 引数っぽいものである。
+        # 定義されている名前を、関数宣言・const/let/var・引数の形から集める。
         known = set(defs) | set(JS_GLOBALS)
         known |= set(re.findall(r'\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)', src))
         known |= set(re.findall(r'\b([A-Za-z_$][\w$]*)\s*=>', src))
-        # クラスの中のメソッド。`name(args) {` が行頭に来る形だけを見る。
+        # クラスの中のメソッドを集める。`name(args) {` が行頭に来る形だけを見る。
         known |= set(re.findall(r'^\s{2,}(?:async\s+|static\s+)*([A-Za-z_$][\w$]*)\s*\([^()]*\)\s*\{',
                                 src, re.M))
-        # 分割代入で受けたもの: const { app, BrowserWindow } = require(...)
+        # 分割代入で受けた名前を集める。`const { app, BrowserWindow } = require(...)` の形である。
         for names in re.findall(r'\b(?:const|let|var)\s*\{([^}]*)\}', src):
             known |= {x.strip().split(':')[-1].strip() for x in names.split(',') if x.strip()}
         for args in re.findall(r'\(([^()]*)\)\s*=>', src):
@@ -515,7 +511,7 @@ def js() -> int:
         for args in re.findall(r'function[^(]*\(([^()]*)\)', src):
             known |= {a.strip().split('=')[0].strip() for a in args.split(',') if a.strip()}
 
-        # 呼び出し。`.foo(` はメソッドなので除く（何に生えているかは追えない）。
+        # 呼び出しを集める。`.foo(` の形は、どのオブジェクトのメソッドか分からないため除く。
         missing = collections.Counter()
         bare = _strip_js(src)
         for m in re.finditer(r'(?<![.\w$])([A-Za-z_$][\w$]*)\s*\(', bare):
@@ -523,19 +519,19 @@ def js() -> int:
                 continue
             if m.group(1) not in known:
                 missing[m.group(1)] += 1
-        # 呼ばずに値として渡す形（`run: cmdJobs`）も探す。「名前(」の探し方では見えず、
-        # 存在しない関数を渡した行は、押すまで失敗しないためである。
+        # 呼ばずに値として渡す形（`run: cmdJobs`）も探す。「名前(」では見つからず、
+        # 存在しない関数を渡した行は、利用者が操作するまで失敗しないためである。
         for m in re.finditer(r'(?<![.\w$])(?:run|pick|move|leave|act|group|then|catch)\s*:\s*'
                              r'([A-Za-z_$][\w$]*)\s*[,}\n)]', bare):
             if m.group(1) not in known and m.group(1) not in ('null', 'true', 'false', 'undefined'):
                 missing[m.group(1)] += 1
         if missing:
             n += len(missing)
-            print(f'  ■ {_rel(path)}: どこにも定義がない呼び出し')
+            print(f'  ■ {_rel(path)}: 定義が見つからない呼び出し')
             for name, c in missing.most_common():
                 print(f'      {name}()  × {c}')
-        # 中身が似た関数の組を、Rust と同じ基準で測る。印象で似ていると決めると、
-        # 違う2つの関数を1つのフラグ付き関数にまとめてしまうためである。
+        # 中身が似た関数の組を、Rust と同じ基準の数値で探す。
+        # 印象で決めると、動作の違う2つの関数を1つにまとめる誤りが起きるためである。
 
         funcs = {}
         for m in re.finditer(r'^\s*(?:async\s+)?function\s+([A-Za-z_$][\w$]*)', src, re.M):
@@ -580,9 +576,9 @@ def main() -> int:
         n += js()
     print()
     print('=' * 72)
-    print(f'合計 {n} 件の候補' if n else 'きれいです')
-    print('候補であって誤りではない。意図があって分けているものは')
-    print('scripts/audit.py の TERM_OK / PLURAL_OK に理由つきで書く。')
+    print(f'候補は合計 {n} 件です' if n else '候補はありません')
+    print('候補は、必ず直す誤りとは限りません。意図して残す場合は、scripts/audit.py の')
+    print('DUP_OK・LINE_OK・DEAD_OK・TERM_OK・PLURAL_OK のどれかに、理由と一緒に書いてください')
     print('=' * 72)
     return 0
 

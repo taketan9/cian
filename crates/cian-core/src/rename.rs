@@ -1,4 +1,4 @@
-//! パターンで名前を一括で変える。`s/正規表現/置換/フラグ` は置換、ほかの形は `{name}`・`{ext}`・`{n}` を埋めるテンプレートである。
+//! パターンで名前を一括で変える。`s/正規表現/置換/フラグ` は置換、ほかの形は `{name}`・`{ext}`・`{n}` を値に置き換えるテンプレートである。
 //! `rename` は新しい名前の文字列を作るだけで、ファイルの名前は呼び出し側が確認を経て変える。
 
 use anyhow::{bail, Result};
@@ -24,7 +24,7 @@ pub enum Plan {
 }
 
 /// パターンの文字列を [`Plan`] に読み取る。`s///` の書き方や正規表現が誤っている場合はエラーを返す。
-/// 画面が何かを表示する前に、エラーを利用者に伝えるためである。
+/// 呼び出し側は、名前の一覧を表示する前にエラーを利用者に伝える。
 pub fn parse(pattern: &str) -> Result<Plan> {
     if let Some(rest) = pattern.strip_prefix("s/") {
         // 前に `\` の無い `/` で区切る。`\/` は文字の `/` として扱う。
@@ -100,7 +100,7 @@ fn expand_template(t: &str, stem: &str, ext: &str, counter: i64) -> String {
                 }
             }
         }
-        // 知らない置き換え文字の場合は、文字をそのまま出力に写す。
+        // `{…}` として展開できない場合は、文字をそのまま出力に足す。
         let ch = t[i..].chars().next().unwrap();
         out.push(ch);
         i += ch.len_utf8();
@@ -108,7 +108,7 @@ fn expand_template(t: &str, stem: &str, ext: &str, counter: i64) -> String {
     out
 }
 
-/// `{…}` の1つを展開する。知らない置き換え文字の場合は `None` を返し、呼び出し側が文字のまま残す。
+/// `{…}` の1つを展開する。使えない名前の場合は `None` を返し、呼び出し側が文字のまま残す。
 fn expand_token(token: &str, stem: &str, ext: &str, counter: i64) -> Option<String> {
     match token {
         "name" => Some(stem.to_string()),
@@ -187,7 +187,7 @@ mod tests {
 
     #[test]
     fn substitution_captures_and_case_insensitive() {
-        // 置換で番号の参照を `${2}` と括弧つきで書く。`$2_` と書くと、`2_` という名前の組として読まれるためである。
+        // 置換で番号の参照を `${2}` と括弧つきで書く。`$2_` と書くと、正規表現が `2_` という名前の組として読むためである。
         let out = plan_batch(r"s/(\d+)-(\w+)/${2}_${1}/", &names(&["12-report.pdf"]), Numbering::default()).unwrap();
         assert_eq!(out, vec!["report_12.pdf"]);
         let ci = plan_batch("s/img/photo/i", &names(&["IMG_1.jpg"]), Numbering::default()).unwrap();

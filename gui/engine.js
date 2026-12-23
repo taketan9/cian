@@ -1,5 +1,5 @@
 'use strict';
-// 子プロセス `cian-server` を起動し、パイプ越しの呼び出しを1回ごとの Promise で包む。
+// 子プロセス `cian-server` を起動し、パイプでの呼び出し1回ごとに Promise を1つ返す。
 // 行ごとに JSON を1つ送受信し、返事は呼び出しの `id` で引き当てるため、返る順番が前後してもよい。
 
 const { spawn } = require('node:child_process');
@@ -8,7 +8,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 
 /// エンジンの実行ファイルのパスを返す。配布版ではアプリの隣、リポジトリでは `target/` の下を探す。
-/// `target/` に release と debug の両方がある場合は新しい方を使う。古いエンジンを使うと、足したメソッドが無いと返すためである。
+/// `target/` に release と debug の両方がある場合は新しい方を使う。古いエンジンは、後から足したメソッドを「無い」と返すためである。
 function enginePath() {
     const exe = process.platform === 'win32' ? 'cian-server.exe' : 'cian-server';
     const beside = path.join(__dirname, exe);
@@ -27,8 +27,8 @@ class Engine {
         this.pending = new Map();
         /// エンジンが自分から送る通知を受け取る関数を、呼び出し側が設定する。
         this.onEvent = null;
-        // `cwd` が null なら引数を渡さない。エンジンが init.lua の `home`
-        // を見て決める。空文字を渡すと「空のパス」として扱われる。
+        // `cwd` が null の場合は引数を渡さず、エンジンが init.lua の `home` から開始フォルダを決める。
+        // 空文字を渡すと、エンジンは空のパスとして扱う。
         this.child = spawn(enginePath(), cwd ? [cwd] : [], {
             stdio: ['pipe', 'pipe', 'pipe'],
             windowsHide: true,

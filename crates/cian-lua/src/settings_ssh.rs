@@ -1,20 +1,20 @@
-//! 設定画面から `cian.ssh{ hosts = { … } }` のホストを、名前で引いて1項目ずつ追加・変更・削除する。
-//! `users` は鍵やパスワードの書き方を失わないため、字面のまま書き戻し、設定画面では変更させない。
+//! 設定画面から、`cian.ssh{ hosts = { … } }` のホストを名前で探し、1件ずつ追加・変更・削除する。
+//! `users` は設定画面では変更させず、書いてある文字のまま書き戻す。鍵やパスワードの指定を失わないためである。
 
 use std::path::{Path, PathBuf};
 
 use crate::settings_edit::{braces, live_block};
 use crate::settings_list::{field_of, quote, quote_block};
 
-/// 一覧に出す、ホスト1つぶん。
+/// 設定画面の一覧に表示する、ホストの1件である。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct HostRow {
     pub name: String,
     pub host: String,
-    /// 書いてなければ空。
+    /// ポート番号である。設定に無ければ空になる。
     pub port: String,
     pub notes: String,
-    /// `users = …` の字面をそのまま持つ。設定画面は表示するだけで書き換えない。
+    /// `users = …` を書いてある文字のまま持つ。設定画面は表示するだけで書き換えない。
     /// 書き換えると、鍵やパスワードの書き方が失われるためである。
     pub users: String,
 }
@@ -70,7 +70,7 @@ pub fn ssh_head() -> String {
 }
 
 /// 新しく作った `ssh.lua` を、所有者だけが読み書きできる権限（0o600）にする。パスワードを書けるファイルのためである。
-/// Windows には Unix の権限の考え方が無いため、Unix でだけ設定する。
+/// Windows には Unix の権限の仕組みが無いため、Unix でだけ設定する。
 pub fn tighten(path: &Path) {
     #[cfg(unix)]
     {
@@ -81,7 +81,7 @@ pub fn tighten(path: &Path) {
     let _ = path;
 }
 
-/// `hosts = {` の中身の行範囲（`{` の行と `}` の行）。
+/// `hosts = {` の中身の行範囲（`{` の行と `}` の行）を返す。
 fn hosts_span(lines: &[String]) -> Option<(usize, usize)> {
     let (from, to) = live_block(lines, "ssh")?;
     let start = (from..=to).find(|&i| {
@@ -101,7 +101,7 @@ fn hosts_span(lines: &[String]) -> Option<(usize, usize)> {
 
 
 
-/// `hosts = { … }` の中に並ぶ項目。
+/// `hosts = { … }` の中に並ぶ各項目の行範囲を返す。
 fn ssh_entries(lines: &[String]) -> Vec<(usize, usize)> {
     match hosts_span(lines) {
         Some((start, end)) => crate::settings_list::entries_in(lines, start, end),
@@ -109,7 +109,7 @@ fn ssh_entries(lines: &[String]) -> Vec<(usize, usize)> {
     }
 }
 
-/// 書いてあるホストを、書いてある順に。
+/// 書いてあるホストを、書いてある順に返す。
 pub fn hosts_in(text: &str) -> Vec<HostRow> {
     let lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
     ssh_entries(&lines)
@@ -126,7 +126,7 @@ pub fn hosts_in(text: &str) -> Vec<HostRow> {
 }
 
 
-/// ホスト1つを、1行の Lua に。`users` は受け取った字面のまま置く。
+/// ホスト1件を、表の1項目の Lua に変換する。`users` は受け取った文字のまま書く。
 fn render(h: &HostRow, indent: &str) -> String {
     let mut parts = vec![format!("name = {}", quote(&h.name)), format!("host = {}", quote(&h.host))];
     if !h.port.trim().is_empty() {
@@ -136,8 +136,7 @@ fn render(h: &HostRow, indent: &str) -> String {
         parts.push(format!("users = {}", h.users.trim()));
     }
     if !h.notes.trim().is_empty() {
-        // メモも複数行が書ける欄なので、同じ扱い（AI に渡る文章で、
-        // 手で書く人は行を分ける）。
+        // メモは複数行で書けるため、スニペットのコマンドと同じく長括弧で書き出す。
         parts.push(format!("notes = {}", quote_block(&h.notes)));
     }
     format!("{indent}{{ {} }},", parts.join(", "))
@@ -197,7 +196,7 @@ pub fn set_host_in(text: &str, name: &str, row: Option<&HostRow>) -> String {
     out
 }
 
-/// ホストの居場所を読む。返すのは（読んだファイル、中身、読めなかった訳）。
+/// ホストの設定を読み、読んだファイル・中身・Lua として読めなかった理由・ホストの一覧を返す。
 pub fn read_hosts() -> (Option<PathBuf>, String, Option<String>, Vec<HostRow>) {
     let (read_from, _) = ssh_files();
     let Some(path) = read_from else {
@@ -209,14 +208,14 @@ pub fn read_hosts() -> (Option<PathBuf>, String, Option<String>, Vec<HostRow>) {
     (Some(path), text, bad, rows)
 }
 
-/// 書く先。読む場所があればそこ、無ければ `init.lua`。
+/// 書き込む先を返す。ホストを読んだファイルがあれば同じファイル、無ければ `ssh.lua` である。
 pub fn write_target() -> Option<PathBuf> {
     let (read_from, write_to) = ssh_files();
     read_from.or(write_to)
 }
 
 /// ホストの一覧を保存するファイルが、所有者以外にも読めるかを返す。保存した直後に警告するために使う。
-/// Windows には Unix の権限の考え方が無いため、Unix でだけ確かめ、ほかの OS では false を返す。
+/// Windows には Unix の権限の仕組みが無いため、Unix でだけ確かめ、ほかの OS では false を返す。
 pub fn world_readable(path: &Path) -> bool {
     #[cfg(unix)]
     {
@@ -265,7 +264,7 @@ cian.ssh {
         assert!(rows[0].users.is_empty());
     }
 
-    /// `key_pass` の中の `key` を `key` と読まない。
+    /// `hostname` を `host` と読まない。
     #[test]
     fn a_longer_name_is_not_mistaken_for_a_shorter_one() {
         let text = "cian.ssh {\n  hosts = {\n    { name = \"a\", host = \"h\", notes = \"x\" },\n  },\n}\n";

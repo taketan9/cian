@@ -1,4 +1,4 @@
-//! よく使う文書の形式から文字を取り出し、外部の変換ツールなしで F3 でプレビューする。何も入っていない Windows でも読めるためである。
+//! よく使う文書の形式から文字を取り出し、F3 でプレビューする。Office や変換ツールの無い Windows でも読めるよう、外部のツールは使わない。
 //! Office の XML 形式と PDF を読み、古いバイナリ形式は読める文字を探す。レイアウトは再現しない。
 
 use std::io::Read;
@@ -23,7 +23,7 @@ pub enum Doc {
 
 impl Doc {
     /// 古いバイナリ形式から読める文字を探すだけの場合に true を返す。
-    /// 呼び出し側が、忠実な表示ではないことを利用者に伝えるためである。
+    /// 呼び出し側が、元の文書どおりの表示ではないことを、利用者に伝えるためである。
     pub fn is_best_effort(self) -> bool {
         matches!(self, Doc::LegacyWord | Doc::LegacyExcel | Doc::LegacyPpt)
     }
@@ -59,7 +59,7 @@ pub fn classify(path: &Path) -> Option<Doc> {
 }
 
 /// 同期したフォルダと、同じファイルのクラウドのアドレスの組を表す。
-/// 同期したフォルダは普通のディレクトリと見分けられないため、推測せず `init.lua` に書いてもらう。
+/// 同期したフォルダは普通のディレクトリと見分けられないため、推測せず、利用者が `init.lua` に書いた組を使う。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncMap {
     /// ライブラリを同期する、手元のフォルダである。
@@ -70,7 +70,7 @@ pub struct SyncMap {
 
 impl SyncMap {
     /// 設定に書いた組を、`~` を展開して返す。
-    /// 両方の前端が同じ `cian.sharepoint{…}` を読むため、先頭の `~` の扱いを1か所で決める。
+    /// 両方の前端が同じ `cian.sharepoint{…}` を読むため、先頭の `~` の展開を cian-core で行う。
     pub fn from_pairs(pairs: &[(String, String)]) -> Vec<SyncMap> {
         pairs
             .iter()
@@ -120,8 +120,8 @@ fn percent_encode(seg: &str) -> String {
     out
 }
 
-/// `url` を `doc` のデスクトップのアプリで開く URI を返す。`ofe|u|` は Office の「編集用に開く」である。
-/// クラウドの文書をアプリに渡すと共同編集とチェックアウトが動き、同期した手元のファイルを開くと後で突き合わせが要るためである。
+/// `url` の文書を、種類（`doc`）に合うデスクトップのアプリで開く URI を返す。`ofe|u|` は Office の「編集用に開く」である。
+/// クラウドの文書をアプリに渡すと共同編集とチェックアウトが動き、同期した手元のファイルを開くと、ほかの人の編集と食い違う場合があるためである。
 pub fn app_uri(doc: Doc, url: &str) -> Option<String> {
     let scheme = match doc {
         Doc::Docx | Doc::LegacyWord => "ms-word",
@@ -133,18 +133,18 @@ pub fn app_uri(doc: Doc, url: &str) -> Option<String> {
 }
 
 /// `url` を指す Windows の `.url` ショートカットの中身を返す。
-/// `.url` は INI の文書で、何も入れずにどの Windows でも動き、メールで送っても使える。
+/// `.url` は INI の文書で、どの Windows でも追加のソフトなしで開け、メールで送っても使える。
 pub fn url_shortcut(url: &str) -> String {
     format!("[InternetShortcut]\r\nURL={url}\r\n")
 }
 
 /// PDF を読む大きさの上限である。PDF は非常に大きい場合があり、プレビューには一部で足りる。
 const PDF_READ_LIMIT: u64 = 48 * 1024 * 1024;
-/// 取り出す行数の上限である。巨大な表でビューアが止まらないためである。
+/// 取り出す行数の上限である。巨大な表でも、ビューアが応答しなくならないようにするためである。
 const MAX_LINES: usize = 50_000;
 
-/// `path` の文字を表示用の行で返す。`Doc` も返す。
-/// 呼び出し側がプレビューに名前を付け、読める文字を探しただけの結果であることを示すためである。
+/// `path` の文書の種類と、取り出した文字（表示用の行）を返す。
+/// 種類は、呼び出し側がプレビューの見出しと、元の文書どおりの表示ではないという注意に使う。
 pub fn extract(path: &Path) -> Result<(Doc, Vec<String>)> {
     let doc = classify(path).context("not a previewable document")?;
     let mut lines = match doc {
@@ -179,7 +179,7 @@ fn open_zip(path: &Path) -> Result<Zip> {
     zip::ZipArchive::new(f).with_context(|| format!("{} is not a readable zip", path.display()))
 }
 
-/// 名前の項目を UTF-8 で読む（OOXML の部品は UTF-8 である）。無ければ `None` を返す。
+/// zip の中の `name` の項目を UTF-8 で読む（OOXML の部品は UTF-8 である）。無ければ `None` を返す。
 fn entry(zip: &mut Zip, name: &str) -> Option<String> {
     let mut f = zip.by_name(name).ok()?;
     let mut buf = Vec::new();
@@ -239,7 +239,7 @@ fn xlsx(path: &Path) -> Result<Vec<String>> {
 }
 
 /// Word と PowerPoint が共用する、タグを順に読む小さな取り出し処理である。`text_el` の中の文字を集め、段落の終わりと `br` で改行する。
-/// `tab` でタブを入れる。XML の完全な解析ではないが、OOXML の文字の並びは規則的なため、正しく読める。
+/// `tab` でタブを入れる。XML を完全には解析しない。OOXML の文字の部分は形が決まっており、タグを順に読むだけで取り出せるためである。
 fn ooxml_text(xml: &str, text_el: &str, para_ends: &[&str], breaks: &[&str], tabs: &[&str]) -> String {
     let mut out = String::new();
     let mut depth = 0u32; // `text_el` の中の入れ子の深さである
@@ -325,7 +325,7 @@ fn sheet_lines(xml: &str, shared: &[String]) -> Vec<String> {
     for row in between_all(xml, "<row", "</row>") {
         let mut cells = row_cells(&row, shared);
         cells.sort_by_key(|(c, _)| *c);
-        // 末尾の空のセルを削る。ほとんど空の行が区切りだけで埋まらないためである。
+        // 末尾の空のセルを削る。値の少ない行が、区切りの `│` だけで長くなるのを防ぐためである。
         while cells.last().map(|(_, v)| v.trim().is_empty()).unwrap_or(false) {
             cells.pop();
         }
@@ -528,7 +528,7 @@ fn pdf(path: &Path) -> Result<Vec<String>> {
 }
 
 /// 復号した PDF の内容のストリームから、`(…)` の文字列を取り出す。行の位置を決める演算子（`Td`・`TD`・`T*`・`'`・`"`）で改行する。
-/// 独自の CMap を使う CID や Type0 の文字は扱わない。単純な文字表示を使う多くの PDF を読むためのものである。
+/// 独自の CMap を使う CID や Type0 の文字は扱わない。単純な文字の表示だけを使う PDF を対象にしている。
 fn pdf_content_text(b: &[u8]) -> String {
     let mut out = String::new();
     let mut i = 0;

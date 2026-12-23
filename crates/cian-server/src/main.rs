@@ -1,5 +1,5 @@
-//! cian のエンジンで、`cian_core` をパイプ越しに使わせる。標準入力と標準出力で、1行に1つの JSON を受け取り、返す。
-//! 返事は答える `id` を持ち、長い処理は `id` の代わりに `event` を持つ行で通知する（`wire`）。記録で読め、手で打てる形にするためである。
+//! cian のエンジンである。標準入力から1行に1つの JSON の要求を受け取り、`cian_core` で処理して、標準出力に JSON を返す。
+//! 返事には要求と同じ `id` を付け、長い処理の経過は `event` を付けた行で通知する（`wire`）。
 
 use std::io::BufRead;
 use std::path::PathBuf;
@@ -21,7 +21,7 @@ use jobs::{Jobs, Kind};
 use undo::{Stack, Undo};
 use wire::Out;
 
-/// 前端からの1つの呼び出しである。
+/// 前端からの1つの要求である。
 #[derive(Deserialize)]
 struct Request {
     id: u64,
@@ -30,32 +30,32 @@ struct Request {
     params: serde_json::Value,
 }
 
-/// 描く側に渡すペインの形である。`cian_core::Pane` をそのまま送らない。エンジンの全項目が約束事の一部になるためである。
+/// 前端に送るペインの情報である。`cian_core::Pane` をそのまま送ると、内部の項目を変えるたびに前端も直すことになるため、別の型にする。
 #[derive(Serialize)]
 struct PaneView {
     cwd: String,
     entries: Vec<Row>,
     cursor: usize,
-    /// マークした行の数である。状態行に出す数で、数えるのはエンジンの役割とする。
+    /// マークした行の数である。前端が状態行に表示する。
     marked: usize,
-    /// ドットファイルを表示しているかである。切り替えのメニューが今の値を名前の横に出すため、エンジンの値を返す。
+    /// ドットファイルを表示しているかである。切り替えのメニューが、項目の横に今の値を表示するために使う。
     hidden_shown: bool,
-    /// 片側のタブ（タブごとにパンくずを1つ）と、表示中のタブである。
+    /// 片側のタブの一覧（タブごとの場所の名前）である。
     tabs: Vec<String>,
     tab: usize,
-    /// 一覧を絞る語である。Esc が消すものが有るかを知るために使う。行の数からは、絞った結果か元の件数かを区別できないためである。
+    /// 一覧を絞り込んでいる語である。Esc で消す絞り込みがあるかを、前端が判断するために使う。
     filter: String,
-    /// 常設のマスクである。`filter` と違いディレクトリを移っても残る。ウィンドウ版が、空に見えるフォルダの理由を表示するために使う。
+    /// `:mask` で設定したマスクで、`filter` と違いディレクトリを移っても残る。一覧が空に見える理由を、ウィンドウ版が表示するために使う。
     mask: String,
-    /// ペインが中を表示している書庫である。行のパスはディスクに無く、開く方法が違うことを、ウィンドウ版が知るためである。
+    /// ペインが書庫の中を表示している場合の、書庫のパスである。中の項目はディスクに無く、開く方法が違うため、ウィンドウ版が見分けるのに使う。
     archive: Option<String>,
-    /// ペインがサーバを表示している場合の `user@host` である。Enter・`..`・`c` がネットワーク越しの操作になることを、ウィンドウ版が知るためである。
+    /// ペインがサーバを表示している場合の `user@host` である。ウィンドウ版が、Enter・`..`・`c` をサーバへの操作として扱うために使う。
     remote: Option<String>,
-    /// 接続先の中の場所である。リモートのペインの `cwd` はローカルの元の場所を指す。確認のダイアログに実際のコピー先を表示するために使う。
+    /// サーバの中の場所である。リモートのペインの `cwd` は接続前のローカルの場所のままのため、コピー先の表示には `remote_path` を使う。
     remote_path: Option<String>,
-    /// ペインが表示するフラットな一覧（ブランチの表示やパネル化した検索）の名前である。Esc がディレクトリへ戻ることを、ウィンドウ版が知るためである。
+    /// ペインが表示するフラットな一覧（ブランチの表示やパネル化した検索）の名前である。ウィンドウ版が、Esc を元のディレクトリへ戻る操作として扱うために使う。
     flat: Option<String>,
-    /// ペインの並び順である。並び順はペインごとに持つ。ウィンドウ版が全体で1つの並び順を持つと、Tab の後に違うペインの並び順を表示するためである。
+    /// ペインの並び順である。左右のペインで違う並び順にできるため、ペインごとに送る。
     sort_key: &'static str,
     sort_reverse: bool,
 }
@@ -69,7 +69,7 @@ struct Row {
     len: u64,
     /// epoch からの秒で、ファイルシステムが値を持たない場合は `null` である。
     modified: Option<u64>,
-    /// 一覧には有るが、ダウンロードされていないファイルである。読むとネットワークから取得する。
+    /// クラウドにだけあり、まだダウンロードされていないファイルかを持つ。読むとダウンロードが始まる。
     cloud: bool,
     /// The synthetic `..` row: navigable, never a target.
     parent: bool,
@@ -77,7 +77,7 @@ struct Row {
 }
 
 impl PaneView {
-    /// 片側の有効なタブを、片側のタブの列を付けて返す。
+    /// 片側の表示中のタブを、タブの一覧を付けて返す。
     fn of_side(side: &Side) -> PaneView {
         let mut v = PaneView::of(side.get());
         v.tabs = side
@@ -108,7 +108,7 @@ impl PaneView {
             sort_key: pane.sort.key.label(),
             sort_reverse: pane.sort.reverse,
             flat: pane.flat_label().map(str::to_string),
-            // `of_side` が埋める。ペイン単体は同じ側のタブを知らないためである。
+            // タブの一覧は `of_side` が入れる。ペイン自身は、同じ側のタブの情報を持たないためである。
             tabs: Vec::new(),
             tab: 0,
             remote: pane.remote_view().map(|(host, _)| host.to_string()),
@@ -140,17 +140,17 @@ impl PaneView {
 struct ShellTab {
     root: shell::Node,
     focus: u64,
-    /// Shift+F12 で、フォーカスのあるペインだけを全体の大きさで表示する。ほかのペインは隠れるだけで、動き続ける。
+    /// フォーカスのあるペインだけを、パネル全体に表示しているかを持つ（Shift+F12）。隠れたペインのシェルは動き続ける。
     zoom: bool,
-    /// タブの全ペインに同時に入力する。同じコマンドを複数のサーバで実行するためで、タブごとに持つ。
+    /// タブの全ペインに同じ入力を送るか（シンクロ入力）を持つ。同じコマンドを複数のサーバで実行するときに使う。
     sync: bool,
-    /// 同期の入力を受けるペインで、空の場合は全ペインが受ける。端末版の `Shells::sync_members` と同じく、同期を無効にすると空に戻す。
+    /// シンクロ入力を受けるペインで、空の場合は全ペインが受ける。端末版と同じく、シンクロ入力を無効にすると空に戻す。
     sync_members: std::collections::BTreeSet<u64>,
-    /// タブの目的を表す名前で、空の場合は番号を表示する。名前があると、タブを開かずに区別できるためである。
+    /// 利用者がタブに付けた名前である。空の場合は番号を表示する。
     name: String,
 }
 
-/// ウィンドウの片側と、片側が持つタブの一覧である。有効なタブがペインとして扱われ、`pane_mut` は今までどおり `&mut Pane` を返す。
+/// 左右の片側で、タブの一覧を持つ。表示中のタブが、片側のペインになる。
 struct Side {
     tabs: Vec<Pane>,
     at: usize,
@@ -176,33 +176,33 @@ struct Session {
     right: Side,
     jobs: Jobs,
     out: Out,
-    /// 転送の進捗の番号のカウンタで、ジョブの列のカウンタとは別に持つ。SFTP の転送はジョブの列を通らないためである。
+    /// SFTP の転送に付ける番号である。SFTP の転送はジョブの列を通らないため、ジョブの番号とは別に数える。
     transfer_op: u64,
     undo: Stack,
     find: Find,
-    /// 後の貼り付けのために預かった選択である。OS のクリップボードとも、フォーカスのあるペインとも関係しない。
+    /// 貼り付けのために保持している、コピーか切り取りの対象である。OS のクリップボードとは別に持つ。
     clip: Option<cian_core::clip::Clipboard>,
-    /// cian がノーマルモードのために切り替える前の入力ソースである。`restore` が利用者の選んでいた入力ソースに戻すために持つ。
+    /// cian が IME を切る前に、利用者が使っていた入力ソースである。文字を入力する場面で元に戻すために持つ。
     ime_saved: Option<String>,
-    /// 転送の速さの上限（バイト毎秒）である。サーバへのコピーは他人のネットワークを使うため、昼間も使える速さに絞る。
+    /// 転送の速さの上限（バイト毎秒）である。共用のネットワークで、ほかの利用者の通信を妨げないように設定する。
     limit_bps: Option<u64>,
     /// 取得して開いたサーバのファイルの、接続・リモートのパス・一時ファイルの場所である。保存の際に書き戻す先を知るために持つ。
     remote_member: Option<(cian_scp::Target, String, std::path::PathBuf)>,
-    /// 比べるために取得した一時ファイルを、`一時ファイル → (サーバ, サーバのパス)` で記録する。保存は表を引いて送り直し、閉じる際に表を引いて消す。
-    /// 左右の2つが同時にある場合があるため表にし、単体で開いた `remote_member` とは別に持つ。
+    /// 比較のために取得した一時ファイルと、取得元（サーバ・サーバのパス）の対応である。保存するときに送り返し、閉じるときに削除する。
+    /// 左右の両方がサーバのファイルの場合があるため、1件だけの `remote_member` とは別に、表で持つ。
     fetched: std::collections::HashMap<std::path::PathBuf, (cian_scp::Target, String)>,
     /// 展開して開いた書庫のメンバーの、書庫・メンバーの名前・一時ファイルの場所である。保存の際に書き戻す先を知るために持つ。
     member: Option<(std::path::PathBuf, String, std::path::PathBuf)>,
-    /// 時間のかかった要求を、新しい順に持つ。エンジンは要求を1つずつ処理するため、固まった間の1件が診断の結果になる。
+    /// 時間のかかった要求を、新しい順に持つ。画面が固まったという報告を受けたときに、原因の要求を調べるためである。
     /// 診断のログを有効にしていなくても `:log` で読めるように、`SLOW_MS` を超えたものだけを持つ。
     slow: Vec<(String, u128)>,
     pair: Option<(std::path::PathBuf, cian_core::grepedit::TextFile)>,
     /// ビューアで開いたファイルを、`view_file` が読んだ形で持つ。文字コードの読み直しには元のバイト列が要るためである。
     shown: Option<(std::path::PathBuf, cian_core::viewer::View)>,
-    /// 16進のエディタで開いたバイナリと、上書きした内容である。文字列は文字コードを通し、バイト列はそのまま保存するため、`open` と分ける。
+    /// 16進のエディタで開いたファイルと、編集した内容である。文字コードを変換せずにそのまま保存するため、`open` と分けて持つ。
     hex: Option<(std::path::PathBuf, cian_core::viewer::View)>,
     /// ビューアが開いたファイルのパス・内容・読んだ時の印を持つ。保存は前端の指定ではなく `open` を使って書き戻す。
-    /// 別のパスへ書かず、文字コード・BOM・改行を変えないためである。印は、開いたファイルの上に書くのかを確かめるために持つ。
+    /// 別のファイルへ書いたり、文字コード・BOM・改行を変えたりしないためである。印は、開いた後にファイルが変更されていないかの確認に使う。
     open: Option<(
         std::path::PathBuf,
         cian_core::grepedit::TextFile,
@@ -210,30 +210,30 @@ struct Session {
     )>,
     /// `:mirror` が有効な場合は、反対側のペインも同じ移動をする。
     mirror: bool,
-    /// SFTP の転送の後に、全ファイルを読み直してチェックサムを確かめる。初期設定では無効で、通信量が2倍になるためである。
+    /// SFTP の転送の後に、全ファイルを読み直してチェックサムを確かめるかを持つ。通信量が約2倍になるため、初期設定では無効である。
     verify_transfers: bool,
-    /// `u` で戻し、Ctrl+R を待つ手順である。戻すスタックに新しい手順が積まれた場合は空にする。
+    /// `u` で取り消した手順で、Ctrl+R でやり直せる。新しい操作をすると空にする。
     redo: Stack,
-    /// すべてのシェルで、属するタブと分割を問わない。シェルは要求があった時に起動する。パネルを開かないセッションが多いためである。
+    /// すべてのタブのシェルである。シェルパネルを開かないで使うことも多いため、必要になるまで起動しない。
     shells: Vec<shell::Shell>,
-    /// タブごとの階層で、シェルの配置と、キーボードの入力先のシェルを持つ。
+    /// シェルのタブの一覧である。タブごとに、シェルの配置と入力先のシェルを持つ。
     tabs: Vec<ShellTab>,
     shell_at: usize,
     shell_next: u64,
-    /// リモートのペインの接続先と接続の方法である。ディレクトリごとにパスワードを訊かないために持ち、メモリの中だけに置く。
+    /// リモートのペインの接続先と接続の方法である。ディレクトリを移るたびにパスワードを訊かないように保持する。ファイルには保存しない。
     remotes: std::collections::HashMap<String, cian_scp::Target>,
-    /// ワーカーが作り終え、`connectdone` を待つ接続である。中に資格情報を持つため、`KEEP_CONNECT` より古いものは次の接続が届いた際に消す。
+    /// ワーカーが接続を終え、`connectdone` を待っている接続である。資格情報を含むため、`KEEP_CONNECT` より古いものは、次の接続ができたときに消す。
     connects: Arc<Mutex<std::collections::HashMap<u64, Made>>>,
 }
 
 impl Session {
-    /// 記録に残す要求の時間の下限（ミリ秒）である。検査が失敗と見なす5秒より手前に置き、遅くなっていく過程を記録に出す。
+    /// 記録に残す要求の時間の下限（ミリ秒）である。検査が失敗と見なす5秒より短くし、遅くなり始めた時点で記録に残す。
     const SLOW_MS: u128 = 1_000;
 
-    /// 何件まで残すか。固まった直前の数件だけが読まれるためである。
+    /// 遅かった要求を残す件数である。調査に使うのは、直前の数件だけのためである。
     const SLOW_KEEP: usize = 10;
 
-    /// 要求1件の所要時間を受け取り、遅ければ残す。
+    /// 要求1件の所要時間を受け取り、`SLOW_MS` 以上なら記録する。
     fn note_slow(&mut self, method: &str, ms: u128) {
         if ms < Self::SLOW_MS {
             return;
@@ -265,13 +265,13 @@ impl Session {
             ime_saved: None,
             hex: None,
             redo: Stack::default(),
-            // 初期値は init.lua が決め、切り替えはセッションの間だけ値を変える。端末版も同じ2つの設定を読む。
+            // 初期値は init.lua から読む。画面での切り替えは保存せず、エンジンが終了するまで適用する。
             verify_transfers: {
                 let cfg = cian_lua::load();
                 cian_core::cloud::set_include(cfg.options.read_cloud_files.unwrap_or(false));
                 cfg.options.verify_transfers.unwrap_or(false)
             },
-            // `cian.set_option("transfer_limit", "2M")` を読む。端末版も起動時に読み、ウィンドウ版も同じ設定で転送を絞るためである。
+            // `cian.set_option("transfer_limit", "2M")` を読み、端末版と同じ設定で転送の速さを制限する。
             limit_bps: cian_lua::load().options.transfer_limit.as_deref()
                 .and_then(cian_core::parse_rate),
             shells: Vec::new(),
@@ -283,21 +283,21 @@ impl Session {
         })
     }
 
-    /// 前端が示すカーソルの位置を、エンジンのペインに取り込む。カーソルは前端が打鍵ごとに動かし、エンジンには送らないためである。
-    /// ペインを指定する要求は、どれもカーソルの位置を送る。各処理ではなく、`take_cursor` で1回だけ取り込む。
+    /// 前端が送ったカーソルの位置を、エンジンのペインに反映する。カーソルを動かしただけでは、前端はエンジンに要求を送らないためである。
+    /// ペインを操作する要求には、カーソルの位置が付いている。各処理の前に、`take_cursor` でまとめて反映する。
     fn take_cursor(&mut self, req: &Request) {
-        // 両方のペインのカーソルを毎回取り込む。`compare` は `=` の1回の押下で、両方のカーソルの行を必要とするためである。
+        // 両方のペインのカーソルを毎回反映する。左右の比較（`=`）が、両方のカーソルの行を使うためである。
         for which in ["left", "right"] {
             let Some(at) = req.params["cursors"][which].as_u64() else { continue };
             if let Ok(pane) = self.pane_mut(which) {
-                // 前端の値を信用せず、一覧の範囲に収める。前端の最後の描画の後に、一覧が変わった場合があるためである。
+                // 一覧の範囲に収める。前端が最後に描画した後に、一覧の件数が減っている場合があるためである。
                 pane.cursor = (at as usize).min(pane.entries.len().saturating_sub(1));
             }
         }
     }
 
     /// 比べる側のファイルを、ローカルのパスにして返す。サーバのペインは一時ファイルへ取得してパスを返し、取得元を `fetched` に記録する。
-    /// `ok` が無い間は大きいファイルを通知なしに取得せず、先に訊くために `needs_ok` を返す。
+    /// 大きいファイルで `ok` が無い場合は、取得せずに `needs_ok` を返し、ウィンドウ版に確認させる。
     fn here_or_fetched(&mut self, which: &str, ok: bool, ceiling: Option<u64>)
         -> anyhow::Result<Result<std::path::PathBuf, u64>> {
         let (path, name, is_dir) = self.selected(which)?;
@@ -311,7 +311,7 @@ impl Session {
             let pane = self.pane_mut(which)?;
             pane.entries.get(pane.cursor).map(|e| e.len).unwrap_or(0)
         };
-        // 開けない大きさの場合は、取得する前に断る。並べて直す画面は grep と同じ 8MB の上限で断り、取得した後に断ると待たせるだけになるためである。
+        // 編集の画面で開けない大きさの場合は、取得する前に断る。取得してから断ると、利用者を無駄に待たせるためである。
         if let Some(c) = ceiling {
             if len > c {
                 anyhow::bail!("{}MB を超えるファイルは並べられません", c / (1024 * 1024));
@@ -321,7 +321,7 @@ impl Session {
             return Ok(Err(len));
         }
         let remote_path = path.display().to_string();
-        // 取得済みの場合は、取得済みのファイルを使う。`=` は compare の直後に twofiles を呼ぶため、二度取得せず、大きさも二度訊かない。
+        // 取得済みの場合は、取得済みのファイルを使う。`=` は compare の直後に twofiles を呼ぶため、同じファイルの取得と確認を2回行わないようにする。
         if let Some(at) = self
             .fetched
             .iter()
@@ -345,13 +345,13 @@ impl Session {
         Ok(Ok(at))
     }
 
- /// 取得した一時ファイルを、閉じた際に削除する。保存せずに閉じた場合も、大きさに関係なく削除する。
+    /// 比較のために取得した一時ファイルを、すべて削除する。保存せずに閉じた場合も削除する。
     fn drop_fetched(&mut self) {
         for at in self.fetched.keys() {
             let _ = std::fs::remove_file(at);
         }
         self.fetched.clear();
-        // 空になった置き場のディレクトリも削除する。サーバから取得したファイルの入れ物が溜まり続けないためである。
+        // 空になった一時ディレクトリも削除する。使い終わったディレクトリが残り続けないためである。
         let _ = std::fs::remove_dir(Self::fetch_dir());
     }
 
@@ -359,8 +359,7 @@ impl Session {
         std::env::temp_dir().join(format!("cian-compare-{}", std::process::id()))
     }
 
-    /// 保存した先がサーバから落としたものなら、上げ直す。
-    /// 保存した先がサーバから落としたものなら、向こうでの名前を返す。
+    /// `at` がサーバから取得した一時ファイルの場合に、サーバでのファイル名を返す。
     fn remote_name(&self, at: &std::path::Path) -> Option<String> {
         let (_, remote) = self.fetched.get(at)?;
         Some(remote.rsplit('/').next().unwrap_or(remote).to_string())
@@ -466,8 +465,8 @@ impl Session {
         }
     }
 
-    /// 戻すスタックに手順を積み、やり直しのスタックを空にする。何かが起きた箇所は、すべて `did` を通す。
-    /// 戻すとやり直しの処理だけは、手順ではなく移動のため、直接積む。
+    /// 取り消しの記録に手順を積み、やり直しの記録を空にする。ファイルを変えた処理は、すべて `did` を呼ぶ。
+    /// 取り消しとやり直しの処理だけは、`did` を使わずに直接積む。
     fn did(&self, step: Undo) {
         did_step(&self.undo, &self.redo, step);
     }
@@ -483,13 +482,13 @@ impl Session {
         Ok(self.side_mut(which)?.now())
     }
 
-    /// ウィンドウ版が必要とする形で片側を返す。有効なタブの一覧とタブの列である。ペインを返す返事は、すべて `view` を通す。
+    /// 片側のペインの情報を、ウィンドウ版に送る形にして返す。ペインを返す返事は、すべて `view` で作る。
     fn view(&mut self, which: &str) -> anyhow::Result<serde_json::Value> {
         Ok(serde_json::to_value(PaneView::of_side(self.side_mut(which)?))?)
     }
 
-    /// プロンプトを空にしてから、コマンドを打ち込む。書き込みは今の行の後ろに足し、打ちかけの字に続いてしまうためである。
-    /// コマンドを打ち込む経路はすべて `write_command` を通す。貼り付けと生のバイト（`shellinput`）は行を置き換えないため通さない。
+    /// プロンプトの入力途中の文字を消してから、コマンドを入力する。消さないと、入力途中の文字の後ろにコマンドが続くためである。
+    /// コマンドを送る処理は、すべて `write_command` を使う。貼り付けと `shellinput` は、入力途中の文字を残すため使わない。
     fn write_command(&mut self, line: &str) -> anyhow::Result<()> {
         let Some(sh) = self.shell_now() else {
             anyhow::bail!("シェルが開いていません");
@@ -501,7 +500,7 @@ impl Session {
         };
         sh.write(clear);
         sh.write(line.as_bytes());
-        // 走らせる改行は CR である。LF では PowerShell が継続プロンプトで待つ。
+        // コマンドの実行には CR を送る。LF を送ると、PowerShell が続きの入力を待つためである。
         sh.write(cian_core::shellwhere::ENTER);
         Ok(())
     }
@@ -511,14 +510,14 @@ impl Session {
         self.shells.iter_mut().find(|s| s.id == id).filter(|s| s.alive())
     }
 
-    /// ウィンドウ版に渡すパネルの形で、表示中のタブの全ペインの位置と画面である。位置は分割の階層を持つエンジンが計算する。
+    /// シェルパネルの情報を、ウィンドウ版に送る形にして返す。表示中のタブの、全ペインの位置と画面を含む。
     fn shell_reply(&self) -> serde_json::Value {
         let Some(tab) = self.tabs.get(self.shell_at) else {
             return serde_json::json!({ "gone": true });
         };
         let mut places = Vec::new();
         if tab.zoom {
-            // 拡大中はフォーカスのあるペインがパネル全体を占め、ほかは画面の外に置く。大きさは枠から決まるため、自動で合う。
+            // 拡大中は、フォーカスのあるペインの位置だけをパネル全体として返す。
             places.push((tab.focus, 0.0, 0.0, 1.0, 1.0));
         } else {
             tab.root.places(0.0, 0.0, 1.0, 1.0, &mut places);
@@ -535,7 +534,7 @@ impl Session {
                 }))
             })
             .collect();
-        // 仕切りの位置を返し、ウィンドウ版が仕切りごとにつまみを置く。拡大中は画面のペインが1つのため、仕切りを返さない。
+        // ドラッグで動かせる仕切りの位置を返す。拡大中は表示するペインが1つのため、仕切りを返さない。
         let mut cuts = Vec::new();
         if !tab.zoom {
             tab.root.dividers(0.0, 0.0, 1.0, 1.0, &mut cuts);
@@ -561,14 +560,14 @@ impl Session {
     fn new_shell(&mut self, cwd: &std::path::Path, rows: u16, cols: u16) -> anyhow::Result<u64> {
         let id = self.shell_next;
         self.shell_next += 1;
-        // `cian.set_option("shell", …)` を読む。パネルごとに読み直す。`init.lua` を読み直した後に開くシェルが、新しい指定に従うためである。
+        // `cian.set_option("shell", …)` を、シェルを開くたびに読み直す。`init.lua` を変更した後に開くシェルに、新しい指定を適用するためである。
         let program = cian_lua::load().options.shell.unwrap_or_else(cian_pty::default_shell);
         let sh = shell::Shell::start(id, cwd, rows, cols, &program, self.out.clone())?;
         self.shells.push(sh);
         Ok(id)
     }
 
-    /// どのタブも指していないシェルを取り除く。
+    /// どのタブにも属していないシェルを終了させ、一覧から取り除く。
     fn prune_shells(&mut self) {
         let mut alive = Vec::new();
         for tab in &self.tabs {
@@ -585,13 +584,13 @@ impl Session {
         }
     }
 
-    /// 1つの呼び出しに答える。エラーはダイアログで人が読むため、照合するコードではなく文字列にする。
+    /// 1つの要求に答える。エラーは、利用者が画面で読む文で返す。
     fn handle(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
-        // `:mirror` は、ペインを動かす各操作の中ではなく、すべての呼び出しの前後で測る。端末版の `handle_key` と同じく、入口を1つにするためである。
+        // `:mirror` のために、要求の前後でペインの場所を比べる。ペインを移す処理ごとに書くと、書き忘れた処理だけ追従しなくなるためである。
         let was = self.mirror_anchor(req);
         let out = self.handle_inner(req);
         let moved = self.mirror_follow(was);
-        // ウィンドウ版は返事で1つのペインを描く。反対側も動いた場合は同じ返事で伝える。伝えないと、次の更新まで追従が表示されないためである。
+        // 反対側のペインも移った場合は、同じ返事に含める。含めないと、次の更新まで反対側の表示が変わらないためである。
         match (out, moved) {
             (Ok(mut v), Some(other)) => {
                 if let Some(map) = v.as_object_mut() {
@@ -603,7 +602,7 @@ impl Session {
         }
     }
 
-    /// `:mirror` が有効な場合に、呼び出しが指定するペインの今の場所を返す。
+    /// `:mirror` が有効な場合に、要求が指定するペインの今の場所を返す。
     fn mirror_anchor(&mut self, req: &Request) -> Option<(String, std::path::PathBuf)> {
         if !self.mirror {
             return None;
@@ -636,7 +635,7 @@ impl Session {
                 let side = if other == "left" { &self.left } else { &self.right };
                 serde_json::to_value(PaneView::of_side(side)).ok()
             }
-            // 鏡の追従を止めた場合は、`mirror_said` を返して状態行に表示させる。通知せずに止まると、壊れたように見えるためである。
+            // 反対側に同じディレクトリが無く、追従できない場合は、理由を `said` で返して状態行に表示させる。
             cian_core::ops::MirrorStep::Missing(target) => Some(serde_json::json!({
                 "said": format!("ミラー: 反対のペインに移動先がありません: {}", target.display()),
             })),
@@ -655,8 +654,8 @@ impl Session {
     }
 }
 
-/// 大きいファイルを取得するかを、ウィンドウ版に訊かせる返事を作る。エンジンは画面を持たず、訊くべきだという事実を返す。
-/// 利用者が承知した場合は、ウィンドウ版が `ok: true` を付けて同じ操作を呼び直す。
+/// 大きいファイルを取得してよいかの確認を、ウィンドウ版に求める返事を作る。
+/// 利用者が了承した場合は、ウィンドウ版が `ok: true` を付けて同じ要求を送り直す。
 fn big(name: &str, len: u64) -> serde_json::Value {
     serde_json::json!({
         "needs_ok": true,
@@ -665,8 +664,8 @@ fn big(name: &str, len: u64) -> serde_json::Value {
     })
 }
 
-/// 異常終了したエンジンが残した一時ファイルを削除する。置き場はエンジンごと（`cian-compare-<pid>`）である。
-/// 自分のものでなく、1時間以上触られていない置き場だけを削除する。動いている別のエンジンの作業を消さないためである。
+/// 異常終了したエンジンが残した一時ファイルを削除する。一時ディレクトリは、エンジンごとに分けてある（`cian-compare-<pid>`）。
+/// 1時間以上更新されていない、別のエンジンのディレクトリだけを削除する。動作中のエンジンのファイルを消さないためである。
 fn sweep_old_fetches() {
     let mine = format!("cian-compare-{}", std::process::id());
     let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else { return };
@@ -687,15 +686,15 @@ fn sweep_old_fetches() {
 }
 
 fn main() -> anyhow::Result<()> {
-    // どのビルドかを答える。端末版と同じ形（版と git の SHA）である。
-    // 答えない場合、引数は開く場所として読まれ、パスとして失敗する。
+    // `--version` に、端末版と同じ形（版と git の SHA）で答える。
+    // 答えないと、`--version` が開く場所のパスとして扱われ、起動に失敗する。
     if std::env::args().skip(1).any(|a| matches!(a.as_str(), "-v" | "-V" | "--version")) {
         println!("cian {} ({})", env!("CARGO_PKG_VERSION"), env!("CIAN_COMMIT"));
         return Ok(());
     }
     sweep_old_fetches();
-    // 開く場所は、引数が無い場合は init.lua の `home` を使う。端末版の `default_home` と同じ順で、無ければホーム、ホームも無ければ今の場所である。
-    // `main.js` がフォルダを渡さずにエンジンを起動する場合があるためである。
+    // 起動時に開く場所を決める。引数・init.lua の `home`・ホームディレクトリ・現在のディレクトリの順に使う。
+    // 端末版の `default_home` と違い、デスクトップは探さない。
     let start = match std::env::args().nth(1) {
         Some(p) => std::path::PathBuf::from(p),
         None => cian_lua::load()
@@ -717,10 +716,10 @@ fn main() -> anyhow::Result<()> {
         if line.trim().is_empty() {
             continue;
         }
-        // 要求として読めない行にも答える。前端が来ない `id` を待ち続けないためである。
+        // 要求として読めない行にも失敗を返す。返さないと、前端が返事を待ち続けるためである。
         match serde_json::from_str::<Request>(&line) {
             Ok(req) => {
-                // 固まりは返らない1件として現れるため、所要時間を `main` のループで測る。要求を処理する経路は、`main` のループ1本だけである。
+                // 要求ごとの所要時間を測る。要求はすべて `main` のループで処理するため、1か所で測れる。
                 let at = std::time::Instant::now();
                 let done = session.handle(&req);
                 session.note_slow(&req.method, at.elapsed().as_millis());
@@ -738,7 +737,7 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// パスをシェルに渡せる形にする。単一引用符で囲み、中の単一引用符は `sh` が受け付ける形（閉じ・エスケープ・開き）で書く。
+/// パスを、シェルのコマンドに書ける形にする。単一引用符で囲み、パスの中の単一引用符は `sh` の書き方でエスケープする。
 fn quote(s: &str) -> String {
     if cfg!(windows) {
         format!("\"{}\"", s.replace('"', "\\\""))
@@ -764,7 +763,7 @@ fn mime_of(path: &std::path::Path) -> Option<&'static str> {
     })
 }
 
-/// Base64 を依存なしで書く。オフライン用のソース一式に crate を1つ増やさないためである。
+/// バイト列を Base64 にする。オフライン用のソース一式に含める crate を増やさないように、自前で実装する。
 fn b64(bytes: &[u8]) -> String {
     const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
@@ -779,7 +778,7 @@ fn b64(bytes: &[u8]) -> String {
     out
 }
 
-/// リモートの項目をペインの行にする。行の `path` はリモートの絶対パスで、`..` の行は移動の処理が受け取る。最上位の `/` には `..` を付けない。
+/// リモートの項目をペインの行にする。行の `path` はサーバの絶対パスである。最上位の `/` 以外では、先頭に `..` の行を付ける。
 fn remote_rows(dir: &str, entries: &[cian_scp::RemoteEntry]) -> Vec<cian_core::Entry> {
     let mut rows = Vec::with_capacity(entries.len() + 1);
     let parent = cian_scp::remote_parent(dir);
@@ -798,7 +797,7 @@ fn remote_rows(dir: &str, entries: &[cian_scp::RemoteEntry]) -> Vec<cian_core::E
     rows
 }
 
-/// ファイルの末尾 `cap` バイトを、緩く解釈して返す。ログは末尾に意味があるためである。
+/// ファイルの末尾 `cap` バイトを文字列で返す。文字として読めないバイトは置き換える。
 fn read_tail(path: &std::path::Path, cap: u64) -> String {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(mut f) = std::fs::File::open(path) else { return String::new() };
@@ -811,13 +810,13 @@ fn read_tail(path: &std::path::Path, cap: u64) -> String {
     String::from_utf8_lossy(&buf).into_owned()
 }
 
-/// ファイルの更新時刻を今にする。既にあるファイルへの `:touch` は、変わったことを通知する用途で使うためである。
+/// ファイルの更新時刻を今にする。既にあるファイルに `:touch` を実行した場合に使う。
 fn filetime_now(path: &std::path::Path) -> std::io::Result<()> {
     let f = std::fs::OpenOptions::new().append(true).open(path)?;
     f.set_modified(std::time::SystemTime::now())
 }
 
-/// シェル風の glob を、両端を固定した正規表現にする。特別な文字は `*` と `?` だけで、`.` を任意の文字に一致させないためである。
+/// シェルと同じ `*` と `?` のパターンを、名前全体に一致する正規表現に変換する。ほかの記号は、文字のまま照合する。
 fn glob_to_regex(pattern: &str) -> anyhow::Result<regex::Regex> {
     let mut out = String::from("^");
     for c in pattern.to_lowercase().chars() {
@@ -831,10 +830,10 @@ fn glob_to_regex(pattern: &str) -> anyhow::Result<regex::Regex> {
     Ok(regex::Regex::new(&out)?)
 }
 
-/// 先頭の `~` をホームに展開し、ほかは展開しない。ファイラーに入力したパスはパスであり、シェルの行ではないためである。
+/// 先頭の `~` をホームディレクトリに展開する。`$` を含むファイル名を開けるように、環境変数は展開しない。
 fn shellexpand(path: &str) -> String {
     // SharePoint のアドレスを、WebDAV の `\\host@SSL\DavWWWRoot\…` のパスに変換する。
-    // 入力したパスはすべて `shellexpand` を通るため、`z` や設定も同じ変換を受ける。
+    // 利用者が入力したパスはすべて `shellexpand` に渡すため、`z` でも設定でも同じ変換になる。
     let path = &cian_core::sharepoint::to_unc(path);
     let Some(rest) = path.strip_prefix('~') else { return path.to_string() };
     match std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }) {
@@ -843,19 +842,19 @@ fn shellexpand(path: &str) -> String {
     }
 }
 
-/// `lines` の引数が有る場合に返す。ウィンドウ版が持つファイルの今の内容で、エンジンが最後に読んだ内容より新しい場合がある。
+/// `lines` の引数があれば返す。ウィンドウ版で編集中の内容で、エンジンが最後に読んだ内容より新しい場合がある。
 fn lines_of(req: &Request) -> Option<Vec<String>> {
     req.params["lines"]
         .as_array()
         .map(|a| a.iter().map(|v| v.as_str().unwrap_or("").to_string()).collect())
 }
 
-/// 前後の空白を取り除いた文字列の引数を返し、無い場合は空を返す。入力の末尾に残った空白が、ファイル名に入らないためである。
+/// 文字列の引数を、前後の空白を除いて返す。無い場合は空を返す。入力の末尾の空白が、ファイル名に入らないようにするためである。
 fn arg(req: &Request, key: &str) -> String {
     req.params[key].as_str().unwrap_or("").trim().to_string()
 }
 
-/// 進捗を誰にも報告しないハンドルで、書庫の操作を実行する。書庫の4つの呼び出しは `Ctl` を求めるが、進捗バーを持たないためである。
+/// 進捗を通知しない `Ctl` を作り、書庫の操作を実行する。進捗バーを表示しない、短い操作に使う。
 fn quietly<T>(f: impl FnOnce(&mut cian_core::progress::Ctl) -> T) -> T {
     let stop = std::sync::atomic::AtomicBool::new(false);
     let mut noop = |_: &cian_core::progress::Progress| {};
@@ -863,8 +862,8 @@ fn quietly<T>(f: impl FnOnce(&mut cian_core::progress::Ctl) -> T) -> T {
     f(&mut ctl)
 }
 
-/// ウィンドウ版が開く背景と、明暗の向きを返す。`gui_look` はウィンドウ版の見た目（白磁・陰翳・端末譲り）で、`theme` はパレットである。
-/// `hakuji` はパレットではなく、`by_name` は `None` を返す。`expect` を使わず、色の問い合わせでエンジンを終了させない。
+/// ウィンドウ版が起動時に使う背景色と、明るい配色かどうかを返す。`gui_look` はウィンドウ版の見た目（白磁・陰翳・端末譲り）で、`theme` はパレットである。
+/// `hakuji` はパレットの名前ではないため、`by_name` は `None` を返す。`expect` で終了させず、既定の色を返す。
 fn ground_of() -> serde_json::Value {
     const HAKUJI: (u32, bool) = (0x00f7_f8f8, true);
     let look = cian_lua::state_get("gui_look");
@@ -885,7 +884,7 @@ fn zip_writable(archive: &std::path::Path) -> bool {
     cian_core::archive::is_archive(archive)
 }
 
-/// 書庫を、種類を問わず変更する。4つの呼び出し側が、zip と tar の違いを知らずに済むように1つの関数にする。
+/// 書庫の種類（zip か tar）を判別し、種類に合った関数で中身を変更する。
 fn archive_modify(
     archive: &std::path::Path,
     drop_members: &[String],
@@ -910,7 +909,7 @@ fn archive_modify(
     })
 }
 
-/// `paths` の引数を返す。パネル化・ドロップ・デスクトップからの送信・クリップボードからの送信の4つが、ウィンドウ版で選んだローカルのファイルの一覧として使う。
+/// `paths` の引数を返す。ウィンドウ版で選んだ、ローカルのファイルの一覧である。
 fn paths_of(req: &Request) -> Vec<std::path::PathBuf> {
     req.params["paths"]
         .as_array()
@@ -922,8 +921,8 @@ fn paths_of(req: &Request) -> Vec<std::path::PathBuf> {
 
 
 
-/// パスを読まない理由を、利用者の言葉で返す。名前付きパイプや `/dev/zero` は実在し、読むと返らないだけで、「ありません」では誤りである。
-/// ビューア・バイト列・先頭の行・チェックサムの4か所が使うため、文を1つの関数に置く。
+/// パスを読まない理由を、画面に表示する文で返す。名前付きパイプや `/dev/zero` は実在するため、「ありません」とは書かない。
+/// ビューアなど複数の処理が、同じ文で断るために使う。
 fn special_refusal(path: &std::path::Path, what: cian_core::attrs::Special) -> anyhow::Error {
     use cian_core::attrs::Special;
     anyhow::anyhow!(
@@ -940,10 +939,10 @@ fn special_refusal(path: &std::path::Path, what: cian_core::attrs::Special) -> a
     )
 }
 
-/// 作り終えて引き取られない接続を残す時間である。描画中のウィンドウ版を待てる長さにし、パスワードを長くメモリに置かない。
+/// `connectdone` が来ない接続を残す時間である。パスワードを長くメモリに残さないように、上限を決める。
 const KEEP_CONNECT: std::time::Duration = std::time::Duration::from_secs(300);
 
-/// 接続のパスワードの出どころである。`password_cmd` は他人のプログラムで、要求を処理するスレッドで実行してはならないため、型で分ける。
+/// 接続に使うパスワードの取得方法である。`password_cmd` は時間がかかることがあり、ワーカーで実行する必要があるため、区別する。
 enum Secret {
     /// 既に分かっている値である（`init.lua` に書いたものか、ウィンドウ版で入力したもの）。
     Given(String),
@@ -951,7 +950,7 @@ enum Secret {
     FromCommand(String),
 }
 
-/// ワーカーが作り終え、`connectdone` を待つ接続である。
+/// ワーカーが接続を終え、`connectdone` を待っている接続である。
 struct Made {
     target: cian_scp::Target,
     label: String,
@@ -960,7 +959,7 @@ struct Made {
     at: std::time::Instant,
 }
 
-/// 要求を処理するスレッドの外で接続し、終わったら通知する。結果は、成功・鍵が断られパスワードが要る・失敗と理由、の3つである。
+/// 要求を処理するスレッドの外で接続し、終わったら通知する。結果は、成功・鍵が拒否されたためパスワードが必要・失敗（理由つき）の3つである。
 fn connect_in_background(
     op: u64,
     mut target: cian_scp::Target,
@@ -972,7 +971,7 @@ fn connect_in_background(
 ) {
     std::thread::spawn(move || {
         let began = std::time::Instant::now();
-        // どこへ接続できなかったかを書き添える。下から来る理由は `Connection refused` のような英語の1行で、何をしようとしたかが読めないためである。
+        // 接続先の名前を付けて失敗を返す。`Connection refused` のような英語の理由だけでは、どこに接続できなかったかが分からないためである。
         let fail = |what: String| {
             out.event(
                 "connected",
@@ -985,10 +984,10 @@ fn connect_in_background(
         };
         target.password = match secret {
             Secret::Given(p) => p,
-            // `cian_lua` を通して実行する。時間の上限は `cian_lua` が持ち、端末版も同じ経路で同じパスワードを引くためである。
+            // `cian_lua` を通して実行する。端末版と同じ関数を使い、時間の上限も同じにするためである。
             Secret::FromCommand(cmd) => match cian_lua::run_password_cmd(&cmd) {
                 Ok(p) => p,
-                // 失敗の理由に `password_cmd` の名前を付ける。直す場所は `init.lua` で、利用者がどの行を見るかを知るためである。
+                // 失敗の理由に `password_cmd` の名前を付ける。利用者が、`init.lua` のどの設定を直せばよいか分かるようにするためである。
                 Err(why) => {
                     fail(format!("password_cmd が {why}"));
                     return;
@@ -1022,7 +1021,7 @@ fn connect_in_background(
                 );
             }
             Err(e) => {
-                // 鍵は設定済みだが、サーバに鍵が登録されていない場合だけは、失敗ではなく質問で答える。鍵の名前を返し、ウィンドウ版がパスワードを訊き直す。
+                // サーバが鍵を拒否した場合は、失敗にせず鍵の名前を返す。ウィンドウ版が、パスワードの入力を求めるためである。
                 match cian_scp::key_refused(&e).map(|k| k.key.clone()) {
                     Some(key) => out.event(
                         "connected",
@@ -1040,8 +1039,8 @@ fn connect_in_background(
     });
 }
 
-/// 1つの AI の要求を主ループの外で実行し、通知で答える。AI のコマンドはどれも、ワーカーで会話し、返事を包み、`ai` を通知する形である。
-/// `wrap` は返事を通知の中身にし、断る場合もある。
+/// AI への問い合わせをワーカーで実行し、答えを `ai` の通知で送る。答えを待つ間も、エンジンがほかの要求を処理するためである。
+/// `wrap` は、AI の答えを通知の中身に変換する。答えが使えない場合はエラーを返す。
 fn ai_in_background(
     out: Out,
     cfg: cian_ai::AiConfig,
@@ -1052,8 +1051,8 @@ fn ai_in_background(
     ai_in_background_with(out, cfg, system, Vec::new(), user, Vec::new(), wrap)
 }
 
-/// `ai_in_background` と同じ処理を、前の会話を付けて行う。会話を持つのはチャットだけである。
-/// ほかの4つの呼び出し側は返事を解析する。前の会話を付けると、返事が前の会話の形になるためである。
+/// `ai_in_background` と同じ処理を、それまでの会話を付けて行う。使うのはチャットだけである。
+/// ほかの機能は、決まった形式の答えを解析する。会話を付けると、答えの形式が変わることがあるため、付けない。
 fn ai_in_background_with(
     out: Out,
     cfg: cian_ai::AiConfig,
@@ -1072,14 +1071,14 @@ fn ai_in_background_with(
     });
 }
 
-/// AI の設定を返す。無い場合は、設定の方法を1文で返す。
+/// AI の設定を返す。設定が無い場合は、設定する場所を示すエラーを返す。
 fn ai_config() -> anyhow::Result<cian_ai::AiConfig> {
     cian_ai::AiConfig::from_lua(&cian_lua::load())
         .ok_or_else(|| anyhow::anyhow!("AI が設定されていません（init.lua の cian.ai{{…}}）"))
 }
 
-/// 転送したファイルを読み直し、送った内容と比べる。ローカルのファイルとリモートのファイルを同じハッシュで計算し、二度取得しない。
-/// SFTP は短く届いた送信も成功と扱い、比べる処理だけが不一致を検知するためである。
+/// 転送したファイルを読み直し、送った内容と比べる。サーバのファイルは一時ファイルに保存せず、読みながらハッシュを計算する。
+/// SFTP は、途中で切れた送信も成功として返すことがあるためである。
 fn verify_transfer(
     target: &cian_scp::Target,
     remote_path: &str,
@@ -1106,7 +1105,7 @@ fn verify_transfer(
     }
 }
 
-/// 戻すとやり直しの2つのスタックを一緒に動かす。`jobs.rs` のワーカーと試験が、セッションと同じ規則を使えるように独立の関数にする。
+/// 取り消しの記録に手順を積み、やり直しの記録を空にする。`jobs.rs` のワーカーと試験からも使えるように、独立の関数にする。
 fn did_step(undo: &crate::undo::Stack, redo: &crate::undo::Stack, step: Undo) {
     undo.push(step);
     redo.clear();
@@ -1119,14 +1118,14 @@ fn mark_all(pane: &mut Pane) {
     }
 }
 
-/// ウィンドウ版が見る `cian.ssh` の1つのログインである。`stored` は、パスワードの保存ではなく、ログインに使えるものが有るかを表す。
-/// ウィンドウ版はパスワードの欄を出すかを `stored` で決め、エンジンは鍵を先に試すため、鍵も数える。
+/// ウィンドウ版が見る `cian.ssh` の1つのログインである。`stored` は、ログインに使う設定（パスワード・`password_cmd`・鍵）があるかを表す。
+/// ウィンドウ版は、`stored` が false の場合だけパスワードの欄を表示する。
 fn ssh_user_row(at: usize, u: &cian_lua::SshUser) -> serde_json::Value {
     serde_json::json!({
         "at": at,
         "name": u.name,
         "stored": u.has_secret(),
-        // 資格情報の種類を返す。表示の名前にだけ使い、パスワードを保存したホストに「鍵あり」と表示しないためである。
+        // 鍵の設定があるかを返す。ウィンドウ版が、一覧に「鍵」と「保存」のどちらを表示するかを決めるために使う。
         "keyed": u.key_path().is_some(),
     })
 }
@@ -1151,7 +1150,7 @@ mod ssh_row_tests {
         let row = ssh_user_row(1, &u);
         assert_eq!(row["stored"], serde_json::json!(true));
         assert_eq!(row["keyed"], serde_json::json!(false), "the badge must not claim a key");
-        // 秘密の値は行に含めない。
+        // パスワードそのものは、行に含めない。
         assert_eq!(row.as_object().unwrap().len(), 4);
         assert!(!row.to_string().contains("s3cret"));
     }
@@ -1211,8 +1210,8 @@ mod undo_stack_tests {
 
     #[test]
     fn something_new_empties_the_redo_side() {
-        // 移動を戻し、名前を変え、Ctrl+R を押下した場合に、古いやり直しが消えていることを確かめる。
-        // 消すのは `Stack::push` ではなく `Session::did` である。
+        // 取り消した後に新しい操作をすると、古いやり直しが消えることを確かめる。
+        // 消すのは `Stack::push` ではなく `did_step` である。
         let undo = crate::undo::Stack::default();
         let redo = crate::undo::Stack::default();
         redo.push(Undo::Rename { from: "/a".into(), to: "/b".into() });

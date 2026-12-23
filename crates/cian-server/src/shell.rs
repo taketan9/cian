@@ -1,5 +1,5 @@
-//! シェルをウィンドウではなくエンジンで動かす。`node-pty` は C++ のビルド環境と Electron 向けの再ビルドが要るためである。
-//! `cian-pty` は端末版と同じ `portable-pty` と `vt100` を使う。ウィンドウ版はキーを送って升目を描き、エスケープの列を解釈しない。
+//! シェルパネルのシェルを動かす。Electron の側で動かすには `node-pty` が必要で、C++ のビルド環境が要るため、エンジンで動かす。
+//! `cian-pty` は端末版と同じ `portable-pty` と `vt100` を使う。ウィンドウ版は、入力されたキーを送り、エンジンが返した画面を描く。
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -8,17 +8,17 @@ use cian_pty::PtySession;
 
 use crate::wire::Out;
 
-/// 画面の変更を確かめる間隔（ミリ秒）である。シェルは頼まれずに変わるため定期的に確かめるが、確かめるのは変更のフラグだけである。
+/// 画面の変更を確かめる間隔（ミリ秒）である。変更があったかのフラグだけを調べるため、短い間隔でも負荷は小さい。
 const TICK_MS: u64 = 30;
 
-/// パスワードのプロンプトを待つ、預かったパスワードである。`ssh` は引数ではなく端末からパスワードを読むためである（`cian_core::auth`）。
+/// `ssh` がパスワードを求めたときに、代わりに入力するパスワードである。`ssh` は、パスワードを引数で受け取れないためである。
 struct PendingAuth {
     secret: String,
     until: std::time::Instant,
 }
 
-/// 画面がパスワードを求めている場合に、預かったパスワードを入力する。記録・表示・メッセージには出さない。
-/// `getpass` は CR で終わる行を読むため、`\n` ではなく CR で送る。
+/// 画面がパスワードを求めている場合に、保持しているパスワードを入力する。ログや画面には出さない。
+/// 端末で Enter を押下した場合と同じく、末尾には `\n` ではなく CR を送る。
 fn send_pending_auth(session: &mut PtySession, slot: &Arc<Mutex<Option<PendingAuth>>>) {
     let Ok(mut held) = slot.lock() else { return };
     let Some(pending) = held.as_ref() else { return };
@@ -42,19 +42,19 @@ fn send_pending_auth(session: &mut PtySession, slot: &Arc<Mutex<Option<PendingAu
 pub struct Shell {
     session: Arc<Mutex<PtySession>>,
     stop: Arc<AtomicBool>,
-    /// プロンプトを見る監視のスレッドと共用する。
+    /// 自動で入力するパスワードである。画面を監視するスレッドと共用する。
     auth: Arc<Mutex<Option<PendingAuth>>>,
-    /// シェルの番号で、シェルが送る各画面に付ける。隠れたタブも動き続け、番号が無いと別のタブの画面で上書きされるためである。
+    /// シェルの番号で、シェルが送る各画面に付ける。表示していないタブのシェルも画面を送るため、番号が無いと、別のタブの画面で上書きされる。
     pub id: u64,
     pub rows: u16,
     pub cols: u16,
-    /// パネルを起動したコマンド行である。AI が `cmd.exe` と PowerShell のどちらのコマンドを書くかを決めるために持つ。
+    /// シェルを起動したコマンドである。AI が `cmd.exe` と PowerShell のどちらのコマンドを書くかを決めるために持つ。
     pub program: String,
 }
 
 impl Shell {
     /// `program` は起動するシェルで、呼び出し側が `cian.set_option("shell", …)` を読んで決め、無い場合は OS の既定を使う。
-    /// エンジンで既定のシェルに固定すると、設定がウィンドウ版で通知せずに無視されるためである。
+    /// エンジンで既定のシェルに固定すると、ウィンドウ版では利用者の設定が適用されないためである。
     pub fn start(
         id: u64,
         cwd: &std::path::Path,
@@ -64,7 +64,7 @@ impl Shell {
         out: Out,
     ) -> anyhow::Result<Self> {
         let shell = program.to_string();
-        // `new` ではなく `start` を使う。指定のシェルが起動できない場合に、動くシェルで代わりに起動し、理由を表示するためである。
+        // `start` は、指定のシェルを起動できない場合に、別のシェルを代わりに起動し、理由の文を `note` で返す。
         let (session, note) = PtySession::start(cwd, &shell, rows, cols)?;
         if let Some(note) = note {
             out.event("shellnote", serde_json::json!({ "note": note }));
@@ -80,15 +80,15 @@ impl Shell {
             let mut ticks: u32 = 0;
             while !watch_stop.load(Ordering::Relaxed) {
                 std::thread::sleep(std::time::Duration::from_millis(TICK_MS));
-                // シェルが自分で終了したか（`exit`・Ctrl+D・異常終了）を、1秒に約4回確かめる。確かめないと、終了したシェルの画面が残るためである。
+                // シェルが自分で終了したか（`exit`・Ctrl+D・異常終了）を、1秒に約4回確かめる。確かめないと、終了したシェルのペインが残るためである。
                 ticks += 1;
-                // `watch_stop` をもう一度読む。`Drop for Shell` はフラグを立ててシェルを止めるため、次の周期で `is_alive()` が偽を返す。
-                // フラグを読み直さないと、エンジンが外したペインの終了を通知し、ウィンドウ版が閉じる要求を二度送るためである。
+                // エンジンが自分でシェルを止めた場合は通知しない。止めた後は `is_alive()` も false を返すため、`watch_stop` を読み直して
+                // 区別する。通知すると、ウィンドウ版が閉じる要求を2回送るためである。
                 if ticks % 8 == 0
                     && !watch.lock().map(|mut s| s.is_alive()).unwrap_or(false)
                     && !watch_stop.load(Ordering::Relaxed)
                 {
-                    // 終わったのはシェルで、パネルではない。Shift+F10 と同じ `shellexit` で通知し、ウィンドウ版がペインを1つだけ閉じる。
+                    // 終了したシェルの番号を通知し、ウィンドウ版が、番号のペインだけを閉じる。
                     out.event("shellexit", serde_json::json!({ "id": id }));
                     return;
                 }
@@ -97,26 +97,26 @@ impl Shell {
                     continue;
                 }
                 let Ok(mut s) = watch.lock() else { continue };
-                // 画面を送る前に、パスワードを入力する。パスワードのプロンプトが、答えのないまま表示されないためである。
+                // 画面を送る前に、求められているパスワードを入力する。
                 send_pending_auth(&mut s, &watch_auth);
                 if let Some(mut grid) = render(&s) {
                     grid["id"] = serde_json::json!(id);
                     out.event("shell", grid);
                 }
             }
-            // `Shell` が破棄されて止まった場合は通知しない。止めたのはウィンドウ版の要求を受けたエンジン自身であり、伝える相手がいないためである。
+            // `Shell` を破棄して監視を終える場合は、通知しない。ウィンドウ版の要求で閉じたためである。
         });
 
         Ok(Shell { session, stop, auth, id, rows, cols, program: shell })
     }
 
-    /// ワーカーが持つハンドルを返す。書き込みと待機ができ、スレッドをまたげない `Shell` 自体は渡さない。
+    /// ワーカーのスレッドに渡すハンドルを返す。`Shell` 自体はスレッドをまたげないため、書き込みと待機だけができる型を渡す。
     pub fn handle(&self) -> Handle {
         Handle { session: Arc::clone(&self.session) }
     }
 
-    /// 次にパスワードを求められるまで、パスワードを預かる。`AUTH_WINDOW` の間だけ預かり、使われなくても消す。
-    /// 鍵で入るホストは求めず、預けたままだと後の画面へパスワードを入力する危険があるためである。
+    /// シェルが次にパスワードを求めたときに、自動で入力するパスワードを設定する。`AUTH_WINDOW` を過ぎると、使われなくても消す。
+    /// 鍵でログインするとパスワードを求められず、残しておくと、後で別の画面に入力してしまう危険があるためである。
     pub fn arm_auth(&self, secret: String) {
         if let Ok(mut slot) = self.auth.lock() {
             *slot = Some(PendingAuth {
@@ -152,7 +152,7 @@ impl Shell {
         }
     }
 
-    /// パネルを開いたばかりで描く物が無いウィンドウ版のために、今の画面を返す。
+    /// 今の画面を返す。シェルパネルを開いた直後など、更新の通知を待たずに表示するために使う。
     pub fn screen(&self) -> Option<serde_json::Value> {
         self.session.lock().ok().and_then(|s| render(&s)).map(|mut g| {
             g["id"] = serde_json::json!(self.id);
@@ -160,13 +160,13 @@ impl Shell {
         })
     }
 
-    /// シェルが設定したウィンドウのタイトルを返す。リモートへのログインでは `user@host` が入り、パネルの接続先が分かる。
+    /// シェルが設定したウィンドウのタイトルを返す。リモートにログインしている場合は `user@host` が入ることが多く、接続先の判断に使う。
     pub fn title(&self) -> Option<String> {
         let t = self.session.lock().ok().map(|s| s.window_title())?;
         (!t.trim().is_empty()).then_some(t)
     }
 
-    /// AI が読むために、表示中の画面を素の文字列で返す。
+    /// 表示中の画面を、色などを除いた文字列で返す。AI に渡すために使う。
     pub fn contents(&self) -> Option<String> {
         self.session
             .lock()
@@ -209,7 +209,7 @@ impl Drop for Shell {
     }
 }
 
-/// マクロのワーカーが、持ち主でないシェルへ入力する際に持つハンドルである。
+/// マクロを実行するワーカーが、シェルへの入力と、表示を待つために使うハンドルである。
 pub struct Handle {
     session: Arc<Mutex<PtySession>>,
 }
@@ -221,7 +221,7 @@ impl Handle {
         }
     }
 
-    /// `text` が画面に出るか、`secs` 秒が経つまで待つ。ログインのマクロが、プロンプトを待って入力するためである。大文字と小文字は区別しない。
+    /// `text` が画面に出るか、`secs` 秒が経つまで待つ。大文字と小文字は区別しない。マクロが、プロンプトの表示を待ってから入力するために使う。
     pub fn wait_for(&self, text: &str, secs: f64) {
         let want = text.to_lowercase();
         let until = std::time::Instant::now() + std::time::Duration::from_secs_f64(secs);
@@ -241,15 +241,15 @@ impl Handle {
     }
 }
 
-/// 画面を、見た目の同じセルの並びとして返す。セルごとに送ると、80桁の物を毎秒30回送る量になるためである。
+/// 画面を、色などの同じ文字をまとめた形で返す。1文字ずつ送ると、データの量が多くなるためである。
 fn render(session: &PtySession) -> Option<serde_json::Value> {
     let parser = session.parser().lock().ok()?;
     let screen = parser.screen();
     let (rows, cols) = screen.size();
     let mut lines = Vec::with_capacity(rows as usize);
 
-    // 各行が次の行へ折り返しているかの印を、ウィンドウ版へ渡す。`vt100` が行ごとに持つ値を運ぶ。
-    // 印が無いと、画面から拾った長い1行が桁で切られ、改行が挿し込まれた形になるためである。
+    // 各行が次の行へ折り返しているかも、ウィンドウ版へ渡す。
+    // 渡さないと、折り返した長い1行をコピーしたときに、折り返しの位置に改行が入るためである。
     let mut wrapped = Vec::with_capacity(rows as usize);
 
     for row in 0..rows {
@@ -259,7 +259,7 @@ fn render(session: &PtySession) -> Option<serde_json::Value> {
         let mut style: Option<Style> = None;
         for col in 0..cols {
             let Some(cell) = screen.cell(row, col) else { continue };
-            // 全角の文字は2桁を占め、文字は1桁目が持つ。2桁目は続きのため描かない。描くと全角の文字が二重に表示されるためである。
+            // 全角の文字は2桁を使い、1桁目に文字が入っている。2桁目は飛ばす。
             if cell.is_wide_continuation() {
                 continue;
             }
@@ -293,7 +293,7 @@ fn render(session: &PtySession) -> Option<serde_json::Value> {
     }))
 }
 
-/// セルの並びの見た目（色と強調）である。
+/// 文字の見た目（色と強調）である。
 #[derive(PartialEq, Eq)]
 struct Style {
     fg: Option<String>,
@@ -339,8 +339,8 @@ impl Style {
     }
 }
 
-/// vt100 の色を、CSS で使える値にする。名前のある16色は名前のまま渡し、ウィンドウ版のテーマに選ばせる。
-/// プログラムが指定した256色とフルカラーだけを、固定の値にする。
+/// vt100 の色を、CSS で使える値にする。基本の16色は名前のまま渡し、実際の色はウィンドウ版の配色で決める。
+/// 256色とフルカラーは、プログラムが指定した色をそのまま渡す。
 fn colour(c: vt100::Color) -> Option<String> {
     match c {
         vt100::Color::Default => None,
@@ -353,7 +353,7 @@ fn colour(c: vt100::Color) -> Option<String> {
     }
 }
 
-/// xterm の256色の立方体と灰色の段階を、表ではなく計算で求める。
+/// xterm の256色の番号から、RGB の値を計算する。
 fn xterm256(i: u8) -> (u8, u8, u8) {
     if i < 232 {
         let i = i - 16;
@@ -365,12 +365,12 @@ fn xterm256(i: u8) -> (u8, u8, u8) {
     }
 }
 
-/// タブのシェルの配置を、階層で表す。分割は1つのペインを2つにし、分割したペインがさらに分割される場合があるためである。
+/// タブの中のシェルの配置を表す。分割したペインをさらに分割できるように、階層にする。
 pub enum Node {
     Leaf(u64),
     Split {
         down: bool,
-        /// 前半が占める割合で、0.05 から 0.95 の間である。
+        /// 左か上の側が占める割合で、0.05 から 0.95 の間である。
         ratio: f32,
         a: Box<Node>,
         b: Box<Node>,
@@ -378,7 +378,7 @@ pub enum Node {
 }
 
 impl Node {
-    /// ペイン `id` を、`id` と `fresh` を持つ分割に置き換える。
+    /// ペイン `id` を2つに分割し、新しいペイン `fresh` を置く。
     pub fn split_at(&mut self, id: u64, fresh: u64, down: bool) -> bool {
         match self {
             Node::Leaf(mine) if *mine == id => {
@@ -395,7 +395,7 @@ impl Node {
         }
     }
 
-    /// ペイン `id` を取り除き、ペインが属していた分割をたたむ。ペインが1つだけの場合は false を返し、呼び出し側がタブを閉じる。
+    /// ペイン `id` を取り除き、隣のペインを空いた場所まで広げる。ペインが1つだけの場合は false を返し、呼び出し側がタブを閉じる。
     pub fn close(&mut self, id: u64) -> bool {
         let replacement = match self {
             Node::Leaf(_) => return false,
@@ -415,10 +415,10 @@ impl Node {
         }
     }
 
-    /// `id` が属する分割を、指定の向きに少し動かす。ペインから外へ辿り、向きの合う最も近い分割を動かす。
+    /// ペイン `id` の仕切りを、指定の向きに少し動かす。向きの合う仕切りのうち、ペインに最も近いものを動かす。
     pub fn resize(&mut self, id: u64, wider: bool, down_axis: bool) -> bool {
         let Node::Split { down, ratio, a, b } = self else { return false };
-        // 内側の分割から試す。画面で見える境界は、最も内側の分割のものだからである。
+        // 内側の分割から試す。ペインに接している仕切りは、最も内側の分割のものだからである。
         if a.resize(id, wider, down_axis) || b.resize(id, wider, down_axis) {
             return true;
         }
@@ -436,7 +436,7 @@ impl Node {
         } else {
             return false;
         };
-        // ペインが分割のどちら側にいるかで「広げる」の向きが決まる。右側のペインを広げる場合は、前半の割合を減らす。
+        // 左か上のペインを広げる場合は割合を増やし、右か下のペインを広げる場合は割合を減らす。
         let step = if first == wider { 0.05 } else { -0.05 };
         *ratio = (*ratio + step).clamp(0.1, 0.9);
         true
@@ -452,8 +452,8 @@ impl Node {
         }
     }
 
-    /// 各仕切りの位置と分割を、`places` と同じ割合の `(a_leaf, down, x, y, w, h)` で返す。`a_leaf` は分割の左か上のペインである。
-    /// 分割の階層はエンジンが持つため、エンジンが計算する。ウィンドウ版は枠を置くだけで、分割の仕組みを知らずに済む。
+    /// 各仕切りの位置を、`places` と同じ割合の `(a_leaf, down, x, y, w, h)` で返す。`a_leaf` は仕切りの左か上のペインである。
+    /// ウィンドウ版が、ドラッグで動かせる仕切りを表示するために使う。
     pub fn dividers(
         &self,
         x: f32,
@@ -482,7 +482,7 @@ impl Node {
         }
     }
 
-    /// `id` を持つ分割を、指定の軸で `ratio` の位置に直接置く。ドラッグは方向ではなく位置を指定するためである。
+    /// ペイン `id` が属する分割の仕切りを、指定の位置へ動かす。仕切りのドラッグで使う。
     pub fn set_ratio(&mut self, id: u64, down_axis: bool, to: f32) -> bool {
         let Node::Split { down, ratio, a, b } = self else { return false };
         if a.set_ratio(id, down_axis, to) || b.set_ratio(id, down_axis, to) {
@@ -518,7 +518,7 @@ impl Node {
 }
 
 /// ペインを閉じる要求が、どのタブに当たるかを返す。`leaves` はタブ順の各タブのペイン、`named` は指定のペイン（Shift+F10 は `None`）である。
-/// 指定のペインを持つタブが無い場合は `None` を返す。フォーカスのタブと見なすと、閉じる処理が無関係のタブまで閉じるためである。
+/// 指定のペインを持つタブが無い場合は `None` を返す。フォーカスのタブを代わりに返すと、無関係のタブを閉じてしまうためである。
 pub fn tab_for_close(leaves: &[Vec<u64>], named: Option<u64>, focused: usize) -> Option<usize> {
     match named {
         Some(id) => leaves.iter().position(|ids| ids.contains(&id)),
@@ -539,7 +539,7 @@ mod close_tests {
 
     #[test]
     fn a_named_pane_nobody_owns_closes_nothing() {
-        // 持ち主のいないペインの番号に対して、`Some(focused)` を返さないことを確かめる。
+        // どのタブにも無いペインの番号に対して、フォーカスのタブを返さないことを確かめる。
         let tabs = vec![vec![1], vec![2, 3, 4]];
         assert_eq!(tab_for_close(&tabs, Some(99), 1), None);
         assert_eq!(tab_for_close(&tabs, Some(99), 0), None);
@@ -549,7 +549,7 @@ mod close_tests {
     fn an_unnamed_close_means_the_focused_tab() {
         let tabs = vec![vec![1], vec![2, 3]];
         assert_eq!(tab_for_close(&tabs, None, 1), Some(1));
-        // 該当するタブが無い場合は `None` を返す。
+        // フォーカスの番号のタブが無い場合は `None` を返す。
         assert_eq!(tab_for_close(&tabs, None, 7), None);
         assert_eq!(tab_for_close(&[], None, 0), None);
     }

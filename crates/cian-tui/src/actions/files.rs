@@ -62,7 +62,7 @@ impl App {
             }
             return;
         }
-        // もう一方のペインで zip を開いている場合は、コピーしたファイルを zip に追加する。
+        // 反対のペインで zip を開いている場合は、コピーしたファイルを zip に追加する。
         if let Some((archive, sub)) = self
             .opposite_pane_ref()
             .and_then(|p| p.archive_view())

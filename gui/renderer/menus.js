@@ -1,5 +1,5 @@
 'use strict';
-// 切り替えの一覧と、メニュー（右クリック・並べ替え・ビューア）を持つ。
+// 切り替えの一覧と、メニュー（右クリック・並べ替え・ビューア）を定義する。
 
 /// `T` で開く切り替えのメニュー（端末版と同じキー）。設定ごとにキーを割り当てず、1つのメニューにまとめる。
 const TOGGLES = {
@@ -62,7 +62,7 @@ const TOGGLES = {
                 run: () => { togglePreview(); drawMenu(); },
             },
             {
-                // 印を行の先頭に置かない。置くと、クラウドの行だけ左端がずれる（端末版の `toggles.rs` に同じ註がある）。
+                // 印を行の先頭に置かない。置くと、クラウドの行だけ左端がずれる（端末版の `toggles.rs` に同じコメントがある）。
                 // parity が両前端の言葉の一致を照合するため、2か所を一緒に変える。
                 label: tr("Read \u2601 cloud-only files", 'クラウド上（☁）のファイルも読む'),
                 value: onoff(switches.cloud),
@@ -121,7 +121,7 @@ const SORT_MENU = {
     letters: Object.fromEntries(sorts().map(([k, , letter]) => [letter, () => applySort(k)])),
 };
 
-/// ビューアーのメニューを、端末版の `open_viewer_menu`（menu.rs）と同じ項目で作る。
+/// ビューアのメニューを、端末版の `open_viewer_menu`（menu.rs）と同じ項目で作る。
 /// 保存せずに閉じる行は、作業を失うため最後に分けて置く（端末版と同じ）。
 function viewerRows() {
     const v = [];
@@ -142,12 +142,12 @@ function viewerRows() {
     v.push({ label: tr("Jump by heading", '見出しから飛ぶ'), value: 'Ctrl+Shift+O', run: cmdOutline });
     // `:` のコマンドの行の操作を、コマンド行の無い notepad の操作からも選べるようにする。
     v.push(group(tr("Line operations \u25b8", '行の操作 ▸'), lineOpRows));
-    // ビューアーを閉じ、ファイルのある一覧へ戻る。一覧のカーソルは既にファイルの行にある。
+    // ビューアを閉じ、ファイルのある一覧へ戻る。一覧のカーソルは既にファイルの行にある。
     v.push({ label: tr("Show where this file is", 'このファイルの場所を開く'), value: '', run: () => closeView(false) });
     v.push({ label: tr("Editor keys: notepad / vim", 'エディタのキー操作: notepad / vim'), value: styleName(style), run: () => setStyle(style + 1) });
     v.push({ label: tr("Theme (whole app)", 'テーマ（全体）'), value: ':theme', run: () => cmdTheme() });
     v.push({ label: tr("Close without saving", '保存せずに閉じる'), value: '', run: () => closeView(false) });
-    // `?` はビューアーのキーの一覧を、`:help` は cian 全体のキーの一覧を開く。2つは別の画面である。
+    // `?` はビューアのキーの一覧を、`:help` は cian 全体のキーの一覧を開く。2つは別の画面である。
     v.push({ label: tr("Keys in here", 'ここのキー一覧'), value: '?', run: viewerHelp });
     v.push({ label: tr("The whole manual", 'cian のキー一覧（全体）'), value: ':help', run: openHelp });
     // `:key` は押下したキーをすべて受け取り、エディタの中では `:` が vim のコマンド行のため、メニューにも置く。
@@ -191,7 +191,7 @@ async function cmdSubstitutePrompt() {
 /// init.lua で有効にした機能を、メニューの表示のために持つ。起動時の `settings` の返事で埋め、それまでは false にする。
 /// 何も起きない行を出すより、一時的に行が無い方が利用者を誤らせないためである。
 const cfg = { ai: false, snippets: false, macros: false, hosts: false, tabWidth: 0,
-              /// `cian.font{ face = … }` で指定した書体名を持つ。起動時の行で、指定した書体で描けたかを伝える（`applyFace` を参照）。
+              /// `cian.font{ face = … }` で指定した書体名である。起動時の行で、指定した書体で描けたかを伝える（`applyFace` を参照）。
               faceAsked: null };
 
 /// init.lua の `tab_width` を、今開いているモデルに設定する。Monaco のタブ幅はエディタではなくモデルの設定である。
@@ -208,7 +208,7 @@ function applyTabWidth() {
 /// 「プログラムから開く」は Windows だけ、プロパティは2つの OS だけが持つためである。
 const osCan = { open_with: false, properties: false, file_manager: 'Finder' };
 
-/// init.lua の `cian.sharepoint{…}` が指定した、同期された Office のライブラリのパスを持つ。
+/// init.lua の `cian.sharepoint{…}` が指定した、同期された Office のライブラリのパスである。
 /// エンジンの返事が届くまでは空にし、Office の行は返事が届いてから出す。
 let sharepoint = [];
 
@@ -237,7 +237,7 @@ function contextRows() {
     }
 
     // 起動する機能の行は、使えるものがある場合だけ出す（端末版の `open_context_menu` と同じ条件）。
-    // init.lua が無い機械で、何も無いと答える行を先頭に並べないためである。
+    // init.lua を書いていない利用者に、使えない機能の行を先頭で見せないためである。
     if (cfg.ai) v.push(group('AI - simple ▸', aiRows));
     if (cfg.snippets) v.push({ label: tr("Snippets", 'スニペット'), value: ':snip', run: cmdSnippets });
     if (cfg.macros) v.push({ label: tr("Macros", 'マクロ'), value: '@', run: cmdMacros });
@@ -621,7 +621,7 @@ function dismissFind() {
     else if (help.on) closeHelp();
 }
 
-// ペインに入れたビューアーを押下したら、キー入力もビューアーのペインへ移す（端末版の `inside_panel` と同じ）。
+// ペインに並べたビューアを押下したら、キー入力もビューアのペインへ移す（端末版の `inside_panel` と同じ）。
 // 移さないと、隣の一覧と Monaco の両方が入力を受け、文字が二重に入るためである。
 el.view.addEventListener('mousedown', () => {
     if (!viewerDock) return;

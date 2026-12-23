@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""端末版とウィンドウ版（gui/）が、同じものを同じ言葉で画面に出しているかを調べる。
+"""端末版とウィンドウ版（gui/）が、同じ機能を同じ言葉で画面に表示しているかを調べる。
 
-使い方は python3 scripts/parity.py（--list で調べる語の一覧）。行ごとの対応は調べない。
+使い方は `python3 scripts/parity.py [--list]` である。--list を付けると、調べる語の一覧を表示する。
 """
 import re
 import sys
@@ -37,7 +37,7 @@ def labels_in(text):
     return {re.sub(r"\s+", " ", x).strip() for x in out}
 
 
-# ウィンドウ版の語は、メニュー・スイッチ・並び替えの画面を組む区画だけから集める。
+# ウィンドウ版の語は、メニュー・トグル・並び替えの画面を作る関数の範囲だけから集める。
 MENU_WORDS = labels_in(region("function viewerRows()", "const cfg = {"))
 MENU_WORDS |= labels_in(region("function contextRows()", "/// A row that opens a submenu"))
 MENU_WORDS |= labels_in(region("function aiRows()", "const CONTEXT = {"))
@@ -82,7 +82,7 @@ def speech(path):
     return out
 
 
-# ウィンドウ版にまだ無い機能の項目を、理由つきで免除する表である。
+# ウィンドウ版にまだ無い機能の項目と、理由の表である。KNOWN に書いた項目は指摘しない。
 KNOWN = {
 }
 
@@ -94,11 +94,10 @@ BUILT = {
     "ファイルマネージャで表示": r"osCan\.file_manager\} で表示",
 }
 
-# ①②③ の語を集める。
 def menu_labels():
     lib = (ROOT / "crates/cian-tui/src/menu_item.rs").read_text(encoding="utf-8")
-    # ラベルは `fn label` の中にある。`impl MenuItem` は2つあり、最初の方から読むと
-    # 語をほとんど集められないまま「揃っています」と表示するためである。
+    # ラベルのある `fn label` から後を読む。`impl MenuItem` は2つあり、1つ目から読むと
+    # 語をほとんど集められないまま合格になるためである。
     blk = lib[lib.index("fn label(self, lang: Lang)"):]
     blk = blk[: blk.index("\n    }\n")]
     out = []
@@ -143,8 +142,7 @@ def gui_verbs():
     return names
 
 
-# AI に言う言葉
-
+# AI に渡すプロンプトを探すクレートである。
 AI_CRATES = {
     "cian-tui": ROOT / "crates/cian-tui/src",
     "cian-server": ROOT / "crates/cian-server/src",
@@ -160,7 +158,7 @@ def ai_prompts():
         for path in sorted(src.rglob("*.rs")):
             text = path.read_text(encoding="utf-8")
             for m in re.finditer(r'"You [^"]{40,}"', text, re.S):
-                # 行継続（`\` + 改行 + 前置空白）を畳んでから比べる。
+                # 行の継続（`\`・改行・行頭の空白）を1つの空白に直してから比べる。
                 body = re.sub(r"\\\s*\n\s*", " ", m.group(0))
                 found.add(re.sub(r"\s+", " ", body).strip())
         out[crate] = found
@@ -174,7 +172,7 @@ def shared_prompts():
 
 
 def head(label):
-    """`コピー  (Ctrl+C)` の左半分。ウィンドウ版は鍵を別の列に出すので、名前だけを見る。"""
+    """`コピー  (Ctrl+C)` から、キーの表記を除いた名前を返す。ウィンドウ版はキーを別の列に表示するためである。"""
     label = re.sub(r"\s\s+\([^)]*\)$", "", label)
     return re.sub(r"\s+", " ", label).strip()
 
@@ -184,7 +182,7 @@ def main():
     if "--list" in sys.argv:
         for where, ja in words:
             print(f"  {where:28} {head(ja)}")
-        print(f"\n  コマンド名 {len(tui_verbs())} 個（commands.rs の verb）")
+        print(f"\n  コマンド名 {len(tui_verbs())} 個（commands.rs から読み取ったもの）")
         print(f"  免除 {len(KNOWN)} 件")
         return 0
 
@@ -198,7 +196,7 @@ def main():
                 else MENU_WORDS)
         if h in BUILT:
             if not re.search(BUILT[h], GUI):
-                missing.append((where, f"{h}（組み立てている場所が見当たりません）"))
+                missing.append((where, f"{h}（ラベルを組み立てる処理が見つかりません）"))
             continue
         if h not in pool:
             missing.append((where, h))
@@ -218,25 +216,25 @@ def main():
     if not missing and not lost and not retired and not doubled:
         shared = len(ai_prompts()["cian-tui"] | ai_prompts()["cian-server"])
         print(f"  語 {len(words)} 件・コマンド {len(tui_verbs())} 件・"
-              f"退いた言い方 {len(RETIRED)} 件、"
+              f"使わない言い方 {len(RETIRED)} 件を調べ、"
               f"両方の前端で揃っています（免除 {len(KNOWN)} 件）")
-        print(f"  AI に言う言葉のうち、片方にしか無い直書きは {shared} 本"
-              f"（両方にコピーがあるものは 0 本）")
+        print(f"  片方のクレートにだけ書いた AI のプロンプトは {shared} 件です"
+              f"（両方のクレートに重複しているものは 0 件）")
         print("=" * 72)
         return 0
     for where, h in missing:
-        print(f"  ■ 端末版の「{h}」がウィンドウ版に見当たりません  ({where})")
+        print(f"  ■ 端末版の「{h}」がウィンドウ版の画面にありません  ({where})")
     for v in lost:
-        print(f"  ■ 端末版の :{v} がウィンドウ版の辞書にありません")
+        print(f"  ■ 端末版の :{v} がウィンドウ版のコマンドの一覧（buildCommands）にありません")
     for path, n, bad, good in retired:
-        print(f"  ■ 退いた言い方「{bad}」が {path}:{n} に出ています → 「{good}」")
+        print(f"  ■ 使わない言い方「{bad}」が {path}:{n} にあります → 「{good}」に直してください")
     for text in doubled:
-        print(f"  ■ 同じ AI プロンプトが両方のクレートに直書きされています")
+        print(f"  ■ 同じ AI のプロンプトが、両方のクレートに書かれています")
         print(f"    「{text[:70]}…」")
         print(f"    → cian_core::aiprompt に移して、両方から参照してください")
     print()
-    print("  端末版が正です（feedback-gui-keys-from-tui-table）。ウィンドウ版の言葉を")
-    print("  合わせるか、まだ無い機能なら scripts/parity.py の KNOWN に理由を書く。")
+    print("  言葉は端末版に合わせます。ウィンドウ版の言葉を直してください。")
+    print("  ウィンドウ版にまだ無い機能の場合は、scripts/parity.py の KNOWN に理由を書いてください")
     print("=" * 72)
     return 1
 

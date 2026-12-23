@@ -10,8 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 GUI = ROOT / "gui"
 
-# FLOOR は、index.html から取れる画面のファイルの数の下限である。<script> の書き方が変わって取りこぼした
-# 場合に、検査が少ないファイルを見て ok を返さないようにするためである。
+# index.html から読み取る、画面のファイルの数の下限である。<script> の書き方が変わって取りこぼした場合に、
+# 残りのファイルだけを調べて合格するのを防ぐ。
 FLOOR = 20
 
 
@@ -24,7 +24,7 @@ def renderer_files() -> list[Path]:
     if missing:
         raise SystemExit(f"index.html が読み込むファイルがありません: {', '.join(missing)}")
     if len(files) < FLOOR:
-        raise SystemExit(f"index.html から画面のファイルが {len(files)} 個しか取れません（下限 {FLOOR}）")
+        raise SystemExit(f"index.html から画面のファイルを {len(files)} 個しか読み取れません（下限 {FLOOR}）")
     return files
 
 

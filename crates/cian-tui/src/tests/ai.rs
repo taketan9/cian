@@ -77,7 +77,7 @@ use super::*;
         let config = mock_ai_config();
         let mut app = App::new(p.clone(), p, config).unwrap();
         assert!(app.ai.is_some(), "AI configured");
-        app.ai_ready = Some(true); // 検査は別スレッドで動くため、模擬の AI を使える状態にしておく
+        app.ai_ready = Some(true); // AI の接続の検査は別のスレッドで動くため、模擬の AI を使える状態にしておく
 
         app.open_ai_chat();
         assert!(matches!(app.popup, Popup::AiChat { .. }), "chat opened (mock is available)");
@@ -159,7 +159,7 @@ use super::*;
             Popup::AiChat { log, pending, skin, .. } => {
                 assert!(*pending);
                 assert!(log.iter().any(|m| m.user && m.text.contains("app.log")), "names the log: {:?}", log);
-                // 題名は開いた操作の名前になり、答えるのはローカルのモデルであることを示す。
+                // 会話の題名は開いた操作の名前になる。`simple` は、ローカルのモデルが答えることを表す。
                 assert_eq!(skin.title, "Triage this log");
                 assert!(skin.simple, "the local model answers, so the window wears AI - simple");
             }
@@ -368,7 +368,7 @@ use super::*;
 
         let config = mock_ai_config();
         let mut app = App::new(dir.clone(), dir.clone(), config).unwrap();
-        app.ai_ready = Some(true); // 検査は別スレッドで動くため、模擬の AI を使える状態にしておく
+        app.ai_ready = Some(true); // AI の接続の検査は別のスレッドで動くため、模擬の AI を使える状態にしておく
 
         app.start_ai_commit_message();
         let start = Instant::now();

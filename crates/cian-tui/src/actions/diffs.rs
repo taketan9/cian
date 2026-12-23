@@ -12,7 +12,7 @@ impl App {
             self.message = Some(tr(self.lang, "select a file (or a folder) in each pane to compare", "比較するには各ペインでファイル（またはディレクトリ）を選んでください").into());
             return;
         };
-        // サーバーのファイルは、手元に落としてから比べ、閉じたときに消す。
+        // サーバーのファイルは、手元に取得してから比べ、差分を閉じたときに消す。
         // サーバーのパスは手元のディスクに無く、そのまま読むと開けないためである。
         if self.remote_targets.iter().any(|t| t.is_some()) && self.start_remote_diff(&a, &b) {
             return;
@@ -29,7 +29,7 @@ impl App {
         self.open_diff_paths(&a.path, &b.path, &a.name, &b.name);
     }
 
-    /// 2つのパスの差分を開く。サーバーから落としたコピーの比較にも使う。
+    /// 2つのパスの差分を開く。サーバーから取得したコピーの比較にも使う。
     /// 一時ファイルの名前では利用者が見分けられないため、表示には元の名前を使う。
     pub(crate) fn open_diff_paths(
         &mut self,
@@ -38,7 +38,7 @@ impl App {
         lname: &str,
         rname: &str,
     ) {
-        /// 見せる名前と、実際に読むパスである。落としてきた複製では二つが食い違う。
+        /// 画面に表示する名前と、実際に読むパスである。サーバーから取得したコピーでは、2つが違う。
         struct Named {
             path: std::path::PathBuf,
             name: String,
@@ -139,7 +139,7 @@ impl App {
             return true;
         }
         if diff.is_identical() {
-            // 同じ内容のフォルダでは、通知の画面を開く。ステータス行だけに出すと、利用者が結果を見落とすためである。
+            // 同じ内容のフォルダでは、通知の画面を開く。状態行だけに出すと、利用者が結果を見落とすためである。
             self.open_popup(Popup::Notice {
                 lines: vec![
                     tr(self.lang, "The two folders are identical", "2つのディレクトリは同一です").to_string(),
@@ -306,7 +306,7 @@ impl App {
         }
     }
 
-    /// ファイル名を尋ね、比較の結果を選択中のペインのフォルダに保存する。
+    /// ファイル名を尋ね、比較の結果をアクティブなペインのフォルダに保存する。
     pub(crate) fn start_diff_save_as(&mut self) {
         let Some(text) = self.diff_as_text() else { return };
         let html = self.diff_as_html().unwrap_or_default();
@@ -388,7 +388,7 @@ impl App {
         self.open_popup(Popup::ConfirmDirSync { to_right, ops, extra, back: Box::new(back) });
     }
 
-    /// 確認の後に、同期のコピーを別のスレッドで順に行う。
+    /// 確認の後に、同期のコピーを別のスレッドで順に実行する。
     pub(crate) fn confirm_dir_sync(&mut self) {
         let Popup::ConfirmDirSync { ops, .. } =
             std::mem::replace(&mut self.popup, Popup::None)
@@ -476,7 +476,7 @@ impl App {
         }
     }
 
-    /// `ops::copy_one` でコピーし、結果をステータス行に表示する。
+    /// `ops::copy_one` でコピーし、結果を状態行に表示する。
     /// 片側だけにある深いパスもコピーできるように、先に親のフォルダを作る。
     pub(super) fn perform_diff_copy(&mut self, src: &Path, dst: &Path, _is_dir: bool) {
         let Some(dest_dir) = dst.parent() else {

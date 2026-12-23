@@ -77,7 +77,7 @@ impl App {
         }
         self.ime_warned = true;
         self.message = Some(if let Some(cfg) = self.config.ime.clone() {
-            // cian は状態が変わるときだけ切り替えるため、後から利用者や OS が IME を ON に戻しても検知できない。
+            // cian は状態が変わるときだけ切り替えるため、切り替えた後に利用者や OS が IME を ON に戻しても検知できない。
             // 届いたキーで ON だと分かった場合に、もう1度 OFF にする。
             self.ime_on = Some(false);
             queue(Job::LeaveText, &cfg);
@@ -206,7 +206,7 @@ fn not_configured(lang: Lang) -> Vec<String> {
     ]
 }
 
-/// 入力方式について作業スレッドに頼む処理である。
+/// 入力方式について、作業スレッドに依頼する処理である。
 enum Job {
     /// コマンドを待つ状態に戻る。利用者が使っている入力方式を読んで記録し、OFF に切り替える。
     LeaveText,

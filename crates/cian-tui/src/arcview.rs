@@ -202,7 +202,7 @@ impl App {
         }
     }
 
-    /// 印を付けた行（無ければカーソルの行）を、表示しているフォルダを起点にした形で `dest` へ取り出す。
+    /// 印を付けた行（無ければカーソルの行）を、表示しているフォルダからの相対パスで `dest` へ取り出す。
     /// ほかの転送と同じく、別のスレッドで実行して進み具合を表示する。
     pub(crate) fn archive_copy_out(&mut self, dest: PathBuf) {
         let Some((archive, sub)) =
@@ -265,7 +265,7 @@ impl App {
         });
     }
 
-    /// 反対側のペインのファイルを zip に追加する。確認のダイアログで `y` を押した後に呼ばれる。
+    /// 反対のペインのファイルを zip に追加する。確認のダイアログで `y` を押した後に呼ばれる。
     pub(crate) fn confirm_zip_add(&mut self) -> anyhow::Result<()> {
         if let crate::Popup::ConfirmZipAdd { archive, sub, sources } = &self.popup {
             let (archive, sub, sources) = (archive.clone(), sub.clone(), sources.clone());

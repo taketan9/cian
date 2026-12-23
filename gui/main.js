@@ -71,7 +71,7 @@ function createWindow(ground) {
     });
     win.loadFile(path.join(__dirname, 'index.html'));
 
-    // 画面のコンソールの出力を、起動した端末に出す。開発者ツールを開かない環境では、画面の例外が端末にしか残らないためである。
+    // 画面のコンソールの出力を、起動した端末にも出す。開発者ツールを開かずに、画面で起きた例外を確かめるためである。
     win.webContents.on('console-message', (_e, level, message, line, source) => {
         const where = source ? `${source.split('/').pop()}:${line}` : 'renderer';
         const how = level >= 2 ? console.error : console.log;
@@ -80,7 +80,7 @@ function createWindow(ground) {
     return win;
 }
 
-/// OS にウィンドウの明暗を伝える。Windows のタイトルバーと macOS の信号ボタンの背景は `nativeTheme.themeSource` で決まる。
+/// OS にウィンドウの明暗を伝える。Windows のタイトルバーと、macOS のウィンドウの左上のボタンの背景は `nativeTheme.themeSource` で決まる。
 /// `themeSource` はアプリ全体の値のため、配色を変えるたびに画面から呼ぶ関数にしている。
 function setFrameTheme(light) {
     try {
@@ -172,7 +172,7 @@ app.whenReady().then(async () => {
     // ウィンドウを開いている間に配色が変わった場合に、枠の明暗を合わせる。`T` と `:theme` の両方が `cian-frame` を呼ぶ。
     ipcMain.handle('cian-frame', (_event, light) => {
         setFrameTheme(!!light);
-        // 設定した結果の値を返す。Windows のタイトルバーは手元で撮影できず、検査が確かめられるのは返した値だけのためである。
+        // 設定した結果の値を返す。検査ではタイトルバーの表示を確かめられず、返した値で判定するためである。
         try {
             return nativeTheme.themeSource;
         } catch {

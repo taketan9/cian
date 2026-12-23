@@ -5,8 +5,8 @@
 
 
 
-/// シェルが動いている場所（`target`）に合う、1行のコマンドを書かせる指示の文を作る。
-/// コマンド1つで済まない依頼をモデルが断る条件を含める。半分だけ正しいコマンドは、依頼どおりに見えて誤るためである。
+/// シェルが動いている場所（`target`）で実行する、1行のコマンドを書かせる指示の文を作る。
+/// コマンド1つで済まない依頼をモデルが断る条件を含める。依頼の一部しか満たさないコマンドを、利用者が依頼どおりと思って実行するためである。
 pub fn cmd(target: &str) -> String {
     format!(
         r#"Translate the user's request into ONE command line to run in {target}.
@@ -28,7 +28,7 @@ The directory listing is there so you can use the real names. Prefer naming file
 /// ステージした差分からコミットのメッセージを書かせる指示の文である。
 pub const COMMIT: &str = r#"You write a git commit message for the given staged diff. Use the Conventional Commits style: a concise subject line under ~70 characters (an optional type prefix like feat:/fix:/refactor: is fine), then a blank line and a short body of bullet points explaining WHY, only if it adds something. Output ONLY the commit message — no code fences, no preamble."#;
 
-/// シェルパネルで起きた誤りを説明させる指示の文を作る。直し方は OS で違うため、OS の名前を受け取る。
+/// シェルパネルで起きたエラーを説明させる指示の文を作る。直し方は OS で違うため、OS の名前を受け取る。
 /// OS の名前は [`os_name`] で取る。両方の前端が同じ名前を渡すためである。
 pub fn shell_error(os: &str) -> String {
     format!(
@@ -48,5 +48,5 @@ pub fn os_name() -> &'static str {
     }
 }
 
-/// ログファイルの末尾から、誤りを仕分けさせる指示の文である。
+/// ログファイルの末尾から、対処の要るエラーと警告を選び出させる指示の文である。
 pub const LOG: &str = r#"You triage a log file for an operator (often RHEL/AIX or Oracle). From the tail below: list the errors and warnings that matter, each with its key line; note a rough timeline if the timestamps show one; then give the single most likely cause and the next thing to check. Ignore routine INFO noise. Be concise; plain text, no markdown headings."#;

@@ -1,12 +1,7 @@
 name: ci
 
-# Runs on every push and pull request.
-#
-# The Windows job exists because cian is developed on macOS but shipped for
-# Windows: platform-gated code and Cargo features only fail there, and the
-# release workflow runs too late to catch it (it is triggered by hand, or by a
-# tag, when you already believe the code is good). A `trash` feature that is
-# mandatory on Windows once slipped through exactly this gap.
+# push と pull request のたびに実行する。Windows でだけ起きるビルドの失敗を、リリースの前に見つけるために、
+# 開発に使う macOS に加えて Windows のジョブも実行する。
 
 on:
   push:
@@ -18,20 +13,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # **Linux は 2026-09-06 に外した**（彼の判断）── cian が配るのは
-        # Windows と Mac の2つで、Linux の資材は `everything` の裏にすら
-        # 無くなった。
-        #
-        # **代償を書いておく。** 外す直前まで、Linux でだけ出るものを拾って
-        # いたのはこのマトリクスだった（`os.rs` の `properties` が
-        # `unused_variables` で3回続けて赤。macOS では絶対に出ない）。
-        # `#[cfg(target_os = "linux")]` の枝を触ったら、**それを見る目は
-        # もうここに無い**。
+        # 配布する OS は Windows と macOS の2つで、Linux は対象に含めない。
+        # `cfg(target_os = "linux")` の分岐を変えても、Linux での誤りを見つける検査は無い。
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    # A hung job used to run until GitHub's six-hour ceiling stopped it, once
-    # per push. Every job here finishes in under three minutes when it is
-    # healthy, so anything past thirty is stuck and the answer is already known.
+    # 正常なジョブは数分で終わるため、30分を超えたジョブは止まっているとみなして打ち切る。
+    # 指定しない場合は、GitHub の上限の6時間まで実行が続く。
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -51,18 +38,8 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-  # The half the Rust jobs above cannot see.
-  #
-  # **Everything that has actually landed on Taketan's screen broke in the
-  # renderer**, and every check the project had ran against the engine: a call
-  # to a function that did not exist and a second `refresh()` quietly replacing
-  # the first went through `cargo test` and `cargo clippy` untouched. `node
-  # --check` would have caught both. It costs seconds and needs nothing
-  # installed.
-  #
-  # `gui/drive.js` — the one that presses real keys at a real window — is not
-  # here: it wants a display and an Electron download. It stays a thing you run
-  # before pushing (see gui/ROADMAP.ja.md).
+  # ウィンドウ版の JavaScript と、文言・設定の検査を実行する。上の Rust のジョブは JavaScript を検査しない。
+  # 画面と Electron が要る `gui/drive.js` は CI では実行できないため、push の前に手元で実行する。
   front-end:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -79,27 +56,17 @@ jobs:
       - name: The usual audit
         run: python3 scripts/audit.py
 
-      # Is every promise still kept? A failure here is not a lint to be
-      # silenced: it means something Taketan asked for has been removed. That
-      # happened once — a pane border was built to order and then deleted by a
-      # later design pass, with a comment arguing against them — so the check
-      # names the request and the date, and the answer is to ask, not to edit.
+      # 依頼された機能が残っているかを調べる。失敗した場合は、依頼された機能が消えている。
+      # 検査の側を書き換えずに、機能を外してよいかを依頼者に確認する。
       - name: The register of requests
         run: python3 scripts/requests.py
 
-      # Do the two front ends still call the same things by the same names?
-      # Neither of the checks above can see this: audit.py reads one side at a
-      # time and requests.py reads only what was asked for by name. The words
-      # had drifted in about thirty places — コピー / コピー（保持）,
-      # リネーム / 名前を変える, ゴミファイル検出 / 不要さがし — and every one
-      # of them was found by a person using the program.
+      # 2つの前端が、同じ機能を同じ言葉で表示しているかを調べる。
+      # `audit.py` は前端を1つずつ調べ、`requests.py` は依頼された項目だけを調べるため、言葉の違いを検知しない。
       - name: The same words in both front ends
         run: python3 scripts/parity.py
 
-      # 画面に出る言葉が、書き手の声のままか。天井つきの数え上げなので、
-      # 「AI が書いたと分かる言い方」を足すと落ちる ── 2026-09-12 に
-      # 窓版・見捨てる・この機械・縛ったキー…をひと通り直した回に、戻りを
-      # 止めるためここへ入れた。天井は触った面から下げていく。
+      # 画面の文言・文書・コメントに、使わない言葉と言い回しが上限を超えて含まれる場合に失敗する。
       - name: The words on screen
         run: python3 scripts/kotoba.py
 
@@ -107,62 +74,49 @@ jobs:
       - name: The comments in the source
         run: python3 scripts/comments.py
 
-      # 3,000行を超えるファイル・100行を超える関数・10行以上同じ処理が続く組が、記録ファイルより増えた場合に失敗する。
+      # 3,000行を超えるファイル、100行を超える関数、10行以上の重複が、
+      # 記録ファイルより増えた場合に失敗する。
       - name: The size of files and functions
         run: python3 scripts/sizes.py
 
-      # How much of the window can speak English yet. Not a gate — it is a
-      # number that should go up — so it never fails the build; it prints so
-      # that a pull request which adds twenty Japanese-only strings says so.
+      # 日本語と英語の両方で表示できる文言の割合を表示する。`tr()` の入れ子、読み込み時に決まる文言、
+      # 端末版の日本語だけの文言が見つかった場合は失敗する。
       - name: How far the second language has got
         run: python3 scripts/i18n.py
 
-      # ここから下の5本は、長いあいだ手元でしか走っていなかった
-      #
-      # 2026-09-21 に足した。**僕が忘れた日は誰も測らない**のが、検査として
-      # いちばん弱い形だった ── `audit.py` から `i18n.py` までの5本が CI に
-      # いて、残りの5本が「押す前に思い出したら走る」だった。どれも下限か
-      # 天井を持っていて外れれば非零を返すので、門として立つ。
-      #
-      # `gui/drive.js` と `scripts/tui-drive.py` は今までどおり入れない ──
-      # 画面と Electron が要る。押す前に走らせるものだ。
+      # ここから下の検査も、手元での実行を忘れた場合に備えて CI で実行する。
+      # 画面が要る `gui/drive.js` と、端末を操作する `scripts/tui-drive.py` は、push の前に手元で実行する。
 
-      # 画面の幅を字数で測っているところ。**英語では字数と桁数が同じなので
-      # 通る** ── 日本語でだけボタンが `[ コピ` で切れる。2026-09-06 に同じ
-      # 形のバグが1日で6つ出て、この物差しが生まれた。
+      # 画面の幅を文字数で測っている箇所を探す。英語では文字数と桁数が同じため問題が出ず、
+      # 日本語で表示した場合にだけ桁がずれる。
       - name: The width of things on screen
         run: python3 scripts/widths.py
 
-      # init.lua の設定を、窓版がいくつ読んでいるか。「設定を直したのに
-      # 適用されない」は cian で最頻のバグなのに、そこだけ物差しが無かった。
+      # エンジンが送る `init.lua` の設定のうち、ウィンドウ版が読んでいないものを探す。
+      # 読んでいない設定があると、利用者が設定を直しても画面に反映されない。
       - name: How many settings the window actually reads
         run: python3 scripts/configcover.py
 
-      # ヘルプが挙げるキーのうち、一度でも押されたことがある割合。押して
-      # いないキーは動く証拠が無いキーで、実際そこから壊れたものが出た。
+      # ヘルプに書いたキーのうち、`gui/drive.js` が一度でも入力したものの割合を表示する。
+      # 割合が下がっても失敗にはならない。ヘルプから読めたキーが少なすぎる場合だけ失敗する。
       - name: Which keys have ever been pressed
         run: python3 scripts/keycover.py
 
-      # 設定画面が、cian の読む設定を触れるか／どこで直すかを言えているか。
+      # cian が読む設定を設定画面で変更できるか、できない場合に変更する場所を案内しているかを調べる。
       - name: What the settings screen can reach
         run: python3 scripts/settingscover.py
 
-      # 同じ機能を、両前端が同じ名前で呼んでいるか。`parity.py` は言葉の
-      # 揃いを見るが、**打てる名前の食い違い**はこちらにしか出ない。
+      # 同じ機能を、2つの前端が同じコマンド名で呼び出せるかを調べる。
+      # `parity.py` は表示する言葉だけを比べるため、コマンド名の違いは検知しない。
       - name: The same names in both front ends
         run: python3 scripts/names.py
 
-      # CLAUDE.md は規則を、その規則を見張る関門の名前と並べて書いてある。
-      # これはその並びへの関門 ── 名乗った関門が実在するか、そして venv を
-      # `/tmp` に向けたファイルが戻っていないかを見る。2026-10-30 に、
-      # 「`/tmp` に置かない」規則があるのに手順を出す4か所が全部 `/tmp` の
-      # ままだったのが、この検査の生まれた理由。**規則は、落ちる関門が付く
-      # まで守られていない。**
+      # CLAUDE.md の規則の表に書いた検査が実在するか、
+      # 仮想環境の置き場を `/tmp` と書いたファイルが無いかを調べる。
       - name: Every rule in CLAUDE.md names a gate that exists
         run: python3 scripts/claudemd.py
 
-      # 版ごとに「手元から届かなかったところ」が書いてあるか。見張っている
-      # のは彼の作業ではなく、**こちらが「確かめた」と言った範囲が黙って
-      # 広がらないこと**。大半の版は「無し」の1行で済み、それが正しい答え。
+      # 手元の Mac で確かめられなかった項目が、いまの版について `UNREACHED.ja.md` に書いてあるかを調べる。
+      # 該当が無い版でも「無し」の1行が必要である。
       - name: This version says what the Mac could not reach
         run: python3 scripts/unreached.py

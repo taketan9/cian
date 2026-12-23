@@ -21,7 +21,7 @@ pub mod du;
 pub mod editor;
 pub mod fileclip;
 pub mod fuzzy;
-/// 管理者のバックアップ特権で ACL を越えて読み書きする。権限の設定は変えない。[`elevate`] と対になるモジュールである。
+/// ACL がアクセスを拒否するファイルを、管理者のバックアップ特権で読み書きする。管理者権限でやり直す処理は [`elevate`] にある。
 pub mod backup;
 pub mod elevate;
 pub mod git;
@@ -53,7 +53,7 @@ pub mod viewer;
 #[derive(Debug, Clone)]
 pub struct Entry {
     pub name: String,
-    /// `name` を読み込み時に一度だけ小文字にしたもの。並べ替えと絞り込みの比較のたびに小文字にしないためである。
+    /// `name` を小文字にした値である。並べ替えと絞り込みの比較のたびに変換しないよう、読み込み時に1回だけ作る。
     pub name_lower: String,
     pub path: PathBuf,
     pub is_dir: bool,
@@ -62,7 +62,7 @@ pub struct Entry {
     /// 最終更新日時である。ファイルシステムが返さない場合は None である。
     pub modified: Option<SystemTime>,
     /// クラウドのプレースホルダー（一覧に出るがダウンロードしていないファイル。[`crate::cloud`] を参照）である。
-    /// 読むとネットワークから取得するため、全件検査は飛ばし、ペインは印を付ける。
+    /// 読むとダウンロードが始まるため、多くのファイルを一括で読む処理は飛ばし、ペインは印を付けて表示する。
     pub cloud: bool,
     /// 親のディレクトリへ移る `..` の行の場合に true である。
     /// `..` は移動にだけ使い、マーク・コピー・移動・名前の変更・削除の対象にしない。
@@ -147,7 +147,7 @@ fn stat_entries(raws: Vec<(String, PathBuf, bool)>) -> Vec<Entry> {
     if n < 256 || threads <= 1 {
         return raws.into_iter().map(mk_entry).collect();
     }
-    // 連続した区切りで分け、結果をつなぐと readdir の順に戻るようにする。値が同じ項目の順を一定にするためである。
+    // 連続した区切りで分け、結果をつなぐと readdir の順に戻るようにする。並べ替えの基準の値が同じ項目が、読むたびに入れ替わらないためである。
     let chunk = n.div_ceil(threads);
     let mut buckets: Vec<Vec<(String, PathBuf, bool)>> = (0..threads).map(|_| Vec::new()).collect();
     for (i, r) in raws.into_iter().enumerate() {
@@ -198,7 +198,7 @@ pub fn format_time(t: SystemTime) -> String {
     dt.format("%Y-%m-%d %H:%M").to_string()
 }
 
-/// [`format_time`] の結果を記録して再利用する。一覧は描画のたびに同じ日時を整形し、1件ごとに地域の時刻を求めるためである。
+/// [`format_time`] の結果を記録して再利用する。一覧は描画のたびに同じ日時を整形し、地域の時刻の計算を繰り返すためである。
 /// スレッドごとに持つためロックは要らず、件数の上限を置いて大量のファイルを開いても増え続けないようにする。
 pub fn format_time_cached(t: SystemTime) -> String {
     use std::cell::RefCell;
@@ -209,7 +209,7 @@ pub fn format_time_cached(t: SystemTime) -> String {
         static SEEN: RefCell<HashMap<u64, String>> = RefCell::new(HashMap::new());
     }
     let key = match t.duration_since(std::time::UNIX_EPOCH) {
-        // 表示は分までのため、分を鍵にして記録する。
+        // 表示は分までのため、分の単位の時刻をキーにして記録する。
         Ok(d) => d.as_secs() / 60,
         Err(_) => return format_time(t),
     };
@@ -246,7 +246,7 @@ impl SortKey {
         }
     }
 
-    /// 並べ方の選択肢に出す順である。画面と cian-core の順を揃えるために置く。
+    /// 並べ方の選択肢に表示する順である。両方の前端が同じ順で表示するために置く。
     pub const ALL: [SortKey; 4] =
         [SortKey::Name, SortKey::Size, SortKey::Modified, SortKey::Extension];
 }
@@ -311,14 +311,14 @@ pub struct Pane {
     pub sort: Sort,
     pub cursor: usize,
     /// 画面の先頭に出す項目の番号である。
-    /// カーソルが画面の外へ出る場合だけ表示を動かす。クリックやジャンプで一覧が下端まで流れないようにするためである。
+    /// カーソルが画面の外へ出る場合だけ表示を動かす。クリックやジャンプのたびに、一覧の表示位置が大きく動くのを防ぐためである。
     pub scroll: usize,
     /// マークした項目を、完全なパスで持つ（再読み込みの後も残る）。
     pub marks: HashSet<PathBuf>,
     /// ペインで最近開いたパスを、新しい順に重複なしで上限まで持つ。
     pub history: Vec<PathBuf>,
     /// `go_back` で離れた場所を新しい順に持つ。ブラウザーの「進む」にあたる。
-    /// 新しい場所へ移ると、戻ってきた枝は無くなるため消す。
+    /// 新しい場所へ移ると、「進む」の行き先が無くなるため消す。
     pub forward: Vec<PathBuf>,
     /// 最後に読んだときの `cwd` の更新日時である。cian 以外が加えた変更を検知するために使う。
     stamp: Option<SystemTime>,
@@ -363,7 +363,7 @@ impl Pane {
     }
 
     /// `cwd` を通常のディレクトリとして読み直し、平坦表示などを抜けてマークと絞り込みを消す。
-    /// ディレクトリへ移る処理はすべて `reread` を通す。1か所でも消し忘れると、前のフォルダーのマークが残るためである。
+    /// ディレクトリへ移る処理はすべて `reread` を通す。処理ごとに消すと、消し忘れた処理で、前のフォルダーのマークが残るためである。
     fn reread(&mut self) -> Result<()> {
         self.view = PaneView::Dir;
         self.marks.clear();
@@ -380,7 +380,7 @@ impl Pane {
     }
 
     /// 前に開いたディレクトリへ戻る（`Alt+←`）。
-    /// 離れる場所を「進む」の先頭に積み、戻ると進むが逆の操作になるようにする。
+    /// 離れる場所を「進む」の履歴の先頭に足し、`Alt+→` で戻る前の場所へ移れるようにする。
     pub fn go_back(&mut self) -> Result<bool> {
         let Some(prev) = self.history.first().cloned() else { return Ok(false) };
         if !prev.is_dir() {
@@ -396,7 +396,7 @@ impl Pane {
         Ok(true)
     }
 
-    /// [`Pane::go_back`] を取り消して進む（`Alt+→`）。
+    /// [`Pane::go_back`] で離れた場所へ、もう一度移る（`Alt+→`）。
     pub fn go_forward(&mut self) -> Result<bool> {
         let Some(next) = self.forward.first().cloned() else { return Ok(false) };
         if !next.is_dir() {
@@ -475,7 +475,7 @@ impl Pane {
         self.apply_sort();
         self.apply_filter();
         // `cwd` に無くなったパスのマークを消す。絞り込みで隠れた項目のマークを消さないよう、絞り込む前の一覧で比べる。
-        // マークが無い場合は、全パスの集合を作らずに飛ばす。
+        // マークが無い場合は、比べるための集合を作らない。
         if !self.marks.is_empty() {
             let live: HashSet<&PathBuf> = self.all_entries.iter().map(|e| &e.path).collect();
             self.marks.retain(|p| live.contains(p));
@@ -484,7 +484,7 @@ impl Pane {
     }
 
     /// `all_entries` を `sort` の順に並べる。
-    /// 並べ方と向きによらず、ディレクトリを先頭に置く。ファイルの間に混ぜると移動しにくくなるためである。
+    /// 並べ方と向きによらず、ディレクトリを先頭に置く。ファイルの間にあると、移動先のディレクトリを探しにくいためである。
     fn apply_sort(&mut self) {
         let sort = self.sort;
         self.all_entries.sort_by(|a, b| {
@@ -596,7 +596,7 @@ impl Pane {
     }
 
     /// 一覧がローカルのディレクトリでない場合（平坦表示・検索・書庫の中・サーバー）に true を返す。
-    /// ペインの cwd にパスをつなげる処理（ミラーの追従など）が、先に確かめるために公開している。
+    /// ペインの cwd にパスをつなげる処理（反対のペインに合わせた移動など）が、先に確かめるために公開している。
     pub fn is_synthetic_view(&self) -> bool {
         self.view.is_synthetic()
     }
@@ -741,7 +741,7 @@ impl Pane {
     }
 
     /// 外から指定したディレクトリ（`:cd`・`z`・`o`・`O`・ブックマーク・grep の結果）へ移る。絞り込み・マーク・書庫とサーバーの表示は消す。
-    /// 並べ方・隠しファイルの設定・履歴はペインのものとして残す。今いるディレクトリを指定した場合は、読み直すだけで履歴に積まない。
+    /// 並べ方・隠しファイルの設定・履歴は残す。今いるディレクトリを指定した場合は、読み直すだけで履歴に足さない。
     pub fn go_to(&mut self, path: impl Into<PathBuf>) -> Result<()> {
         let path = dunce::canonicalize(path.into()).context("no such directory")?;
         if path == self.cwd && matches!(self.view, PaneView::Dir) {
@@ -810,7 +810,7 @@ impl Pane {
     }
 
     /// マークした項目のパスを返し、マークが無い場合はカーソルの項目のパスを返す。
-    /// カーソルが `..` にある場合は空を返す。削除やコピーが親のディレクトリに及ばないようにするためである。
+    /// カーソルが `..` にある場合は空を返す。親のディレクトリを、削除やコピーの対象にしないためである。
     pub fn target_paths(&self) -> Vec<PathBuf> {
         if !self.marks.is_empty() {
             let mut v: Vec<PathBuf> = self.marks.iter().cloned().collect();
@@ -852,7 +852,7 @@ mod tests {
         pane.go_to(root.join("sub")).unwrap();
         assert_eq!(names(&pane), vec!["deep.log"], "still masked one level down");
 
-        // 空白で区切った複数のマスクは、どれかに一致すればよい。拡張子を2つ持つ名前は無いためである。
+        // 空白で区切った複数のマスクは、どれかに一致すればよい。すべてに一致する条件にすると、違う拡張子を並べたときに何も残らないためである。
         pane.go_to(root.clone()).unwrap();
         pane.set_mask("*.log *.trc");
         assert_eq!(names(&pane), vec!["sub", "app.log", "app.trc"]);
@@ -882,7 +882,7 @@ mod tests {
     }
 
     /// ペインのパスは、Windows のシェルが扱える形（`\\?\` の付かない形）に保つ。
-    /// `\\?\` が付くとタイトルに表示され、ゴミ箱への移動も失敗する。Windows の CI でだけ意味を持つ試験である。
+    /// `\\?\` が付くとタイトルに表示され、ゴミ箱への移動も失敗する。`\\?\` を確かめる部分は、Windows でだけ実行する。
     #[test]
     fn pane_paths_avoid_the_extended_length_prefix() {
         let (_d, pane) = pane_with(&["a.txt"]);
@@ -967,7 +967,7 @@ mod tests {
         let (dir, mut pane) = pane_with(&["a.txt"]);
         assert!(!pane.is_stale(), "nothing has happened yet");
 
-        // ファイルシステムによっては更新日時の精度が粗いため、変化が次の刻みに入るまで待つ。
+        // ファイルシステムによっては更新日時の精度が粗く、すぐに書くと同じ日時になるため、少し待つ。
         std::thread::sleep(std::time::Duration::from_millis(20));
         fs::write(dir.path().join("appeared.txt"), b"x").unwrap();
         assert!(pane.is_stale(), "a new entry should show as stale");
@@ -1114,8 +1114,8 @@ mod tests {
 
         assert!(pane.is_flat());
         assert_eq!(pane.flat_label(), Some("branch"));
-        // 平坦表示の行の名前は相対パスで、`..` の行は無い。
-        // 平坦表示の行はすべて実在のファイルであるため。
+        // 平坦表示の行の名前は、起点からの相対パスである。
+        // ディレクトリの一覧ではないため、`..` の行は無い。
         assert!(pane.entries.iter().all(|e| !e.is_parent), "no up-row in flat view");
         let mut got = names(&pane);
         got.sort();
@@ -1182,7 +1182,7 @@ mod tests {
         assert_eq!(real_len(&pane), 0);
         assert_eq!(pane.cursor, 0);
         assert!(pane.selected().map(|e| e.is_parent).unwrap_or(false), "only `..` remains");
-        // `..` は操作の対象にならないため、カーソルの位置を操作しても対象は空になる。
+        // `..` は操作の対象にならないため、カーソルが `..` にある場合、対象は空になる。
         assert!(pane.target_paths().is_empty());
     }
 
@@ -1208,8 +1208,8 @@ mod tests {
         assert!(pane.entries.iter().any(|e| e.name == "c.txt"));
     }
 
-    /// 今いるディレクトリへの移動では、履歴に何も積まない。
-    /// 積むと、`h` が今いる場所への移動を候補に出すためである。
+    /// 今いるディレクトリへの移動では、履歴に何も足さない。
+    /// 足すと、`h` が今いる場所への移動を候補に出すためである。
     #[test]
     fn going_where_we_already_are_does_not_touch_the_history() {
         let (_d, mut pane) = pane_with(&["a.txt"]);
@@ -1281,7 +1281,7 @@ mod format_tests {
         assert_eq!(human_size(10 * 1024), "10K");
         assert_eq!(human_size(1024 * 1024), "1.0M");
         assert_eq!(human_size(3 * 1024 * 1024 * 1024), "3.0G");
-        // human_size は5桁を超えないため、一覧の大きさの列を固定幅にできる。
+        // 一覧の大きさの列は固定幅のため、どの大きさでも5文字以内になることを確かめる。
         for n in [0u64, 1, 999, 1023, 1024, u64::MAX] {
             assert!(human_size(n).len() <= 5, "{} -> {}", n, human_size(n));
         }
@@ -1325,8 +1325,8 @@ mod format_tests {
 
 #[cfg(test)]
 mod log_destination_tests {
-    /// `:%!cmd` の絞り込みは、バイト列を渡してバイト列を受け取る。
-    /// コマンドが失敗した場合は、呼び出し側が元の内容を残せるように失敗を返す。
+    /// `:%!cmd` が使う `shell_filter` は、バイト列をコマンドに渡し、出力をバイト列のまま返す。
+    /// コマンドが失敗した場合は、呼び出し側が元の内容を残せるように、終了コードと理由を返す。
     #[test]
     fn a_filter_moves_bytes_through_a_shell_and_reports_a_refusal() {
         if cfg!(windows) {
@@ -1339,8 +1339,7 @@ mod log_destination_tests {
         assert_eq!(r.code, 0);
         assert_eq!(String::from_utf8_lossy(&r.out), "a\nb\n");
 
-        // Shift_JIS のバイト列は、変換されずにそのまま通る。`tr` は地域の設定で入力を検査して断るため、`cat` で測る。
-        // `tr` が断るのはコマンドの事情で、cian は元のバイト列を渡し、断られた場合は終了コードで分かる。
+        // Shift_JIS のバイト列は、変換されずにそのまま通る。`tr` は地域の設定によって Shift_JIS の入力をエラーにするため、`cat` で確かめる。
         let sjis = crate::viewer::TextEncoding::ShiftJis.encode("あいう abc\n");
         let r = crate::proc::shell_filter(&sh, "cat", &sjis, d.path()).unwrap();
         assert_eq!(r.out, sjis, "the same bytes came back");
@@ -1350,7 +1349,7 @@ mod log_destination_tests {
             "and they still read as the Japanese that went in",
         );
 
-        // ASCII だけを受け取るコマンドは、内容を変えて返す。
+        // 内容を変えるコマンドでは、変えた後の内容が返る。
         let r = crate::proc::shell_filter(&sh, "tr a-z A-Z", b"abc\n", d.path()).unwrap();
         assert_eq!(String::from_utf8_lossy(&r.out), "ABC\n");
 
@@ -1362,13 +1361,13 @@ mod log_destination_tests {
         assert!(r.err.contains("nope"), "stderr is carried: {:?}", r.err);
     }
 
-    /// 指定の場所に書けない記録は、書ける場所へ書き、書いた場所を返す。
-    /// 書き先はプロセス全体で1つの設定である。試験を分けると実行順で結果が変わるので、1つの試験にまとめている。
+    /// ログを実行中に始めて止められることと、実際の書き先を返すことを確かめる。
+    /// 書き先はプロセス全体で1つのため、試験を分けると、実行の順で結果が変わる。
     #[test]
     fn the_log_says_where_it_went_and_can_be_turned_on_at_runtime() {
         let started_with = crate::log::destination();
         match &started_with {
-            // CIAN_LOG を指定しない通常の場合は、記録しない。
+            // CIAN_LOG を指定しない場合は、ログを書かない。
             None => assert!(!crate::log::enabled(), "no CIAN_LOG, no log"),
             // CIAN_LOG を指定した場合は、書き先がどこでも1行を書ける。
             Some(p) => {
@@ -1377,8 +1376,8 @@ mod log_destination_tests {
             }
         }
 
-        // 起動中の cian からも記録を始められる。
-        // 一度しか起きない不具合を記録するには、終了して変数を設定する手段では間に合わないためである。
+        // 実行中の cian でも、ログを始められることを確かめる。
+        // 終了して CIAN_LOG を設定し直すと、起きている不具合を記録できない場合があるためである。
         let d = tempfile::tempdir().unwrap();
         let asked = d.path().join("runtime.log");
         let got = crate::log::start(Some(&asked)).expect("a writable path is taken");
@@ -1389,7 +1388,7 @@ mod log_destination_tests {
         assert!(body.contains("after :log on"), "the line landed: {body:?}");
         assert!(body.contains("--- log started ---"), "and the file says when: {body:?}");
 
-        // 記録を止め、起動時の設定に戻す。
+        // ログを止め、起動時の設定に戻す。
         // 残りの試験が、起動時と同じ状態で動くようにするためである。
         assert_eq!(crate::log::stop(), Some(asked), "stop says where it had been going");
         assert!(!crate::log::enabled(), "off is off");

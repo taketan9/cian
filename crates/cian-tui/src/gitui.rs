@@ -38,7 +38,7 @@ impl App {
         self.disk[idx].as_ref().and_then(|(_, u)| *u)
     }
 
-    /// 操作中のペインのフォルダが git と svn のどちらの管理下かを返す。どちらでもなければ `None` を返す。
+    /// アクティブなペインのフォルダが git と svn のどちらの管理下かを返す。どちらでもなければ `None` を返す。
     pub(crate) fn vcs_kind(&self) -> Option<Vcs> {
         let idx = match self.focused {
             FocusedPane::Left => 0,
@@ -48,7 +48,7 @@ impl App {
         self.git[idx].as_ref().and_then(|g| g.kind)
     }
 
-    /// 操作中のペインのフォルダと、git か svn かの種類を返す。
+    /// アクティブなペインのフォルダと、git か svn かの種類を返す。
     /// 操作の直後はキャッシュが空のため、直接コマンドで調べる。
     pub(crate) fn vcs_dir(&self) -> Option<(PathBuf, Vcs)> {
         if !matches!(self.focused, FocusedPane::Left | FocusedPane::Right) {
@@ -300,7 +300,7 @@ impl App {
             self.message = Some(tr(self.lang, "nothing selected to commit", "コミットする対象が選択されていません").into());
             return;
         }
-        // 入力の欄に送り先を書く。`:commit` は git と svn で同じ名前のため、書かないと送信に気づかずに確定する。
+        // 入力の欄に送り先を書く。`:commit` は git と svn で同じ名前のため、書かないと利用者がサーバーへの送信に気づかずに確定する。
         self.open_popup(text_input(
             "svn commit",
             if self.lang == crate::theme::Lang::Ja {

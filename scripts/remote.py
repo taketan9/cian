@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""手元に一時的な sshd を立て、リモートペイン（SFTP）を本物のサーバー相手に通す。`--keep` はサーバーを残す。
-Windows には `sftp-server` が無く常に失敗するため、CI には入れていない。"""
+"""手元で一時的な sshd を起動し、リモートペイン（SFTP）の操作を確かめる。`--keep` を付けると、終了後もサーバーを残す。
+sshd か sftp-server が無い環境（Windows など）では、何も確かめずに終わる。CI では実行しない。"""
 import glob
 import json
 import os
@@ -16,7 +16,7 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def free_port():
     """空いているポートを OS に選ばせて返す。
-    固定のポートでは、前回の残った sshd に新しい鍵で接続し、鍵の拒否という誤った原因を表示するためである。"""
+    ポートを固定すると、前回の実行で残った sshd に接続し、鍵が合わずに失敗する場合があるためである。"""
     import socket
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -38,7 +38,7 @@ def sftp_server_path():
 
 
 class Server:
-    """自分の権限で立てた sshd。127.0.0.1 だけを聴く。"""
+    """利用者の権限で起動する sshd である。127.0.0.1 への接続だけを受け付ける。"""
 
     def __init__(self, home):
         self.home = home
@@ -68,13 +68,13 @@ Subsystem sftp {sftp_server_path()}
 """)
         log = open(os.path.join(self.home, "sshd.log"), "w")
         self.proc = subprocess.Popen(["/usr/sbin/sshd", "-f", cfg, "-D", "-e"], stdout=log, stderr=log)
-        # 立ち上がるまで待つ。固定の sleep ではなく、実際に繋がるまで。
+        # sshd に接続できるまで、最大で約5秒待つ。
         for _ in range(50):
             time.sleep(0.1)
             with socket_try() as ok:
                 if ok:
                     return
-        raise SystemExit(f"sshd が立ちませんでした: {self.home}/sshd.log")
+        raise SystemExit(f"sshd を起動できませんでした。{self.home}/sshd.log を確認してください")
 
     def stop(self):
         if self.proc:
@@ -101,18 +101,18 @@ class socket_try:
 
 class Engine:
     """`cian-server` を1つ起動し、stdin/stdout で要求を送る。読み取りは専用スレッドで行い、`select` は使わない。
-    `readline` が次の行までバッファに取り込むと、`select` は届いた通知を「読むものは無い」と答えるためである。"""
+    `readline` が複数の行をまとめてバッファに読み込むと、`select` では残りの行が届いていることを検知できないためである。"""
 
     def __init__(self, config_dir=None):
         import queue
         import threading
         exe = os.path.join(HERE, "target", "debug", "cian-server")
         if not os.path.exists(exe):
-            raise SystemExit("先に `cargo build -p cian-server` を")
+            raise SystemExit("エンジンがありません。先に `cargo build -p cian-server` を実行してください")
         env = dict(os.environ)
         if config_dir:
-            # `init.lua` のパスは本物と同じもの（`CIAN_CONFIG_DIR`）。設定から
-            # 引いた接続を確かめるのに、設定を読まない経路を作ってはいけない。
+            # 設定のフォルダは、通常の起動と同じ `CIAN_CONFIG_DIR` で渡す。
+            # `init.lua` に書いた接続先を読み込む処理も、一緒に確かめるためである。
             env["CIAN_CONFIG_DIR"] = config_dir
         self.p = subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   text=True, bufsize=1, cwd=HERE, env=env)
@@ -149,7 +149,7 @@ class Engine:
         while True:
             d = self._take(20)
             if d is None:
-                raise RuntimeError(f"{method}: 返事がありません")
+                raise RuntimeError(f"{method}: 20秒以内に返事が来ません")
             if "event" in d:
                 self.events.append(d)
             elif d.get("id") == want:
@@ -160,7 +160,7 @@ class Engine:
                 self.replies[d["id"]] = d.get("ok")
 
     def wait_event(self, name, secs=30.0):
-        """`name` の通知を待つ。貯まっている分を先に見る。"""
+        """`name` の通知を待って返す。既に届いて `self.events` にある通知を先に調べる。"""
         for d in list(self.events):
             if d.get("event") == name:
                 self.events.remove(d)
@@ -180,21 +180,21 @@ class Engine:
 
     def connect(self, **params):
         """`connect` で操作番号を受け取り、`connected` の通知を待ってから `connectdone` でペインに取り込む。
-        エンジンは要求を1つずつ処理するため、接続を裏で進めないと応答しない相手でウィンドウが 20 秒止まる。"""
+        エンジンは接続を裏で進める。要求の処理の中で接続すると、相手が応答しない場合にウィンドウが 20 秒止まる。"""
         pane = params.get("pane", "left")
         started = self.call("connect", **params)
         if not started.get("connecting"):
             return started
         ev = self.wait_event("connected")
         if ev is None:
-            raise RuntimeError("connect: 接続の通知が来ません")
+            raise RuntimeError("connect: 接続の結果の通知（connected）が来ません")
         if ev.get("need_password") or ev.get("error"):
             return ev
         return self.call("connectdone", pane=pane, op=started["op"])
 
     def wait_done(self, secs=15.0):
-        """worker で走る転送の `done` の通知を待つ。速い転送の `done` は `call` が先に受け取っている
-        ことがあるため、`self.events` に貯まった通知を先に見る。"""
+        """裏で進む転送の、完了の通知（`done`）を待つ。速い転送の通知は `call` が先に受け取っている
+        ことがあるため、`self.events` にある通知を先に調べる。"""
         for d in self.events:
             if d.get("event") == "done":
                 self.events.remove(d)
@@ -221,10 +221,10 @@ class Engine:
 
 
 class Rig:
-    """検査の足場である。自分専用の sshd・手元とサーバのフォルダ・エンジン・失敗した検査の名前を持つ。"""
+    """試験の環境である。一時的な sshd・手元とサーバーのフォルダ・エンジンを用意し、失敗した項目の名前を bad に集める。"""
 
     def __init__(self):
-        # 一時フォルダは realpath で解決する。同じ場所に2つの書き方があると、サーバが返すパスとマークが合わないためである。
+        # 一時フォルダのパスは realpath で1つに決める。シンボリックリンクを含むと、サーバーが返すパスと一致しない。
         home = os.path.realpath(tempfile.mkdtemp(prefix="cian-remote-"))
         root = os.path.join(home, "root")
         local = os.path.join(home, "local")
@@ -237,7 +237,7 @@ class Rig:
         server = Server(home)
         server.start()
 
-        # init.lua に鍵を書いた接続を足場に用意する。ウィンドウ版の `:remote` が使う経路を通すためである。
+        # 鍵を書いた接続先を init.lua に用意する。ウィンドウ版の `:remote` と同じ手順で接続するためである。
         who = os.environ.get("USER") or os.environ.get("LOGNAME")
         conf = os.path.join(home, "config")
         os.makedirs(conf)
@@ -260,7 +260,7 @@ class Rig:
         self.bad = []
 
     def check(self, name, got, want):
-        """got と want が等しいかを表示する。違う場合は、期待と実際を表示して失敗に数える。"""
+        """got と want が等しいかを表示する。違う場合は、両方の値を表示して失敗に数える。"""
         ok = got == want
         print(f"  {'ok' if ok else '✗ '} {name}")
         if not ok:
@@ -269,38 +269,38 @@ class Rig:
             self.bad.append(name)
 
     def here(self, *parts):
-        """手元から見たフォルダの中身を、名前の順に返す。"""
+        """フォルダの中のファイル名を、名前の順に返す。サーバーのフォルダも手元にあるため、直接読める。"""
         return sorted(os.listdir(os.path.join(*parts)))
 
     def connect(self, pane, path):
-        """ペイン pane を、足場の鍵で自分専用の sshd に繋ぎ、path を開く。"""
+        """ペイン pane を、試験用の鍵で一時的な sshd に接続し、path を開く。"""
         return self.e.connect(pane=pane, host="127.0.0.1", port=PORT,
                               user=os.environ.get("USER") or os.environ.get("LOGNAME"),
                               key=self.server.key, path=path)
 
 
 def check_connect(rig: "Rig") -> None:
-    """鍵で入り、リモートペインが場所を名乗ること、`..` が先頭にあること、設定の鍵で入れることを確かめる。"""
+    """鍵での接続、リモートペインの場所の表示、`..` の位置、init.lua に書いた鍵での接続を確かめる。"""
     e, root, local, check, here, connect = rig.e, rig.root, rig.local, rig.check, rig.here, rig.connect
-    print("鍵で入る")
+    print("鍵で接続する")
     e.call("list", pane="left", path=local)
     r = connect("right", root)
     check("接続してディレクトリが読める",
           sorted(x["name"] for x in r["pane"]["entries"] if not x.get("parent")),
           ["one.txt", "sub"])
 
-    # ウィンドウ版のパンくずは `pane.remote` と `pane.remote_path` を読む。空の場合は、リモートペインに手元のパスが出る。
-    print("リモートペインは、自分が今どこを見ているかを言う")
-    check("接続先を名乗る", r["pane"]["remote"],
+    # ウィンドウ版の上部のパスの表示は `pane.remote` と `pane.remote_path` を使う。空の場合は、手元のパスが表示される。
+    print("リモートペインに、接続先とパスが入っている")
+    check("接続先が入っている", r["pane"]["remote"],
           f"{os.environ.get('USER') or os.environ.get('LOGNAME')}@127.0.0.1")
-    check("リモートのパスを名乗る", r["pane"]["remote_path"], root)
+    check("リモートのパスが入っている", r["pane"]["remote_path"], root)
     v = e.call("remotelist", pane="right", path=os.path.join(root, "sub"))
-    check("降りたらパスも付いてくる", v["pane"]["remote_path"], os.path.join(root, "sub"))
+    check("下のフォルダへ移ると、パスも変わる", v["pane"]["remote_path"], os.path.join(root, "sub"))
     e.call("remotelist", pane="right", path=root)
 
-    # `..` は行ではなく移動の手段のため、並び順と隠しファイルの設定に関わらず先頭に置く。`/` では出さない。
+    # `..` は上のフォルダへ移るための行のため、並び順と隠しファイルの設定に関わらず先頭に置く。`/` では出さない。
     print("`..` は常に先頭")
-    check("繋いだ直後に `..` が先頭", r["pane"]["entries"][0].get("parent"), True)
+    check("接続した直後に `..` が先頭", r["pane"]["entries"][0].get("parent"), True)
     check("カーソルは `..` の次", r["pane"]["cursor"], 1)
     e.call("sort", pane="right", key="name", reverse=True)
     v = e.call("remotelist", pane="right", path=root)
@@ -314,62 +314,62 @@ def check_connect(rig: "Rig") -> None:
     check("`/` には無い", any(x.get("parent") for x in v["pane"]["entries"]), False)
     e.call("remotelist", pane="right", path=root)
 
-    print("設定に書いた鍵で入る（ウィンドウ版の :remote の経路）")
+    print("init.lua に書いた鍵で接続する（ウィンドウ版の :remote と同じ手順）")
     hosts = e.call("sshhosts")["hosts"]
     users = hosts[0]["users"]
-    check("鍵のユーザは「入る物がある」", [u["stored"] for u in users], [True, True, False])
-    check("鍵と保存パスワードを取り違えない", [u["keyed"] for u in users], [True, True, False])
-    # ウィンドウ版と同じく、パスワードを渡さずに繋ぐ。変数 r は後の検査が読むため、別の変数に受ける。
+    check("鍵のあるユーザーは、認証情報がある（stored）", [u["stored"] for u in users], [True, True, False])
+    check("鍵のあるユーザーは、鍵で接続する（keyed）", [u["keyed"] for u in users], [True, True, False])
+    # ウィンドウ版と同じく、パスワードを渡さずに接続する。
     keyed = e.connect(pane="right", preset_host=0, preset_user=0, path=root)
-    check("パスワード無しで繋がる", keyed.get("need_password"), None)
-    check("繋いだ先が読める",
+    check("パスワード無しで接続できる", keyed.get("need_password"), None)
+    check("接続先の一覧が読める",
           sorted(x["name"] for x in keyed["pane"]["entries"] if not x.get("parent")),
           ["one.txt", "sub"])
 
-    print("鍵が断られたときだけパスワードを聞く")
+    print("鍵を拒否された場合だけ、パスワードを求める")
     nope = e.connect(pane="right", preset_host=0, preset_user=1, path=root)
-    check("断られたら need_password", nope.get("need_password"), True)
-    check("どの鍵かを言う", nope.get("key"), rig.other)
-    check("繋いだことにはしない", nope.get("pane"), None)
-    # 後の検査は右ペインが繋がっている前提のため、繋ぎ直す。
+    check("拒否されると need_password になる", nope.get("need_password"), True)
+    check("拒否された鍵のパスが分かる", nope.get("key"), rig.other)
+    check("接続した扱いにしない", nope.get("pane"), None)
+    # 後の試験は、右ペインが接続済みであることを前提にするため、接続し直す。
     connect("right", root)
 
 
 def check_transfers(rig: "Rig") -> None:
-    """手元とサーバの間で、ファイルとフォルダを送り、降ろし、サーバの中で移す。"""
+    """手元とサーバーの間のアップロードとダウンロード、サーバーの中の移動を確かめる。"""
     e, root, local, check, here, connect = rig.e, rig.root, rig.local, rig.check, rig.here, rig.connect
-    print("ローカル → サーバ")
+    print("手元 → サーバー")
     e.call("copy", pane="left", paths=[os.path.join(local, "up.txt")])
     done = e.wait_done()
-    check("転送が done を出す", (done or {}).get("ok"), 1)
-    check("サーバ側に届いている", "up.txt" in here(root), True)
-    check("中身も届いている", os.path.getsize(os.path.join(root, "up.txt")), 5000)
+    check("転送の完了が通知される", (done or {}).get("ok"), 1)
+    check("サーバーにファイルがある", "up.txt" in here(root), True)
+    check("大きさも元と同じ", os.path.getsize(os.path.join(root, "up.txt")), 5000)
 
-    print("サーバ → ローカル")
+    print("サーバー → 手元")
     e.call("copy", pane="right", paths=[os.path.join(root, "one.txt")])
     e.wait_done()
-    check("手元に降りている", "one.txt" in here(local), True)
+    check("手元にファイルがある", "one.txt" in here(local), True)
 
     print("chmod")
     e.call("setmarks", pane="right", paths=[os.path.join(root, "one.txt")])
     e.call("chmod", pane="right", spec="600")
-    check("モードが変わっている",
+    check("権限が変わっている",
           oct(stat.S_IMODE(os.stat(os.path.join(root, "one.txt")).st_mode)), "0o600")
 
-    print("サーバ内の移動")
+    print("サーバーの中での移動")
     e.call("setmarks", pane="right", paths=[os.path.join(root, "one.txt")])
     e.call("remoteop", pane="right", what="move", to=os.path.join(root, "sub"))
-    check("移った", "one.txt" in here(root, "sub"), True)
-    check("元から消えた", "one.txt" not in here(root), True)
+    check("移動先にファイルがある", "one.txt" in here(root, "sub"), True)
+    check("元の場所からは消えている", "one.txt" not in here(root), True)
 
-    print("サーバ → サーバ（同一ホスト = rename）")
+    print("サーバー → サーバー（同じホストのため、転送せずに rename する）")
     connect("left", os.path.join(root, "sub"))
     connect("right", root)
     r = e.call("move", pane="left", paths=[os.path.join(root, "sub", "one.txt")])
-    check("rename で済ませた", r.get("renamed"), 1)
-    check("戻ってきた", "one.txt" in here(root), True)
+    check("rename で移動した", r.get("renamed"), 1)
+    check("元の場所に戻っている", "one.txt" in here(root), True)
 
-    print("ディレクトリごと送る")
+    print("フォルダごとアップロードする")
     tree = os.path.join(local, "proj")
     os.makedirs(os.path.join(tree, "src", "deep"))
     open(os.path.join(tree, "README.md"), "w").write("r")
@@ -379,42 +379,42 @@ def check_transfers(rig: "Rig") -> None:
     e.call("setmarks", pane="left", paths=[tree])
     e.call("copy", pane="left")
     done = e.wait_done()
-    check("3ファイルとして数えた", (done or {}).get("ok"), 3)
-    check("階層ごと届いている",
+    check("3ファイルと数えている", (done or {}).get("ok"), 3)
+    check("中のフォルダもサーバーにある",
           sorted(os.listdir(os.path.join(root, "proj", "src"))), ["deep", "main.rs"])
-    check("一番深いところも", os.path.exists(os.path.join(root, "proj", "src", "deep", "x.rs")), True)
+    check("最も深いフォルダのファイルもある", os.path.exists(os.path.join(root, "proj", "src", "deep", "x.rs")), True)
 
     print("転送前に中身を数える")
     plan = e.call("transferplan", paths=[tree])
     check("フォルダのファイル数", plan["files"], 3)
-    check("バイト数も出る", plan["bytes"] > 0, True)
-    check("行ごとにも出る", plan["rows"][0]["is_dir"], True)
+    check("バイト数も数えている", plan["bytes"] > 0, True)
+    check("1行目がフォルダと分かる", plan["rows"][0]["is_dir"], True)
 
-    print("ディレクトリごと降ろす")
+    print("フォルダごとダウンロードする")
     shutil.rmtree(tree)
     e.call("list", pane="left", path=local)
-    # 右ペインは proj を作る前の一覧を持つため、読み直してからマークする。
+    # 右ペインの一覧は proj を作る前のものなので、読み直してからマークする。
     e.call("remotelist", pane="right", path=root)
     e.call("setmarks", pane="right", paths=[os.path.join(root, "proj")])
     e.call("copy", pane="right")
     e.wait_done()
-    check("階層ごと降りている",
+    check("最も深いフォルダのファイルも手元にある",
           os.path.exists(os.path.join(local, "proj", "src", "deep", "x.rs")), True)
 
 
 def check_relay_and_limit(rig: "Rig") -> None:
-    """サーバからサーバへの中継と、転送の速度の上限を確かめる。"""
+    """サーバーからサーバーへのコピーと、転送の速度の上限を確かめる。"""
     e, root, local, check, here, connect = rig.e, rig.root, rig.local, rig.check, rig.here, rig.connect
-    print("サーバ → サーバ（コピーは中継）")
-    # 両ペインを繋ぎ直す。前の検査が残した状態に頼ると、検査の結果が実行のたびに変わるためである。
+    print("サーバー → サーバー（コピーは、手元の一時ファイルを経由する）")
+    # 両方のペインを接続し直す。前の試験が残した状態に結果が左右されないようにするためである。
     connect("left", os.path.join(root, "sub"))
     connect("right", root)
     r = e.call("copy", pane="right", paths=[os.path.join(root, "one.txt")])
     e.wait_done()
-    check("中継で届いた", "one.txt" in here(root, "sub"), True)
-    check("一時ファイルを残していない",
+    check("コピー先にファイルがある", "one.txt" in here(root, "sub"), True)
+    check("手元に一時ファイルが残っていない",
           [f for f in os.listdir(tempfile.gettempdir()) if f.startswith("cian-relay")], [])
-    print("転送レートの上限")
+    print("転送の速度の上限")
     big = os.path.join(local, "big.bin")
     open(big, "wb").write(b"x" * 400_000)
     e.call("list", pane="left", path=local)
@@ -432,55 +432,55 @@ def check_relay_and_limit(rig: "Rig") -> None:
     e.call("copy", pane="left")
     e.wait_done(30)
     fast = time.time() - t0
-    # 400KB を 200KB/s で送ると約2秒かかる。上限が無い場合は、ループバックのため一瞬で終わる。
-    check("上限が実際に適用されている", slow > 1.4 and slow > fast * 2,
+    # 400KB を 200KB/s で送ると約2秒かかる。上限が無い場合は、同じパソコンの中の通信のため1秒もかからない。
+    check("上限を付けると遅くなる", slow > 1.4 and slow > fast * 2,
           True)
     print(f"       上限あり {slow:.2f}s / なし {fast:.2f}s")
 
 
 def check_edit(rig: "Rig") -> None:
-    """サーバのファイルを開いて書き戻し、サーバの上で作成・削除する。"""
+    """サーバーのファイルを開いて保存し、サーバーの上でフォルダを作成・削除する。"""
     e, root, local, check, here, connect = rig.e, rig.root, rig.local, rig.check, rig.here, rig.connect
-    print("リモートのファイルを開いて書き戻す")
+    print("サーバーのファイルを開いて保存する")
     # `remoteview` はカーソルの行を開くため、ウィンドウ版の `ask()` と同じ形でカーソルを送る。
     v = e.call("remotelist", pane="right", path=root)
     rows = [x["name"] for x in v["pane"]["entries"]]
     at = rows.index("one.txt")
     v = e.call("remoteview", pane="right", cursors={"left": 0, "right": at})
     local_copy = v.get("path")
-    check("落として開けた", bool(local_copy) and os.path.exists(local_copy), True)
+    check("ダウンロードして開ける", bool(local_copy) and os.path.exists(local_copy), True)
     with open(local_copy, "w") as f:
         f.write("changed\n")
     e.call("remotesave", pane="right", path=local_copy)
-    check("サーバに書き戻った", open(os.path.join(root, "one.txt")).read(), "changed\n")
+    check("サーバーのファイルが変わっている", open(os.path.join(root, "one.txt")).read(), "changed\n")
 
-    print("リモートの作成・改名・削除")
+    print("サーバーの上でフォルダを作成・削除する")
     e.call("remoteop", pane="right", what="mkdir", name="made")
     os.makedirs(os.path.join(root, "made", "inner"), exist_ok=True)
     open(os.path.join(root, "made", "inner", "f.txt"), "w").write("f")
     e.call("remotelist", pane="right", path=root)
     e.call("setmarks", pane="right", paths=[os.path.join(root, "made")])
     e.call("remoteop", pane="right", what="delete")
-    check("中身ごと消えた", os.path.exists(os.path.join(root, "made")), False)
+    check("フォルダが中身ごと消えている", os.path.exists(os.path.join(root, "made")), False)
 
 
 def check_compare(rig: "Rig") -> None:
-    """サーバのファイルを一時ファイルに落として比べ、比べ終えたら一時ファイルを消すことを確かめる。"""
+    """サーバーのファイルを一時ファイルにダウンロードして比較し、比較を閉じると一時ファイルを消すことを確かめる。"""
     e, root, local, check, here, connect = rig.e, rig.root, rig.local, rig.check, rig.here, rig.connect
-    print("サーバのファイルを落として比べる")
-    # サーバのファイルは一時ファイルに落としてから比べる。手元のサーバではパスが両側に在るため、落とした複製が在るかで確かめる。
+    print("サーバーのファイルをダウンロードして比較する")
+    # 試験用のサーバーのファイルは手元からも直接読めるため、一時ファイルがあるかを見て、ダウンロードしたことを確かめる。
     lv = e.call("list", pane="left", path=local)
     lrows = [x["name"] for x in (lv.get("pane") or lv)["entries"]]
     v = e.call("remotelist", pane="right", path=root)
     rrows = [x["name"] for x in (v.get("pane") or v)["entries"]]
     at = {"left": lrows.index("up.txt"), "right": rrows.index("one.txt")}
     r = e.call("twofiles", cursors=at)
-    check("サーバ側の中身が読めた", r["right"]["lines"], ["changed"])
-    # remote.py が起動したエンジンの一時フォルダだけを見る。別の cian の一時フォルダを数えないためである。
+    check("サーバーのファイルの中身が読める", r["right"]["lines"], ["changed"])
+    # 一時フォルダの名前にはエンジンの pid が入る。別の cian の一時フォルダを数えないよう、pid で絞る。
     copies = glob.glob(os.path.join(tempfile.gettempdir(), f"cian-compare-{e.p.pid}", "*"))
-    check("落とした複製が在る", len(copies) >= 1, True)
+    check("一時ファイルがある", len(copies) >= 1, True)
 
-    # エディタの上限（8MB）を超えるファイルは、落とさずに断る。落としても開けないためである。
+    # ビューアの上限（8MB）を超えるファイルは、ダウンロードしても開けないため、ダウンロードせずに断る。
     big = os.path.join(root, "big.bin")
     with open(big, "wb") as f:
         f.write(b"x" * (9 * 1024 * 1024))
@@ -490,34 +490,35 @@ def check_compare(rig: "Rig") -> None:
     try:
         e.call("twofiles", cursors={"left": lrows.index("up.txt"),
                                     "right": rrows.index("big.bin")})
-        check("8MB を超えるものは断る", "通ってしまった", "断る")
+        check("8MB を超えるファイルは断る", "断られませんでした", "断る")
     except Exception as err:  # noqa: BLE001 — 断り文句そのものを見る
-        check("8MB を超えるものは断る", "8MB" in str(err), True)
+        check("8MB を超えるファイルは断る", "8MB" in str(err), True)
     after = len(glob.glob(os.path.join(tempfile.gettempdir(), f"cian-compare-{e.p.pid}", "*")))
-    check("断ったなら落としていない", after, before)
+    check("断った場合は、一時ファイルを作らない", after, before)
 
-    # 次の比較を始めた時点で、前の比較の複製が消えることを確かめる。同じ名前で落ち直さないよう、別のファイルで比べる。
+    # 次の比較を始めると、前の比較の一時ファイルが消えることを確かめる。
+    # 同じファイルでは、作り直した一時ファイルと区別できないため、別のファイルで比較する。
     open(os.path.join(root, "two.txt"), "w").write("two\n")
     v = e.call("remotelist", pane="right", path=root)
     rrows = [x["name"] for x in (v.get("pane") or v)["entries"]]
     e.call("twofiles", cursors={"left": lrows.index("up.txt"),
                                 "right": rrows.index("one.txt")})
     first = set(glob.glob(os.path.join(tempfile.gettempdir(), f"cian-compare-{e.p.pid}", "*")))
-    check("一つ目の複製が在る", any("one.txt" in p for p in first), True)
+    check("1回目の比較の一時ファイルがある", any("one.txt" in p for p in first), True)
     e.call("compare", cursors={"left": lrows.index("up.txt"),
                                "right": rrows.index("two.txt")})
     after = set(glob.glob(os.path.join(tempfile.gettempdir(), f"cian-compare-{e.p.pid}", "*")))
-    check("次の比較で前の複製が消えている", any("one.txt" in p for p in after), False)
+    check("2回目の比較で、1回目の一時ファイルが消える", any("one.txt" in p for p in after), False)
 
-    # 比較を閉じたら、大きさに関わらず複製を消す。
+    # 比較を閉じると、一時ファイルをすべて消すことを確かめる。
     e.call("dropfetched")
-    check("閉じたら複製が消える",
+    check("比較を閉じると、一時ファイルが消える",
           glob.glob(os.path.join(tempfile.gettempdir(), f"cian-compare-{e.p.pid}", "*")), [])
 
 
 def main():
     if sftp_server_path() is None or not os.path.exists("/usr/sbin/sshd"):
-        print("sshd / sftp-server がありません（Windows ではこの検査は動きません）")
+        print("sshd か sftp-server が無いため、リモートの試験を実行せずに終わります（Windows では実行できません）")
         return 0
     keep = "--keep" in sys.argv
     rig = Rig()
@@ -527,7 +528,7 @@ def main():
     finally:
         rig.e.close()
         if keep:
-            print(f"\nサーバは残してあります: {rig.home}（鍵 {rig.server.key}、ポート {PORT}）")
+            print(f"\nサーバーを残しました: {rig.home}（鍵 {rig.server.key}、ポート {PORT}）")
         else:
             rig.server.stop()
             shutil.rmtree(rig.home, ignore_errors=True)
@@ -535,10 +536,10 @@ def main():
     bad = rig.bad
     print("=" * 72)
     if bad:
-        print(f"  リモートで {len(bad)} 件落ちています: {', '.join(bad)}")
+        print(f"  リモートの試験が {len(bad)} 件失敗しました: {', '.join(bad)}")
         print("=" * 72)
         return 1
-    print("  リモートは本物のサーバ相手に通っています")
+    print("  リモートの試験は、すべて合格しました")
     print("=" * 72)
     return 0
 

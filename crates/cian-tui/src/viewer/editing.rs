@@ -247,7 +247,7 @@ impl App {
             self.viewer_escapes = 0;
             return;
         }
-        // 1回で閉じると、反射で押す Esc が最も危ないキーになるため、3回で閉じる。
+        // 1回で閉じると、無意識に押した Esc でファイルが閉じてしまうため、3回で閉じる。
         self.viewer_way_out(3);
     }
 
@@ -566,7 +566,7 @@ impl OpCtx<'_> {
     fn start_typing(&mut self, code: KeyCode, after: &mut OpAfter) -> bool {
         let free = self.visual.is_none();
         match code {
-            // `r` は次に打つ字で置き換える。回数の分だけ置き換える。
+            // `r` は次に入力する字で置き換える。回数の分だけ置き換える。
             KeyCode::Char('r') if free => {
                 after.arm_replace = Some(self.times());
                 return true;
@@ -765,7 +765,7 @@ fn editor_move_key(lines: &[String], line: &mut usize, col: &mut usize, code: Ke
     }
 }
 
-/// hex の編集で、カーソルを次の半バイトへ進める。行の末尾では次の行の先頭へ移る。
+/// 16進の編集で、カーソルを次の半バイトへ進める。行の末尾では次の行の先頭へ移る。
 fn hex_next_nibble(line: &mut usize, nib: &mut usize, cur_byte: usize, last_byte: usize) {
     let byte_of = |line: usize, nib: usize| (line * 16 + nib / 2).min(last_byte);
     if *nib < 31 && byte_of(*line, *nib + 1) == *line * 16 + nib.div_ceil(2) {

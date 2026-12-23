@@ -140,7 +140,7 @@ impl App {
             return Ok(());
         }
 
-        // 普通のフォルダなら、ペインの場所を移す。
+        // 普通のフォルダなら、ペインで開く。
         if path.is_dir() {
             if let Some(p) = self.active_pane_mut() {
                 p.jump_to(path)?;
@@ -156,7 +156,7 @@ impl App {
             return Ok(());
         }
 
-        // どれにも当てはまらない場合は、知らないプロトコルの URL などのため、字のまま OS に渡す。
+        // どれにも当てはまらない場合は、cian が扱わない形式の URL などのため、文字列のまま OS に渡す。
         match os_open(&target) {
             Ok(()) => self.message = Some(format!("◂ {}", entry.name)),
             Err(e) => self.message = Some(shortcut_failed(self.lang, &e.to_string())),

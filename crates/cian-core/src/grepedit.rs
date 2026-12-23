@@ -1,4 +1,4 @@
-//! grep が見つけたファイルをまとめて置換する（`:s` の一括の側）。[`plan`] は読むだけで、[`apply`] が書く。
+//! grep で見つけたファイルをまとめて置換する。[`plan`] は読むだけで、[`apply`] が書く。
 //! [`apply`] は各ファイルを読み直し、確認後に変わった行と、元に戻せないファイルを書き換えずに報告する。
 
 use std::collections::BTreeMap;
@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use crate::substitute::{self, Substitution};
 use crate::viewer::{Eol, TextEncoding};
 
-/// 置換で扱うファイルの大きさの上限である。grep と同じ上限にして、grep が拾ったファイルは置換でも書き戻せるようにする。
+/// 置換で扱うファイルの大きさの上限である。grep と同じ上限にする。grep で見つかったファイルが、大きさのために置換できなくなるのを防ぐためである。
 pub const MAX_BYTES: u64 = crate::search::MAX_GREP_BYTES;
 
 /// 編集のために読んだテキストファイルである。
@@ -20,7 +20,7 @@ pub struct TextFile {
     pub encoding: TextEncoding,
     pub bom: bool,
     pub eol: Eol,
-    /// ファイルが改行で終わっていたかどうか。
+    /// ファイルが改行で終わっていた場合に true である。
     /// 記録しないと、保存のたびに末尾の改行が増えるか消え、置換した全ファイルに差分が出るためである。
     pub trailing_eol: bool,
 }
@@ -98,16 +98,16 @@ pub fn write_text(path: &Path, file: &TextFile) -> Result<()> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
     pub path: PathBuf,
-    /// ファイルの中の行の番号（0 始まり）。画面には `line + 1` で表示する。
+    /// ファイルの中の行の番号（0 始まり）である。画面には `line + 1` で表示する。
     pub line: usize,
     pub before: String,
     pub after: String,
-    /// 変更を置換に含めるかどうか。初期値はすべてチェック済みである。
-    /// 全部を置換する場合が多く、例外だけチェックを外す方が手間が少ないためである。
+    /// 変更を置換に含める場合に true である。最初は、すべての変更をチェック済みにする。
+    /// 全部を置換する場合が多く、除く変更だけチェックを外すほうが、操作が少ないためである。
     pub picked: bool,
 }
 
-/// 置換が触らないファイルと理由である。
+/// 置換の対象から外したファイルと、外した理由を持つ。
 /// 「一致が0件」と「読んでいない」を区別できるように、省かずに報告する。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Skipped {
@@ -129,7 +129,7 @@ pub fn plan(paths: &[PathBuf], sub: &Substitution) -> (Vec<Change>, Vec<Skipped>
         };
         let hits = substitute::find(sub, &file.lines, None);
         // 置換の結果に改行を含むと `apply` が行を分けるため、変更前と変更後を行ごとに対にできない。
-        // 元の行ごとに一致をまとめ、行ごとの置換の結果を作り直す。
+        // そのため、一致を元の行ごとにまとめ、行ごとに置換の結果を求める。
         let mut by_line: BTreeMap<usize, Vec<substitute::Hit>> = BTreeMap::new();
         for h in hits {
             by_line.entry(h.line).or_default().push(h);
@@ -154,13 +154,13 @@ pub fn plan(paths: &[PathBuf], sub: &Substitution) -> (Vec<Change>, Vec<Skipped>
 pub struct Report {
     pub files: usize,
     pub lines: usize,
-    /// 確認の後にディスク上で内容が変わったため、置換が書き換えなかった行の数。
+    /// 確認の後にディスク上で内容が変わったため、置換が書き換えなかった行の数である。
     pub stale: usize,
     pub errors: Vec<String>,
 }
 
 /// チェックした変更を書き込む。各ファイルを読み直し、すべての行を利用者が承認した `before` と比べる。
-/// 内容が変わった行が1つあっても、ファイルのほかの行は書き込む。ログの追記で全体を拒むと利用者の手間が増えるためである。
+/// 内容が変わった行が1つあっても、ファイルのほかの行は書き込む。ログのように追記されるファイルで全体を断ると、置換をやり直すことになるためである。
 pub fn apply(changes: &[Change]) -> Report {
     let mut report = Report::default();
     let mut by_file: BTreeMap<&Path, Vec<&Change>> = BTreeMap::new();
@@ -205,7 +205,7 @@ pub fn apply(changes: &[Change]) -> Report {
     report
 }
 
-/// エラーの連なりの最も内側のメッセージを返す。1行の報告では「read /x/y: permission denied」の方が多くを伝えるためである。
+/// エラーの連なりの最も内側のメッセージを返す。報告は1行のため、処理の説明ではなく、直接の原因（権限の不足など）を表示する。
 fn root_cause(e: &anyhow::Error) -> String {
     e.chain().last().map(|c| c.to_string()).unwrap_or_else(|| e.to_string())
 }
@@ -281,7 +281,7 @@ mod tests {
         let sub = substitute::parse("s/ORA-600/fixed/").unwrap();
         let (changes, _) = plan(std::slice::from_ref(&p), &sub);
         assert_eq!(changes.len(), 1);
-        // 置換の確認と書き込みの間に、別の誰かがファイルを編集した状態を作る。
+        // 置換の確認と書き込みの間に、ほかの人がファイルを編集した状態を作る。
         std::fs::write(&p, b"keep\nsomething else entirely\n").unwrap();
         let r = apply(&changes);
         assert_eq!((r.files, r.lines, r.stale), (0, 0, 1));

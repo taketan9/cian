@@ -1,5 +1,5 @@
 //! 名前の付いた配色を、両前端が共用するデータとして持つ。
-//! 端末版は ratatui の色に、ウィンドウ版は CSS の変数に同じ配色から変換するため、配色を2か所に置かない。
+//! 端末版は ratatui の色に、ウィンドウ版は CSS の変数に変換して使う。
 
 /// 1つの配色を表す。どの項目も `0xrrggbb` の形で色を持つ。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,7 +28,7 @@ pub struct Spec {
 
 impl Spec {
     /// 配色が明るいかを、名前ではなく背景 `bg` の輝度で判定する。
-    /// 名前は配色の実態と合わない場合があり、輝度は配色の実態をそのまま表すためである。
+    /// 名前からは、明るい配色かどうかが分からない場合があるためである。
     pub fn is_light(&self) -> bool {
         let (r, g, b) = ((self.bg >> 16) & 0xff, (self.bg >> 8) & 0xff, self.bg & 0xff);
         // Rec. 601 の重みで輝度を求める。明暗のどちらかを判定するだけなので、Rec. 601 の精度で足りる。
@@ -164,7 +164,7 @@ pub const BEARDED: Spec = Spec {
     };
 
 /// すべての既定の配色を、一覧に並べる順に持つ。
-/// 端末版の `:theme` の一覧と同じ順に並べ、両前端が同じ一覧を同じ順で表示するためである。
+/// 端末版の `:theme` の一覧もウィンドウ版の一覧も、同じ順で表示する。
 pub const PRESETS: &[(&str, Spec)] = &[
     ("solarized-light", SOLARIZED_LIGHT),
     ("solarized-dark", SOLARIZED_DARK),
@@ -230,8 +230,8 @@ pub fn toward(c: u32, bg: u32, amount: f32) -> u32 {
     (mix(16) << 16) | (mix(8) << 8) | mix(0)
 }
 
-/// ペインごとに設定できる背景の色の一覧で、配色の上に重ねて表示する。
-/// `None`（配色どおり）を先頭に置き、両前端が同じ一覧を表示するため theme.rs に置く。
+/// ペインごとに設定できる背景の色の一覧である。選んだ色を、配色の `bg` の代わりに使う。
+/// 先頭の `None` は、配色どおりの背景を表す。両前端が同じ一覧を表示する。
 pub const PANE_BG_PRESETS: [(&str, Option<u32>); 14] = [
     ("default", None),
     ("navy", Some(0x0a288c)),
@@ -243,7 +243,7 @@ pub const PANE_BG_PRESETS: [(&str, Option<u32>); 14] = [
     ("mocha", Some(0x5f3c23)),
     ("rust", Some(0x96320f)),
     ("crimson", Some(0xa0192d)),
-    // 利用者のプロジェクト crmaine の名前を付けた色で、顔文字は crmaine への目配せの印である。
+    // 同じ作者のアプリ crmaine の名前を付けた色である。顔文字も名前の一部として表示する。
     ("crmaine (^_-)", Some(0x8c0f55)),
     ("plum", Some(0x551496)),
     ("steel", Some(0x283c5a)),
@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn every_preset_can_be_written_on() {
-        // 選択した行では名前が accent・sel・status の背景に載るため、どの配色でも読めることを確かめる。
+        // ファイルの名前などを accent・sel・status の色の背景に表示するため、どの配色でも読めることを確かめる。
         for (name, s) in PRESETS {
             for (what, ground) in [("accent", s.accent), ("sel", s.sel), ("status", s.status)] {
                 let ink = readable_on(ground);
@@ -288,8 +288,8 @@ mod tests {
 
     #[test]
     fn light_and_dark_are_told_apart_by_the_number() {
-        // 名前が明るい配色と言う配色は、輝度でも明るいと判定されなければならない。
-        // 判定が食い違うと、ウィンドウ版が暗い背景に暗い文字を描くためである。
+        // 名前に light が付く配色は明るいと、暗い配色は暗いと判定することを確かめる。
+        // 判定を誤ると、ウィンドウ版が暗い背景に暗い文字を表示するためである。
         assert!(by_name("solarized-light").unwrap().is_light());
         assert!(by_name("github-light").unwrap().is_light());
         assert!(!by_name("dracula").unwrap().is_light());

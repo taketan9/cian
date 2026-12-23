@@ -3,7 +3,7 @@
 use super::*;
 
 impl App {
-    /// `F3` の処理で、カーソルの下のファイルを反対側のペインに開く。
+    /// `F3` の処理で、カーソルの下のファイルを反対のペインで開く。
     /// 一覧を残したまま、隣で中身を読めるようにするためである。
     pub(crate) fn look_inside_other(&mut self) {
         let here = match self.focused {
@@ -124,7 +124,7 @@ impl App {
     /// `F3` は 0 行目を、検索結果を開く処理は一致した行を渡す。
     pub(crate) fn open_viewer_at(&mut self, path: &Path, title: &str, line0: usize) {
         // 通常のファイル以外は読む前に断る。名前付きパイプは書く側が現れるまで返らず、画面を描く処理が止まるためである。
-        // 断る文では「ありません」と言わず、何であるかを伝える。
+        // 画面には「ありません」ではなく、パイプやデバイスなどの種類を表示する。
         if let Some(what) = cian_core::attrs::special(path) {
             use cian_core::attrs::Special;
             if what != Special::Directory {

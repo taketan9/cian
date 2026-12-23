@@ -1,7 +1,7 @@
 'use strict';
-// ペインとシェルの大きさの配分と、プレビューを持つ。
+// ペインとシェルの大きさの配分と、プレビューを処理する。
 
-/// Ctrl+Shift+矢印で動かす2つの境界の位置を持つ。`main` はファイルの割合、`panes` は左ペインの割合である。
+/// Ctrl+Shift+矢印で動かす2つの境界の位置である。`main` はファイルの割合、`panes` は左ペインの割合である。
 /// 割合の持ち方は、端末版（`main_pct`・`panes_pct`）と同じにする。
 const layout = { main: 75, panes: 50 };
 const MIN_PCT = 15;
@@ -15,7 +15,7 @@ function applyLayout(remember = true) {
     r.setProperty('--main-pct', `${layout.main}%`);
     r.setProperty('--panes-pct', `${layout.panes}%`);
     if (term.on) ask('shellresize', shellSize());
-    // 掴み手の位置は、割合からではなく、枠を動かした後の実際の位置から測る。
+    // つまみの位置は、割合からではなく、枠を動かした後の実際の位置から測る。
     requestAnimationFrame(placeGrips);
     if (remember) {
         ask('remember', { key: 'gui_main_pct', value: String(Math.round(layout.main)) });
@@ -23,17 +23,17 @@ function applyLayout(remember = true) {
     }
 }
 
-/// 2つの掴み手を、掴み手が動かす境界の上に置く。
+/// マウスでつかむ2つのつまみを、動かす境界の上に置く。
 /// 位置は割合から計算せず、実際の枠から測る。枠線・隙間・下端のバーで、境界は割合の位置からずれるためである。
 function placeGrips() {
     const panes = el.panes.getBoundingClientRect();
-    // 左のペインを返す。パネルが左に嵌まっていればそれが左のペインである。隠れたペインを
-    // 測ると矩形は 0 で、縦の掴み手がウィンドウの左端に寄る（型④）。
+    // 左側に表示している枠を測る。パネルを左に並べている間は、ペインではなくパネルを測る。
+    // 隠れたペインを測ると大きさが 0 になり、縦のつまみがウィンドウの左端に置かれるためである。
     const left = (viewerDock === 'left' ? el.view : el.left).getBoundingClientRect();
     el.gripPanes.style.top = `${panes.top}px`;
     el.gripPanes.style.height = `${panes.height}px`;
     el.gripPanes.style.left = `${left.right - 4}px`;
-    // F12 で1つのペインを広げている間は、境界の掴み手を隠す。見えない境界を動かすと、戻した時に割合が変わっているためである。
+    // F12 で1つのペインを広げている間は、境界のつまみを隠す。見えない境界を動かすと、戻した時に割合が変わっているためである。
     const zoomed = !!el.work.dataset.zoom;
     el.gripPanes.hidden = zoomed || el.panes.classList.contains('one');
     const shellShown = term.on && !el.shell.hidden && !zoomed;

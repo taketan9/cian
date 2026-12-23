@@ -2,8 +2,8 @@
 
 use super::*;
 
-    /// ☁ の列は、クラウド上だけにあるファイルを含む一覧にだけ出し、印は該当する行にだけ付ける。
-    /// 本物を作るには同期ソフトが要るため、`cloud` を直接立てる。検出は `cian_core::cloud` の試験が確かめる。
+    /// ☁ の列が、クラウド上だけにあるファイルを含む一覧にだけ出て、印が該当する行にだけ付くことを確かめる。
+    /// 本物のファイルを作るには同期ソフトが要るため、`cloud` を true にして試す。検出は `cian_core::cloud` の試験が確かめる。
     #[test]
     fn the_cloud_column_shows_only_where_placeholders_are() {
         let (_d, mut app) = app_with(&["local.txt", "onedrive.txt"]);
@@ -12,7 +12,7 @@ use super::*;
         assert!(!plain.contains('☁'), "no cloud column in a plain folder");
 
         {
-            // 表示中の一覧に直接立てる。読み直すと、ファイルを調べ直して値が消えるためである。
+            // 表示中の一覧の `cloud` を直接書き換える。読み直すと、ファイルを調べ直して値が消えるためである。
             let pane = app.active_pane_mut().unwrap();
             for e in pane.entries.iter_mut() {
                 if e.name == "onedrive.txt" {
@@ -95,7 +95,7 @@ use super::*;
             pane.cursor = pane.entries.iter().position(|e| e.name == name).unwrap();
         };
 
-        app.preview_on = true;   // プレビューは既定で切のため、入れてから試す。
+        app.preview_on = true;   // プレビューは初期設定でオフのため、オンにしてから試す。
         // 小さいテキストは、待たずに読む。
         go(&mut app, "small.txt");
         let out = render(&mut app, 100, 30).join("\n");
@@ -604,17 +604,17 @@ use super::*;
         assert!(screen.contains("elevated process"), "and offers the remaining answer:\n{screen}");
     }
 
-    /// 画面の下にある行が増え減りしたフレームは、全部を塗り直す。
-    /// 塗り直さないと、1行ずれた分の古い字（枠の罫線）が残る端末がある。
+    /// 画面の下の行が増えたり減ったりすると、画面全体を塗り直すことを確かめる。
+    /// 塗り直さないと、枠が1行ずれたときに、前の枠の罫線が残る端末がある。
     #[test]
     fn one_more_line_at_the_bottom_paints_the_whole_screen_again() {
         let (_d, mut app) = app_with(&["a.txt"]);
         let mut terminal = Terminal::new(TestBackend::new(100, 40)).unwrap();
         terminal.draw(|f| draw(f, &mut app)).unwrap();
         app.full_repaint = false;
-        // 同じ姿をもう一度描いても、塗り直しは要らない。
+        // 同じ画面をもう一度描く場合は、塗り直しを頼まない。
         terminal.draw(|f| draw(f, &mut app)).unwrap();
-        assert!(!app.full_repaint, "姿が変わっていないのに塗り直しています");
+        assert!(!app.full_repaint, "画面が変わっていないのに塗り直しています");
         // `:` を押すと下の行が1行増え、上にある枠が1行ずれる。
         app.mode = Mode::Command;
         terminal.draw(|f| draw(f, &mut app)).unwrap();
@@ -1038,7 +1038,7 @@ use super::*;
         std::fs::write(d.path().join("after.txt"), "plain text after the picture\n").unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();
-        app.preview_on = true;   // プレビューは既定で切である。
+        app.preview_on = true;   // プレビューは初期設定でオフのため、オンにする。
 
         let go = |app: &mut App, name: &str| {
             let pane = app.active_pane_mut().unwrap();
@@ -1336,7 +1336,7 @@ fn a_notice_with_one_very_long_word_still_shows_the_rest() {
     };
     let screen = render(&mut app, 100, 30).join("\n");
     assert!(screen.contains("File name too long"), "理由が出ていない:\n{screen}");
-    assert!(screen.contains("touch /tmp/"), "何をしようとしたかが出ていない:\n{screen}");
+    assert!(screen.contains("touch /tmp/"), "実行しようとした操作が出ていない:\n{screen}");
     // 長い語も折り返して表示する。
-    assert!(screen.contains("xxxxxxxxxx"), "折れた一語が出ていない:\n{screen}");
+    assert!(screen.contains("xxxxxxxxxx"), "折り返した長い語が出ていない:\n{screen}");
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""端末版の verb を `commands.rs` から読み、1つずつ実行して反応・桁・unknown command・生存の4点を見る。
-venv の python で `scripts/sweep.py [--list] [verb...]` と実行する。✗ は調べる価値がある印として扱う。"""
+"""端末版の `:` コマンドを1つずつ実行し、反応・桁のずれ・unknown command・Esc での戻り・終了の有無の5点を調べる。
+venv の python で `sweep.py [--list] [コマンド名…]` と実行する。`--keys`・`--names`・`--monkey` は別の試験である。"""
 
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ _spec.loader.exec_module(td)
 
 
 def verbs() -> list[str]:
-    """`commands.rs` が答える verb を `parity.py` と同じ方法で読む。
-    一覧を手で書くと、コマンドが増えたときに新しい経路を実行せずに通すためである。"""
+    """`commands.rs` の match の分岐から、コマンド名を `parity.py` と同じ方法で読み取って返す。
+    一覧を手で書くと、足したコマンドが試験から漏れるためである。"""
     text = (ROOT / "crates/cian-tui/src/commands.rs").read_text(encoding="utf-8")
     out: set[str] = set()
     for m in re.finditer(
@@ -31,82 +31,79 @@ def verbs() -> list[str]:
     return sorted(out)
 
 
-# sweep.py では確かめられない verb と、確かめない理由を書く。
+# sweep.py では実行しないコマンドと、実行しない理由である。
 SKIP = {
-    # `-` は `:cd -` の引数だが、`parity.py` の読み方（12桁インデントの match の分岐）が verb として拾う。
-    "-": "`:cd -` の引数であって、コマンドではない",
-    "q": "終わる。叩いたら以降が測れない",
+    # `-` は `:cd -` の引数だが、`verbs()` の読み取り方ではコマンドとして拾う。
+    "-": "`:cd -` の引数で、コマンドではない",
+    "q": "端末版が終了し、後のコマンドを試せない",
     "quit": "同上",
-    # 外部エディタが端末を使う間、pty の画面は cian の画面ではなくなる。
-    # 確かめるには、端末版を手で起動して `:vim` を実行し、戻った画面を見る。
-    "vi": "外部エディタに端末を渡す",
+    # 外部エディタが動いている間は、pty の画面に cian の画面が出ない。
+    # 端末版を手で起動して `:vim` を実行し、終了後の画面を見て確かめる。
+    "vi": "外部エディタが端末の画面を使う",
     "vim": "同上",
     "nvim": "同上",
     "e": "外部エディタ（`edit_selected_file`）",
     "edit": "同上",
     "office": "OS の関連付けで別のアプリが開く",
     "officelink": "同上",
-    # 接続先のサーバーが要るため、sweep.py では接続の失敗しか見られない。
-    # 接続は `scripts/remote.py` が 127.0.0.1 に sshd を立てて確かめる。
-    "ssh": "相手が要る（接続待ちで止まる）",
+    # 接続は、127.0.0.1 に sshd を起動する `scripts/remote.py` で確かめる。
+    "ssh": "接続先のサーバーが必要（無いと接続待ちで止まる）",
     "sftp": "同上",
     "remote": "同上",
 }
 
-# 入ると Esc では出られず、同じ verb をもう一度実行して出るモードの verb である。
+# 実行するとモードに入り、Esc ではなく、同じコマンドをもう一度実行してモードを終えるコマンドである。
 MODAL = {"key"}
 
-# Esc を押しても素の一覧に戻らないことが正しい verb と、正しい理由を書く。
+# 実行した後に Esc を押下しても、起動直後の画面に戻らなくてよいコマンドと、理由である。
 BACK_OK = {
-    "shell": "シェル枠は開いたまま残る。Esc は焦点をファイルへ戻すだけ",
-    "sync": "同上（シェル枠を開いてから同時入力を切り替える）",
+    "shell": "シェルパネルは開いたまま残る。Esc は、キーの入力先を一覧へ戻す",
+    "sync": "シェルパネルを開いてからシンクロ入力を切り替えるため、シェルパネルが残る",
     "broadcast": "同上",
-    "preview": "トグル。もう一度 :preview で消える",
-    "branch": "トグル（`toggle_branch_view`）。もう一度 :branch で戻る",
-    "zoom": "トグル（`toggle_zoom`）。もう一度 :zoom で戻る",
-    # `:touch` はマークしたものの日時を更新するため、一覧の日時が変わり起動時の画面に戻らない。
-    "touch": "日時を更新する。一覧の日時が変わるので、起動時の画面には戻らない",
-    "paste": "貼り付け。一覧が増えるのが仕事（`Ctrl+V` と同じ）",
-    # 一括リネームの編集画面は vim の文法のため、Esc は挿入を終えるだけで、閉じるのは `:q` である。
-    # 画面に `:q` の案内が無いことは別の課題で、直す対象は挙動ではなく案内である。
-    "renamelist": "編集画面。vim 文法なので閉じるのは :q（案内が無いのは別途）",
+    "preview": "表示の切り替え。もう一度 :preview を実行すると消える",
+    "branch": "表示の切り替え（`toggle_branch_view`）。もう一度 :branch を実行すると戻る",
+    "zoom": "表示の切り替え（`toggle_zoom`）。もう一度 :zoom を実行すると戻る",
+    "touch": "ファイルの日時を更新するため、一覧に表示する日時が変わる",
+    "paste": "貼り付けたファイルが一覧に増える",
+    # 一括リネームの編集画面は vim の操作のため、Esc は挿入モードを終えるだけである。
+    # 画面に `:q` で閉じる案内が無いことは、別の課題である。
+    "renamelist": "編集画面で、`:q` を実行すると閉じる",
 }
 
-# 閲覧パネルの中でだけ答えるため、一覧の上では `unknown command` が正しい verb である。
-# sweep.py は閲覧パネルを開かないため、閲覧パネルの中での動作は確かめない。
+# ビューアの中だけで使えるため、一覧では `unknown command` と表示されてよいコマンドである。
+# sweep.py はビューアを開かないため、ビューアの中での動作は確かめない。
 UNKNOWN_OK = {
-    "g": "閲覧パネルの中だけ（行の絞り込み）。`Popup::Viewer` のときだけ答える",
-    "v": "同上（除外する側の絞り込み）",
-    "s": "同上（置換の入力欄を開く）",
+    "g": "ビューアの中だけで使う（一致する行の絞り込み）",
+    "v": "ビューアの中だけで使う（一致する行を除く絞り込み）",
+    "s": "ビューアの中だけで使う（置換の入力欄を開く）",
 }
 
-# 実行しても画面が何も変わらないことが正しい verb と、正しい理由を書く。
+# 実行しても画面が変わらなくてよいコマンドと、理由である。
 QUIET_OK = {
-    "pwd": "目印そのもの。`prime` が毎回これを打つので、変わらなくて当たり前",
-    "deselect": "マークが無ければ外すものが無い",
+    "pwd": "`prime` が直前に同じ :pwd を実行しているため、表示が変わらない",
+    "deselect": "マークしたファイルが無いため、外す対象が無い",
     "unmark": "同上",
-    "select": "既に全部マークされていなければ動くが、一巡の順で無マーク",
-    "back": "履歴が空なら戻り先が無い",
-    "undo": "取り消すものが無い",
-    "redo": "やり直すものが無い",
-    "stage": "git の作業ツリーではない作業用ディレクトリなので、足すものが無い",
-    "svnadd": "同上（svn でもない）",
-    "local": "リモートペインでなければ、戻る先が無い（`leave_remote_pane`）",
-    "tabclose": "タブが1つだけなら閉じない（`close_active` が `len() > 1` で守っている）",
-    "refresh": "同じ中身を読み直すので、画面は同じ",
+    "select": "マークしたファイルが無い状態で実行するため、変わらない",
+    "back": "移動の履歴が無いため、戻る先が無い",
+    "undo": "取り消す操作が無い",
+    "redo": "やり直す操作が無い",
+    "stage": "作業用ディレクトリが git の作業ツリーではないため、対象が無い",
+    "svnadd": "作業用ディレクトリが svn の作業コピーではないため、対象が無い",
+    "local": "リモートペインを開いていないため、戻る先が無い（`leave_remote_pane`）",
+    "tabclose": "タブが1つだけの場合は閉じない（`close_active` が `len() > 1` を確かめる）",
+    "refresh": "一覧の中身が変わっていないため、読み直しても画面は同じ",
     "refresh!": "同上",
     "rescan": "同上",
-    "reload": "設定を読み直す。作業用ディレクトリに init.lua が無いので変わらない",
+    "reload": "作業用ディレクトリに init.lua が無いため、読み直しても設定は変わらない",
     "source": "同上",
-    "redraw": "同じ画面を描き直す。変わったら逆におかしい",
-    "ls": "同上（読み直し）",
+    "redraw": "同じ画面を描き直すため、変わらない",
+    "ls": "一覧の中身が変わっていないため、読み直しても画面は同じ",
     "dir": "同上",
 }
 
 
 def sandbox() -> str:
-    """全部の verb で使い回す作業用ディレクトリを1つ作る。
-    verb ごとに作り直すと 10 分を超えるため、1つ実行するたびに Esc を3回送って素の一覧から始める。"""
+    """試験で使う作業用ディレクトリを1つ作り、パスを返す。すべてのコマンドで同じディレクトリを使う。"""
     d = tempfile.mkdtemp(prefix="cian-sweep-")
     for sub in ("from", "to", "config", "from/深い階層"):
         os.makedirs(os.path.join(d, sub), exist_ok=True)
@@ -118,23 +115,23 @@ def sandbox() -> str:
 
 
 class Bench:
-    """端末版を起動し、Esc を3回送ったあとに起動直後の画面と比べる。戻らなければ起動し直し、「Esc で戻らない」に数える。
-    起動し直さないと、開いたパネルが次の verb の結果に混ざり、どの verb が原因かが分からなくなるためである。"""
+    """端末版を起動し、コマンドを1つ試すたびに、Esc を3回送って起動直後の画面に戻るかを調べる。戻らない場合は起動し直す。
+    起動し直さないと、開いたままのパネルが次のコマンドの結果に影響し、原因のコマンドが分からなくなる。"""
 
     def __init__(self, d, fresh_each=True):
         self.d = d
         self.t = None
         self.baseline = ""
-        # 戻らなかったときの、起動直後の画面との違い（✗ の理由）を入れる。
+        # Esc で戻らなかった場合の、起動直後の画面との違いを入れる。
         self.why = ""
-        # 初期設定では verb を1つ実行するたびに起動し直し、前の verb の状態が結果に混ざるのを防ぐ。
-        # 速さが要るときは `--fast` で使い回す。
+        # 初期設定では、前のコマンドの状態が残らないよう、1つ試すたびに起動し直す。
+        # `--fast` を付けると、画面が戻った場合は起動し直さずに続ける。
         self.fresh_each = fresh_each
         self.start()
 
     def start(self):
-        """端末版を起動し直し、描き終わってから起動直後の画面を `self.baseline` に入れる。
-        描き終わったかは秒数ではなく `drawn()` で画面から判断する。壊れた画面を比べる相手にしないためである。"""
+        """端末版を起動し直し、描き終わった画面を `self.baseline` に入れる。
+        描画の途中の画面を基準にしないよう、描き終わったかは、待った秒数ではなく `drawn()` で画面から判断する。"""
         for attempt in range(3):
             if self.t is not None:
                 self.t.close()
@@ -146,12 +143,12 @@ class Bench:
                 self.baseline = self.body()
                 return
         raise SystemExit(
-            "起動直後の画面が描き終わりません。比べる相手が壊れたままでは、"
-            "どの verb の結果も当てになりません")
+            "端末版を3回起動しましたが、起動直後の画面が10秒以内に描き終わりません。"
+            "`cian-tui` を手で起動して、画面が出るかを確認してください")
 
     def drawn(self, secs: float = 10.0) -> bool:
-        """0行目に枠の角があり、生の escape（`^[`）が無く、3行以上描かれていれば一覧が描けたと判断する。
-        見出しの文字は言語の設定で変わるため、文字では探さない。"""
+        """一覧を描き終わったかを返す。0行目が枠の角で始まり、`^[` の文字が無く、3行以上描かれていれば描き終わったとみなす。
+        見出しの文字は言語の設定で変わるため、判断に使わない。"""
         end = time.time() + secs
         while True:
             rows = self.body().splitlines()
@@ -165,13 +162,13 @@ class Bench:
 
     def body(self) -> str:
         """画面のうち、下の2行（キーの案内と状態行）を除いた部分を返す。
-        状態行の返事を比べると、正しく動いた verb を「戻っていない」と判断するためである。"""
+        状態行のメッセージは Esc を押下しても残るため、比べると「戻っていない」と誤って判断する。"""
         return "\n".join(
             l.rstrip() for l in self.t.text().splitlines()[: self.t.rows - 2])  # 行末の空白は比べない
 
     def reset(self) -> bool:
-        """素の一覧に戻し、戻せたら True、起動し直したら False を返す。
-        戻らなかった場合は、起動直後の画面との違いを `self.why` に入れて ✗ の理由として表示する。"""
+        """Esc を3回送り、起動直後の画面に戻ったかを返す。
+        戻らなかった場合は、起動直後の画面との違いを `self.why` に入れる。"""
         self.why = ""
         if self.t.dead:
             self.start()
@@ -187,7 +184,7 @@ class Bench:
         return back
 
     def diff_from_baseline(self) -> str:
-        """いまの画面と起動直後の画面の違い。行番号つきで、最初の3行だけ。"""
+        """いまの画面と起動直後の画面の違いを、行番号を付けて最初の3行だけ返す。"""
         now, was = self.body().splitlines(), self.baseline.splitlines()
         out = []
         for y in range(max(len(now), len(was))):
@@ -197,7 +194,7 @@ class Bench:
                 out.append(f"{y}行目 起動直後 {a.strip()[:40]!r} → いま {b.strip()[:40]!r}")
             if len(out) == 3:
                 break
-        return " / ".join(out) if out else "字は同じで、行数だけ違います"
+        return " / ".join(out) if out else "文字は同じで、行数だけが違います"
 
     def close(self):
         if self.t is not None:
@@ -205,8 +202,8 @@ class Bench:
 
 
 def typed(t, verb: str) -> bool:
-    """`:` のプロンプトが開いたことを確かめてから verb を打つ。開いたら True を返す。
-    プロンプトより先に打つと `r` がリネームとして実行され、残りの字が新しい名前になるためである。"""
+    """`:` のプロンプトが開いたことを確かめてから、コマンドを入力して実行する。プロンプトが開かなければ False を返す。
+    開く前に入力すると、`r` がリネームのキーとして働き、残りの文字が新しい名前の入力欄に入るためである。"""
     for _ in range(6):
         t.send(":", 0.25)
         if any(l.startswith(":") for l in t.text().splitlines()):
@@ -220,13 +217,13 @@ def typed(t, verb: str) -> bool:
 
 
 def prime(t):
-    """`:pwd` で状態行に目印（パス）を出してから測る。状態行は次の verb でも消えない。
-    目印が無いと、同じ返事を返す verb が続いたときに「反応なし」に見えるためである。"""
+    """コマンドを試す前に `:pwd` を実行し、状態行にパスを表示しておく。
+    前のコマンドのメッセージが残っていると、同じメッセージを出すコマンドを「反応なし」と誤って判定する。"""
     typed(t, "pwd")
 
 
 def run(bench, verb: str) -> dict:
-    """`:verb` を実行し、反応・桁・unknown command・生存・Esc で戻るかを読む。"""
+    """`:verb` を1つ実行し、5点の結果を辞書で返す。"""
     t = bench.t
     prime(t)
     before = t.text()
@@ -235,8 +232,7 @@ def run(bench, verb: str) -> dict:
     alive = not t.dead
     short = td.half_cells(t) if alive else []
     unknown = "unknown command" in after or "そんなコマンドはありません" in after
-    # モードに入る verb は、同じ verb をもう一度実行して出る。`:key` は以降の打鍵を状態行に映すだけになり、
-    # 端末版では Esc で出られないためである。
+    # `:key` は、入力したキーを状態行に表示し続けるモードに入る。Esc では終わらないため、もう一度実行して終える。
     if alive and verb in MODAL:
         typed(t, verb)
     came_back = bench.reset() if alive else False
@@ -248,33 +244,31 @@ def run(bench, verb: str) -> dict:
         "alive": alive,
         "back": came_back,
         "opened": opened,
-        # ✗ の理由を入れる。`came_back` が False のときだけ中身が入る。
+        # 起動直後の画面に戻らなかった場合だけ、画面の違いが入る。
         "why": bench.why,
     }
 
 
-
-# ══ キー ══
-# マニュアル（`lib.rs` の `entry("…")`）が名前を挙げるキーを端末版で押し、コマンドと同じ4点を見る。
+# `--keys` の試験：マニュアルに書いたキーを1つずつ入力し、コマンドと同じ項目を調べる。
 
 MOUSE = {
     "drag in from Finder", "right-click", "wheel", "click a tab", "drag a border",
     "double-click", "drag an entry", "drag",
 }
 
-# 打鍵に直せない綴りと理由を書く。飛ばした数は表示し、実行していないキーを「通った」と数えない。
+# キー1つとして送れない表記と、理由である。入力しなかったキーは、合格に数えずに一覧で表示する。
 UNTYPEABLE = {
-    "F1-F8": "範囲の書き方であって、キー1つではない",
-    "Ctrl+Shift+←→↑↓": "同上（四方向をまとめた書き方）",
-    "Ctrl+": "`Ctrl+Shift+P` がマニュアルの改行で割れたもの",
+    "F1-F8": "キーの範囲を表す表記で、キー1つではない",
+    "Ctrl+Shift+←→↑↓": "4つの矢印キーをまとめた表記で、キー1つではない",
+    "Ctrl+": "`Ctrl+Shift+P` の表記が、マニュアルの改行で分かれたもの",
     "Ctrl+ C": "同上",
     "Ctrl+Shift+": "同上",
 }
 
-# 押すと以降を測れなくなるキーと理由を書く。
+# 入力すると後のキーを試せなくなるため、入力しないキーと理由である。
 KEY_SKIP = {
-    "q": "終わる",
-    "Z": "`ZZ` の片割れ。単体では待ちに入る",
+    "q": "端末版が終了する",
+    "Z": "`ZZ` の1文字目で、次のキーを待つ状態になる",
 }
 
 _NAMED = {
@@ -321,7 +315,7 @@ def encode(spec: str):
         if mods == {"alt"}:
             return "\x1b" + base
         # Ctrl+Shift+文字 などは kitty の拡張が要るため送れない。
-        # tui-drive.py は `ESC[?u` に「使えない」と答えるため、cian も素の綴りしか受け取らない。
+        # tui-drive.py は拡張の問い合わせ（`ESC[?u`）に「使えない」と答えるため、cian も拡張のキーを受け取らない。
         return None
     return None
 
@@ -340,8 +334,8 @@ def manual_keys() -> list[str]:
 
 
 def sig(t) -> str:
-    """画面の文字と、色や反転で塗られている桁の位置を合わせた指紋を返す。
-    `j` や `k` は文字を変えず、選ばれている行は色でしか表示されないためである。"""
+    """画面の文字と、背景色や反転の付いた桁の位置を、比較用の1つの文字列にして返す。
+    `j` や `k` で動くカーソルの行は色だけで表示され、文字を比べても違いが出ないためである。"""
     marks = []
     for y in range(t.rows):
         row = t.screen.buffer[y]
@@ -363,9 +357,9 @@ def sweep_keys(listing: bool, fresh: bool = True) -> int:
     todo = [k for k in todo if encode(k) is not None]
 
     print("=" * 72)
-    print(f"  マニュアルが名前を挙げるキーを全部押す。{len(todo)} 個"
-          f"（マウス {len(mouse)} / 綴りが読めない {len(unreadable) + len(untypeable)}"
-          f" / 押さない {len(skipped)}）")
+    print(f"  マニュアルに書いたキー {len(todo)} 個を、1つずつ入力します"
+          f"（除くもの：マウスの操作 {len(mouse)} 個 / 送れない表記 {len(unreadable) + len(untypeable)} 個"
+          f" / 入力しないキー {len(skipped)} 個）")
     print("=" * 72)
 
     d = sandbox()
@@ -374,7 +368,7 @@ def sweep_keys(listing: bool, fresh: bool = True) -> int:
     try:
         for k in todo:
             t = bench.t
-            # キーでは `:pwd` の目印を置かない。`:pwd` の返事が状態行のファイル名を隠し、カーソル移動が見えなくなるためである。
+            # キーの試験では `prime` を使わない。`:pwd` のメッセージが状態行のファイル名を隠し、カーソルの移動を検知できなくなる。
             if k in KEY_CONTEXT:
                 t.send(KEY_CONTEXT[k], 0.8)
             before = sig(t)
@@ -382,7 +376,7 @@ def sweep_keys(listing: bool, fresh: bool = True) -> int:
             moved = sig(t) != before
             alive = not t.dead
             cells = td.half_cells(t) if alive else []
-            # KEY_CONTEXT で文脈を作ってから押したキーは、素の一覧に戻らないため ㋔ を測らない。
+            # KEY_CONTEXT のキーは、先にシェルパネルを開くため、起動直後の画面に戻らない。㋔ の判定から除く。
             back = bench.reset() if alive else False
             if k in KEY_CONTEXT:
                 back = True
@@ -393,7 +387,7 @@ def sweep_keys(listing: bool, fresh: bool = True) -> int:
                 if cells:
                     flags.append(f"桁 {cells[:2]}")
                 if not alive:
-                    flags.append("死んだ")
+                    flags.append("端末版が終了した")
                 elif not back:
                     flags.append("Esc で戻らない")
                 print(f"  {k:<16} {'  '.join(flags) if flags else 'ok'}")
@@ -417,29 +411,30 @@ def sweep_keys(listing: bool, fresh: bool = True) -> int:
         print(f"      {k}  {c}")
     print(f"  ㋔ Esc で戻らない : {len(stuck)} 個"
           + (f"  {' '.join(stuck)}" if stuck else ""))
-    print(f"  ㋕ 死んだ   : {len(died)} 個" + (f"  {' '.join(died)}" if died else ""))
+    print(f"  ㋕ 端末版が終了した : {len(died)} 個" + (f"  {' '.join(died)}" if died else ""))
     print()
-    print("  このツールでは押せないもの（数に入れて、別の見方を書く）:")
-    print(f"      マウス {len(mouse)} 個：{' / '.join(mouse)}")
-    print("          → `tui-drive.py` の③（叩いた桁が当たるか）と `drive.js` が見る")
+    print("  入力しなかったもの:")
+    print(f"      マウスの操作 {len(mouse)} 個：{' / '.join(mouse)}")
+    print("          → `tui-drive.py` の③と、ウィンドウ版の `drive.js` で確かめます")
     for k in untypeable:
         print(f"      {k:<22} {UNTYPEABLE[k]}")
     for k in unreadable:
-        print(f"      {k:<22} 素の端末では送れない綴り（kitty の拡張が要る）")
+        print(f"      {k:<22} kitty のキーボード拡張が無い端末では送れない組み合わせ")
     for k in skipped:
         print(f"      {k:<22} {KEY_SKIP[k]}")
     print("=" * 72)
     if short or died or stuck or quiet:
-        print("  ✗ 上を見ること")
+        print("  ✗ 上の㋐から㋕に出たキーを確認してください。正しい動作の場合は、")
+        print("    scripts/sweep.py の KEY_QUIET_OK か KEY_BACK_OK に理由を書いてください")
         print("=" * 72)
         return 1
-    print("  マニュアルのキーは、押せば何かが起きて、桁は揃っています")
+    print("  入力したキーはすべて画面が変わり、桁のずれもありません")
     print("=" * 72)
     return 0
 
 
-# 先に文脈（右側のキー）を作ってから押すキーである。「シェル」の章のキーはファイル一覧で押しても反応しない。
-# 「反応なし」に数えると、本当に届いていないキーが埋もれるためである。
+# シェルパネルの中だけで使うキーと、先に入力するキーである。
+# 一覧のままで入力すると「反応なし」になり、動作しないキーと区別できない。
 KEY_CONTEXT = {
     "Shift+H": "J",       # ペイン間のフォーカス移動
     "K": "J",
@@ -451,42 +446,42 @@ KEY_CONTEXT = {
     "Shift+F9": "J",
     "Shift+F10": "J",
     "Shift+F12": "J",     # 分割ペインのズーム
-    "Shift+PgUp": "J",    # シェルの出力を遡る
+    "Shift+PgUp": "J",    # シェルの前の出力を表示する
     "Shift+←": "J",       # シェルの範囲選択
     "Shift+→": "J",
     "Shift+↑": "J",
 }
 
-# 押しても何も起きないことが正しいキーと、正しい理由を書く。
+# 入力しても画面が変わらなくてよいキーと、理由である。
 KEY_QUIET_OK = {
-    "Esc": "閉じるものが無い。一巡の測定方法でも同じ（`tui-drive.py` の④）",
-    "Left": "左ペインへ焦点を移す。起動時から左にいるので、動く先が無い",
-    "F1": "前のタブへ。タブが1枚なら行き先が無い",
-    "F2": "次のタブへ。同上",
-    "Shift+F1": "分割ペインの間を移る。分割が1枚なら行き先が無い",
-    # Shift+F12 は候補として残す。分割が1枚のときのズームで何もしないことの是非は、まだ決まっていない。
-    "Shift+F12": "分割ペインのズーム。分割が1枚のとき何もしない（是非は未決）",
-    # Ctrl+H は kitty キーボードが要る。sweep.py は `ESC[?u` に「使えない」と答えるため、届くのは素の 0x08 である。
-    # WezTerm では `enable_kitty_keyboard = true` にすると届く。
-    "Ctrl+H": "kitty キーボードが要る。素の端末には届かない（マニュアルにも書いてある）",
+    "Esc": "起動直後の画面では、閉じるものが無い",
+    "Left": "左ペインへ移るキーで、起動直後は左ペインがアクティブなため、変わらない",
+    "F1": "前のタブへ移るキーで、タブが1つのため、移る先が無い",
+    "F2": "次のタブへ移るキーで、タブが1つのため、移る先が無い",
+    "Shift+F1": "シェルの分割の間を移るキーで、分割していないため、移る先が無い",
+    # 分割していないときに Shift+F12 が何もしなくてよいかは、まだ決まっていない。
+    "Shift+F12": "シェルの分割の1つを広げるキーで、分割していないため、変わらない",
+    # Ctrl+H は、kitty のキーボード拡張が無い端末では 0x08 として届く。
+    # WezTerm では `enable_kitty_keyboard = true` を設定すると、Ctrl+H として届く。
+    "Ctrl+H": "kitty のキーボード拡張が必要で、sweep.py からは送れない",
 }
 
-# 押すと素の一覧に戻らないことが正しいキーと、正しい理由を書く。
+# 入力した後に Esc を押下しても、起動直後の画面に戻らなくてよいキーと、理由である。
 KEY_BACK_OK = {
-    "Ctrl+V": "貼り付け。一覧が増えるのが仕事",
-    "Enter": "ディレクトリに入る。戻ったら逆におかしい",
-    "b": "ブランチ表示のトグル。もう一度 b で戻る",
-    "Backspace": "親ディレクトリへ上がる。戻ったら逆におかしい",
+    "Ctrl+V": "貼り付けたファイルが一覧に増える",
+    "Enter": "ディレクトリの中へ移動する",
+    "b": "ブランチの表示の切り替え。もう一度 b を押下すると戻る",
+    "Backspace": "親ディレクトリへ移動する",
     "Bksp": "同上",
-    "o": "反対ペインを同じ場所へ",
-    "O": "同上（向きが逆）",
-    "J": "シェル枠へ。枠は開いたまま残る",
-    "F12": "焦点を画面いっぱいに。もう一度で戻る",
+    "o": "アクティブなペインを、反対のペインと同じ場所にする",
+    "O": "反対のペインを、アクティブなペインと同じ場所にする",
+    "J": "シェルパネルを開く。Esc を押下しても開いたまま残る",
+    "F12": "アクティブな枠を画面全体に広げる。もう一度 F12 を押下すると戻る",
 }
 
 
-# ══ 猿 ══
-# 乱数でキーを送り、落ちないか（㋕）・桁が崩れないか（㋒）・Esc で戻れるか（㋖）を見る。`--seed` で同じ順を送り直せる。
+# `--monkey` の試験：乱数で選んだキーを続けて送り、端末版が終了しないかと、桁がずれないかを調べる。
+# 同じ `--seed` を渡すと、同じ順でキーを送り直せる。
 
 MONKEY_POOL = [
     "j", "k", "h", "l", "g", "G", "Enter", "Esc", "Tab", "Space", "v", "V",
@@ -496,7 +491,7 @@ MONKEY_POOL = [
     "Ctrl+X", "Ctrl+V", "Ctrl+F", "Ctrl+G", "Ctrl+P", "Ctrl+H", "Shift+D",
     "Shift+U", "Shift+F", "Shift+S", "Shift+P", "Shift+H", "Shift+F8",
     "Shift+F9", "Shift+F10", "Alt+h", "Alt+l", "?", "=", "@", ":",
-    # 打ち込む文字である。プロンプトが開いていれば入力に、開いていなければキーになり、どちらも起きてよい。
+    # 入力欄が開いていれば文字として入り、開いていなければキーとして働く。どちらになってもよい。
     "x", "1", "-", ".", "/", "*", "あ", "漢", " ",
 ]
 
@@ -506,7 +501,7 @@ def monkey(steps: int, seed: int, listing: bool) -> int:
 
     rng = random.Random(seed)
     print("=" * 72)
-    print(f"  乱数で {steps} 手（種 {seed}）。落ちないか・桁が崩れないか・戻れるか")
+    print(f"  乱数で選んだキーを {steps} 回送り、終了しないかと桁のずれを調べます（--seed {seed}）")
     print("=" * 72)
     d = sandbox()
     bench = Bench(d, fresh_each=False)
@@ -520,24 +515,24 @@ def monkey(steps: int, seed: int, listing: bool) -> int:
             bytes_ = encode(k) or k
             t.send(bytes_, 0.08)
             if t.dead:
-                trouble.append(f"{i + 1} 手目 {k!r} で落ちた")
+                trouble.append(f"{i + 1} 回目のキー {k!r} で、端末版が終了しました")
                 break
-            # 桁は 20 手に一度だけ見る。毎手見ると時間がかかり、検査が実行されなくなるためである。
+            # 桁のずれは 20 回に1回だけ調べる。毎回調べると、時間がかかりすぎるためである。
             if (i + 1) % 20 == 0:
                 cells = td.half_cells(t)
                 if cells:
-                    trouble.append(f"{i + 1} 手目までに全角の片割れ {len(cells)} 個: {cells[:3]}")
+                    trouble.append(f"{i + 1} 回目のキーまでに、半分だけ残った全角の文字が {len(cells)} 個あります: {cells[:3]}")
                 if listing:
-                    print(f"  {i + 1:4} 手 …{' '.join(history[-6:])}")
-        # 最後に Esc を8回送り、素の一覧へ戻れるかを見る。
+                    print(f"  {i + 1:4} 回 …{' '.join(history[-6:])}")
+        # 最後に Esc を8回送り、起動直後の画面に戻るかを表示する。
         if not t.dead:
             for _ in range(8):
                 t.send("Esc", 0.12)
             if bench.body() == bench.baseline:
-                print("  Esc ×8 で素の一覧へ戻れました")
+                print("  Esc を8回送ると、起動直後の画面に戻りました")
             else:
-                # 戻らないことは不具合ではなく候補として表示する。猿はディレクトリの移動やタブの追加など、戻らない操作も送るためである。
-                print("  Esc ×8 で素の一覧には戻りませんでした（移動やタブは戻らなくて当然）")
+                # 失敗には数えない。フォルダの移動やタブの追加など、Esc では戻らない操作も送るためである。
+                print("  Esc を8回送っても、起動直後の画面に戻りません（フォルダの移動やタブの追加では戻りません）")
                 print(f"      最後の状態行: {t.status()[-70:]}")
     finally:
         bench.close()
@@ -547,18 +542,17 @@ def monkey(steps: int, seed: int, listing: bool) -> int:
     if trouble:
         for x in trouble:
             print(f"  ✗ {x}")
-        print(f"  打った順（そのまま再現できます）:")
+        print(f"  送ったキーの順:")
         print("      " + " ".join(history))
-        print(f"  もう一度: ~/.cache/cian-tui-env/bin/python scripts/sweep.py --monkey {steps} --seed {seed}")
+        print(f"  再現するコマンド: ~/.cache/cian-tui-env/bin/python scripts/sweep.py --monkey {steps} --seed {seed}")
         print("=" * 72)
         return 1
-    print(f"  {len(history)} 手、落ちず、桁も崩れませんでした")
+    print(f"  キーを {len(history)} 回送り、端末版は終了せず、桁のずれもありません")
     print("=" * 72)
     return 0
 
 
-# ══ 意地の悪い名前 ══
-# 端末版の入力欄に意地の悪い名前を入れ、作れなかったときに理由が画面に出るかを見る。
+# `--names` の試験：ファイル名として問題の起きやすい文字列で新規ファイルを作り、作れない場合に理由が画面に出るかを調べる。
 
 NASTY_NAMES = [
     ("引用符", 'a"b.txt'),
@@ -567,15 +561,15 @@ NASTY_NAMES = [
     ("先頭のダッシュ", "-rf.txt"),
     ("長い名前", "x" * 300),
     ("斜線", "a/b.txt"),
-    ("点二つ", ".."),
-    ("点一つ", "."),
+    ("点2つ", ".."),
+    ("点1つ", "."),
 ]
 
 
 def check_names(listing: bool) -> int:
-    """端末版の「新規ファイル」に、意地の悪い名前を入れる。"""
+    """「新規ファイル」の入力欄に NASTY_NAMES の名前を入れ、作成されるか、断る理由が表示されるかを調べる。"""
     print("=" * 72)
-    print(f"  端末版の入力欄に、意地の悪い名前を {len(NASTY_NAMES)} 通り")
+    print(f"  問題の起きやすい名前 {len(NASTY_NAMES)} 通りで、新規ファイルを作ります")
     print("=" * 72)
     d = sandbox()
     bench = Bench(d, fresh_each=True)
@@ -584,25 +578,25 @@ def check_names(listing: bool) -> int:
         for what, name in NASTY_NAMES:
             t = bench.t
             t.send("a", 0.5)
-            # 名前を切らずに全部打つ。切ると 255 バイトの上限を試さないためである。
+            # 名前は途中で切らずに全部入力する。切ると、255 バイトの上限を試せないためである。
             for ch in name:
                 t.send(ch, 0.01)
             t.send("Enter", 0.9)
             st = t.status()
-            # 作れたかは一覧ではなく状態行で判断する。長い名前は一覧で詰めて表示されるためである。
+            # 作成できたかは、一覧ではなく状態行で判断する。長い名前は、一覧では省略して表示されるためである。
             made = "created" in st or "作成" in st
             told = "メッセージ" in t.text() or any(
                 w in st
                 for w in ("できません", "ありません", "失敗", "denied", "使えません",
                           "長すぎ", "too long", "エラー", "不正")
             )
-            mark = "作れた" if made else ("断った" if told else "**何も報告しなかった**")
+            mark = "作成した" if made else ("断った" if told else "何も表示しない")
             if listing:
                 print(f"  {what:<14} {mark:<10} {st[-64:]}")
             if not made and not told:
-                bad.append(f"{what}（{name[:20]}…）が、作られも断られもしない")
+                bad.append(f"{what}（{name[:20]}…）を作成できず、断る理由も表示されません")
             if not t.alive_or_dead():
-                bad.append(f"{what} で端末版が死んだ")
+                bad.append(f"{what} の名前で、端末版が終了しました")
                 break
             bench.reset()
     finally:
@@ -614,7 +608,7 @@ def check_names(listing: bool) -> int:
             print(f"  ✗ {b}")
         print("=" * 72)
         return 1
-    print("  どれも、作れるか、理由を言って断るかのどちらかです")
+    print("  どの名前も、ファイルを作成するか、断る理由を表示しました")
     print("=" * 72)
     return 0
 
@@ -637,8 +631,8 @@ def main() -> int:
     skipped = [v for v in verbs() if v in SKIP] if not want else []
 
     print("=" * 72)
-    print(f"  端末版のコマンドを全部叩く。{len(names)} 個"
-          f"（触らないもの {len(skipped)} 個）")
+    print(f"  端末版のコマンド {len(names)} 個を、1つずつ実行します"
+          f"（実行しないもの {len(skipped)} 個）")
     print("=" * 72)
 
     d = sandbox()
@@ -655,11 +649,11 @@ def main() -> int:
                 if r["short"]:
                     flags.append(f"桁 {r['short']}")
                 if r["unknown"]:
-                    flags.append("迷子")
+                    flags.append("unknown command")
                 if not r["opened"]:
                     flags.append("プロンプトが開かない")
                 if not r["alive"]:
-                    flags.append("死んだ")
+                    flags.append("端末版が終了した")
                 elif not r["back"]:
                     flags.append("Esc で戻らない")
                 print(f"  :{v:<14} {'  '.join(flags) if flags else 'ok'}")
@@ -676,29 +670,28 @@ def main() -> int:
 
     print()
     print(f"  ㋐ 反応なし : {len(quiet)} 個"
-          f"（何も起きないのが正しいもの {len(QUIET_OK)} 個は除く）")
+          f"（画面が変わらなくてよいもの {len(QUIET_OK)} 個は除く）")
     if quiet:
         print(f"      {' '.join(quiet)}")
     print(f"  ㋒ 桁くずれ : {len(short)} 個")
     for v, s in short:
         print(f"      :{v}  {s}")
-    print(f"  ㋓ 迷子     : {len(unknown)} 個"
-          f"（パネルを開いていないと答えないもの {len(UNKNOWN_OK)} 個は除く）"
+    print(f"  ㋓ unknown command : {len(unknown)} 個"
+          f"（ビューアの中だけで使うもの {len(UNKNOWN_OK)} 個は除く）"
           + (f"  {' '.join(unknown)}" if unknown else ""))
     print(f"  ㋔ Esc で戻らない : {len(stuck)} 個"
-          f"（戻らないのが正しいもの {len(BACK_OK)} 個は除く）"
+          f"（戻らなくてよいもの {len(BACK_OK)} 個は除く）"
           + (f"  {' '.join(stuck)}" if stuck else ""))
-    # ✗ に理由を付ける。パネルが開いたままか、画面の1桁が違うだけかを区別するためである。
+    # 画面の違いも表示する。パネルが開いたままの場合と、1桁だけ違う場合を区別するためである。
     for r in rows:
         if r["verb"] in stuck and r.get("why"):
             print(f"      :{r['verb']}  {r['why']}")
     if unopened:
-        print(f"  ！ プロンプトが開かなかった : {' '.join(unopened)}"
-              "（その回の結果は当てにならない）")
-    print(f"  ㋕ 死んだ   : {len(died)} 個" + (f"  {' '.join(died)}" if died else ""))
+        print(f"  ！ `:` のプロンプトが開かず、実行できなかった : {' '.join(unopened)}")
+    print(f"  ㋕ 端末版が終了した : {len(died)} 個" + (f"  {' '.join(died)}" if died else ""))
     if skipped:
         print()
-        print("  触らなかったもの（このツールでは見られない）:")
+        print("  実行しなかったコマンド:")
         for v in skipped:
             print(f"      :{v:<12} {SKIP[v]}")
 
@@ -706,14 +699,16 @@ def main() -> int:
     bad = (short + [(v, "") for v in unknown] + [(v, "") for v in died]
            + [(v, "") for v in stuck] + [(v, "") for v in unopened])
     if bad:
-        print("  ✗ 上の桁くずれ・迷子・死んだ を見ること")
+        print("  ✗ 上の㋒から㋕に出たコマンドを確認してください。Esc で戻らなくてよいコマンドは、")
+        print("    scripts/sweep.py の BACK_OK に理由を書いてください")
         print("=" * 72)
         return 1
     if quiet:
-        print("  反応の無いものは**候補**です。正しいなら QUIET_OK に理由を書くこと")
+        print("  ✗ ㋐の「反応なし」に出たコマンドを確認してください。画面が変わらなくてよいコマンドは、")
+        print("    scripts/sweep.py の QUIET_OK に理由を書いてください")
         print("=" * 72)
         return 1
-    print(f"  {len(names)} 個ぜんぶ、叩けば何かが起きて、桁は揃っていて、迷子はいません")
+    print(f"  {len(names)} 個のコマンドをすべて実行し、直す必要のあるものはありません")
     print("=" * 72)
     return 0
 

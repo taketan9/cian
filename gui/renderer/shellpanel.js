@@ -1,12 +1,12 @@
 'use strict';
-// シェルのパネルの開閉と、分割の配置を持つ。
+// シェルのパネルの開閉と、分割の配置を処理する。
 
 // シェルの画面の解釈はエンジン（cian-pty）が行い、ウィンドウ版はエンジンが返す格子を描くだけである。
 // node-pty はネイティブのビルドを要し、エスケープの解釈を2か所に持つと両前端の表示が食い違うためである。
 const term = { on: false, focused: false, rows: 24, cols: 80, tabs: 1, tab: 0, showing: null, names: [], at: { row: 0, col: 0 } };
 
 /// シェルの1文字の枠の大きさを、`.sgrid` と同じ規則で10行を描いて測る。
-/// 書体は機械ごとに違い、一覧の行の高さを借りるとシェルの行数を少なく見積もるためである。
+/// 書体はパソコンごとに違い、一覧の行の高さを借りるとシェルの行数を少なく見積もるためである。
 function measureCell() {
     const probe = document.createElement('div');
     probe.className = 'sgrid';

@@ -15,7 +15,7 @@ anyhow = { workspace = true }
 #
 # 既定のままだと `aws-lc-sys` が入り、Windows で作るのに **CMake と NASM** が
 # 要る ── 会社のオフライン機でエンジンを作れない一番の理由がこれで、
-# `packaging/offline/README.txt` に「失敗の9割は aws-lc-sys」と書いてある。
+# `packaging/offline/README.txt` は、aws-lc-sys のビルドに CMake と NASM が要ると書いている。
 #
 # `ring` に替えると `aws-lc-sys` も `cmake` も依存から消え、**残る C は
 # `mlua`（Lua を自前で焼く）と `ring` 自身だけ**になる。`ring` は Windows 向けに

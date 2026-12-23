@@ -1,4 +1,4 @@
-//! どのペインを操作しているかを決め、ペインの参照・フォーカスの移動・OS で開く操作を行う。
+//! どのペインがアクティブかを決め、ペインの参照・フォーカスの移動・OS で開く操作を行う。
 
 use crate::*;
 
@@ -29,13 +29,13 @@ impl App {
 
     pub(super) fn active_pane(&self) -> Option<&Pane> { self.active_file_tabs().map(|t| t.active_ref()) }
 
-    /// 操作中のペインが書庫の中を表示しているかを返す。
+    /// アクティブなペインが書庫の中を表示しているかを返す。
     /// ファイル操作の対象をディスクにするか書庫にするかを、呼び出し元が決めるために使う。
     pub(crate) fn in_archive(&self) -> bool {
         self.active_pane().map(|p| p.archive_view().is_some()).unwrap_or(false)
     }
 
-    /// 操作中のペインのディレクトリを返す。シェルを操作している場合は None を返す。
+    /// アクティブなペインのディレクトリを返す。シェルを操作している場合は None を返す。
     pub(crate) fn cwd(&self) -> Option<PathBuf> {
         self.active_pane().map(|p| p.cwd.clone())
     }
@@ -54,7 +54,7 @@ impl App {
         self.opposite_pane_ref().map(|p| p.cwd.clone())
     }
 
-    /// 操作中のペインの反対側のペインを返す。シェルを操作している場合は None を返す。
+    /// アクティブなペインの反対側にあるペインを返す。シェルを操作している場合は None を返す。
     pub(super) fn opposite_pane_ref(&self) -> Option<&Pane> {
         let other = match self.focused {
             FocusedPane::Left => &self.right,
@@ -116,7 +116,7 @@ impl App {
 
     pub(super) fn open_in_other_pane(&mut self, new_tab: bool) -> Result<()> {
         // ディレクトリを選んでいる場合は、反対のペインで開く。ファイルや空のペインの場合は、
-        // 操作中のペインと同じディレクトリを開き、両方のペインを同じ場所にそろえる。
+        // アクティブなペインと同じディレクトリを開き、両方のペインを同じ場所にそろえる。
         let target = match self.active_pane() {
             Some(p) => match p.selected() {
                 Some(e) if e.is_dir => e.path.clone(),
@@ -136,7 +136,7 @@ impl App {
         } else {
             other.active_mut().jump_to(target.clone())?;
         }
-        // 操作するペインは変えない。
+        // アクティブなペインは変えない。
         self.message = Some(if self.lang == Lang::Ja {
             format!(
                 "{}: 反対のペイン → {}",
@@ -153,7 +153,7 @@ impl App {
         Ok(())
     }
 
-    /// `o` で、操作中のペインを反対のペインと同じディレクトリへ移す。
+    /// `o` で、アクティブなペインを反対のペインと同じディレクトリへ移す。
     pub(super) fn sync_active_from_other(&mut self) -> Result<()> {
         let other_cwd = match self.focused {
             FocusedPane::Left => self.right.active_ref().cwd.clone(),
@@ -175,7 +175,7 @@ impl App {
         Ok(())
     }
 
-    /// `O` で、反対のペインを操作中のペインと同じディレクトリへ移す。
+    /// `O` で、反対のペインをアクティブなペインと同じディレクトリへ移す。
     pub(super) fn sync_other_from_active(&mut self) -> Result<()> {
         let cwd = match self.active_pane() {
             Some(p) => p.cwd.clone(),
@@ -191,7 +191,7 @@ impl App {
             return Ok(());
         }
         other.active_mut().jump_to(cwd.clone())?;
-        // 操作するペインは変えない。
+        // アクティブなペインは変えない。
         self.message = Some(if self.lang == Lang::Ja {
             format!("反対のペイン → {}", cwd.display())
         } else {
@@ -241,7 +241,7 @@ impl App {
         }
     }
 
-    /// 操作中のペインのカーソル位置のパスを返す。下にある、OS の機能を呼ぶ操作が共通で使う。
+    /// アクティブなペインのカーソル位置のパスを返す。OS の機能を呼ぶ操作が共通で使う。
     pub(super) fn selected_os_path(&self) -> Option<PathBuf> {
         self.active_pane().and_then(|p| p.selected()).map(|e| e.path.clone())
     }
@@ -292,7 +292,7 @@ impl App {
         }
     }
 
-    /// クリップボードの文字を、cian が入力を受け付けている場所へ入れる。端末からの貼り付けと同じ扱いにする。
+    /// クリップボードの文字を、cian で入力を受け付けている場所へ入れる。端末からの貼り付けと同じように扱う。
     /// 文字が無い場合はメッセージを出す。
     pub(crate) fn paste_from_clipboard(&mut self) {
         match self.clipboard_text() {

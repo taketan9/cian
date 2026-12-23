@@ -156,7 +156,7 @@ use crate::ai::StoredChatExt;
 
     /// 描画し、重いプレビューの読み込みを待ち、もう一度描く。利用者がカーソルを止めて待つ操作と同じである。
     fn settled(app: &mut App, w: u16, h: u16) -> ratatui::buffer::Buffer {
-        // 待つものは2つある。カーソルが止まって読み込みが始まるまでと、復号のスレッドが終わるまでである。
+        // 待つものは、カーソルが止まって読み込みが始まることと、画像を展開するスレッドが終わることの2つである。
         // 途中の画面には「reading…」が出る。
         for _ in 0..40 {
             let buf = render_buf(app, w, h);
@@ -381,9 +381,6 @@ use crate::ai::StoredChatExt;
         app.mode = Mode::Command;
         app.run_command();
     }
-
-    // ---- 画面の幅は桁で測る ----
-    // 字数で測った枠は、英語では桁数と一致するが、日本語では崩れる。
 
     // ---- キーボードでのペインの大きさの変更 ----
 

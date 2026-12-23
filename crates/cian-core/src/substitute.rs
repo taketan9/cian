@@ -1,5 +1,5 @@
-//! 行の一覧に対する検索と置換（F3 のビューアの `:s/old/new/`）を行う。行を受け取り、置換後の行と変えた箇所を返すだけで、画面に触れない。
-//! 1件ずつ確かめる置換と一括の置換が同じ一覧を使い、規則を画面なしで試験できるためである。
+//! 行の一覧に対する検索と置換（F3 のビューアの `:s/old/new/`）を行う。行を受け取り、置換する箇所の一覧と、置換後の行を返す。
+//! 1件ずつ確認する置換も一括の置換も同じ一覧を使う。画面の処理を含めず、規則だけを試験できるようにしている。
 
 use crate::search::Matcher;
 
@@ -11,7 +11,7 @@ pub struct Hit {
     /// 行の中の文字の範囲である。終わりの位置は含まない。
     pub start: usize,
     pub end: usize,
-    /// 置き換える前の文字である。確認の表示が、置換の前後を計算し直さずに表示するために持つ。
+    /// 置き換える前の文字である。確認の画面で、置換の前後を並べて表示するために持つ。
     pub from: String,
     pub to: String,
 }
@@ -43,7 +43,7 @@ pub fn parse(input: &str) -> Result<Substitution, String> {
     let mut escaped = false;
     for c in chars {
         if escaped {
-            // 区切りの前の `\` は区切りをエスケープする。ほかの文字の前の `\` は残し、置換の文字のエスケープとして使う。
+            // 区切りの前の `\` は区切りをエスケープする。ほかの文字の前の `\` は残し、`\n` などのエスケープとして後で読む。
             if c != delim {
                 parts.last_mut().unwrap().push('\\');
             }
@@ -78,7 +78,7 @@ pub fn parse(input: &str) -> Result<Substitution, String> {
         }
     }
     // パターンを正規表現とみなすのは、両端を `/` で囲んだ場合（`/ORA-\d+/`・`/x/i`）だけである。
-    // 閉じる `/` が無ければ文字のまま扱い、`s#/usr/local#/opt#` を見たとおりのパスとして読む。
+    // 閉じる `/` が無ければ文字のまま扱い、`s#/usr/local#/opt#` の `/usr/local` を、パスの文字のまま探す。
     let looks_regex = pattern.len() > 1
         && pattern.starts_with('/')
         && (pattern.ends_with('/') || pattern.ends_with("/i"));
@@ -90,28 +90,28 @@ pub fn parse(input: &str) -> Result<Substitution, String> {
         };
         Matcher::parse(&pat)?
     } else {
-        // 文字のパターンでも、置換の文字と同じエスケープを読む。読まないと、`s/\r//` が `\` と `r` の並びを探すためである。
+        // 文字のパターンでも、置換の文字と同じエスケープを読む。読まないと、`s/\r//` が復帰文字ではなく、`\` と `r` の2文字を探すためである。
         Matcher::Literal(unescape(&pattern).to_lowercase())
     };
     Ok(Substitution { matcher, replacement: unescape(&replacement), confirm, global })
 }
 
-/// 置換のパターンの読み方を表す。正規表現の on/off ではなく3つの状態で持つ。
-/// 正規表現の `*` は直前の文字の繰り返しで、利用者が `*` で言いたい「何でも」とは違うため、ワイルドカードを別に持つ。
+/// 置換のパターンの読み方（文字のまま・ワイルドカード・正規表現）を表す。
+/// 正規表現の `*` は直前の文字の繰り返しを表す。「任意の文字の並び」のつもりで `*` を使う利用者のため、ワイルドカードを別に用意する。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Pattern {
     /// 入力したとおりの文字で照合する。記号も文字として扱う。
     #[default]
     Plain,
     /// `*` は任意の文字の並び、`?` は任意の1文字で、ほかの文字は文字自身として照合する。
-    /// シェルと同じ読み方で、検索欄の `*` が意味するものに合う。
+    /// シェルのワイルドカードと同じ読み方である。
     Wildcard,
-    /// 本当の正規表現である。
+    /// 正規表現として読む。
     Regex,
 }
 
 /// `a*b?c` を `a.*b.c` に変え、ほかの文字はエスケープする。扱う記号は `*` と `?` の2つだけである。
-/// `[...]` を足すと中途半端な正規表現になり、正規表現のモードは別にあるためである。
+/// `[...]` などの複雑な条件は、正規表現のモードで書けるため扱わない。
 fn wildcard_to_regex(pattern: &str) -> String {
     let mut out = String::with_capacity(pattern.len() * 2);
     for c in pattern.chars() {
@@ -125,7 +125,7 @@ fn wildcard_to_regex(pattern: &str) -> String {
 }
 
 /// 正規表現の `*` を、シェルのワイルドカードのつもりで書いた場合に、代わりのパターンを返す（`crm*ne` → `crm.*ne`）。
-/// `*` の前が `.`・文字の組・グループの場合は返さない。パターンを書き換えず、提案だけを返す。
+/// `*` の前が `.`・文字の組・グループの場合は返さない。パターンは自動では書き換えず、提案だけを返す。
 pub fn star_hint(pattern: &str) -> Option<String> {
     let chars: Vec<char> = pattern.chars().collect();
     let mut out = String::new();
@@ -144,8 +144,8 @@ pub fn star_hint(pattern: &str) -> Option<String> {
         }
         if c == '*' && i > 0 {
             let before = chars[i - 1];
-            // `.` は既にワイルドカードで、`]` と `)` は利用者が意図して作った組の終わりである。
-            // エスケープした文字は、利用者が文字として書いたものである。
+            // `.`・`]`・`)`・`?`・`+`・`*`・エスケープした文字の後の `*` は、
+            // 利用者が正規表現として書いたと判断し、提案しない。
             let deliberate = matches!(before, '.' | ']' | ')' | '?' | '+' | '*')
                 || (i >= 2 && chars[i - 2] == '\\');
             if !deliberate {
@@ -186,12 +186,12 @@ pub fn from_fields(
         matcher: Matcher::Regex(re),
         replacement: unescape(with),
         confirm: false,
-        // 1行のすべての一致を置き換える。置換の画面が行ごとに最初の1つで止まると、利用者の予想と違うためである。
+        // 1行のすべての一致を置き換える。行ごとに最初の1つだけを置き換えると、残りの一致を利用者が見落とすためである。
         global: true,
     })
 }
 
-/// 置換の文字のエスケープを、本当の文字に変える。変えないと、入力欄で改行やタブを入力する手段が無いためである。
+/// 置換の文字のエスケープを、本当の文字に変える。入力欄には、改行やタブを直接入力できないためである。
 pub fn unescape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars();
@@ -205,7 +205,7 @@ pub fn unescape(s: &str) -> String {
             Some('t') => out.push('\t'),
             Some('r') => out.push('\r'),
             Some('\\') => out.push('\\'),
-            // 知らないエスケープは、2文字ともそのまま残す。`\` を通知せずに消さないためである。
+            // 知らないエスケープは、2文字ともそのまま残す。`\` が消えて、入力と違う文字に置き換わるのを防ぐためである。
             Some(other) => {
                 out.push('\\');
                 out.push(other);
@@ -244,7 +244,7 @@ pub fn find(sub: &Substitution, lines: &[String], range: Option<(usize, usize)>)
     out
 }
 
-/// 1つの一致の置換の文字を、正規表現の組（`$1`・`$name`）を埋めて返す。文字の検索には組が無いため、置換をそのまま使う。
+/// 1つの一致に対する置換後の文字を返す。正規表現の組の参照（`$1`・`$name`）は、一致した文字に置き換える。文字の検索には組が無いため、置換をそのまま使う。
 /// 組の参照は単語の終わりまで続くため、`$2_` は `2_` という名前の組になる。後ろに英数字か `_` が続く場合は `${2}_` と書く。
 fn expand(sub: &Substitution, matched: &str) -> String {
     match &sub.matcher {
@@ -260,8 +260,8 @@ fn expand(sub: &Substitution, matched: &str) -> String {
     }
 }
 
-/// `hits` を `lines` に当て、新しい行を返す。各行の中で後ろの置換から当て、前の置換が後ろの位置をずらさないようにする。
-/// 改行を含む置換は行を分ける。`s/;/;\n/g` と、行をつなぐ逆の置換が動くためである。
+/// `hits` の置換を `lines` に適用し、新しい行を返す。前の置換で後ろの位置がずれないよう、各行の後ろの置換から適用する。
+/// 改行を含む置換は、行を分ける。`s/;/;\n/g` で、`;` ごとに改行できるようにするためである。
 pub fn apply(lines: &[String], hits: &[Hit]) -> Vec<String> {
     let mut out: Vec<String> = lines.to_vec();
     let mut by_line: std::collections::BTreeMap<usize, Vec<&Hit>> = Default::default();
@@ -283,7 +283,7 @@ pub fn apply(lines: &[String], hits: &[Hit]) -> Vec<String> {
         }
         out[line] = chars.into_iter().collect();
     }
-    // 置換が改行を入れた場合は、行に分け直す。一覧が1行に1つの文字列のまま保たれるためである。
+    // 置換が改行を入れた場合は、行に分け直す。一覧の1つの文字列を、常に1行にするためである。
     if out.iter().any(|l| l.contains('\n')) {
         out = out.iter().flat_map(|l| l.split('\n').map(str::to_string)).collect();
     }
@@ -308,19 +308,19 @@ mod tests {
         assert_eq!(run("cat", "dog", Pattern::Plain, false, true, &["cat cattle"]), vec!["dog cattle"]);
         // 文字のパターンは、記号も含めて文字として照合する。
         assert_eq!(run("a.c", "x", Pattern::Plain, false, false, &["a.c abc"]), vec!["x abc"]);
-        // …and a regex is a regex.
+        // 正規表現のパターンは、正規表現として照合する。
         assert_eq!(run(r"a.c", "x", Pattern::Regex, false, false, &["a.c abc"]), vec!["x x"]);
         // パターンと置換の両方で、エスケープを読む。
         assert_eq!(run(r"\t", " ", Pattern::Plain, false, false, &["a\tb"]), vec!["a b"]);
         assert_eq!(run("b", r"\tb", Pattern::Plain, false, false, &["ab"]), vec!["a\tb"]);
-        // 空のパターンは誤りとして断り、すべてに一致させない。
+        // 空のパターンはエラーにし、すべてに一致させない。
         assert!(from_fields("", "x", Pattern::Plain, false, false).is_err());
-        // 壊れた正規表現は、文字として照合せずに誤りとして報告する。
+        // 壊れた正規表現は、文字として照合せずにエラーにする。
         assert!(from_fields("(", "x", Pattern::Regex, false, false).is_err());
     }
 
-    /// 正規表現の `*` は直前の文字の繰り返しで、ワイルドカードではない。`crm*ne` は `crmaine` に一致しない。
-    /// 利用者が `*` で言いたい意味のパターンは `crm.*ne` である。
+    /// 正規表現の `*` は直前の文字の繰り返しのため、`crm*ne` は `crmaine` に一致しないことを確かめる。
+    /// 一致させるには、`crm.*ne` と書く。
     #[test]
     fn a_star_repeats_the_thing_before_it() {
         let lines = vec!["crmaine".to_string()];
@@ -340,8 +340,8 @@ mod tests {
         assert!(star_hint("plain").is_none());
     }
 
-    /// ワイルドカードのモードでは、`*` が検索欄で期待される意味になる。
-    /// 正規表現のモードを変えずに別のモードにするのは、`\d*` や `(ab)*` の意味を保つためである。
+    /// ワイルドカードのモードでは、`*` が任意の文字の並びに一致することを確かめる。
+    /// 正規表現のモードの `*` は、`\d*` や `(ab)*` のように直前の繰り返しのままにする。
     #[test]
     fn wildcards_mean_what_a_shell_means_by_them() {
         let lines: Vec<String> =
@@ -406,7 +406,7 @@ mod tests {
         assert_eq!(apply(&src, &hits), lines(&["one", "two", "three"]));
     }
 
-    /// 改行を含む置換は行を分けることを確かめる。行をつなぐ逆の置換も、同じ処理で動く。
+    /// 改行を含む置換が、行を分けることを確かめる。
     #[test]
     fn a_newline_in_the_replacement_splits_the_line() {
         assert_eq!(run(r"s/;/;\n/g", &["a;b;c"]), lines(&["a;", "b;", "c"]));
@@ -415,7 +415,7 @@ mod tests {
     /// 1行の複数の一致が互いの位置をずらさないことと、選択の範囲の外の行を変えないことを確かめる。
     #[test]
     fn overlapping_offsets_and_ranges_stay_correct() {
-        // 置換が一致より長いため、左から当てると、同じ行の後ろの位置がすべてずれる。
+        // 置換が一致より長いため、左から適用すると、同じ行の後ろの位置がすべてずれる。
         assert_eq!(run("s/x/LONGER/g", &["x-x-x"]), lines(&["LONGER-LONGER-LONGER"]));
 
         let src = lines(&["a", "a", "a"]);
@@ -440,7 +440,7 @@ mod tests {
             assert!(parse(bad).is_err(), "{bad:?} should be refused");
         }
         assert!(parse("s#/[unclosed/#x#").is_err(), "a broken regex is refused");
-        // 一方で、`/` で囲まない同じ文字は、誤りではなく文字として扱う。ファイル名の括弧をエスケープせずに済むためである。
+        // `/` で囲まない場合、同じ `[unclosed` は文字として扱い、エラーにしない。ファイル名の括弧をエスケープせずに済むためである。
         assert!(parse("s/[unclosed/x/").is_ok(), "an unwrapped pattern is literal");
         // 存在するフラグは、すべて読める。
         for good in ["s/a/b/", "s/a/b/g", "s/a/b/c", "s/a/b/gci", "s#a#b#g"] {

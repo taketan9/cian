@@ -1,4 +1,4 @@
-//! 管理者のバックアップ特権で、ACL に拒まれるファイルを読み書きする。権限は一切変えない。
+//! 管理者のバックアップ特権で、ACL がアクセスを拒否するファイルを読み書きする。権限は一切変えない。
 //! 所有権の取得や ACL の編集は他の利用者の権限まで変えるため、cian は `robocopy /B` を使う。
 
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ use crate::ops::{Conflict, OpReport};
 #[cfg(windows)]
 const ROBOCOPY_FAILURE: i32 = 8;
 
-/// バックアップ特権で ACL を越えられる環境か（Windows か）を返す。
+/// バックアップ特権を使える環境か（Windows か）を返す。
 pub fn is_available() -> bool {
     cfg!(windows)
 }
@@ -35,8 +35,8 @@ fn trim_for_robocopy(p: &Path) -> String {
     }
 }
 
-/// 1件分の robocopy の引数を作る。`/B` でバックアップ特権を使い、`/COPY:DAT` で中身・属性・日時を写す。
-/// `S`（ACL）と `O`（所有者）を写すと宛先の権限が変わるため、`/COPY:` に含めない。
+/// 1件分の robocopy の引数を作る。`/B` でバックアップ特権を使い、`/COPY:DAT` で中身・属性・日時をコピーする。
+/// `S`（ACL）と `O`（所有者）をコピーすると宛先の権限が変わるため、`/COPY:` に含めない。
 pub fn robocopy_args(item: &CopyItem, moving: bool, on_conflict: Conflict) -> Result<Vec<String>> {
     let name = item
         .src
@@ -83,7 +83,7 @@ pub fn robocopy_args(item: &CopyItem, moving: bool, on_conflict: Conflict) -> Re
     // 再試行を1回・間隔1秒にする。初期設定の100万回・30秒間隔では、利用者が待ち続けることになるためである。
     args.push("/R:1".into());
     args.push("/W:1".into());
-    // ファイルの一覧・見出し・集計・進捗率を出さない。結果は cian が報告し、進捗の復帰文字は表示を乱すためである。
+    // ファイルの一覧・見出し・集計・進捗率を出さない。結果は cian が報告し、進捗の表示に使う復帰文字は、画面の表示を崩すためである。
     for flag in ["/NFL", "/NDL", "/NJH", "/NJS", "/NP"] {
         args.push(flag.into());
     }
@@ -130,7 +130,7 @@ fn run_one(item: &CopyItem, moving: bool, on_conflict: Conflict) -> Result<()> {
         return Ok(());
     }
     // robocopy は理由を標準出力に書き、最後の空でない行が止まったファイルを示す。
-    // 他人の ACL について推測した訳を付けず、robocopy の文のまま報告する。
+    // ACL の設定は cian から分からないため、理由を推測せず、robocopy の文のまま報告する。
     let said = String::from_utf8_lossy(&out.stdout);
     let last = said.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
     Err(anyhow!(
@@ -195,8 +195,8 @@ mod tests {
         assert!(!args.contains(&"/E".to_string()), "a file has no subtree");
     }
 
-    /// バックアップモードと日時を指定し、`S`（ACL）と `O`（所有者）は写さないことを確かめる。
-    /// ACL や所有者を写すと、宛先の権限が変わるためである。
+    /// バックアップモードと日時を指定し、`S`（ACL）と `O`（所有者）はコピーしないことを確かめる。
+    /// ACL や所有者をコピーすると、宛先の権限が変わるためである。
     #[test]
     fn it_asks_for_backup_mode_and_carries_the_dates() {
         let (_d, it) = a_file();

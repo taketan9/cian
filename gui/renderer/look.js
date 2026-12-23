@@ -1,5 +1,5 @@
 'use strict';
-// 配色・表示の切り替え・アイコン・下端のキーの案内を持つ。
+// 配色・表示の切り替え・アイコン・下端のキーの案内を処理する。
 
 /// ウィンドウ版の3つの見た目（白磁・陰翳・端末譲り）を、`T` で巡る順に並べる。初期値は白磁である。
 /// 端末版の名前つきの配色は起動時に cian-core の表から加わり、選んだ配色は端末版も起動時に使う。
@@ -13,7 +13,7 @@ const LOOKS = [
 const palettes = new Map();
 
 /// 色 `a` を、色 `b` へ `t` の割合（0 は `a`、1 は `b`）だけ混ぜる。
-/// ほかの色の計算はエンジン（端末版の `toward`）が行い、ウィンドウ版は `mix` だけを持つ。
+/// ほかの色の計算はエンジン（端末版の `toward`）が行い、ウィンドウ版には `mix` だけを置く。
 function mix(a, b, t) {
     const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
     const [ar, ag, ab] = rgb(a);
@@ -63,11 +63,11 @@ const PALETTE_VARS = ['--bg', '--pane', '--pane-off', '--line', '--text', '--dim
     '--k-code', '--k-config', '--k-doc', '--k-image', '--k-media',
     '--k-archive', '--k-exec', '--sel-strong', '--row-hover'];
 
-/// ペインごとの背景と配色を持つ（端末版の `App.pane_bg`・`App.pane_theme` と同じ）。起動中だけ有効で、保存しない。
+/// ペインごとの背景と配色である（端末版の `App.pane_bg`・`App.pane_theme` と同じ）。起動中だけ有効で、保存しない。
 /// 同じ名前のフォルダを左右に開いたときに、ペインを見分けるために使う。
 const paneSkin = { left: { ground: null, theme: null }, right: { ground: null, theme: null } };
 
-/// エンジン（cian-core の表）から届いた、ペインの背景の候補を持つ。
+/// エンジン（cian-core の表）から届いた、ペインの背景の候補である。
 let grounds = [];
 
 function paneEl(which) {
@@ -129,7 +129,7 @@ function setView(mode, remember = true) {
     if (remember) ask('remember', { key: 'gui_view', value: mode });
 }
 
-/// ビューアーが開いていない場合に、状態行で伝えて false を返す。呼び方は `if (!needViewer()) return;` である。
+/// ビューアが開いていない場合に、状態行で伝えて false を返す。呼び方は `if (!needViewer()) return;` である。
 function needViewer() {
     if (viewer.on && viewer.ed) return true;
     say(tr('open a file first', '先にファイルを開いてください'), true);
@@ -162,7 +162,7 @@ function extOf(row) {
 /// 開けない形式を書庫の見た目にすると、利用者には書庫に見えるのに開かないためである。
 const ARCHIVE_EXTS = ['zip', 'jar', 'xpi', 'whl', 'epub', 'tar', 'tgz'];
 
-/// 中を開ける書庫か。名前で見るのは `.tar.gz` のためである。
+/// 中を開ける書庫かを、名前の末尾で判定する。`.tar.gz` は最後の拡張子だけでは見分けられないためである。
 function looksLikeArchive(name) {
     const low = String(name || '').toLowerCase();
     if (low.endsWith('.tar.gz')) return true;
@@ -303,7 +303,7 @@ function when(row) {
         : `${d.getFullYear()}-${md}`;
 }
 
-/// 表示中の見た目の番号を持つ。エンジンが端末版と同じ状態のファイルへ記録し、端末版と同じ見た目で起動する。
+/// 表示中の見た目の番号である。エンジンが端末版と同じ状態のファイルへ記録し、端末版と同じ見た目で起動する。
 let look = 0;
 
 /// ペインごとの背景と配色を消す。ウィンドウの配色を選んだ後も、ペインの変数が `:root` より優先されて残るためである。
@@ -368,12 +368,12 @@ function setPalette(name, remember = true) {
     }
 }
 
-/// 名前つきの配色の名前を持つ。ウィンドウ版の見た目を使っている間は null である。
+/// 選択中の、名前つきの配色の名前である。ウィンドウ版の見た目を使っている間は null である。
 let palette = null;
 
 /// 今使えるキーを、状態行の案内として返す（端末版のキーの案内の表と同じ）。使う頻度の順に並べ、狭いウィンドウでは末尾から省く。
 function hintsNow() {
-    // 会話とビューアーが両方開いている場合は、前にある会話のキーを先に返す。
+    // 会話とビューアが両方開いている場合は、前にある会話のキーを先に返す。
     if (chat.on) {
         return [['Enter', tr('send', '送信')], ['Shift+Enter', tr('newline', '改行')],
                 ['Ctrl+V', tr('paste', '貼り付け')], ['Ctrl+R', tr('history', '履歴')],
@@ -389,7 +389,7 @@ function hintsNow() {
         // vim の操作の案内にも `Shift+Enter` のメニューを出す。文字コード・blame・プレビュー・外部エディタはメニューから選ぶためである。
         return [['Ctrl+S', tr('save', '保存')], ['Esc', tr('leave the editor', '編集終了')], ['/', tr('search', '検索')], ['i', tr('edit', '編集')],
             ['v', tr('select', '選択')], ['y', tr('copy', 'コピー')], ['d c y', tr('+ motion', '＋モーション')], [':q', tr('close', '閉じる')],
-            // ペインに入れたビューアーの場合だけ、一覧へ移るキーを出す。ウィンドウを覆うパネルでは移る先が無いためである。
+            // ペインに並べたビューアの場合だけ、一覧へ移るキーを出す。ウィンドウを覆うパネルでは移る先が無いためである。
             // キーを1つずつ挙げるのは、`keycover.py` が1行を1件と数えるためである。
             ...(viewerDock ? [
                 ['Shift+H', tr('left listing', '左の一覧へ')],
@@ -461,7 +461,7 @@ function drawHints() {
     el.hints.replaceChildren(...hintsNow().map(([k, what]) => {
         const s = document.createElement('span');
         const b = document.createElement('b');
-        // 押す鍵は同じでも、手元のキーボードに書いてある文字は違う。
+        // キーの名前を、利用者のキーボードの表記に合わせる（`keyLabel` を参照）。
         b.textContent = keyLabel(k);
         s.append(b, document.createTextNode(what));
         return s;

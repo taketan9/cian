@@ -1,5 +1,5 @@
 'use strict';
-// `:` の入力欄（履歴・補完・実行）とコマンドパレットを持つ。
+// `:` の入力欄（履歴・補完・実行）とコマンドパレットを処理する。
 
 function findCommand(name) {
     // 別名（`:duplicate`・`:dup` など）でも同じコマンドを探す。端末版の別の綴りを、パレットの項目を増やさずに受け付けるためである。
@@ -15,7 +15,7 @@ function commandLine(initial = '') {
 /// `:` の行で実行したコマンドの履歴を、新しいものを末尾にして記録する。履歴は起動中だけ持つ（端末版と同じ）。
 const cmdLine = { history: [], at: null, draft: '' };
 
-/// ↑ と ↓。打ちかけの行は `draft` に置いておき、↓ で戻れるようにする。
+/// ↑ と ↓ で履歴の行を呼び出す。入力途中の行は `draft` に残し、↓ で戻せるようにする。
 function walkCmdHistory(step) {
     const n = cmdLine.history.length;
     if (!n) return;
@@ -55,7 +55,7 @@ async function completeCmdLine() {
             .flatMap((c) => [c.name, ...(c.alias || [])])
             .filter((n) => n.startsWith(word));
     } else {
-        // エンジンに訊く。歩くのは端末版と同じ関数（cian-core）。
+        // パスの候補はエンジンに問い合わせる。候補を探す処理は、端末版と同じ関数（cian-core）を使う。
         const r = await ask('complete', { pane: state.focus, word });
         hits = (r && r.hits) || [];
     }

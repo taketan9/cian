@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 
 use crate::ops::{Conflict, OpReport};
 
-/// コピーに使う塊の大きさである。遅いボリュームでも中止を待たせない大きさにしている。
+/// コピーに使う塊の大きさである。遅いボリュームでも、中止がすぐ反映される大きさにしている。
 const CHUNK: usize = 1024 * 1024;
 
 /// 実行中の操作がどこまで進んだかを持つ。
@@ -85,7 +85,7 @@ pub fn total_size(paths: &[PathBuf]) -> u64 {
 }
 
 /// 1つのファイルを塊に分けてコピーし、途中で中止した場合は `false` を返す。
-/// 中止した場合は書きかけのコピー先を削除する。完全なファイルに見える残骸を残さないためである。
+/// 中止した場合は書きかけのコピー先を削除する。途中までのファイルを、利用者が完全なコピーと取り違えないためである。
 fn copy_file(src: &Path, dst: &Path, ctl: &mut Ctl, p: &mut Progress) -> Result<bool> {
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent)
@@ -112,7 +112,7 @@ fn copy_file(src: &Path, dst: &Path, ctl: &mut Ctl, p: &mut Progress) -> Result<
     if let Ok(meta) = fs::metadata(src) {
         let _ = fs::set_permissions(dst, meta.permissions());
     }
-    // コピー元の日時をコピー先に移す。日時はコピーした中身の一部で、コピーした時刻ではないためである。
+    // コピー元の日時をコピー先に移す。コピーした時刻ではなく、中身を更新した日時を残すためである。
     crate::ops::copy_times(src, dst);
     Ok(true)
 }
@@ -213,7 +213,7 @@ pub fn copy_many(
     report
 }
 
-/// `srcs` を `dest_dir` へ移動する。まず同じボリューム内で一瞬で終わる名前の変更を試す。
+/// `srcs` を `dest_dir` へ移動する。まず、同じボリュームの中ならすぐ終わる、名前の変更を試す。
 /// 名前の変更が失敗した場合（多くは別のファイルシステム）は、コピーしてからコピー元を削除する。
 pub fn move_many(
     srcs: &[PathBuf],
@@ -258,7 +258,7 @@ pub fn move_many(
     if slow.is_empty() {
         return report;
     }
-    // 別のボリュームへ移す分は、進捗を通知しながらコピーし、届いたコピー元を削除する。
+    // 別のボリュームへ移す分は、進捗を通知しながらコピーし、コピーできたものだけコピー元を削除する。
     let copied = copy_many(&slow, dest_dir, Conflict::Overwrite, ctl);
     let had_errors = !copied.errors.is_empty();
     report.merge(copied);
@@ -322,7 +322,7 @@ mod tests {
         fs::write(src.path().join("d/a.txt"), b"a").unwrap();
         fs::write(src.path().join("d/deeper/b.txt"), b"b").unwrap();
 
-        // 日時は過去の別々の値にする。全部が同じ「今」の日時になる誤りでも、試験が通らないようにするためである。
+        // 日時は過去の別々の値にする。すべてに現在の日時が付く誤りを検知するためである。
         let base = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
         let want: Vec<(PathBuf, std::time::SystemTime)> = [
             ("d/deeper/b.txt", 30),
@@ -401,7 +401,7 @@ mod tests {
         assert_eq!(fs::read(dst.path().join("d/a.bin")).unwrap().len(), 300_000);
         assert_eq!(fs::read(dst.path().join("d/b.bin")).unwrap().len(), 200_000);
 
-        // 進捗が途中の値を経て進むことを確かめる。0 から一度に完了へ飛ぶ誤りを検知するためである。
+        // 進捗が途中の値を経て進むことを確かめる。途中の報告が無く、最後に1回だけ報告する誤りを検知するためである。
         assert!(seen.len() > 2, "expected several updates, got {}", seen.len());
         assert!(seen.windows(2).all(|w| w[1] >= w[0]), "progress went backwards");
         assert_eq!(*seen.last().unwrap(), 500_000);
@@ -503,7 +503,7 @@ mod tests {
 #[cfg(test)]
 mod placing {
     //! 2つのペインが同じフォルダを開いている場合と、フォルダを自分の中へ移す場合を試す。
-    //! `c` と `m` が空のファイルを作ったり、ファイルを削除したりしないことを確かめる。
+    //! `c`（コピー）で中身が空にならず、`m`（移動）でファイルが消えないことを確かめる。
     use super::*;
     use crate::ops::Conflict;
 

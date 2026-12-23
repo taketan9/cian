@@ -1,4 +1,4 @@
-//! mlua で利用者の設定 `init.lua` を読み、`cian` の API を Lua に渡す。場所は `CIAN_CONFIG_DIR` で変えられる。
+//! mlua で利用者の設定 `init.lua` を読み、Lua から呼べる `cian` の API を用意する。場所は `CIAN_CONFIG_DIR` で変えられる。
 //! 読み込みのエラーは [`Config::errors`] に集め、cian は起動を止めずに既定値を使う。色は文字列のまま前端へ渡す。
 
 use std::cell::RefCell;
@@ -39,34 +39,34 @@ pub struct Theme {
 /// 動作の設定である。`None` は組み込みの既定値を使うことを表す。
 #[derive(Debug, Clone, Default)]
 pub struct Options {
-    /// サーバーとの転送の速さの上限である（`"2M"`・`"500k"`・`"1.5MB/s"`）。未設定なら回線の限りの速さで送る。
+    /// サーバーとの転送の速さの上限である（`"2M"`・`"500k"`・`"1.5MB/s"`）。未設定なら速さを制限しない。
     pub transfer_limit: Option<String>,
     /// SFTP の転送の後にサーバーのファイルを読み直し、チェックサムが違えば警告する。初期設定では無効である。
-    /// データを2回読むため、帯域より正しさが大事な場合に有効にする。SCP の転送では検証できない。
+    /// ファイルをもう一度読むため通信量が増える。通信量より正しさを優先する場合に有効にする。SCP では検証できない。
     pub verify_transfers: Option<bool>,
     /// 組み込みのシェルのパネルで起動するプログラムである（例: "powershell.exe"）。
     pub shell: Option<String>,
     /// 分割・最大化・閉じる動きのアニメーションの時間（ミリ秒）である。`0` ならアニメーションを止める。
     pub animation_ms: Option<u64>,
-    /// ウィンドウ版が開いたときの表示で、`"classic"` か `"details"` である。端末版は使わない。
+    /// ウィンドウ版の起動時の表示で、`"classic"` か `"details"` である。端末版は使わない。
     /// 既定は2画面の `"classic"` である。`"details"` は1画面ずつ表示し、エクスプローラーの一覧に近い。
     pub view: Option<String>,
-    /// ステータス行の上に、状況に合わせたキーのヒントの行を表示する。
+    /// 状態行の上に、使えるキーのヒントを1行で表示するかを持つ。既定は true である。
     pub key_hints: Option<bool>,
     /// 組み込みのエディタの操作体系で、`"vim"` か `"notepad"` である。既定は vim である。
-    /// `"notepad"` では矢印でカーソルが動き、Shift と矢印で選択し、文字のキーは文字を入力する。`T` で切り替えられる。
+    /// `"notepad"` では矢印でカーソルが動き、Shift と矢印で選択し、文字のキーは文字を入力する。`T` のメニューで切り替えられる。
     pub edit_style: Option<String>,
     /// 枠の角の形で、"rounded" か "plain" である。未設定なら端末ごとの既定を使う。
     pub borders: Option<String>,
     /// 起動時にドットファイルを表示する。既定は true である。
     pub show_hidden: Option<bool>,
     /// Nerd Font の字形（ファイルの種類のアイコン、ブランチやディスクの記号）を使う。既定は false である。
-    /// 書体の無い端末ではアイコンの位置に豆腐が並ぶためである。ウィンドウ版は書体を同梱し、`nerd_fonts` を読まない。
+    /// 書体の無い端末では、アイコンの位置に四角（□）が並ぶためである。ウィンドウ版は書体を同梱し、`nerd_fonts` を読まない。
     pub nerd_fonts: Option<bool>,
-    /// タブが届く桁数である。既定は 4 である。タブ区切りのデータを揃えるには 8 に上げる。
+    /// タブの幅（桁数）で、既定は 4 である。タブ区切りのデータの列が揃わない場合は 8 にする。
     pub tab_width: Option<usize>,
     /// パスを指定せずに起動したときに、両方のペインで開くディレクトリである。
-    /// 未設定ならデスクトップ、無ければ作業ディレクトリを開く。
+    /// 未設定の場合、端末版はデスクトップ、無ければホームを開く。ウィンドウ版はホームを開く。
     pub home: Option<String>,
     /// キーのマニュアルとヘルプの言語で、"ja"（既定）か "en" である。
     pub lang: Option<String>,
@@ -79,20 +79,20 @@ pub struct Options {
     /// 既定は true である。作業が `notify_min_secs` 秒以上かかった場合だけ通知する。
     pub notify: Option<bool>,
     /// 起動時にカーソルに追従するプレビューを有効にする（シェルのパネルがカーソルのファイルを表示する）。
-    /// 既定は true である。`:preview` と `T` で切り替えられる。
+    /// 端末版の既定は true、ウィンドウ版の既定は false である。`:preview` と `T` のメニューで切り替えられる。
     pub preview: Option<bool>,
-    /// 全件検査（grep・:count・:hash・:dupes・:preview）がクラウドのプレースホルダーのファイルを読み、ダウンロードすることを許す。
-    /// 初期設定では無効である（`cian_core::cloud` を参照）。
+    /// クラウドにだけあるファイルを、grep・:count・:dupes・プレビューがダウンロードして読んでよいかを持つ。
+    /// 初期設定では無効で、読まずに飛ばす（`cian_core::cloud` を参照）。
     pub read_cloud_files: Option<bool>,
-    /// 作業の終わりを通知するのに必要な、作業の時間（秒）である。既定は 5 で、短い操作では通知しない。
+    /// 終わりを通知する作業の、所要時間の下限（秒）である。既定は 5 で、下限より短い作業では通知しない。
     pub notify_min_secs: Option<u64>,
     /// カーソルに追従するプレビューが開かない拡張子である（点を付けず、大文字と小文字を区別しない。例: `{ "vsix", "iso" }`）。
-    /// 一覧を作るのに時間のかかる書庫などを、カーソルを置いただけで展開しないためである。`F3` では開ける。
+    /// 中身の一覧を作るのに時間のかかる書庫などを、カーソルを置いただけで読み込まないためである。`F3` では開ける。
     pub preview_skip: Vec<String>,
 }
 
-/// ホストへのログインの1つを表す。`password` は `init.lua` に書いたまま平文で持つ。
-/// `password_cmd` を使えば資格情報の保管場所から取り出せる。cian はどちらもログや画面に出さない。
+/// ホストへログインするユーザーの1人を表す。`password` は、設定に書かれた平文をそのまま持つ。
+/// `password_cmd` を使うと、資格情報の保管場所から取り出せる。cian はどちらもログや画面に出さない。
 #[derive(Clone)]
 pub struct SshUser {
     pub name: String,
@@ -102,7 +102,7 @@ pub struct SshUser {
     /// ログインに使う秘密鍵のパスである（`key = "~/.ssh/id_ed25519"`）。
     /// `~` は `key_path` が展開する。
     pub key: Option<String>,
-    /// 秘密鍵のパスフレーズである。無ければ `None` である。
+    /// 秘密鍵のパスフレーズである。設定が無ければ `None` である。
     pub key_pass: Option<String>,
 }
 
@@ -163,7 +163,7 @@ impl std::fmt::Debug for SshUser {
             .field("name", &self.name)
             .field("password", &self.password.as_ref().map(|_| "<redacted>"))
             .field("password_cmd", &self.password_cmd.as_ref().map(|_| "<redacted>"))
-            // 鍵のパスは表示してよく、鍵が断られたときに確かめたい値である。パスフレーズは表示しない。
+            // 鍵のパスは、サーバが鍵を拒否した原因を調べる際に必要なため表示する。パスフレーズは表示しない。
             .field("key", &self.key)
             .field("key_pass", &self.key_pass.as_ref().map(|_| "<redacted>"))
             .finish()
@@ -183,7 +183,7 @@ pub struct SshHost {
     pub notes: Option<String>,
 }
 
-/// AI に端末の行き先を伝える文を作る。端末の題名に出たホストが `hosts` に在る場合は、ホストのメモを添える。
+/// シェルの接続先を AI に伝える文を作る。シェルのタイトルに出たホストが `hosts` にある場合は、ホストのメモを添える。
 /// 両前端が同じ文を作るため、`describe_shell` を1つだけ置く。
 pub fn describe_shell(hosts: &[SshHost], title: Option<&str>, screen: Option<&str>, local_shell: &str) -> String {
     let known = |h: &str| {
@@ -195,7 +195,7 @@ pub fn describe_shell(hosts: &[SshHost], title: Option<&str>, screen: Option<&st
     cian_core::shellwhere::describe(title, screen, known, cian_core::aiprompt::os_name(), local_shell)
 }
 
-/// `cian.snippets{...}` のスニペットの1つを表す。名前の付いたシェルの1行で、求めに応じてアクティブなシェルのペインへ送る。
+/// `cian.snippets{...}` のスニペットの1つを表す。名前を付けたシェルのコマンドで、利用者が選ぶと、アクティブなシェルのペインへ送る。
 #[derive(Debug, Clone)]
 pub struct Snippet {
     /// 選ぶ画面に表示する名前である。
@@ -208,7 +208,7 @@ pub struct Snippet {
     pub confirm: bool,
 }
 
-/// `cian.ai{...}` の AI の設定である。設定があれば AI の機能を有効にし、前端は補助プログラムが動くかを確かめてから表示する。
+/// `cian.ai{...}` の AI の設定である。設定があれば AI の機能を有効にする。前端は、補助プログラムが動くことを確かめてから AI の機能を表示する。
 #[derive(Debug, Clone)]
 pub struct AiOptions {
     pub python: String,
@@ -224,7 +224,7 @@ impl Default for AiOptions {
     fn default() -> Self {
         Self {
             python: "python".into(),
-            // 既定の接続先は空にする（`cian_ai::AiConfig` を参照）。社内のゲートウェイは、
+            // 既定の接続先は空にする（`cian_ai::AiConfig` を参照）。社内のゲートウェイのアドレスは、
             // 公開のリポジトリではなく、利用者の init.lua に書くためである。
             endpoint: String::new(),
             model: "gpt-5-mini".into(),
@@ -236,8 +236,8 @@ impl Default for AiOptions {
     }
 }
 
-/// `cian.ime{...}` の設定で、入力方式を切り替えるコマンドを持つ。cian は IME が変換中のキーを受け取れないためである。
-/// cian を操作する間は IME を切り、文字を入力する間は戻す。切り替えには `macism`・`im-select`・`zenhan` などを使う。
+/// `cian.ime{...}` の設定で、IME を切り替えるコマンドを持つ。IME が有効な間は、キーが cian に届かないためである。
+/// cian は、キーをコマンドとして受け取る間は IME を切り、文字を入力する間は元に戻す。切り替えには `macism`・`im-select`・`zenhan` などを使う。
 #[derive(Debug, Clone, Default)]
 pub struct ImeOptions {
     /// 引数なしで実行すると現在の入力ソースを出力し、名前を渡すと名前の入力ソースに切り替えるプログラムである。
@@ -247,7 +247,7 @@ pub struct ImeOptions {
     pub query: Option<String>,
     /// 入力ソースを切り替えるコマンドで、`{}` を ID に置き換える。既定は `helper {}` である。
     pub set: Option<String>,
-    /// IME を使わない入力ソースの ID である。キーがコマンドとして使われるときに、cian が `off` の ID に切り替える。
+    /// IME を使わない入力ソースの ID である。キーをコマンドとして受け取る間、cian は `off` の ID に切り替える。
     pub off: Option<String>,
     /// cian の終了時に、利用者が最後に使っていた入力ソースに戻す。既定は true である。
     pub restore: bool,
@@ -271,18 +271,18 @@ impl ImeOptions {
 }
 
 /// `cian.font{...}` の設定で、書体と文字の大きさを変えるコマンドを持つ。端末の中のプログラムは端末の書体を変えられないためである。
-/// cian は端末が用意したコマンドを実行し、大きさの段階を保存する。`face` はウィンドウ版だけが使う。
+/// cian は、端末の側で用意されたコマンドを実行し、大きさの段階を保存する。`face` はウィンドウ版だけが使う。
 #[derive(Debug, Clone, Default)]
 pub struct FontOptions {
     /// ウィンドウ版が一覧とシェルを描く書体の名前である。見つからなければ同梱の HackGen Console NF を使う。
     /// 書体が無くても表示は崩れないため、実際に使った書体は `:version` が表示する。
     pub face: Option<String>,
-    /// 大きさを絶対値で設定するコマンドで、`{}` を段階に置き換える。次の起動で大きさを戻せるのは、`set` の形だけである。
+    /// 大きさを絶対値で設定するコマンドで、`{}` を段階に置き換える。前回の大きさを次の起動で復元できるのは `set` だけである。
     pub set: Option<String>,
     /// 端末が相対的な変更しか用意しない場合に、1段階ずつ大きく・小さくするコマンドである。
     pub bigger: Option<String>,
     pub smaller: Option<String>,
-    /// 始めの段階と、段階の範囲である。
+    /// 起動時の段階である。`min` と `max` が段階の範囲を決める。
     pub start: i64,
     pub min: i64,
     pub max: i64,
@@ -302,7 +302,7 @@ struct Builder {
     ime: Option<ImeOptions>,
     /// `cian.font{...}` を呼んだ場合の、文字の大きさの設定である。
     font: Option<FontOptions>,
-    /// AI のすべてのプロンプトに渡す、環境についての前提の事実である。
+    /// AI へのすべてのプロンプトに添える、利用者の環境についての説明である。
     ai_context: Vec<String>,
     /// `cian.snippets{...}` で書いたスニペットである。
     pub snippets: Vec<Snippet>,
@@ -317,7 +317,7 @@ pub struct Config {
     /// 利用者が割り当てた `(キー, 動作の名前)` の組である。動作の名前は前端が確かめ、知らない名前を報告する。
     pub keymaps: Vec<(String, String)>,
     /// 同期した SharePoint と OneDrive のライブラリについて、手元のフォルダとクラウドのアドレスの対応である。
-    /// 推測せず、利用者が書いた対応を使う（`cian_core::office::SyncMap` を参照）。
+    /// 対応は推測せず、利用者が書いたものを使う（`cian_core::office::SyncMap` を参照）。
     pub sharepoint: Vec<(String, String)>,
     /// `cian.ssh{...}` で書いた SSH の接続先である。
     pub ssh_hosts: Vec<SshHost>,
@@ -327,14 +327,14 @@ pub struct Config {
     pub ime: Option<ImeOptions>,
     /// `cian.font{...}` で書いた文字の大きさの設定である。無ければ `None` である。
     pub font: Option<FontOptions>,
-    /// `cian.ai_context{...}` で書いた前提の事実である。AI の答えが利用者の環境に合うように、プロンプトの先頭に付ける。
+    /// `cian.ai_context{...}` で書いた環境の説明である。AI の答えが利用者の環境に合うように、プロンプトの先頭に付ける。
     pub ai_context: Vec<String>,
-    /// `cian.snippets{...}` で書いたスニペットである。`:snip` の選ぶ画面から、アクティブなシェルのペインへ送る。
+    /// `cian.snippets{...}` で書いたスニペットである。利用者が `:snip` で選ぶと、アクティブなシェルのペインへ送る。
     pub snippets: Vec<Snippet>,
     /// 読み込み中に起きた、起動を止めない問題である。前端が通知のパネルに表示する。
     pub errors: Vec<String>,
     ext_open: HashMap<String, Function>,
-    /// `ext_open` のハンドラが使えるように、Lua の実行環境を cian の終了まで持ち続ける。直接は読まない。
+    /// `ext_open` のハンドラを呼べるように、Lua の実行環境を cian の終了まで残す。値を直接は読まない。
     #[allow(dead_code)]
     _lua: Option<Lua>,
 }
@@ -353,12 +353,12 @@ impl Config {
     }
 }
 
-/// ファイル名1つに、`*` と `?` のパターンを大文字と小文字を区別せずに当てる。
-/// マクロが `*.log` を `app.LOG` に当て、`:mark` は急いで入力されるため、区別しない。
+/// ファイル名が `*` と `?` のパターンに合うかを、大文字と小文字を区別せずに調べる。
+/// マクロの `*.log` を `app.LOG` にも当て、`:mark` で大文字と小文字を打ち分けずに済むようにするためである。
 pub fn glob_match(pat: &str, name: &str) -> bool {
     let (p, n): (Vec<char>, Vec<char>) =
         (pat.to_lowercase().chars().collect(), name.to_lowercase().chars().collect());
-    // `*` で後戻りする、反復の照合である。
+    // 文字が合わない場合は直前の `*` まで戻り、`*` に当てる文字を1つ増やして照合し直す。
     let (mut pi, mut ni, mut star, mut mark) = (0usize, 0usize, None, 0usize);
     while ni < n.len() {
         if pi < p.len() && (p[pi] == '?' || p[pi] == n[ni]) {
@@ -415,7 +415,7 @@ pub fn is_portable() -> bool {
         .unwrap_or(false)
 }
 
-/// cian が設定を読むファイルの一覧を、探す順に返す。`:log` の「どこから読むか」に両前端が答えるため、1か所に置く。
+/// cian が設定を読むファイルの一覧を、表示する順に並べる。両前端の `:log` が、同じ一覧で読み込み元を表示するため、1か所に置く。
 pub const CONFIG_FILES: [&str; 7] = [
     "init.lua",
     "ssh.lua",
@@ -480,8 +480,8 @@ fn escape_hint(err: &str) -> Vec<String> {
 /// 設定を読む。パニックもエラーも返さず、問題は [`Config::errors`] に記録して既定値を使う。
 pub fn load() -> Config {
     match config_path() {
-        // init.lua が無くても、分割したファイル（keymap.lua など）はあることがある。
-        // `load_from` は init.lua が無ければ何も報告しないため、パスをそのまま渡す。
+        // init.lua が無く、分割したファイル（keymap.lua など）だけがある場合も読み込む。
+        // `load_from` は init.lua が無くてもエラーにしないため、init.lua のパスをそのまま渡す。
         Some(p) if p.exists() || split_config_exists(&p) => {
             let mut c = load_from(&p);
             // 設定にパスワードがある場合だけ警告する。パスワードは ssh.lua にもあり得るため、両方を確かめる。
@@ -518,11 +518,12 @@ fn permission_warning(path: &Path) -> Vec<String> {
 
 #[cfg(not(unix))]
 fn permission_warning(_path: &Path) -> Vec<String> {
-    // Windows の ACL は権限のビットではなく、確かめるには専用の API が要る。誤った警告を出さないため、確かめない。
+    // Windows では確かめない。権限を ACL で管理しており、専用の API を使わないと正しく判定できないためである。
     Vec::new()
 }
 
-/// `init.lua` の隣に置ける、分割した設定ファイルである。`init.lua` と同じ `cian.*` の API を使い、同じ設定に積み上がる。
+/// `init.lua` の隣に置ける、分割した設定ファイルである。
+/// `init.lua` と同じ `cian.*` の API を使い、書いた内容は `init.lua` の設定に加わる。
 pub const SPLIT_CONFIG_FILES: [&str; 2] = ["ssh.lua", "keymap.lua"];
 
 /// `init.lua`（無くてもよい）の隣に `ssh.lua` か `keymap.lua` があるかを返す。
@@ -543,7 +544,7 @@ fn load_from(path: &Path) -> Config {
 
     let mut errors = Vec::new();
     // init.lua を先に、次に同じディレクトリの分割したファイルを、1つの Lua の実行環境で読む。
-    // どのファイルの cian.* の呼び出しも、1つの設定に積み上げるためである。
+    // どのファイルの cian.* の呼び出しも、1つの設定に加えるためである。
     let mut files = Vec::new();
     if path.exists() {
         files.push(path.to_path_buf());
@@ -556,7 +557,7 @@ fn load_from(path: &Path) -> Config {
         let src = match std::fs::read_to_string(f) {
             Ok(s) => s,
             Err(e) => {
-                // init.lua が無いことは呼び出し側が扱う。分割したファイルは在ることを確かめてあるため、
+                // init.lua が無いことは呼び出し側が扱う。分割したファイルは、あることを確かめてあるため、
                 // 読めない場合はエラーとして報告する。
                 errors.push(format!("cannot read {}: {}", f.display(), e));
                 continue;
@@ -568,7 +569,7 @@ fn load_from(path: &Path) -> Config {
         }
     }
 
-    // 積み上げた設定をコピーして取り出す。`lua` を返す Config に移すため、Lua のハンドルは有効なままである。
+    // 集めた設定をコピーして取り出す。`lua` は返す Config に移すため、Lua のハンドルは有効なままである。
     #[allow(clippy::type_complexity)]
     let (theme, options, keymaps, sharepoint, ext_open, ssh_hosts, ai, ime, font, ai_context, snippets, builder_errors) = {
         let b = builder.borrow();
@@ -806,7 +807,7 @@ fn api_set_option(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>)
                 "home" => opt::<String>(lua, val, &mut bm, "home", "a directory path", |o, v| o.home = Some(v)),
                 "editor" => opt::<String>(lua, val, &mut bm, "editor", "a command string", |o, v| o.editor = Some(v)),
                 "key_hints" => opt::<bool>(lua, val, &mut bm, "key_hints", "a boolean", |o, v| o.key_hints = Some(v)),
-                // `edit_style` は内蔵エディタの操作の型である。外部エディタのコマンド（`editor`）とは別の設定である。
+                // `edit_style` は内蔵エディタの操作体系である。外部エディタのコマンド（`editor`）とは別の設定である。
                 "edit_style" => match String::from_lua(val, lua) {
                     Ok(v) if matches!(v.as_str(), "vim" | "notepad") => {
                         bm.options.edit_style = Some(v)
@@ -935,7 +936,7 @@ fn api_ai(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua
     Ok(())
 }
 
-/// `cian.ime { off =, on = }` で、cian のモードに合わせて入力方式を切り替える。日本語入力のままでも1文字のコマンドを打てるようにするためである。
+/// `cian.ime { off =, on = }` で、cian のモードに合わせて IME を切り替える。IME を切り忘れても、1文字のコマンドを使えるようにするためである。
 fn api_ime(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
     let b = builder.clone();
     cian.set(
@@ -989,7 +990,7 @@ fn api_font(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> ml
     Ok(())
 }
 
-/// `cian.ai_context("事実")` で、AI が前提にする事実（ペインの OS・配置先・社内の決まり）を足す。AI へのプロンプトの先頭に付き、呼ぶたびに増える。
+/// `cian.ai_context("事実")` で、AI に伝える環境の説明（ペインの OS・配置先・社内の決まり）を足す。呼ぶたびに1件ずつ増える。
 fn api_ai_context(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
     let b = builder.clone();
     cian.set(
@@ -1025,7 +1026,7 @@ fn api_ai_context(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>)
 }
 
 /// `cian.snippets { { name=, cmd=, enter=, confirm= }, … }` で、`:snip` から送るコマンドを足す。
-/// `enter`（初期値 true）は即座に実行し、`confirm`（初期値 false）は実行の前に確認する。
+/// `enter`（初期値 true）は送った直後に実行するか、`confirm`（初期値 false）は送る前に確認するかを決める。
 fn api_snippets(lua: &Lua, cian: &mlua::Table, builder: &Rc<RefCell<Builder>>) -> mlua::Result<()> {
     let b = builder.clone();
     cian.set(
@@ -1126,7 +1127,7 @@ fn os_open(target: &str) -> std::io::Result<()> {
 }
 
 // 画面で選んだ状態（配色・エディタの操作体系・文字の大きさ）を、設定の隣の `key = value` のファイルに保存する。
-// `init.lua` には書かない。利用者が手で書くファイルを cian が書き換えると、コメントの形が変わるためである。
+// `init.lua` には書かない。利用者が手で書くファイルを、画面の操作のたびに書き換えないためである。
 const STATE_FILE: &str = "state.toml";
 
 /// 前のセッションで `:theme` が保存した配色の名前を返す。起動時に init.lua の上に重ねて適用する。
@@ -1158,7 +1159,7 @@ pub fn state_get_in(text: &str, key: &str) -> Option<String> {
 }
 
 /// 値を1つ設定し、ほかの値は残す。書いたパスを返し、書けなければ理由を返す。
-/// 書けなかったことを呼び出し側に返すのは、「読めていない」と「書けていない」を見分けるためである。
+/// 設定が次の起動で元に戻った場合に、書き込みの失敗か読み込みの失敗かを見分けるためである。
 pub fn state_set(key: &str, value: &str) -> Result<PathBuf, String> {
     let Some(path) = config_write_path(STATE_FILE) else {
         return Err("設定の保存場所が分かりません（環境変数の HOME と USERPROFILE がどちらもありません）".into());
@@ -1170,7 +1171,7 @@ pub fn state_set(key: &str, value: &str) -> Result<PathBuf, String> {
     }
     let old = std::fs::read_to_string(&path).unwrap_or_default();
     let next = state_with(&old, key, value);
-    // 値が変わらなければ書かない。書かなければ、ほかのプロセスがファイルを開いている瞬間に当たらない。
+    // 値が変わらなければ書かない。ほかのプロセスがファイルを開いている間は書き込みが失敗するため、書く回数を減らす。
     if next == old {
         return Ok(path);
     }
@@ -1198,7 +1199,7 @@ pub fn state_set(key: &str, value: &str) -> Result<PathBuf, String> {
     Err(format!("{} に書けません: {last}{why}", path.display()))
 }
 
-/// 状態ファイルの文字列で `key` を `value` にしたものを返す。`key` の行があれば置き換え、無ければ末尾に足す。
+/// 状態ファイルの文字列 `text` の `key` を `value` に変えて返す。`key` の行があれば置き換え、無ければ末尾に足す。
 pub fn state_with(text: &str, key: &str, value: &str) -> String {
     const HEAD: &str = "# cian runtime state — managed by cian (see :where)";
     let mut out: Vec<String> = Vec::new();
@@ -1296,7 +1297,7 @@ mod tests {
             "cian.ssh{ users = { \"root\" }, hosts = { { name = \"db\", host = \"10.0.0.9\" } } }\n",
         )
         .unwrap();
-        // キー割当は keymap.lua に移し、どれも1つの設定に積み上がる。
+        // キー割当は keymap.lua に移す。3つのファイルの内容は、1つの設定にまとまる。
         std::fs::write(
             dir.path().join("keymap.lua"),
             "cian.set_keymap(\"x\", \"delete\")\n",
@@ -1351,7 +1352,7 @@ mod tests {
 
     #[test]
     fn shipped_example_init_parses_cleanly() {
-        // 利用者がコピーする見本は、AI の前提の章も含めて、エラー無しで読める。
+        // 利用者がコピーして使う見本を、エラー無しで読めることを確かめる。
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/init.lua");
         if !path.exists() {
@@ -1446,14 +1447,14 @@ ls]] },
         let exe = tempfile::tempdir().unwrap();
         let user = tempfile::tempdir().unwrap();
         std::fs::write(exe.path().join("shortcuts.lua"), "return {}").unwrap();
-        // ほかの印が無くても、隣に既にあるコピーには書き続ける。
+        // 隣に init.lua が無くても、隣に既にあるファイルにはそのまま書く。
         assert_eq!(
             write_path_in(Some(exe.path()), Some(user.path()), "shortcuts.lua"),
             Some(exe.path().join("shortcuts.lua"))
         );
     }
 
-    /// Windows のパスを引用符の中に貼ると設定が読めなくなり、Lua のエラーの文はバックスラッシュに触れない。
+    /// Windows のパスを引用符の中に貼った場合のエラーに、書き方の助言を添えることを確かめる。
     #[test]
     fn an_invalid_escape_gets_a_windows_path_hint() {
         let msg = r#"syntax error: [string "init.lua"]:1: invalid escape sequence near '"C:\W'"#;

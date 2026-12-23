@@ -11,7 +11,7 @@ pub(super) enum MenuItem {
     CommandInput,
     /// クリップボードの文字を、シェルの PTY へ送る。
     Paste,
-    /// ファイルのクリップボードの中身を、操作中のペインに貼り付ける（Ctrl+V）。
+    /// ファイルのクリップボードの中身を、アクティブなペインに貼り付ける（Ctrl+V）。
     PasteHere,
     CopyToOther,
     MoveToOther,
@@ -23,7 +23,7 @@ pub(super) enum MenuItem {
     Background,
     /// 画面全体の配色のギャラリーを開く。
     ThemePick,
-    /// 操作中のファイルのペインだけに適用する、配色のギャラリーを開く。
+    /// アクティブなファイルのペインだけに適用する、配色のギャラリーを開く。
     ThemePickPane,
     /// OS の機能でファイルを開く・表示する項目をまとめたメニューである。
     OsMenu,
@@ -46,7 +46,7 @@ pub(super) enum MenuItem {
     Ssh,
     /// 選択したファイルを、SFTP でサーバーへ送る。
     ScpUpload,
-    /// SFTP でサーバーのファイルを、操作中のペインに受け取る。
+    /// SFTP でサーバーのファイルを、アクティブなペインに受け取る。
     ScpDownload,
     /// シェルのペインの出力を、記録ファイルに書き始める。
     StartLog,
@@ -110,7 +110,7 @@ pub(super) enum MenuItem {
     /// 未保存の変更を保存せずに、パネルを閉じる（vim の `:q!`）。
     /// notepad のキー操作にはコマンド行が無く、変更のあるファイルを保存せずに閉じる手段がほかに無い。
     ViewerCloseDiscard,
-    /// SFTP で、サーバーのディレクトリを操作中のペインに開く（`:remote`）。
+    /// SFTP で、サーバーのディレクトリをアクティブなペインに開く（`:remote`）。
     RemotePane,
     /// 現在のディレクトリの容量の内訳を表示する（`:du`）。
     DiskUsage,
@@ -152,7 +152,7 @@ pub(super) enum MenuItem {
     EditorRename,
     /// コマンドのスニペットの一覧を開く（`:snip`）。
     Snippets,
-    /// 画面の配置のマクロの一覧を開く（`@` と `:macro`）。
+    /// マクロ（シェルの配置とファイルの操作）の一覧を開く（`@` と `:macro`）。
     Macros,
     /// ショートカットの一覧を開く（`s` キー）。
     Shortcuts,
@@ -166,7 +166,7 @@ pub(super) enum MenuItem {
     CompressTarGz,
     /// カーソル位置の書庫を、新しく作るサブフォルダに展開する。
     Extract,
-    /// 選択した範囲のファイル数とステップ数を数える（`:count`）。
+    /// 選択した項目のファイル数とステップ数を数える（`:count`）。
     Count,
     /// AI の項目をまとめたメニューである。
     AiMenu,
@@ -193,17 +193,17 @@ pub(super) enum MenuItem {
     ShellSplitTB,
     /// シェルの新しいタブを開く（F9）。
     ShellNewTab,
-    /// 操作中のシェルの分割ペインを閉じる（S-F10）。
+    /// 選択中のシェルのペインを閉じる（S-F10）。
     ShellCloseSplit,
-    /// 操作中のシェルのタブを閉じる（F10）。
+    /// 選択中のシェルのタブを閉じる（F10）。
     ShellCloseTab,
     /// シェルを画面全体に拡大する（F12）。
     ShellZoom,
-    /// キー入力を、操作中のシェルのタブのすべてのペインへ送り始める。
+    /// 選択中のシェルのタブにあるすべてのペインへ、キー入力を同時に送り始める。
     SyncStart,
-    /// キー入力をすべてのペインへ送るのを止める。
+    /// すべてのペインへキー入力を同時に送るのを止める。
     SyncStop,
-    /// 操作中のペインを、キー入力を同時に送る対象に加えるか外す。
+    /// 選択中のシェルのペインを、キー入力を同時に送る対象に加えるか外す。
     SyncMember,
     /// 子のメニューから親のメニューへ戻る。
     Back,

@@ -1,7 +1,7 @@
 'use strict';
-// 通知などの切り替えと、IME の追従と、OS に任せる操作（Finder・関連付け・全画面）を持つ。
+// 通知などの切り替えと、IME の追従と、OS に任せる操作（Finder・関連付け・全画面）を処理する。
 
-/// 端末版が `T` の中に持つ3つの切り替え（完了の通知・転送の検証・クラウドの読み込み）を持つ。
+/// 端末版の `T` のメニューにある3つの切り替え（完了の通知・転送の検証・クラウドの読み込み）の状態である。
 /// 起動中だけ有効で、初期値は端末版と同じ（通知は有効、検証とクラウドは無効）である。
 const switches = { notify: true, verify: false, cloud: false };
 
@@ -74,9 +74,9 @@ window.addEventListener('keydown', (e) => {
 }, true);
 
 /// cian が今、コマンドではなく文字の入力を受けているかを返す（端末版の `wants_text_input` と同じ規則）。
-/// 文字を受ける欄はすべて true、ファイルの一覧と読んでいるビューアーは false を返す。
+/// 文字を受ける欄はすべて true、ファイルの一覧と読んでいるビューアは false を返す。
 function wantsTextInput() {
-    // ビューアーを先に調べる。Monaco は文字を受けていないときも隠れた textarea にフォーカスを持ち、下の判定が誤るためである。
+    // ビューアを先に調べる。Monaco は文字を受けていないときも隠れた textarea にフォーカスを持ち、下の判定が誤るためである。
     if (viewerHasKeys() && viewer.ed) return STYLES[style][0] === 'vim' ? vimTyping() : true;
     if (term.on && term.focused) return true;
     const at = document.activeElement;
@@ -169,6 +169,6 @@ function zoomFocused() {
 function afterZoom() {
     if (term.on) ask('shellresize', shellSize());
     measureFoot();
-    // 掴み手も、埋めているペインが変わったら置き直す（広げているあいだは隠れる）。
+    // 広げたペインが変わった場合は、境界のつまみも置き直す（広げている間は隠す）。
     placeGrips();
 }

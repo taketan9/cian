@@ -1,4 +1,4 @@
-//! cian の AI の機能を提供する。認証と API の呼び出しは同梱の Python の補助プログラム（[`SCRIPT`]）が行う。
+//! cian の AI の機能をまとめる。認証と API の呼び出しは、同梱の Python の補助プログラム（[`SCRIPT`]）が行う。
 //! 補助プログラムが失敗した場合（Python やパッケージが無い・未サインインなど）は、AI を使えないものとして扱う。
 
 use std::io::Write;
@@ -63,7 +63,7 @@ struct Message<'a> {
 }
 
 /// 会話のうち、既に済んだ発言の1つを表す。
-/// 前の発言を送らないと、モデルは毎回の質問を前置き無しの別の質問として受け取るためである。
+/// 前の発言を送らないと、モデルは毎回の質問をそれまでの会話と関係の無い質問として受け取るためである。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Turn {
     /// 利用者の発言なら true、モデルの発言なら false である。
@@ -72,7 +72,7 @@ pub struct Turn {
 }
 
 /// 会話の履歴として送る量の上限（UTF-8 のバイト数）である。上限を超えた分は古い発言から、発言単位で除く。
-/// 上限が無いと、長い会話で依頼が大きくなり続け、接続先に断られるためである。
+/// 上限が無いと、長い会話で依頼が大きくなり続け、接続先が依頼を受け付けなくなるためである。
 const CARRY: usize = 24_000;
 
 /// 実際に送る発言を返す。[`CARRY`] に収まる、新しい側の発言である。
@@ -101,7 +101,7 @@ struct Reply {
 }
 
 /// 同梱の補助プログラムをキャッシュのディレクトリへ書き出し、パスを返す。
-/// 呼ぶたびに中身を比べ、補助プログラムを cian のビルドと同じ中身に保つ。
+/// 呼ぶたびに中身を比べ、違う場合は、動いている cian に同梱した中身で書き直す。
 fn script_path() -> Result<PathBuf> {
     let dir = cache_dir().join("cian");
     std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
@@ -211,7 +211,7 @@ pub fn chat_with(
 
 impl AiConfig {
     /// `cian.ai{…}` の設定から、依頼に使う設定を作る。
-    /// 前端が2つあるため、`init.lua` の設定の意味を決める処理を `cian-ai` の1か所に置く。
+    /// 2つの前端が `init.lua` の設定を同じ意味で読むよう、変換を `cian-ai` に置く。
     pub fn from_lua(config: &cian_lua::Config) -> Option<AiConfig> {
         config.ai.as_ref().map(|a| AiConfig {
             python: a.python.clone(),
@@ -246,7 +246,7 @@ mod tests {
     }
 
     /// 会話の履歴が補助プログラムまで届き、補助プログラムが数えた数と一致することを確かめる。
-    /// Rust の側で正しく作った履歴でも、送る途中で落とすと Rust の側からは見分けられないためである。
+    /// 送る途中で履歴が欠けても、Rust の側だけを見る試験では検知できないためである。
     #[test]
     fn the_conversation_so_far_reaches_the_helper() {
         if !have_python() {

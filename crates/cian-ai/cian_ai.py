@@ -42,7 +42,7 @@ def build_client(req):
             use_default_broker_account=True,
         )
         scope = "https://cognitiveservices.azure.com/.default"
-        # api_base_url を設定した場合、broker のトークンを鍵にして OpenAI 互換のゲートウェイへ接続する。
+        # api_base_url を設定した場合、broker のトークンを API キーとして渡し、OpenAI 互換のゲートウェイへ接続する。
         # ゲートウェイ（APIM など）は Azure の /openai/deployments/... のパスを使わないためである。
         if api_base_url:
             from openai import OpenAI
@@ -67,7 +67,7 @@ def build_client(req):
 
 
 # `claude -p` の1回の呼び出しを待つ時間の上限（秒）である。上限が無いと、
-# CLI が返らない場合に画面の「考えています…」が消えなくなるためである。
+# CLI が終了しない場合に画面の「考えています…」が消えなくなるためである。
 CLI_SECONDS = 120
 
 
@@ -161,7 +161,7 @@ def main():
         if req.get("auth_mode") == "mock":
             # mock は質問をそのまま返す。ネットワーク無しで cian の動作を試すために使う。
             last = messages[-1]["content"] if messages else ""
-            # `+n` に前の発言の数を出す。会話の履歴が渡っていない誤りを、ネットワーク無しで見分けるためである。
+            # `+n` に、前の発言の数を表示する。会話の履歴が届いているかを、ネットワーク無しで確かめるためである。
             prior = sum(1 for m in messages if m.get("role") in ("user", "assistant")) - 1
             mark = f"[mock +{prior}]" if prior > 0 else "[mock]"
             emit({"ok": True, "content": f"{mark} {last}"})
@@ -248,7 +248,7 @@ def describe_error(e, req):
     Azure ではモデル名が URL のパスに入り、名前を誤ると 404 になる。利用者が、動作する設定と比べられるようにするためである。"""
     base = f"{type(e).__name__}: {e}"
     url = None
-    # openai 1.0 以降のエラーは、httpx の応答と依頼を持っている。
+    # openai 1.0 以降のエラーは、httpx の応答を `response` に持ち、応答から依頼の URL を取り出せる。
     resp = getattr(e, "response", None)
     if resp is not None:
         try:

@@ -35,7 +35,7 @@ pub(super) const METHODS: &[(&str, super::Handler)] = &[
 ];
 
 impl Session {
-    // ファイルを OS が関連付けたアプリで開く。ディレクトリの場合は、端末版の Ctrl+Enter と同じく反対側のペインで開く。
+    // ファイルを OS が関連付けたアプリで開く。ディレクトリの場合は、反対側のペインで開く（端末版の Ctrl+Enter と同じ）。
     pub(super) fn on_open(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let other = if which == "left" { "right" } else { "left" };
@@ -50,7 +50,7 @@ impl Session {
         Ok(serde_json::json!({ "opened": name }))
     }
 
-    // ビューアのためにファイルを読む。文字コードの判定はエンジンが行う。ブラウザは UTF-8 しか読まず、Shift_JIS のファイルも多いためである。
+    // ビューアのためにファイルを読む。Shift_JIS などのファイルも読めるように、エンジンが文字コードを判定する。
     pub(super) fn on_view(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let (path, name, is_dir) = self.selected(&which)?;
@@ -58,10 +58,10 @@ impl Session {
             anyhow::bail!("{name} はディレクトリです");
         }
         let len = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        // `read_text` ではなく `view_file` を使う。どの文字コードの文字列も、バイナリの16進表示も、Office や PDF の文字も返すためである。
+        // `view_file` は、文字コードを判定した文字列・バイナリの16進表示・Office や PDF から取り出した文字を返す。
         let shown = cian_core::viewer::view_file(&path)?;
         let binary = matches!(shown.kind, cian_core::viewer::ViewKind::Binary);
-        // 編集用のコピーは、文字列のファイルの場合だけ取得する。16進の表示を書き戻すと、表示の文字列をファイルに書くためである。
+        // 保存に使う内容は、テキストを全部読めた場合だけ持つ。16進表示の文字列や、途中までの内容を、ファイルに書かないためである。
         let file = if binary || shown.truncated {
             None
         } else {
@@ -72,7 +72,7 @@ impl Session {
 
     // 開いているファイルを、読んだ時の文字コードで書き戻す。
     pub(super) fn on_save(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
-        // 先頭しか読んでいないファイルは保存しない。保存すると、読んでいない後ろの部分が消えるためである。
+        // 先頭だけを読んだ大きいファイルは保存しない。保存すると、読んでいない後ろの部分が消えるためである。
         if self.open.is_none() {
             if let Some((_, s)) = &self.shown {
                 if s.truncated {
@@ -83,8 +83,8 @@ impl Session {
         let Some((path, original, stamp)) = self.open.as_ref() else {
             anyhow::bail!("開いているファイルがありません");
         };
-        // 開いた時のファイルのままかを確かめ、変わっていた場合は保存を断る。共有フォルダで2人が保存すると、後の人が前の人の内容を消すためである。
-        // cian は合成をしないため、ウィンドウ版は上書き・別名で保存・差分の表示を選ばせる。
+        // 開いた後にファイルが変更されていた場合は、保存を断る。共有フォルダなどで、ほかの利用者が保存した内容を消さないためである。
+        // ウィンドウ版は、上書き・別名で保存・差分の表示のどれかを利用者に選んでもらう。
         let forced = req.params["force"].as_bool().unwrap_or(false);
         if !forced {
             if let Some(st) = stamp {
@@ -105,17 +105,17 @@ impl Session {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
         let lines = file.lines.len();
-        // 書いた後に印を取り直し、手元の内容がディスクの内容と同じ状態にする。
+        // 書いた後に印を取り直す。取り直さないと、次の保存で、自分の保存をほかの利用者の変更と誤るためである。
         let st = cian_core::stamp::of(path);
         let path = path.clone();
         self.open = Some((path.clone(), file, st));
-        // 比べるために取得したファイルなら、同じ手段でサーバへ戻す。表示する名前は、一時ファイルではなくサーバのファイルの名前にする。
+        // 比較のためにサーバから取得したファイルなら、サーバへ書き戻す。表示する名前も、サーバでのファイル名にする。
         let name = self.remote_name(&path).unwrap_or(name);
         self.put_back(&path)?;
         Ok(serde_json::json!({ "saved": name, "lines": lines }))
     }
 
-    // ウィンドウ版が描くが読めないファイル（主に画像）のバイト列を返す。上限を超えたものは切り詰めずに断る。
+    // ウィンドウ版が表示する画像などの、ファイルの中身を Base64 で返す。上限より大きいファイルは断る。
     pub(super) fn on_bytes(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let (path, name, is_dir) = self.selected(&which)?;
@@ -140,7 +140,7 @@ impl Session {
         }))
     }
 
-    // UTF-8 の BOM を取り除く。UTF-16 の BOM は残す。BOM が無いと、UTF-16 のバイト順が分からないためである。
+    // UTF-8 の BOM を取り除く。UTF-16 の BOM は残す。取り除くと、UTF-16 のバイトの順序が分からなくなるためである。
     pub(super) fn on_nobom(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let paths: Vec<_> = self.targets(&which)?.into_iter().filter(|p| p.is_file()).collect();
@@ -164,7 +164,7 @@ impl Session {
         }))
     }
 
-    // 開いているファイルの見出しと定義を、移動のために返す。
+    // 開いているファイルの、見出しと定義の一覧を返す。選んだ行へ移動するために使う。
     pub(super) fn on_outline(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         let Some((path, file, _)) = self.open.as_ref() else {
             anyhow::bail!("開いているファイルがありません");
@@ -178,8 +178,8 @@ impl Session {
         }))
     }
 
-    // `:vi`・`:vim`・`:nvim` で指定したエディタの場所を返す。判断は端末版と同じ `cian_core::editor::named` が行う。
-    // シェルに `vim %f` を打つだけでは、vim の入っていない機械で `command not found` になるためである。
+    // `:vi`・`:vim`・`:nvim` で指定されたエディタの実行ファイルを探し、場所を返す。
+    // PATH に無くても、cian に同梱した vim などを使えるようにするためである。
     pub(super) fn on_whichedit(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let name = req.params["name"].as_str().unwrap_or("vi");
         let cmd = cian_core::editor::named(name)
@@ -209,12 +209,12 @@ impl Session {
         Ok(serde_json::json!({ "lines": out }))
     }
 
-    // 開いているファイルを書く際の改行を変える。
+    // 開いているファイルを保存するときの、改行の種類を変える。
     pub(super) fn on_eol(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let Some((_, file, _)) = self.open.as_mut() else {
             anyhow::bail!("開いているファイルがありません");
         };
-        // `cr` も受け付ける。端末版のビューアは3種類を持ち、`_` に落とすと `:cr` が通知せずに LF になるためである。
+        // `cr` も受け付ける。受け付けないと、`:cr` を実行したときに、エラーを出さずに LF にしてしまうためである。
         file.eol = match req.params["kind"].as_str() {
             Some("crlf") => cian_core::viewer::Eol::Crlf,
             Some("cr") => cian_core::viewer::Eol::Cr,
@@ -223,7 +223,7 @@ impl Session {
         Ok(serde_json::json!({ "eol": format!("{:?}", file.eol) }))
     }
 
-    // grep が見つけた全ファイルで置換する。置換は `u` で戻せず開いていないファイルにも書くため、先に全行の前後を計画として返す。
+    // grep で見つけたファイルの置換について、変更前後の行の一覧を返す。置換は `u` で戻せないため、実行の前に利用者が確認する。
     pub(super) fn on_replaceplan(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let paths: Vec<std::path::PathBuf> = paths_of(req);
         let spec = req.params["spec"].as_str().unwrap_or("");
@@ -270,8 +270,8 @@ impl Session {
         if is_dir {
             anyhow::bail!("{name} はディレクトリです");
         }
-        // `init.lua` の設定を `$VISUAL`・`$EDITOR` より優先する。判断は端末版と同じ `cian_core::editor` が行う。
-        // 両方の前端が、同じ設定で同じエディタを開くためである。
+        // `init.lua` の設定を `$VISUAL`・`$EDITOR` より優先する。端末版と同じ
+        // `cian_core::editor` で決めるため、同じ設定なら両方の前端で同じエディタが開く。
         let cfg = cian_lua::load();
         let words = cian_core::editor::resolve(cfg.options.editor.as_deref())
             .unwrap_or_else(|| {
@@ -286,7 +286,7 @@ impl Session {
         Ok(serde_json::json!({ "editor": editor, "name": name }))
     }
 
-    // クラウドのドライブと同期した Office の文書を扱う。`:office` はクラウドのコピーを Web アプリで開き、`:officelink` は .url を作る。
+    // 同期フォルダにある Office の文書の、クラウド側のファイルを扱う。`:office` はアプリで開き、`:officelink` は .url のショートカットを作る。
     pub(super) fn on_office(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let (path, name, _) = self.selected(&which)?;
@@ -305,7 +305,7 @@ impl Session {
                 at.file_name().map(|s| s.to_string_lossy().into_owned()));
             return Ok(reply);
         }
-        // アプリの URI が有る場合は URI を使う。ブラウザではなく Word が開くためである。
+        // アプリの URI がある場合は、URI を使う。ブラウザではなく、Word などのアプリで開くためである。
         let target = cian_core::office::classify(&path)
             .and_then(|doc| cian_core::office::app_uri(doc, &url))
             .unwrap_or_else(|| url.clone());
@@ -313,7 +313,7 @@ impl Session {
         Ok(serde_json::json!({ "opened": name, "url": url }))
     }
 
-    // `init.lua` を読み直す。再起動しないと変わらない設定は、変えられなかったと返す。
+    // `init.lua` を読み直す。再起動しないと適用されない設定は、適用できなかったことを返す。
     pub(super) fn on_reload(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         let cfg = cian_lua::load();
         Ok(serde_json::json!({
@@ -323,7 +323,7 @@ impl Session {
         }))
     }
 
-    // 16進の編集は上書きだけを行う。挿入すると後ろのオフセットがずれ、バイナリが中に持つオフセットと合わなくなるためである。
+    // 16進の編集では、上書きだけができる。バイトを挿入すると後ろの位置がずれ、ファイルの中に記録された位置と合わなくなるためである。
     pub(super) fn on_hexset(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let Some((_, view)) = self.hex.as_mut() else {
             anyhow::bail!("16進で開いているファイルがありません");
@@ -338,7 +338,7 @@ impl Session {
         }))
     }
 
-    // バイト列を書き戻し、元のファイルを `.bak` として残す。16進の編集は読んで確かめられないため、動いていた版を残す。
+    // バイト列を書き戻し、元のファイルを `.bak` として残す。16進の編集は内容の誤りに気づきにくいため、元に戻せるようにする。
     pub(super) fn on_hexsave(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         let Some((path, view)) = self.hex.as_ref() else {
             anyhow::bail!("16進で開いているファイルがありません");
@@ -363,8 +363,8 @@ impl Session {
         Ok(serde_json::json!({ "saved": name, "backup": bak_name }))
     }
 
-    // 開いているファイルを、別の文字コードで読み直す。ディスクから読み直さず、手元のバイト列を解釈し直す。
-    // 書き込み中のログを読み直すと、見ていた内容と違うファイルになるためである。
+    // 開いているファイルを、別の文字コードで読み直す。開いたときに読んだバイト列を使う。
+    // ディスクから読み直すと、書き込み中のログなどでは、表示中の内容が変わるためである。
     pub(super) fn on_encoding(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let Some((path, view)) = self.shown.as_mut() else {
             anyhow::bail!("開いているファイルがありません");
@@ -374,7 +374,7 @@ impl Session {
             Some("sjis") => cian_core::viewer::TextEncoding::ShiftJis,
             Some("utf16le") => cian_core::viewer::TextEncoding::Utf16Le,
             Some("utf16be") => cian_core::viewer::TextEncoding::Utf16Be,
-            // 名前が無い場合は、次の文字コードに切り替える。端末版の `:enc` と同じく、文字化けが直るまで押下して使う。
+            // 名前が無い場合は、次の文字コードに切り替える。端末版の `:enc` と同じく、文字化けが直るまで繰り返し実行できる。
             _ => view.encoding.next(),
         };
         view.redecode(want);
@@ -382,7 +382,7 @@ impl Session {
         let lines = view.lines.clone();
         let enc = format!("{:?}", view.encoding);
         let eol = format!("{:?}", view.eol);
-        // 編集用のコピーも新しい文字コードに揃える。揃えないと、保存が読んだ時の文字コードで書くためである。
+        // 保存に使う内容も、新しい文字コードに変える。変えないと、開いたときの文字コードで保存されるためである。
         if let Ok(mut f) = cian_core::grepedit::read_text(&path) {
             f.lines = lines.clone();
             f.encoding = match want {
@@ -408,7 +408,7 @@ impl Session {
         Ok(serde_json::json!({ "lines": out, "changed": hits.len() }))
     }
 
-    // 比較の両側を文字列で返し、並べて編集するエディタに渡す。`compare` は報告の画面の行を返し、`twofiles` は直すための内容を返す。
+    // 比較の両側を文字列で返し、並べて編集するエディタに渡す。`compare` は差分の一覧を返し、`twofiles` は編集するための全文を返す。
     pub(super) fn on_twofiles(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let ok = req.params["ok"].as_bool().unwrap_or(false);
         let (_, ln, ld) = self.selected("left")?;
@@ -416,7 +416,7 @@ impl Session {
         if ld || rd {
             anyhow::bail!("並べて編集できるのは、ファイル同士の場合だけです");
         }
-        // サーバのファイルは取得してから並べる。大きいファイルは先に訊くため、`needs_ok` を返してウィンドウ版に決めさせる（`here_or_fetched`）。
+        // サーバのファイルは取得してから並べる。大きいファイルの場合は、`needs_ok` を返してウィンドウ版に確認させる（`here_or_fetched`）。
         let cap = Some(cian_core::grepedit::MAX_BYTES);
         let lp = match self.here_or_fetched("left", ok, cap)? {
             Ok(p) => p,
@@ -429,7 +429,7 @@ impl Session {
         let l = cian_core::grepedit::read_text(&lp)?;
         let r = cian_core::grepedit::read_text(&rp)?;
         let lang = cian_core::highlight::detect(&lp).map(|x| format!("{x:?}"));
-        // 左右の両方を記録する。どちらで `save` しても、読んだ時の文字コードで書き戻すためである。
+        // 左右の両方を記録する。どちらを保存しても、開いたときの文字コードで書き戻すためである。
         self.open = Some((lp.clone(), l.clone(), cian_core::stamp::of(&lp)));
         self.pair = Some((rp.clone(), r.clone()));
         Ok(serde_json::json!({
@@ -439,7 +439,7 @@ impl Session {
         }))
     }
 
-    // 比較の右側を保存する。
+    // 並べて編集している右側のファイルを保存する。
     pub(super) fn on_savepair(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let Some((path, original)) = self.pair.as_ref() else {
             anyhow::bail!("並べて編集しているファイルがありません");
@@ -459,7 +459,7 @@ impl Session {
         Ok(serde_json::json!({ "saved": name, "lines": n }))
     }
 
-    // 矩形の編集を行う。切り取りと、左端か右端への文字の挿入である。
+    // 矩形で選択した範囲を編集する。切り取り・置き換えと、左端か右端への文字の挿入ができる。
     pub(super) fn on_block(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let lines: Vec<String> = lines_of(req).unwrap_or_default();
         let b = cian_core::textops::Block {
@@ -480,8 +480,8 @@ impl Session {
         Ok(serde_json::json!({ "lines": out }))
     }
 
-    /// ビューアに出す1つのファイルを、エンジンが保存のために持ち、画面に返す値を作る。
-    /// `file` は編集できる文字のコピーで、二進のファイルと編集させないファイルでは None である。
+    /// ビューアに表示するファイルを、後の保存のために記録し、ウィンドウ版に返す値を作る。
+    /// `file` は保存に使う内容で、バイナリのファイルと、編集させないファイルでは None である。
     fn hold_view(
         &mut self,
         path: std::path::PathBuf,
@@ -507,7 +507,7 @@ impl Session {
                 cian_core::highlight::detect(&path).map(|l| format!("{l:?}"))
             },
         });
-        // 文字と二進は別の欄に持つ。文字は元の文字コードで、二進はバイトのまま保存するため、1つの欄では保存の側が種類を推測することになる。
+        // テキストは `open` に、バイナリは `hex` に分けて持つ。テキストは元の文字コードに変換し、バイナリは変換せずに保存するためである。
         if binary {
             self.open = None;
             self.hex = Some((path.clone(), shown.clone()));
@@ -521,7 +521,7 @@ impl Session {
 
     pub(super) fn on_viewpath(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let path = std::path::PathBuf::from(arg(req, "path"));
-        // 名前付きパイプや `/dev/zero` は実在するが、読むと返らない。「ありません」ではなく、何であるかを返す。
+        // 名前付きパイプや `/dev/zero` は、読み込みが終わらないため、開かずに種類を返す。
         if let Some(what) = cian_core::attrs::special(&path) {
             return Err(special_refusal(&path, what));
         }
@@ -536,8 +536,8 @@ impl Session {
         Ok(self.hold_view(path, name, len, shown, file))
     }
 
-    // バッファを別の名前で書き、元のファイルは残す。衝突した場合に、相手と自分の両方の内容を残す手段である。
-    // 開いているファイルの文字コード・BOM・改行で書く。UTF-8 に変わると、元のファイルと比べられないためである。
+    // 編集中の内容を別の名前で保存し、元のファイルは残す。ほかの利用者の変更と重なった場合に、両方の内容を残せる。
+    // 開いているファイルの文字コード・BOM・改行で書く。文字コードが変わると、元のファイルとの差分が全行になるためである。
     pub(super) fn on_saveas(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let to = std::path::PathBuf::from(arg(req, "path"));
         if to.as_os_str().is_empty() {
@@ -556,14 +556,14 @@ impl Session {
             .file_name()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
-        // エディタが開くファイルを新しいファイルに切り替える。次の Ctrl+S が、元のファイルへ書かないためである。
+        // 編集中のファイルを、新しいファイルに切り替える。切り替えないと、次の Ctrl+S が元のファイルを上書きするためである。
         let st = cian_core::stamp::of(&to);
         self.open = Some((to, file, st));
         Ok(serde_json::json!({ "saved": name }))
     }
 
-    // `:mermaid` で、ファイルの図をブラウザで大きく表示する。抽出とページは端末版と同じものを使う。
-    // 設定の隣に `mermaid.min.js` が有れば CDN より優先する。オフラインの機械では CDN に接続できないためである。
+    // `:mermaid` で、ファイルの中の図をブラウザで表示する。
+    // 設定ファイルの隣に `mermaid.min.js` があれば使い、無ければ CDN から読み込む。オフラインの PC では CDN に接続できないためである。
     pub(super) fn on_mermaid(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let text = req.params["text"].as_str().unwrap_or("");
         let lines: Vec<String> = text.lines().map(str::to_string).collect();
@@ -571,7 +571,7 @@ impl Session {
         if blocks.is_empty() {
             anyhow::bail!("mermaid ブロックがありません");
         }
-        // ウィンドウ版は図を自分で描くため、図のブロックだけを返す。ブロックの抽出をエンジンの1か所に置き、`~~~` の扱いを揃えるためである。
+        // `open` が false の場合は、図のブロックだけを返す。ウィンドウ版が、画面の中に図を描くために使う。
         if !req.params["open"].as_bool().unwrap_or(true) {
             return Ok(serde_json::json!({ "blocks": blocks }));
         }
@@ -594,12 +594,12 @@ impl Session {
         }))
     }
 
-    // `init.lua` が定めるスニペットを、Ctrl+Shift+Enter のために返す。
+    // `init.lua` のスニペットの一覧を返す。Ctrl+Shift+Enter の画面に表示するために使う。
     pub(super) fn on_snippets(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         let cfg = cian_lua::load();
         Ok(serde_json::json!({
             "rows": cfg.snippets.iter().map(|sn| serde_json::json!({
-                // `confirm` を渡す。渡さないと「実行の前に確認する」と指定したスニペットが、確認なしにシェルへ送られるためである。
+                // `confirm` も渡す。渡さないと、送る前に確認する指定のスニペットが、確認なしに送られるためである。
                 "name": sn.name, "cmd": sn.cmd, "enter": sn.enter,
                 "confirm": sn.confirm,
             })).collect::<Vec<_>>(),
@@ -607,7 +607,7 @@ impl Session {
     }
 
     // 開いている Markdown のファイルで、指定の行のタスクのチェックを切り替える（`markdown::set_check`）。
-    // ウィンドウ版は返った行をエディタに戻して通常どおり保存するため、プレビューのチェックも入力と同じ衝突の確認を通る。
+    // ウィンドウ版は、返された行をエディタに反映してから保存する。ほかの利用者の変更の確認も、通常の保存と同じく行われる。
     pub(super) fn on_check(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let lines: Vec<String> = match lines_of(req) {
             Some(l) => l,
@@ -624,7 +624,7 @@ impl Session {
         }))
     }
 
-    // 開いているファイルを、プレビュー用の HTML にする。端末版と同じ解析を使い、ウィンドウ版には解釈の済んだ HTML を渡す。
+    // 開いているファイルを、プレビュー用の HTML にする。端末版と同じ関数で解析する。
     pub(super) fn on_markdown(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let lines: Vec<String> = match lines_of(req) {
             Some(l) => l,

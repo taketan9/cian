@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """ウィンドウ版の `ask()`・エンジンの `METHODS` と通知・docs/engine-protocol.ja.md の名前が一致するかを調べる。
-使い方は `python3 scripts/protocol.py [--list]` である。片方だけ変えてもビルドは通り、押しても何も起きなくなるためである。"""
+使い方は `python3 scripts/protocol.py [--list]` である。名前を片方だけ変えてもビルドは通り、操作しても何も起きなくなる。"""
 
 from __future__ import annotations
 
@@ -15,21 +15,21 @@ ENGINE = ROOT / "crates/cian-server/src/main.rs"
 METHODS = ROOT / "crates/cian-server/src/methods"
 DOC = ROOT / "docs/engine-protocol.ja.md"
 
-# 探し方が壊れたときに落とすための下限である。
+# 読み取った件数の下限である。ソースの書き方が変わって名前を取りこぼした場合に、検査を失敗させる。
 LEAST_METHODS = 150
 LEAST_ASKS = 120
 LEAST_EVENTS = 3
 
-# ウィンドウ版が変数に入れて `ask(method, …)` で渡すため、`ask('x')` では拾えない方法の名前である。
-# キーは方法の名前で、値は名前を組み立てるウィンドウ版の場所である。
+# ウィンドウ版が変数に入れて `ask(method, …)` で渡すため、`ask('x')` の形では見つからない方法の名前である。
+# 値には、名前を変数に入れるウィンドウ版の関数を書く。
 ASK_BY_VARIABLE = {
-    "copy": "コピーと移動を1つの関数で頼む（`runOp`）",
+    "copy": "コピーと移動を1つの関数で要求する（`runOp`）",
     "move": "同上",
     "copyto": "行き先を選んでからのコピー（`runOpTo`）",
     "moveto": "同上",
     "back": "履歴の前後（`navHistory`）",
     "forward": "同上",
-    "stage": "git の操作を1つの関数で頼む（`vcsAction`）",
+    "stage": "git の操作を1つの関数で要求する（`vcsAction`）",
     "unstage": "同上",
     "discard": "同上",
     "vcs": "同上",
@@ -51,33 +51,33 @@ def engine_methods() -> set[str]:
 
 
 def engine_events() -> set[str]:
-    """エンジンが頼まれずに送る通知の名前である。main.rs と methods/ の各ファイルから読む。"""
+    """エンジンが要求への返事とは別に送る通知の名前を、main.rs と methods/ の各ファイルから読んで返す。"""
     src = "\n".join(p.read_text(encoding="utf-8") for p in [ENGINE, *sorted(METHODS.glob("*.rs"))])
     return set(re.findall(r'\.event\(\s*"([a-z][a-zA-Z0-9_]*)"', src))
 
 
 def renderer_asks() -> set[str]:
-    """ウィンドウ版が名前を直接書いて頼んでいるものである。"""
+    """ウィンドウ版が `ask('名前')` の形で要求している方法の名前を返す。"""
     r = guisrc.renderer_text()
     return set(re.findall(r"""\bask\(\s*['"]([a-z][a-z0-9_]*)['"]""", r))
 
 
 def renderer_literals() -> set[str]:
-    """ウィンドウ版のソースに在る文字列である。変数で渡す名前を見つけるのに使う。"""
+    """ウィンドウ版のソースにある短い文字列を返す。変数に入れて渡す方法の名前を探すために使う。"""
     r = guisrc.renderer_text()
     return set(re.findall(r"""['"]([a-z][a-z0-9_]*)['"]""", r))
 
 
 def renderer_event_cases() -> set[str]:
-    """`onEvent` の switch が受ける通知の名前である。"""
+    """`onEvent` の switch が処理する通知の名前を返す。"""
     r = guisrc.renderer_text()
     k = r.index("onEvent(")
     return set(re.findall(r"case '([a-z][a-zA-Z0-9_]*)':", r[k : k + 9000]))
 
 
 def doc_names() -> tuple[set[str], set[str]]:
-    """文書が挙げる名前を (方法, 通知) で返す。方法は「## 方法の一覧」から「## 通知」までの表から拾う。
-    通知は「## 通知」の後ろの表から拾う。"""
+    """文書に書いた名前を (方法, 通知) で返す。方法は「## 方法の一覧」の表から読む。
+    通知は「## 通知の一覧」の表から読む。"""
     if not DOC.exists():
         return set(), set()
     text = DOC.read_text(encoding="utf-8")
@@ -108,11 +108,11 @@ def main(show: bool) -> int:
     doc_missing_e = sorted(events - doc_e)
 
     print("=" * 72)
-    print("  エンジンとウィンドウ版の契約")
+    print("  エンジン・ウィンドウ版・設計書の、方法と通知の名前が一致するか")
     print("=" * 72)
     print(f"\n  方法 {len(methods)} 件   通知 {len(events)} 件"
-          f"   ウィンドウ版が名前を直接書いて頼むもの {len(asks)} 件")
-    print(f"  変数で渡す名前 {len(ASK_BY_VARIABLE)} 件（理由つきで免除）")
+          f"   ウィンドウ版が `ask('名前')` で要求する方法 {len(asks)} 件")
+    print(f"  変数に入れて要求する方法 {len(ASK_BY_VARIABLE)} 件（ASK_BY_VARIABLE に書いたもの）")
     if show:
         print("\n  ① 方法")
         for m in sorted(methods):
@@ -124,31 +124,31 @@ def main(show: bool) -> int:
 
     bad = []
     if len(methods) < LEAST_METHODS:
-        bad.append(f"方法が {len(methods)} 件しか見つかりません"
-                   f"（{LEAST_METHODS} 件以上のはず）。探し方が壊れています")
+        bad.append(f"エンジンの方法が {len(methods)} 件しか見つかりません"
+                   f"（下限 {LEAST_METHODS}）。engine_methods() の正規表現を確認してください")
     if len(asks) < LEAST_ASKS:
         bad.append(f"`ask('…')` が {len(asks)} 件しか見つかりません"
-                   f"（{LEAST_ASKS} 件以上のはず）。探し方が壊れています")
+                   f"（下限 {LEAST_ASKS}）。renderer_asks() の正規表現を確認してください")
     if len(events) < LEAST_EVENTS:
         bad.append(f"通知が {len(events)} 件しか見つかりません"
-                   f"（{LEAST_EVENTS} 件以上のはず）。探し方が壊れています")
+                   f"（下限 {LEAST_EVENTS}）。engine_events() の正規表現を確認してください")
     for m in missing_arm:
-        bad.append(f"ウィンドウ版が `{m}` を頼みますが、エンジンに分岐がありません")
+        bad.append(f"ウィンドウ版が要求する方法 `{m}` が、エンジンの METHODS の表にありません")
     for m in unreachable:
-        bad.append(f"エンジンの `{m}` をウィンドウ版が一度も名乗りません"
-                   f"（変数で渡しているなら `ASK_BY_VARIABLE` に理由を書く）")
+        bad.append(f"エンジンの方法 `{m}` を、ウィンドウ版が使っていません"
+                   f"（変数に入れて渡している場合は、`ASK_BY_VARIABLE` に関数の名前を書いてください）")
     for k in stale_waiver:
-        bad.append(f"`ASK_BY_VARIABLE` の `{k}` はエンジンにもうありません")
+        bad.append(f"`ASK_BY_VARIABLE` の `{k}` が、エンジンの METHODS の表にありません")
     for e in no_case:
-        bad.append(f"エンジンが送る `{e}` をウィンドウ版の `onEvent` が受けません")
+        bad.append(f"エンジンが送る通知 `{e}` を、ウィンドウ版の `onEvent` が処理しません")
     for m in doc_extra_m:
-        bad.append(f"文書が挙げる方法 `{m}` はエンジンにありません")
+        bad.append(f"文書に書いた方法 `{m}` が、エンジンにありません")
     for m in doc_missing_m:
-        bad.append(f"エンジンの方法 `{m}` を文書が挙げていません")
+        bad.append(f"エンジンの方法 `{m}` が、文書の表にありません")
     for e in doc_extra_e:
-        bad.append(f"文書が挙げる通知 `{e}` はエンジンにありません")
+        bad.append(f"文書に書いた通知 `{e}` が、エンジンにありません")
     for e in doc_missing_e:
-        bad.append(f"エンジンの通知 `{e}` を文書が挙げていません")
+        bad.append(f"エンジンの通知 `{e}` が、文書の表にありません")
 
     print()
     print("=" * 72)
@@ -158,10 +158,11 @@ def main(show: bool) -> int:
         if len(bad) > 40:
             print(f"  ✗ ほか {len(bad) - 40} 件")
         print()
-        print("  名前を揃えてから、文書の表も直してください。`--list` で一覧が出ます")
+        print("  エンジンとウィンドウ版の名前を揃え、docs/engine-protocol.ja.md の表も直してください。"
+              "`--list` で一覧を表示します")
         print("=" * 72)
         return 1
-    print("  名前は揃っています。文書もソースと一致しています")
+    print("  エンジン・ウィンドウ版・設計書の名前は、すべて一致しています")
     print("=" * 72)
     return 0
 

@@ -1,4 +1,4 @@
-//! 同期ツール（OneDrive・iCloud Drive・Google Drive）が表示だけしてダウンロードしていないファイルを見分ける。
+//! 同期ツール（OneDrive・iCloud Drive・Google Drive）が一覧に表示し、まだダウンロードしていないファイルを見分ける。
 //! 中身を開くとネットワークからダウンロードされるため、一括で読む処理（`Ctrl+F` など）は読む前に [`skip_read`] で確かめる。
 
 use std::fs::Metadata;
@@ -15,7 +15,7 @@ const RECALL_ON_OPEN: u32 = 0x0004_0000;
 #[cfg(windows)]
 const RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
 
-/// `SF_DATALESS` は、中身の無いプレースホルダーの印である（macOS の File Provider が付ける。Windows は属性で見分ける）。
+/// `SF_DATALESS` は、中身の無いプレースホルダーに macOS の File Provider が付けるフラグである。Windows では属性で見分ける。
 #[cfg(target_os = "macos")]
 const SF_DATALESS: u32 = 0x4000_0000;
 
@@ -45,7 +45,7 @@ pub fn placeholder_at(path: &Path) -> bool {
 }
 
 /// 一括で読む処理がプレースホルダーを読んでよいかを持つ。初期設定では読まない。
-/// 機械と利用者の意図で決まる値のため、各処理の引数ではなく、プロセス全体の値として持つ。
+/// 利用者が cian 全体に対して選ぶ設定のため、各処理の引数ではなく、プロセス全体の値として持つ。
 static INCLUDE: AtomicBool = AtomicBool::new(false);
 
 /// 一括で読む処理に、プレースホルダーを読ませる（つまりダウンロードさせる）かを設定する。
@@ -74,7 +74,7 @@ mod tests {
     use super::*;
 
     /// 普通のファイルは、どの OS でもプレースホルダーと判定しないことを確かめる。
-    /// プレースホルダーの判定は同期ツールが要るため、手で確かめる（macOS では `flags=0x40000060`、Windows では属性で見分ける）。
+    /// プレースホルダーの判定は、同期ツールの実物で手で確かめる（macOS は `flags=0x40000060`、Windows は属性）。
     #[test]
     fn a_local_file_is_not_a_placeholder() {
         let d = tempfile::tempdir().unwrap();

@@ -20,7 +20,7 @@ use crate::util::{pad_left, pad_to, truncate, wrap_str};
 
 
 
-/// 文中の記号を除いた文字を返す。表のセルで 強調の記号の分だけ列が広がらないようにするためである。
+/// 文中の記号を除いた文字を返す。表のセルで、強調の記号の分だけ列が広がらないようにするためである。
 fn plain(text: &str) -> String {
     inline(text, Style::default(), usize::MAX)
         .iter()
@@ -262,7 +262,7 @@ fn render_inner(
     }
     out
 }
-/// 見出しを描く。1段と2段の見出しには、下に罫線を引く。
+/// 見出しを描く。`#` と `##` の見出しには、下に罫線を引く。
 fn md_heading(out: &mut Vec<Line<'static>>, level: usize, text: &str, width: usize) {
     if !out.is_empty() {
         out.push(Line::from(""));
@@ -599,7 +599,7 @@ fn inline(text: &str, base: Style, _width: usize) -> Vec<Span<'static>> {
         .fg(text_tone(theme().accent, surface()))
         .add_modifier(Modifier::UNDERLINED);
 
-    // Markdown の読み取りは cian-core の関数を使う。`*a_b*` のような書き方の解釈を、ウィンドウ版と一致させるためである。
+    // `#rrggbb` の色を、赤・緑・青の3つの値に直す。形が違う場合は `None` を返す。
     fn hex_rgb(hex: &str) -> Option<(u8, u8, u8)> {
         let h = hex.strip_prefix('#')?;
         if h.len() != 6 {

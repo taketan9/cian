@@ -25,7 +25,7 @@ pub(crate) enum PreviewBody {
 const PREVIEW_SETTLE: std::time::Duration = std::time::Duration::from_millis(140);
 
 /// カーソルが止まるのを待ってから読むファイルかを返す。種類ではなく、読む時間の長さで決める。
-/// 1MB 以上のファイルと画像が当たる。画像は、縮小した絵を作る前に全体を展開するためである。
+/// 1MB 以上のファイルと画像が該当する。画像は、縮小した絵を作る前に全体を展開するためである。
 fn heavy(path: &Path) -> bool {
     const BIG: u64 = 1 << 20;
     let big = std::fs::metadata(path).map(|m| m.len() >= BIG).unwrap_or(false);
@@ -81,7 +81,7 @@ impl App {
         None
     }
 
-    /// 画像を消すときに画面全体の消去が要る方式かを返す。Kitty と Sixel が当たる。
+    /// 画像を消すときに画面全体の消去が要る方式かを返す。Kitty と Sixel が該当する。
     /// iTerm2 の画像と半角ブロックはセルの中身として描かれ、セルを描き直せば消える。
     pub(crate) fn needs_clear_after_image(&self) -> bool {
         use ratatui_image::picker::ProtocolType as P;

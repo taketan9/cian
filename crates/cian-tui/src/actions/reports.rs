@@ -152,7 +152,7 @@ impl App {
         self.open_popup(Popup::Notice { lines });
     }
 
-    // ブックマークの一覧を開く処理と、保存する処理を下に並べる。
+    // ショートカットの一覧を開く処理と、保存する処理を下に並べる。
     pub(crate) fn start_shortcuts(&mut self) {
         self.open_popup(Popup::Shortcuts {
             entries: self.shortcuts.entries.clone(),
@@ -161,8 +161,8 @@ impl App {
         });
     }
 
-    /// ブックマークを保存して一覧を開き直す。保存できない場合は、理由をダイアログで表示する。
-    /// 追加・編集・削除のどれも、保存にはsave_shortcuts を使う。理由が出ないと、次の起動で変更が消えるためである。
+    /// ショートカットを保存して一覧を開き直す。保存できない場合は、理由をダイアログで表示する。
+    /// 追加・編集・削除のどれも、保存には `save_shortcuts` を使う。理由が出ないと、次の起動で変更が消えるためである。
     pub(crate) fn save_shortcuts(&mut self, path: Vec<usize>, cursor: usize, said: &str) {
         match self.shortcuts.save() {
             Ok(()) => {

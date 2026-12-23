@@ -87,11 +87,11 @@ impl App {
         if let Some(t) = self.active_file_tabs_mut() {
             let _ = t.active_mut().reload();
         }
-        // リモートのペインから開いたファイルは、編集をサーバへ送り返す。
+        // リモートのペインから開いたファイルは、編集した内容をサーバーへ送り返す。
         self.reupload_remote(path);
     }
 
-    /// 開いているものを閉じ、使用中のペインを `path` のフォルダへ移して、カーソルを合わせる。
+    /// 開いているものを閉じ、アクティブなペインを `path` のフォルダへ移して、カーソルを合わせる。
     /// ビューアと画像のプレビューの Shift+Enter が使う。
     pub(crate) fn reveal_path_in_pane(&mut self, path: &std::path::Path) {
         let Some(dir) = path.parent().map(|p| p.to_path_buf()) else { return };
@@ -322,7 +322,7 @@ impl App {
         }
     }
 
-    /// コピーした後の通知の文を返す。システムのクリップボードが断った場合だけ、`p` で貼れることを書き足す。
+    /// コピーした後の通知の文を返す。システムのクリップボードに入らなかった場合だけ、`p` で貼れることを書き足す。
     /// SSH の先などでクリップボードが無い環境では、cian の中のコピーを `p` で貼れるため、書き足さない。
     pub(super) fn copied_message(&self) -> String {
         if self.yank_on_clipboard || self.clipboard.is_none() {
@@ -348,7 +348,7 @@ impl App {
 
     pub(crate) fn paste_into_viewer(&mut self, before: bool) {
         // ほかのアプリでコピーした文も貼れるように、システムのクリップボードを先に使う。
-        // クリップボードが無いか前回のコピーを断った場合は、古い内容を貼らないように cian の中のコピーを使う。
+        // クリップボードが無いか、前回のコピーが入らなかった場合は、古い内容を貼らないように cian の中のコピーを使う。
         let from_os = self
             .clipboard_text()
             .filter(|t| !t.is_empty())
@@ -443,7 +443,7 @@ impl App {
     }
 }
 
-/// hex の編集で保存する前に、元のファイルを `.bak` を付けた名前でコピーする。バイナリは書き込んだ後に取り消せないためである。
+/// 16進の編集で保存する前に、元のファイルを `.bak` を付けた名前でコピーする。バイナリは書き込んだ後に取り消せないためである。
 fn backup_binary(path: &std::path::Path, lang: Lang) -> Result<(), String> {
     let bak = path.with_extension(format!(
         "{}bak",
@@ -468,7 +468,7 @@ fn viewer_text_bytes(view: &cian_core::viewer::View, lang: Lang) -> Result<Vec<u
         text.push_str(sep);
     }
     let mut bytes = Vec::new();
-    // BOM を外すのは `:nobom` の仕事のため、保存では開いた時の BOM を残す。
+    // 保存では、開いた時の BOM を残す。BOM を外す操作は `:nobom` で行うためである。
     if view.bom {
         bytes.extend_from_slice(match view.encoding {
             cian_core::viewer::TextEncoding::Utf8 => &[0xEF, 0xBB, 0xBF][..],

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """`docs/*.ja.md` が書く関数・パス・リンクが実在し、数えた件数が下限を下回らないかを調べる。
-使い方は `python3 scripts/designdoc.py [--list]` である。設計書は手で書くため、名前を変えると誤った記述が残る。"""
+使い方は `python3 scripts/designdoc.py [--list]` である。設計書は手で書くため、ソースの名前を変えると古い名前が残る。"""
 
 from __future__ import annotations
 
@@ -12,17 +12,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 
-# 下限：取りこぼしたときに取りこぼしを報告するため
+# 数えた件数の下限である。設計書を読み取れなくなった場合に、0件のまま合格するのを防ぐ。
 LEAST_FUNCS = 20
 LEAST_PATHS = 12
 
-# 関数として数えないもの（型・マクロ・設定の表記）
+# 関数として数えない表記である。Lua の設定の書き方で、関数の定義は無い。
 NOT_FUNCS = {
     "cian.ssh{}",
     "cian.font{}",
 }
 
-# 名前を探す先
+# 関数の名前を探すフォルダである。
 HAYSTACK = ["crates", "gui", "scripts"]
 
 
@@ -40,23 +40,23 @@ def inline(text: str) -> list[str]:
 # 手元に無くてよいパスと、無い理由である。`absent_by_design` が各パスの `.gitignore` への記載を確かめる。
 # 理由だけで通すと、綴りを間違えたパスが検査を通り続けるためである。
 ABSENT_BY_DESIGN = {
-    "vim/": "同梱する vim。`python3 scripts/fetch-vim.py` が落とす",
+    "vim/": "同梱する vim。`python3 scripts/fetch-vim.py` が取得する",
     "dist/": "`node gui/pack.js --out dist` が作る",
-    "__pycache__/": "Python が勝手に作る",
+    "__pycache__/": "Python が実行時に作る",
     "あふ/": "あふの同梱ドキュメント。手元にしかない",
-    "gui/electron.txt": "この機械が Electron をどこに置いているかの1行",
+    "gui/electron.txt": "パソコンごとの Electron の場所を書いた1行",
 }
 
 
 def absent_by_design(tok: str, ignored: set[str]) -> bool:
-    """手元に無くてよいパスか。`.gitignore` に挙がっているものだけを認める。"""
+    """tok が、手元に無くてよいパスかを返す。`.gitignore` に書いてあるパスだけを認める。"""
     if tok not in ABSENT_BY_DESIGN:
         return False
     return tok.strip("/") in ignored
 
 
 def gitignored() -> set[str]:
-    """`.gitignore` が除外しているものである。先頭の `/` と末尾の `/` は外す。"""
+    """`.gitignore` に書いてあるパスの集合を、先頭と末尾の `/` を外して返す。"""
     out = set()
     for line in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines():
         t = line.strip()
@@ -70,15 +70,15 @@ def looks_like_func(tok: str) -> bool:
 
 
 def looks_like_path(tok: str) -> bool:
-    """`/` を含むものだけをパスとして扱う。`keys.rs` のような素のファイル名は場所を名乗らないため確かめない。
-    場所を名乗る場合、設計書は `crates/cian-tui/src/keys.rs` の形で書く。"""
+    """tok がパスの表記かを返す。`/` を含むものだけをパスとし、`keys.rs` のようなファイル名だけの表記は確かめない。
+    設計書では、場所を示す場合に `crates/cian-tui/src/keys.rs` の形で書く。"""
     if tok.startswith(("http://", "https://")) or "/" not in tok:
         return False
     return bool(re.fullmatch(r"[\w./-]+", tok))
 
 
 def func_exists(name: str, cache: dict[str, bool]) -> bool:
-    """`fn 名前(` / `function 名前(` / `名前(` のどれかで実在するか。"""
+    """name の関数が、`fn 名前`・`function 名前`・`名前(` のどれかの形でソースにあるかを返す。"""
     bare = name[:-2].rsplit(":", 1)[-1].rsplit(".", 1)[-1]
     if bare in cache:
         return cache[bare]
@@ -106,7 +106,7 @@ def main() -> int:
     ignored = gitignored()
     for tok in ABSENT_BY_DESIGN:
         if tok.strip("/") not in ignored:
-            bad.append(f"`ABSENT_BY_DESIGN` の `{tok}` は .gitignore に挙がっていません")
+            bad.append(f"`ABSENT_BY_DESIGN` の `{tok}` が .gitignore に書かれていません")
 
     for doc in found:
         text = doc.read_text(encoding="utf-8")
@@ -124,7 +124,7 @@ def main() -> int:
                     bad.append(f"{doc.name}: 実在しないパス `{tok}`")
                 elif show:
                     print(f"  パス {doc.name}: {tok}")
-        # ③ 文書どうしのリンク
+        # 文書から文書へのリンクを確かめる。
         for target in re.findall(r"\]\(([^)#]+)\)", text):
             if target.startswith(("http://", "https://")):
                 continue
@@ -134,17 +134,17 @@ def main() -> int:
             elif show:
                 print(f"  リンク {doc.name}: {target}")
 
-    print(f"設計書 {len(found)} 枚：関数 {funcs} 件・パス {paths} 件・リンク {links} 件")
+    print(f"設計書 {len(found)} 個：関数 {funcs} 件・パス {paths} 件・リンク {links} 件")
     if funcs < LEAST_FUNCS:
-        bad.append(f"数えた関数が {funcs} 件しかありません（下限 {LEAST_FUNCS}）。取りこぼしを疑ってください")
+        bad.append(f"関数の表記を {funcs} 件しか読み取れません（下限 {LEAST_FUNCS}）。looks_like_func() を確認してください")
     if paths < LEAST_PATHS:
-        bad.append(f"数えたパスが {paths} 件しかありません（下限 {LEAST_PATHS}）。取りこぼしを疑ってください")
+        bad.append(f"パスの表記を {paths} 件しか読み取れません（下限 {LEAST_PATHS}）。looks_like_path() を確認してください")
 
     if bad:
         for b in bad:
             print(f"  ✗ {b}")
         return 1
-    print("  設計書が名乗る名前は、すべて実在します")
+    print("  設計書に書いた関数・パス・リンクは、すべて実在します")
     return 0
 
 

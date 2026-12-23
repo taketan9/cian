@@ -115,7 +115,7 @@ fn undo_step(
     *line = snap.line.min(lines.len().saturating_sub(1));
     *col = snap.col;
     *goal = *col;
-    // `undo` の底は読み込んだ時の本文のため、空になれば未保存の変更は無い。
+    // 最も古い記録は読み込んだ時の本文のため、`undo` が空になれば未保存の変更は無い。
     *dirty = !undo.is_empty();
     true
 }
@@ -140,8 +140,8 @@ fn redo_step(
     true
 }
 
-/// 一覧の `:` で打たれた場合に、開いているビューアへ渡す語である。1行が1つの機能で、同じ行の語は別名である。
-/// `run_substitute` の分岐と一致させる（試験 `viewer_verbs_are_all_answered` が確かめる）。形は `names.py` も読む。
+/// 一覧の `:` で入力された場合に、ビューアへ渡す語である。同じ行の語は別名である。形は `names.py` も読む。
+/// `run_substitute` と一致させる。`the_listing_colon_reaches_the_viewers_verbs_too` が確かめる。
 pub(crate) const VIEWER_VERBS: &[&[&str]] = &[
     &["sort"],
     &["rsort"],

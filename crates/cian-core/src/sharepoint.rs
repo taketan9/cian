@@ -1,5 +1,5 @@
 //! SharePoint のアドレスを、Windows が WebDAV（WebClient サービス）で開ける UNC パスに変える。
-//! cian は SharePoint に認証せず、サインインはブラウザが行う（[`hint`]）。変換の規則は crmaine の `todo_scan.py` から移した。
+//! cian は SharePoint に認証せず、サインインはブラウザが行う（[`hint`]）。変換の規則は、crmaine の `todo_scan.py` と同じである。
 
 /// `https://host/rest` を `(host, rest)` に分ける。SharePoint の URL でなければ `("", "")` を返す。
 /// 場所は形ごとに、パスそのもの・`/:x:/r/` の後・フォルダを開いたときのクエリの `id`・`Forms/AllItems.aspx` の手前にある。
@@ -30,7 +30,7 @@ fn split(url: &str) -> (String, String) {
     }
 
     // `/:x:/r/…` の文字は種類（x=Excel・w=Word・f=フォルダ）で、`r` は本当のパスが続く印である。
-    // `:` は削る。Windows のパスは `:` を含めず、残すと権限の誤りに見える失敗になるためである。
+    // `:` は削る。Windows のパスは `:` を含めず、残すと、権限の不足のように見えるエラーになるためである。
     let body = strip_prefix_marker(body);
     let body = decode(body);
     let parts: Vec<&str> = body.split('/').filter(|x| !x.is_empty()).collect();
@@ -104,7 +104,7 @@ pub fn to_unc(path: &str) -> String {
 }
 
 /// URL がパスに変えられない理由を返す。変えられる場合は `None` を返す。
-/// 読んで失敗した後ではなく読む前に伝え、利用者に何をコピーし直すかを示すためである。
+/// 読む前に断り、利用者にどの URL をコピーし直せばよいかを伝えるためである。
 pub fn refuse(url: &str) -> Option<String> {
     let (host, rest) = split(url);
     if host.is_empty() {
@@ -116,7 +116,7 @@ pub fn refuse(url: &str) -> Option<String> {
         .and_then(|r| r.find('/').map(|i| &r[i + 1..]))
         .unwrap_or("");
     // `/:x:/s/…` は場所ではなく、共有のトークンである。`strip_prefix_marker` は `/r/` の場合だけ削るため、`/:x:/s/` は残る。
-    // トークンからパスを推測すると、別の人の文書を開く危険がある。
+    // トークンからはファイルの場所が分からない。推測すると、別の人の文書を開く危険がある。
     let a_token = head.starts_with(':') && strip_prefix_marker(head) == head;
     let what = if a_token {
         "共有リンク（`/:x:/s/…` の形）"
@@ -134,8 +134,8 @@ pub fn refuse(url: &str) -> Option<String> {
     ))
 }
 
-/// パスは正しいのに開けない場合に確かめる手順を返す。手順は crmaine から移した。
-/// 2つ目の手順で「Edge で表示してください」というページが出れば、サインインは成功している。
+/// パスは正しいのに開けない場合に、利用者が行う手順を返す。手順は crmaine の案内と同じである。
+/// 呼び出し側は、開けなかったパスの後ろに続けて表示する。
 pub fn hint() -> &'static str {
     "（Windows が SharePoint にサインインしていない可能性があります。\
      サインインの状態は、サインアウトや再起動で失われます。\
@@ -150,7 +150,7 @@ pub fn hint() -> &'static str {
 mod tests {
     use super::*;
 
-    /// 普通の形と、crmaine の例を確かめる。
+    /// ブラウザのアドレス欄からコピーした、普通の形の URL を確かめる。
     #[test]
     fn an_address_bar_url_becomes_a_path() {
         assert_eq!(
@@ -159,7 +159,7 @@ mod tests {
         );
     }
 
-    /// パーセントの符号と、Office Online が付けるクエリを確かめる。
+    /// パーセントの符号を文字に戻すことと、Office Online が付けるクエリを除くことを確かめる。
     #[test]
     fn the_escapes_and_the_query_come_off() {
         assert_eq!(

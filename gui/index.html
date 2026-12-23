@@ -2,8 +2,8 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<!-- ネットワークからは何も読み込まない。追加した許可は `self` とインラインの data だけである。
-     `blob:` は、file:// のページで AMD ローダーが worker の起動コードを blob で渡すために許す。 -->
+<!-- ネットワークからは何も読み込まない。読み込みを許可するのは `self` とインラインの data だけである。
+     `blob:` は、file:// のページで AMD ローダーが worker の起動コードを blob で渡すために許可する。 -->
 <meta http-equiv="Content-Security-Policy"
       content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' blob:;
                worker-src 'self' blob:; child-src 'self' blob:;
@@ -25,7 +25,7 @@
   --accent:    #0e9e8f;
   --accent-dim:#e6f1ef;
   --on-accent: #ffffff;
-  /* キーのあるペインの選択行と、マウスの下の行の背景色である。
+  /* フォーカスのあるペインの選択行と、マウスの下の行の背景色である。
      明るい画面で濃い色を敷くと目立ちすぎるため、薄い色を敷く。 */
   --sel-strong:#c8e4df;
   --row-hover: #eef2f1;
@@ -40,14 +40,14 @@
   --k-archive: #9a4a3a;
   --k-exec:    #3a7a4a;
   /* キーのモードを、端末版と同じ色で表す（render.rs の `focus_badge_color` の値をそのまま写す）。
-     両前端で同じ色の意味を覚えればよいように、配色には合わせて変えない。 */
+     色の意味を両前端で同じにするため、配色を変えてもモードの色は変えない。 */
   --m-visual:  rgb(255, 140, 0);
   --m-search:  rgb(80, 200, 120);
   --m-command: rgb(200, 100, 200);
-  /* 他人のサーバーを表示しているペインの色である。端末版の CRMAINE と同じ色にする。 */
+  /* サーバーのファイルを表示しているペインの色である。端末版の CRMAINE と同じ色にする。 */
   --m-remote:  rgb(214, 45, 70);
-  /* キーのあるパネルの枠の色で、cian のアイコンの明るい色（`packaging/icon.py` の G1）である。
-     どの配色でも同じ色にする。枠が伝えることは「キーはこちら」の1つで、配色によって変わらないためである。 */
+  /* フォーカスのあるパネルの枠の色で、cian のアイコンの明るい色（`packaging/icon.py` の G1）である。
+     どの配色でも同じ色にする。枠はフォーカスの位置だけを示し、枠の意味が配色によって変わらないためである。 */
   --cian:      rgb(22, 203, 225);
   /* メッセージの種類の色で、端末版の `message_color` と同じ値である。失敗を成功と同じ色で表示しないためである。 */
   --msg-good:  rgb(110, 200, 130);
@@ -151,15 +151,15 @@ html, body {
 /* 2つの分割の割合で、端末版と同じ持ち方である。`--main-pct` はファイルの高さ、`--panes-pct` は左ペインの幅である。
    Ctrl+Shift+矢印で動かし、値は保存する。 */
 :root { --main-pct: 75%; --panes-pct: 50%; }
-/* キーの無いパネルの濃さ。ファイル一覧もシェルも同じ数を使う。「いまどこに
-   いるか」は1つの問いで、答えがパネルごとに違う必要はない。 */
+/* フォーカスの無いパネルの濃さである。ファイルの一覧とシェルで同じ値を使う。
+   パネルごとに濃さが違うと、フォーカスの位置を見分けにくいためである。 */
 :root { --off-tone: .45; }
 /* ペインの間は中央の細い線1本だけで区切る。枠に画素を使うと、表示できる行が減るためである。 */
 #panes { flex: 1 1 auto; display: flex; background: var(--line); gap: 1px; min-height: 0; }
 /* 2つの区切りをマウスでつかめるようにする（端末版の `set_divider_ratio` と同じ）。
    細い線はつかみにくいため、つかむ部分は線をまたぐ数画素の透明な領域にする。 */
 #grip-panes, #grip-main { position: fixed; z-index: 5; }
-/* パネルが嵌まっている間だけ、つかむ部分（z-index 5）をパネル（10）より上げる。下にあると、半分がパネルに隠れるためである。
+/* パネルを一覧と並べている間だけ、つかむ部分（z-index 5）をパネル（10）より上げる。下にあると、半分がパネルに隠れるためである。
    パネルが浮いている間は、ウィンドウを覆うパネルの下に隠す（動かす境界が画面に無い）。 */
 #work[data-dock="left"] #grip-panes,
 #work[data-dock="right"] #grip-panes { z-index: 11; }
@@ -171,7 +171,7 @@ html, body {
 /* ドラッグ中は他の要素がマウスを受けないようにする。区切りのドラッグ中に一覧が行を選択しないためである。 */
 .dragging, .dragging * { cursor: inherit !important; user-select: none !important; }
 .pane[data-pane="left"] { flex: 0 0 var(--panes-pct); }
-/* 並び順を数で書く。嵌まったパネル（`order: 1`）が左右のペインの間に入るのは、両側に数がある場合だけのためである。 */
+/* 左右のペインの並び順を数で指定する。片方でも指定が無いと、並べたパネル（`order: 1`）が2つの間に入らないためである。 */
 .pane[data-pane="left"]  { order: 0; }
 .pane[data-pane="right"] { order: 2; }
 .pane[data-pane="right"] { flex: 1 1 auto; }
@@ -180,8 +180,8 @@ html, body {
   background: var(--pane-off);
   position: relative;   /* the active frame above hangs off this */
 }
-/* `.active` は現在のペイン（Tab の切り替え先・F12 の拡大先）、`#work[data-focus]` はキーのある場所を表す。
-   2つを分けないと、シェルに入力中もファイルのペインが枠を表示し、2つの場所がキーを持つように見える。 */
+/* `.active` は現在のペイン（Tab の切り替え先・F12 の拡大先）、`#work[data-focus]` はフォーカスのある場所を表す。
+   2つを分けないと、シェルに入力中もファイルのペインが枠を表示し、フォーカスが2か所にあるように見える。 */
 .pane.active { background: var(--pane); }
 /* エディタの中の図を、図を作るコードの下に置く。背景はどの配色でも白にする。
    mermaid の暗いテーマも、線より暗い文字を前提に描くためである。 */
@@ -249,7 +249,7 @@ html, body {
 .scut.v { width: 5px; margin-left: -2px; cursor: col-resize; }
 .scut.h { height: 5px; margin-top: -2px; cursor: row-resize; }
 .scut:hover, .dragging .scut { background: var(--accent); opacity: 0.35; }
-/* ファイルにキーがある間だけ、アクティブなペインに 3px の枠を、子要素より上の疑似要素で描く。
+/* ファイルの一覧にフォーカスがある間だけ、アクティブなペインに 3px の枠を、子要素より上の疑似要素で描く。
    inset の影では Windows のスクロールバーが枠を覆い、明るい配色では背景の差だけで見分けられないためである。 */
 #work[data-focus="files"] .pane.active::after {
   content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none;
@@ -258,14 +258,14 @@ html, body {
 /* サーバーを表示しているペインの枠は、フォーカスがあってもカーマインで描く（端末版の render.rs の `is_remote()` と同じ）。
    フォーカスは枠の太さ（3px と 2px）で表し、色はサーバーであることだけを表す。 */
 #work[data-focus="files"] .pane.active.remote::after { border-color: var(--m-remote); }
-/* キーのあるパネルの枠を、モードの色で描く（端末版の `focus_badge_color` と同じ4色）。
-   モードが無い場合は、配色に依らない `--cian` で描く。 */
+/* フォーカスのあるパネルの枠を、モードの色で描く（端末版の `focus_badge_color` と同じ4色）。
+   モードが無い場合は、どの配色でも同じ色の `--cian` で描く。 */
 #work { --mode-accent: var(--cian); }
 #work[data-mode="search"]  { --mode-accent: var(--m-search); }
 #work[data-mode="cmd"]     { --mode-accent: var(--m-command); }
 #work[data-mode="visual"]  { --mode-accent: var(--m-visual); }
-/* アクティブでないパネルは `--off-tone` の1つの値で薄くし、キーのあるパネルだけを元の濃さにする。
-   `.active` は2つの一覧のどちらかを示すだけのため、シェルにキーがある場合も薄くする条件に入れる。 */
+/* アクティブでないパネルは `--off-tone` の1つの値で薄くし、フォーカスのあるパネルだけを元の濃さにする。
+   `.active` は2つの一覧のどちらかを示すだけのため、シェルにフォーカスがある場合も薄くする条件に入れる。 */
 :is(.pane:not(.active), #work[data-focus="shell"] .pane)
 :is(.rows, .crumb, .dhead, .tabs) { opacity: var(--off-tone); }
 
@@ -363,7 +363,7 @@ html, body {
 .dhead .size { flex: 0 0 9ch; text-align: right; }
 .dhead .sortable { cursor: pointer; }
 .dhead .sortable:hover { color: var(--text); text-decoration: underline; }
-/* `hidden` の `display: none` は作者の規則に負けるため、`.dhead[hidden]` に改めて書く。
+/* `hidden` の `display: none` は CSS の `display` に上書きされるため、`.dhead[hidden]` に改めて書く。
       書かないと、classic の表示で空の見出しが残る。 */
 .dhead[hidden] { display: none; }
 
@@ -460,7 +460,7 @@ html, body {
 #settings .sgrp > summary .sset { color: var(--k-exec); font-weight: 400; margin-left: 8px; }
 #settings .srow { display: flex; gap: 10px; padding: 6px 2px 6px 14px; align-items: baseline; }
 #settings .srow.set { box-shadow: inset 2px 0 0 var(--accent); }
-/* 16em。15em だと「クラウドファイルを対象とするか」が2行に折れた。 */
+/* 幅は 16em にする。15em では「クラウドファイルを対象とするか」が2行に折り返されるためである。 */
 #settings .slabel { flex: 0 0 16em; }
 #settings .sname { color: var(--dim); font-size: 0.85em; display: block; }
 #settings .sin { flex: 1 1 auto; min-width: 0; }
@@ -472,19 +472,19 @@ html, body {
 #settings .shelp { color: var(--dim); font-size: 0.9em; margin: 0 0 4px 14px; }
 /* 既定値との間は全角空白ではなく余白で離す。全角空白を挟むと、Nerd Font が四角を描くためである。 */
 #settings .sdef { margin-left: 1.2em; opacity: 0.8; }
-/* 片方にしか適用されない設定の印。 */
+/* 片方の前端だけに適用される設定に付ける印である。 */
 #settings .sonly {
   margin-left: 8px; padding: 0 5px; border-radius: 3px;
   background: var(--pane-off); color: var(--dim); font-size: 0.9em;
 }
-/* 「消す」。書いてある行にだけ出る。 */
+/* 設定を init.lua から削除するボタンである。init.lua に書いてある設定の行だけに表示する。 */
 #settings .sdrop {
   flex: 0 0 auto; font: inherit; font-size: 0.9em; cursor: pointer;
   background: none; color: var(--dim);
   border: 1px solid var(--line); border-radius: 4px; padding: 0 8px;
 }
 #settings .sdrop:hover { color: var(--k-warn); border-color: var(--k-warn); }
-/* ホスト1台ごとに1つの枠で編集させる。1行に1台を書かせない（crmaine の8番目）。 */
+/* SSH のホスト1台ごとに1つの枠を表示し、項目を分けて編集できるようにする。 */
 #settings .shost {
   border: 1px solid var(--line); border-radius: 6px;
   margin: 8px 0 8px 14px; padding: 4px 8px 8px;
@@ -503,7 +503,7 @@ html, body {
   border: 1px solid var(--line); border-radius: 4px;
 }
 #settings .shelp code { color: var(--text); opacity: 0.8; }
-/* キーを決める欄は、入力欄ではなくボタンにし、押してキーを受け付ける。 */
+/* キーを決める欄は、入力欄ではなくボタンにし、押下した後のキーを受け付ける。 */
 #settings .skey {
   width: 100%; font: inherit; text-align: left; cursor: pointer;
   background: var(--pane-off); color: var(--text);
@@ -514,7 +514,7 @@ html, body {
 #settings .sin textarea {
   font-family: var(--mono, monospace); resize: vertical; line-height: 1.4;
 }
-/* キーを待っている間は、押してよいと分かる形で表示する。 */
+/* キーを待っている間は、入力を待っていることが分かる色で表示する。 */
 #settings .skey.on {
   border-color: var(--accent); color: var(--accent); font-weight: 600;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -560,12 +560,12 @@ html, body {
   flex: 0 0 calc(100% - var(--main-pct));
   display: flex; flex-direction: column; min-height: 0;
   background: var(--pane);
-  /* 一覧との境目の線は常に中立の色にする。キーのあるパネルは、下の枠が示すためである。 */
+  /* 一覧との境目の線は常に中立の色にする。フォーカスのあるパネルは、下の枠が示すためである。 */
   border-top: 2px solid var(--line);
   position: relative;   /* the frame below hangs off this */
 }
 #shell[hidden] { display: none; }
-/* シェルにキーがある場合は、ファイルのペインと同じ 3px の枠を四辺に描く（`.pane.active::after` と同じ値）。
+/* シェルにフォーカスがある場合は、ファイルのペインと同じ 3px の枠を四辺に描く（`.pane.active::after` と同じ値）。
    内容より上の疑似要素で描き、シェルのスクロールバーや升目に覆われないようにする。 */
 #work[data-focus="shell"] #shell::after {
   content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none;
@@ -588,20 +588,20 @@ html, body {
   bottom: calc(var(--status-h) + var(--hints-h));
   display: flex; flex-direction: column; min-height: 0;
 }
-/* 状態はキーの居場所と別。シンクロ入力とログはこの上辺で、フォーカスに関係なく
-   いつでも見える。枠は「いまキーがここにある」だけを言う。 */
+/* シンクロ入力とログの記録は、フォーカスに関係なくシェルの上辺の色で示す。
+   枠は、シェルにフォーカスがあることだけを示す。 */
 #shell.sync { border-top-color: var(--mark); }
 /* 記録中は、端末版と同じくシェルの枠をカーマインにする。ファイルに書いているシェルを、書いていないものと見分けるためである。 */
 #shell.logging { border-top-color: var(--msg-bad); }
 #shell.logging .vhead { color: var(--msg-bad); }
-/* キーのヒント（いま押せるキー）を表示する。端末版と同じく、覚えなくても押せるキーが分かるようにする。
+/* キーのヒント（いま押せるキー）を表示する。端末版と同じく、キーを知らない利用者も操作できるようにする。
    よく使う順に並べ、ウィンドウが狭い場合は末尾から隠す。 */
 #hints {
   /* 状態行と同じく固定で置く。固定しないと、ペインに押されて下端の外に出るためである。 */
   position: fixed; left: 0; right: 0; bottom: var(--status-h);
   display: flex; gap: 1.4em; overflow: hidden; white-space: nowrap;
   padding: 4px 12px; font-size: .78em; color: var(--dim);
-  /* 自分の境目の線は持たない。下の状態行が線を引いており、2本並ぶと継ぎ目に見えるためである。 */
+  /* 上の境目の線は引かない。下の状態行が線を引いており、2本並ぶと継ぎ目に見えるためである。 */
   background: var(--pane);
 }
 /* フィルタの行は、端末版と同じくヒントの1行上に置く。絞り込む間も一覧はすべて見える。 */
@@ -617,7 +617,7 @@ html, body {
 #fbar[data-mode="cmd"] { border-top-color: var(--m-command); }
 #fbar b { color: var(--m-search); font-weight: 600; }
 #fbar[data-mode="cmd"] b { color: var(--m-command); }
-/* `/` と `:` を同じ色で上書きする規則を、下に置かない。`#fbar[hidden]` を改めて書くのは、上の flex が `hidden` に勝つためである。 */
+/* `/` と `:` を同じ色で上書きする規則を、下に置かない。`#fbar[hidden]` を改めて書くのは、上の flex が `hidden` を上書きするためである。 */
 #fbar[hidden] { display: none; }
 #fbar input {
   flex: 1 1 auto; border: 0; outline: 0; background: transparent;
@@ -641,12 +641,12 @@ html, body {
   /* タブの下端を列の下の線に重ね、開いたタブが線を切るようにする。 */
   margin-bottom: -1px;
 }
-/* シェルの現在のタブは、キーが無い間は目立たないチップにし、キーがある間だけ色を付ける。 */
+/* シェルの現在のタブは、フォーカスが無い間は目立たないチップにし、フォーカスがある間だけ色を付ける。 */
 .stabs span.on {
   background: var(--pane); color: var(--text); font-weight: 600;
   border-color: var(--line); border-bottom: 1px solid var(--pane);
 }
-/* キーのあるタブは、上辺ではなく下辺に `--mode-accent`（枠と同じ色）の線を引く。
+/* フォーカスのあるタブは、上辺ではなく下辺に `--mode-accent`（枠と同じ色）の線を引く。
    上辺に引くと、パネルの線と近くに2本並び、1本の崩れた線に見えるためである。 */
 #shell.on .stabs span.on { color: var(--mode-accent); box-shadow: inset 0 -2px 0 var(--mode-accent); }
 .stabs span:hover:not(.on) { color: var(--text); background: var(--pane-off); }
@@ -660,8 +660,8 @@ html, body {
 #shell.sync .vhead { color: var(--mark); }
 /* 分割したシェルのペインを、エンジンが計算した位置に absolute で置く。画面で同じ計算をもう一度書かないためである。 */
 .spanes { flex: 1 1 auto; position: relative; overflow: hidden; }
-/* キーの無いシェルも、一覧と同じ `--off-tone` で文字と中身を薄くする。枠は `#work[data-focus]` が示す。
-   カーソルを追う `.spreview` は、キーが一覧にある間に読むため薄くしない。 */
+/* フォーカスの無いシェルも、一覧と同じ `--off-tone` で文字と中身を薄くする。枠は `#work[data-focus]` が示す。
+   カーソルを追う `.spreview` は、フォーカスが一覧にある間に読むため薄くしない。 */
 #shell:not(.on) .vhead,
 #shell:not(.on) .spanes { opacity: var(--off-tone); }
 /* `:preview` は、カーソル下のファイルをシェルのパネルの場所に表示する（端末版の preview.rs と同じ）。
@@ -686,7 +686,7 @@ html, body {
   font-family: var(--mono);
   box-sizing: border-box;
 }
-/* キーのある分割ペインに、ファイルのペインと同じ 2px の枠を描く。キーがシェルに無い間は目立たない色にする。
+/* フォーカスのある分割ペインに 2px の枠を描く。フォーカスがシェルに無い間は目立たない色にする。
    ペインが1つだけの場合は枠を描かない。パネルの上の線と並んで、線が重なって見えるためである。 */
 #shell.split .sgrid.on { box-shadow: inset 0 0 0 2px var(--line); }
 #shell.on.split .sgrid.on { box-shadow: inset 0 0 0 2px var(--accent); }
@@ -730,7 +730,7 @@ html, body {
   box-shadow: 0 18px 60px rgba(0, 0, 0, .5);
 }
 /* 入力欄の幅をパスが入る広さにし、`min()` で狭いウィンドウにも収める。
-   `.sheet.wide` だけでは後に書いた同じ重みの規則に負けるため、`#ask` を付けて書く。 */
+   `.sheet.wide` だけでは後に書いた同じ詳細度の規則に上書きされるため、`#ask` を付けて書く。 */
 #ask .sheet.wide { min-width: min(60rem, 84vw); }
 
 /* ディスクのファイルと違う行に、行番号の横の 3px の線で印を付ける。文字の背景を塗ると、変えた行が重要に見えるためである。 */
@@ -779,31 +779,30 @@ html, body {
 }
 #view[hidden], #report[hidden], #chat[hidden], #settings[hidden] { display: none; }
 
-/* 嵌まったパネルは独立した枠ではなく、ペインの中身として置く（端末版の `viewer_dock`）。最大化は F12 で行う。
+/* 一覧と並べたパネルは、独立した枠ではなくペインの中身として置く（端末版の `viewer_dock`）。最大化は F12 で行う。
    `#panes` の子にして、幅と高さを区切りの割合で決める。測って置くと、境界を動かしたときに追従しないためである。 */
 #work[data-dock="left"] #panes > #view,
 #work[data-dock="right"] #panes > #view {
   /* `relative` にし、フォーカスの枠（`::after`）を `#view` に重ねる。 */
   position: relative; inset: auto;
   flex: 1 1 auto; min-width: 0; min-height: 0;
-  /* 左（0）と右（2）のあいだ。嵌まる側がどちらでも、残った一覧との前後が合う
-     左に嵌まれば一覧は右、右に嵌まれば一覧は左。 */
+  /* 左（0）と右（2）の間に置く。パネルが左なら一覧は右、パネルが右なら一覧は左に並ぶ。 */
   order: 1;
 }
-/* 左に嵌まったら、左ペインの幅を引き継ぐ（右ペインは `flex: 1 1 auto`）。 */
+/* 左に並べたパネルは、左ペインの幅を引き継ぐ（右ペインは `flex: 1 1 auto`）。 */
 #work[data-dock="left"] #panes > #view { flex: 0 0 var(--panes-pct); }
-/* 嵌まった側の一覧は `hidden` ではなく display で隠し、2つの id で書く。同じ重みでは先に書いた規則が負けるためである。 */
+/* パネルと同じ側の一覧は `hidden` ではなく display で隠し、2つの id で書く。同じ詳細度では後に書いた規則に上書きされるためである。 */
 #work[data-dock="left"]  #panes .pane[data-pane="left"],
 #work[data-dock="right"] #panes .pane[data-pane="right"] { display: none; }
-/* F12 で広げたとき、キーのないパネルは隠す。ペインの `.pane:not(.active)` と同じ規則を `#view` にも書く。 */
+/* F12 で広げたとき、フォーカスの無いパネルは隠す。ペインの `.pane:not(.active)` と同じ規則を `#view` にも書く。 */
 #work[data-zoom="files"] #panes > #view:not(.active) { display: none; }
-/* F12 で広げたとき、キーのあるパネルはウィンドウを埋める。`.pane.active` の `flex: 1 1 100%` と対になる規則である。 */
+/* F12 で広げたとき、フォーカスのあるパネルはウィンドウを埋める。`.pane.active` の `flex: 1 1 100%` と対になる規則である。 */
 #work[data-zoom="files"] #panes > #view.active { flex: 1 1 100%; }
-/* 一画面表示（詳細一覧）では、嵌まったパネルがウィンドウを取る。
-   左の幅を引き継ぐ規則より重く書く（`[data-dock="left"]` を付ける）。同じ重みでは軽い方が適用されないためである。 */
+/* 一画面表示（詳細一覧）では、並べたパネルがウィンドウ全体を使う。
+   左の幅を引き継ぐ規則を上書きするため、`[data-dock="left"]` を付けて詳細度を上げる。 */
 #work[data-dock="left"]  #panes.one > #view,
 #work[data-dock="right"] #panes.one > #view { flex: 1 1 100%; }
-/* キーのある `#view` は、ペインとシェルと同じく `::after` で 3px の枠を描く。パネルごとに表し方を変えないためである。 */
+/* フォーカスのある `#view` は、ペインとシェルと同じく `::after` で 3px の枠を描く。パネルごとに表し方を変えないためである。 */
 #work[data-focus="files"] #panes > #view.active::after {
   content: ""; position: absolute; inset: 0; z-index: 3; pointer-events: none;
   border: 3px solid var(--mode-accent);
@@ -880,8 +879,8 @@ html, body {
 /* vim のコマンド行を、vim と同じく左端から始める。 */
 .vfoot { justify-content: flex-start; align-items: baseline; }
 .vfoot > * { flex: 0 0 auto; }
-/* 並べた画面の vim の状態行は左右に1つずつ。左が original、右が modified で、
-   画面の並びと同じ順。間を空けないと2つのモード表示が1語に見える。 */
+/* 並べた画面の vim の状態行を、画面と同じ順（左が original、右が modified）で1つずつ置く。
+   間隔を空けないと、2つのモードの表示が1語に見えるためである。 */
 .vfoot > .pair-vim + .pair-vim { margin-left: 3em; }
 .vhead { border-bottom: 1px solid var(--line); }
 .vfoot { border-top: 1px solid var(--line); }
@@ -1000,7 +999,7 @@ html, body {
   align-items: flex-start; justify-content: center;
   padding-top: 10vh;
   background: var(--scrim);
-  /* 上の重なりの順と同じ z-index を `#find` にも書く。後に書いた同じ重みの規則が上書きし、メニューがファイルの裏に開くためである。 */
+  /* 上の重なりの順と同じ z-index を `#find` にも書く。後に書いた同じ詳細度の規則が上書きし、メニューがファイルの裏に開くためである。 */
   z-index: 20;
 }
 #find[hidden] { display: none; }
@@ -1025,7 +1024,7 @@ html, body {
   flex: 0 0 var(--name-w); direction: ltr; text-align: left;
 }
 #report[data-align] .hit .sub { flex: 1 1 0; direction: rtl; unicode-bidi: plaintext; }
-/* 説明の一覧は折り返す。パスの一覧と違って、切られて困るのは後半。 */
+/* 説明の一覧は折り返す。後半を省略すると、説明の意味が分からなくなるためである。 */
 #report[data-wrap] .hit {
   height: auto; min-height: var(--cell-h); align-items: baseline;
   white-space: normal; padding-top: 5px; padding-bottom: 5px;
@@ -1044,7 +1043,7 @@ html, body {
 .hit .w { flex: 1 1 auto; color: var(--text); white-space: normal; }
 .group { padding: 0.9rem 0.75rem 0.3rem; font-size: 0.78rem; letter-spacing: 0.08em; color: var(--dim); }
 .group:first-child { padding-top: 0.2rem; }
-/* ヘルプの行だけは、1行より高くなってよい。ヘルプは文章で、行の高さを固定すると下が切れる。 */
+/* ヘルプの行は高さを固定しない。長い説明は折り返され、固定した高さでは下が切れるためである。 */
 #find.help .hits { max-height: 74vh; }
 #find.help .hit { height: auto; min-height: var(--cell-h); padding: 4px 6px; white-space: normal; overflow: visible; align-items: baseline; }
 .hit.on span + span { color: var(--on-accent); }
@@ -1074,11 +1073,11 @@ html, body {
       <div class="rows"></div>
     </section>
   </div>
-  <!-- シェルはペインの上に重ねず、下に置く。作業しながら見る場所のためである。 -->
+  <!-- シェルはペインの上に重ねず、下に置く。作業しながら見るパネルのためである。 -->
   <div id="shell" hidden>
     <div class="vhead"><span id="s-tabs" class="stabs"></span><span id="s-title"></span><span id="s-about"></span></div>
     <div class="spanes" id="s-panes"></div>
-    <!-- カーソル追従のプレビューは、端末版と同じくシェルのパネルの場所を使う。シェルは下で動き続け、キーが移ると戻る。 -->
+    <!-- カーソル追従のプレビューは、端末版と同じくシェルのパネルの場所を使う。シェルは裏で動き続け、シェルにフォーカスを移すと表示が戻る。 -->
     <div class="spreview" id="s-preview" hidden></div>
   </div>
   <!-- フィルタはその場で入力する。端末版のプロンプトの行と同じ位置である。 -->
@@ -1120,7 +1119,7 @@ html, body {
       </div>
     </div>
   </div>
-  <!-- 探す画面である。空で開き、ツリーをたどりながら結果を足すため、ディスクを待たずに表示する。 -->
+  <!-- 探す画面である。ディスクの読み取りを待たせないため、空のまま開き、ツリーをたどりながら結果を足す。 -->
   <div id="find" hidden>
     <div class="sheet wide">
       <input class="field" id="find-q" type="text" placeholder="/ で絞り込み">
@@ -1138,7 +1137,7 @@ html, body {
     <div class="vfoot" id="r-foot"></div>
   </div>
 
-  <!-- 設定画面は、右クリックか Shift+Enter のメニューから開く。設定の正は init.lua で、設定画面は init.lua を直接直す。 -->
+  <!-- 設定画面は、右クリックか Shift+Enter のメニューから開く。設定の正は init.lua で、設定画面は init.lua を直接編集する。 -->
   <div id="settings" hidden>
     <div class="vhead"><span id="se-name"></span><span id="se-about"></span></div>
     <div class="sbody" id="se-body"></div>
@@ -1147,7 +1146,7 @@ html, body {
     </div>
   </div>
 
-  <!-- ビューアは、ファイルで `Enter` か F3 を押すと開く。端末版と同じく、ファイル全体ではなく見える範囲の行だけを描く。 -->
+  <!-- ビューアは、ファイルで `Enter` か F3 を押下すると開く。端末版と同じく、ファイル全体ではなく見える範囲の行だけを描く。 -->
   <div id="view" hidden>
     <div class="vhead"><span id="v-name"></span><span id="v-about"></span></div>
     <div class="vbody" id="v-body"></div>

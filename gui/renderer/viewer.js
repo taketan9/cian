@@ -1,5 +1,5 @@
 'use strict';
-// ビューアとエディタ（Monaco・vim の打ち方・画像・16進）を持つ。
+// ビューアとエディタ（Monaco・vim のキー操作・画像・16進）を処理する。
 
 /// エディタの部品（Monaco）を、最初にファイルを開いた時に1回だけ読み込む。読み書きは1つの部品で行う（端末版と同じ）。
 /// 部品はリポジトリに含めず、`node gui/vendor.js` が node_modules から必要な部分だけを置く。リリースのビルドは部品を含む。
@@ -43,14 +43,14 @@ function withVim() {
     });
 }
 
-/// ビューアで開いているファイルの一覧と、表示中のファイルを持つ。
+/// ビューアで開いているファイルの一覧と、表示中のファイルである。
 /// 複数のファイルを開いて切り替えるためである。1つを閉じて次を開くと、前のファイルの位置が失われる。
 const openFiles = { list: [], at: 0 };
 
 const viewer = {
     on: false, opening: false, ed: null, vim: null,
     name: '', about: '', dirty: false, readOnly: false,
-    /// 最後に読み書きした時点の、モデルの版を持つ。未保存かどうかは、現在の版との比較で判定する。
+    /// 最後に読み書きした時点の、モデルの版である。未保存かどうかは、現在の版との比較で判定する。
     /// 最初の編集で立てる値では、編集を取り消して元に戻した場合も未保存と判定されるためである。
     base: 0,
 };
@@ -86,11 +86,11 @@ function applyDock() {
     measureFoot();
 }
 
-/// パネルが現在キーを持っているかを返す。ファイルを開いているか（`viewer.on`）とは別の判定である。
-/// 並べたパネルは、パネルのペインに焦点がある間だけキーを持つ（端末版の keys.rs と同じ）。
+/// パネルにフォーカスがあるかを返す。ファイルを開いているか（`viewer.on`）とは別の判定である。
+/// 並べたパネルは、並べた側のペインがアクティブな間だけキーを受け取る（端末版の keys.rs と同じ）。
 function viewerHasKeys() {
     if (!viewer.on) return false;
-    // 浮いているパネルはウィンドウを覆っている。渡す先が画面に無い。
+    // 浮いているパネルはウィンドウを覆うため、常にキーを受け取る。
     if (!viewerDock) return true;
     if (term.on && term.focused) return false;
     return state.focus === viewerDock;
@@ -101,7 +101,7 @@ function viewerHasKeys() {
 function dockForOpen() {
     // パネルの中で次のファイルを開いた場合（Markdown のリンクの選択・タブの切り替え）は、現在の置き場所のままにする。
     if (viewer.on) return viewerDock;
-    // シェルにキーがある場合は浮かせる（端末版の viewer.rs と同じ条件）。一覧から開いていないため、並べる先が無い。
+    // シェルにフォーカスがある場合は浮かせる（端末版の viewer.rs と同じ条件）。一覧から開いていないため、並べる先が無い。
     if (term.on && term.focused) return null;
     return state.focus;
 }
@@ -357,7 +357,7 @@ async function openAsPicture(which) {
 /// エディタを1回だけ作り、以降は作ったエディタを使う。ファイルと `:renamelist` の名前の一覧の両方がエディタを開くためである。
 function makeEditor(monaco, text, lang) {
     if (!viewer.ed) {
-    // 開くたびに当てる。モデルは開くたびに新しく、既定の 4 で生まれる。
+    // タブ幅は開くたびに設定する。ファイルを開くたびにモデルが作り直され、タブ幅が既定の 4 に戻るためである。
     queueMicrotask(applyTabWidth);
     viewer.ed = monaco.editor.create(el.vBody, {
         value: text,
@@ -627,7 +627,7 @@ function setStyle(i, remember = true) {
         viewer.vim = MonacoVim.initVimMode(viewer.ed, el.vFoot);
         // IME をモードに合わせ、コマンドの間はオフ、文字の入力の間はオンにする。syncIme は下端の行からモードを読む。
         viewer.vim.on('vim-mode-change', () => queueMicrotask(syncIme));
-        // 取り消しの単位（`vimUndo` の註）。立て直したら数え直す。
+        // vim を付け直した場合は、取り消しの単位の記録を最初からやり直す（`vimUndo` を参照）。
         vimFrom = null; vimInsert = false;
         viewer.vim.on('vim-mode-change', (e) => noteVimMode(e, viewer.ed));
         // `:w` と `:q` を登録する。登録しないと、vim のキー操作でも Ctrl+S と Esc が必要になる。
@@ -869,7 +869,7 @@ async function saveAsPrompt() {
 async function closeView(ask_first = true) {
     if (ask_first && (viewer.dirty || pairDirty())) {
         if (!await confirm(tr(`${viewer.name} has unsaved edits`, `${viewer.name} は未保存です`), tr('closing loses them', '閉じると編集は失われます'))) {
-            // 閉じないと答えた場合は、エディタに焦点を戻す。戻さないと、次の打鍵がどこにも入らないためである。
+            // 閉じないと答えた場合は、エディタにフォーカスを戻す。戻さないと、次の打鍵がどこにも入らないためである。
             const ed = vimEditor();
             if (ed) ed.focus();
             return;
@@ -1018,7 +1018,7 @@ document.addEventListener('keydown', (e) => {
     if (viewerDock && viewer.vim && !vimTyping() && !hex.editing && !viewer.zPending
         && !el.vFoot.querySelector('input')
         && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        // 物理位置で見る。`?` と `ZZ` と同じ理由（配列と IME で `key` はぶれる）。
+        // `?`・`ZZ` と同じく、キーの物理位置で判定する。`key` の値は、配列と IME で変わるためである。
         const to = e.shiftKey
             ? ({ KeyH: 'left', KeyL: 'right', KeyJ: 'shell' })[e.code]
             : (e.key === 'Tab' ? (viewerDock === 'left' ? 'right' : 'left') : null);
@@ -1044,7 +1044,7 @@ document.addEventListener('keydown', (e) => {
     // `ZZ` で保存して閉じ、`ZQ` で保存せずに閉じる。monaco-vim の `mapCommand('ZZ', …)` は動かないため、`Z` を自分で数える。
     if (viewer.vim && !vimTyping() && !hex.editing
         && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        // 物理位置で見る。`?` と同じ理由（配列と IME で `key` はぶれる）。
+        // `?` と同じく、キーの物理位置で判定する。`key` の値は、配列と IME で変わるためである。
         if (e.code === 'KeyZ' && e.shiftKey) {
             e.stopPropagation();
             e.preventDefault();

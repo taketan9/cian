@@ -274,7 +274,7 @@ impl App {
             Some("zen") => Some(Box::new(|l: &[String]| {
                 l.iter().map(|s| tx::to_fullwidth(s)).collect()
             })),
-            // `expand` は行頭の TAB だけを変換する。`expand all` は区切りの TAB も変換するため、名前で頼ませる。
+            // `expand` は行頭の TAB だけを変換する。区切りの TAB も変換するのは `expand all` だけである。
             Some("expand") => {
                 let all = words.get(1) == Some(&"all");
                 let w = arg_usize(if all { 2 } else { 1 }, cian_core::viewer::tab_width());

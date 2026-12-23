@@ -1,44 +1,23 @@
 name: release
 
-# Builds what is actually handed to people and publishes it as one GitHub
-# Release.
+# 配布する資材をビルドし、1つの GitHub Release として公開する。
+# 版のタグを push するとリリースを公開する。Actions の画面から手動で実行した場合は、成果物だけを残す。
 #
-# **資材は3点＋チェックサム**（2026-09-20、本人の判断。13点あった）──
-# `cian-src-win.zip`・`cian-server-win-x64.exe.zip`・`cian-tui-win-x64.exe.zip`。
-# 物差しは**「その機械で作れないものだけ置く」**で、社内に持ち込む道が
-# 「一式＋エンジン → `node gui/pack.js`」に決まった時点で、残りはその道で
-# 作れるものか、誰も取らないものになった。**外した5点＝Mac の資材は、今も
-# ジョブが作って成果物に上げている** ── 何も削っていない。付けるものを
-# publish が選んでいる（`Keep only what a release hands out`）。
-#
-# その前の版: 2026-09-10 に「窓版が配るものの全部」になり、`cian-windows-x64.zip`
-# （winit 版 `cian.exe` を抱えていた。本体は 2026-09-06 に main から出た）と
-# macOS の `.app` が消えた。端末版は 2026-09-16 に資材へ戻った。
-#
-# Trigger it by pushing a version tag (`git tag v1.1.0 && git push --tags`), or
-# by hand from the Actions tab. A tag publishes a release; a manual run only
-# leaves the packages as workflow artifacts, which is the way to rehearse the
-# build without announcing anything.
-#
-# Each platform job stages a package and uploads it as an artifact. One publish
-# job at the end gathers them, writes the checksums over the finished set, and
-# creates the release. That ordering matters: when each job attached its own
-# file, the jobs raced to create the same release, and the notes came out
-# belonging to whichever finished first.
+# 各 OS のジョブは資材を成果物に上げ、最後の publish のジョブが、まとめてリリースを1回だけ作る。
+# 各ジョブがリリースに直接付けると、同じリリースを同時に作り合い、本文がどのジョブのものになるか決まらない。
 
 on:
   push:
     tags:
-      # Both spellings: the first releases here were tagged `1.0.0`, with no
-      # prefix, and a workflow that only answered to `v*` would sit still while
-      # someone waited for it.
+      # `v` の付くタグと付かないタグの両方で実行する。
+      # `v*` だけを指定すると、`1.0.0` のようなタグを push しても何も始まらない。
       - "v[0-9]*"
       - "[0-9]*"
   workflow_dispatch:
     inputs:
       everything:
-        # 3点は毎回走る。これが足すのは、作る人しか要らない1つ ── すべての
-        # クレートを vendor 済みのソース一式（182MB）。
+        # 指定しない場合も、リリースに付ける3点は毎回作る。
+        # 指定すると、依存するクレートをすべて含む、オフライン用のソース一式を追加で作る。
         description: "Also build the offline source bundle (182MB)"
         type: boolean
         default: false
@@ -46,20 +25,14 @@ on:
 permissions:
   contents: write
 
-# **両方の platform を、毎回。** 出る資材は Windows のものだけだが、Mac 側も
-# 毎回作る ── 彼の Mac（Intel）で試すときはここの成果物を取るし、両アーキテクチャ
-# を貼り合わせた engine が壊れていないことは、作ってみないと分からない。
+# リリースに付けるのは Windows の資材だけだが、macOS の資材も毎回作る。
+# Intel の Mac で試す際に成果物を使うためと、2つのアーキテクチャをまとめたエンジンを毎回確かめるためである。
 #
-# 2026-09-01 は Windows だけだった: 「しばらくは Windows の gui モードでしか
-# 動作させないから、ビルドは win-gui だけでいいよ」── 全部入りは11分と
-# 1/4 ギガで、その大半がその週に誰も走らせていない platform のものだった。
-#
-# One input is left, and it gates one thing: the offline source bundle, which
-# is 182MB and is only of use to somebody who has to build without a network.
+# 入力の `everything` は、オフライン用のソース一式を作るかどうかだけを決める。
+# ネットワークの無い環境でビルドする人だけが使い、容量が大きいため、指定した場合だけ作る。
 jobs:
-  # A tag that disagrees with Cargo.toml ships binaries whose `:version` says
-  # something other than the release they are attached to. Cheap to check, and
-  # the only moment it can still be fixed by moving the tag.
+  # タグの版と Cargo.toml の版が一致しない場合は、ビルドの前に止める。
+  # 一致しないまま公開すると、`:version` が表示する版とリリースの版が食い違う。
   version:
     runs-on: ubuntu-latest
     steps:
@@ -76,29 +49,18 @@ jobs:
             exit 1
           fi
 
-  # What a Mac gets: the universal engine, and the window front end as a zip.
+  # macOS 用のエンジンと端末版（どちらもユニバーサルバイナリ）、ウィンドウ版の zip を作る。
   #
-  # **A double-clickable .app is not here.** There was one, and it wrapped the
-  # `cian` binary — the winit front end, which left main on 2026-09-06 and took
-  # that binary with it. The four steps that built it kept asking for it and
-  # kept failing, so they were removed with `packaging/macos/bundle.sh` itself
-  # (2026-09-10); `everything` no longer changes anything on this side. An
-  # .app around the *window* front end is a different piece of work — it has to
-  # carry Electron — and it waits until the shape of that settles.
-  #
-  # Until then the way to a Dock icon on the machine that builds it is
-  # `packaging/macos/bundle-gui.sh --dock`, which makes an .app that points at
-  # the working tree. That one cannot be handed to anybody else, by design.
+  # ダブルクリックで開ける .app は作らない。手元の Mac では `packaging/macos/bundle-gui.sh --dock` で作れるが、
+  # リポジトリの作業ツリーを参照する .app のため、ほかの人には配布できない。
   macos:
     needs: version
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v5
 
-      # Both architectures, because the runner is one of them and half the
-      # Macs in the world are the other. An arm64-only bundle on an Intel Mac
-      # does not fail to run, it fails to *open*: "このMacには対応していない",
-      # with nothing to say which Mac it was built for.
+      # Apple Silicon と Intel の両方を対象にする。runner と違うアーキテクチャの Mac では、
+      # 片方だけのバイナリを開けず、「このMacには対応していない」とだけ表示される。
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -116,19 +78,15 @@ jobs:
         env:
           FONT_URL: https://github.com/yuru7/HackGen/releases/download/v2.10.0/HackGen_NF_v2.10.0.zip
 
-      # The engine, always: it is what the window in the zip talks to.
-      # **Both architectures**, because his Mac is Intel and the runner is
-      # not — a single-slice binary does not fail to run on the other one, it
-      # fails to *open*, with nothing on screen to say which Mac it was for.
+      # エンジンは毎回ビルドする。ウィンドウ版の zip に入れるためである。
       - name: Build the engine and the terminal build (both architectures)
         run: |
           for target in aarch64-apple-darwin x86_64-apple-darwin; do
             cargo build --release --target "$target" --bin cian-server --bin cian-tui
           done
 
-      # One binary that holds both, where the window's zip expects to find
-      # it. `lipo` is what "universal" means: the two builds glued into one
-      # file, and macOS picks the slice it can run.
+      # `lipo` で2つのアーキテクチャを1つのファイルにまとめる。macOS は実行できる方を選んで起動する。
+      # 出力先は、ウィンドウ版の zip を作る手順が参照する場所にする。
       - name: Make the engine universal
         run: |
           mkdir -p target/release
@@ -138,17 +96,13 @@ jobs:
             -output target/release/cian-server
           lipo -info target/release/cian-server
 
-      # The engine on its own, the same courtesy the Windows job does: the
-      # window front end is JavaScript and needs no compiler, so somebody
-      # updating it should not have to take a whole package for one file.
+      # エンジンだけの成果物も作る。ウィンドウ版は JavaScript でコンパイラが要らないため、
+      # エンジンだけを差し替える人が、資材の全部をダウンロードせずに済むようにする。
       - name: Stage the engine on its own
         run: cp target/release/cian-server cian-server-macos.bin
 
-      # Zipped as well, for the same reason as the Windows engine above: so
-      # that a machine behind a filter that refuses bare binaries is fetched
-      # from with the same steps as any other. `-X` keeps macOS's extended
-      # attributes and `__MACOSX` out, so the zip holds one file and nothing
-      # else.
+      # 実行ファイルのダウンロードを拒否するネットワークのために、zip も作る。
+      # `-X` は、macOS の拡張属性と `__MACOSX` を zip に入れないための指定である。
       - name: Wrap the engine for networks that refuse a bare binary
         run: zip -X -q cian-server-macos.bin.zip cian-server-macos.bin
 
@@ -160,12 +114,8 @@ jobs:
             cian-server-macos.bin
             cian-server-macos.bin.zip
 
-      # **端末版も同じ扱いで出す。** ここまで `cian-tui` は
-      # `source-offline-check`（`everything` のときだけ走るビルド確認）にしか
-      # 出てこず、**資材に一度も入っていなかった** ── 端末版の直しを実機で
-      # 試す道が「ソースから cargo build」しか無かった（2026-09-16、本人）。
-      # 窓版と違って Electron も書体も要らない一本の実行ファイルなので、
-      # エンジンと同じ形（生と zip の2つ）で置く。
+      # 端末版も、エンジンと同じく実行ファイルと zip の2つを成果物にする。
+      # Electron も書体も要らない1つの実行ファイルのため、ほかのファイルは添えない。
       - name: Make the terminal build universal
         run: |
           lipo -create \
@@ -179,10 +129,8 @@ jobs:
           cp target/release/cian-tui cian-tui-macos.bin
           zip -X -q cian-tui-macos.bin.zip cian-tui-macos.bin
 
-      # **資材が自分の名前を名乗れるか、上げる前に。** `--version` の
-      # `<版> (<SHA>)` が `Cargo.toml` といまの HEAD と一致し、`-dirty` でも
-      # `unknown` でもないこと。8分かけて作ったものが自分の名前を間違えて
-      # いても、これまで誰も見ていなかった。
+      # 成果物に上げる前に、`--version` の版と SHA が `Cargo.toml` と HEAD に一致するかを調べる。
+      # `-dirty` と `unknown` も失敗にする。どのビルドか分からない資材を配布しないためである。
       - name: The package says which build it is
         run: python3 scripts/buildstamp.py cian-tui-macos.bin
 
@@ -194,11 +142,8 @@ jobs:
             cian-tui-macos.bin
             cian-tui-macos.bin.zip
 
-      # The window front end for macOS — the same contents as the Windows
-      # one, with the universal engine beside it. Everything except Electron
-      # itself: the front end, its vendored runtime (Monaco, monaco-vim,
-      # mermaid, the font), and the engine, which is the first place
-      # `engine.js` looks.
+      # macOS のウィンドウ版を作る。中身は Electron 以外の全部で、画面のソース、
+      # Monaco・monaco-vim・mermaid・書体と、ユニバーサルバイナリのエンジンである。
       - name: Fetch the editor's runtime
         run: |
           cd gui
@@ -209,14 +154,12 @@ jobs:
         run: |
           stage=cian-gui-macos
           mkdir -p "$stage"
-          # `rsync` rather than `cp -R`: node_modules is a hundred megabytes
-          # of the untrimmed originals that gui/vendor/ already replaces.
+          # `cp -R` ではなく `rsync` を使い、node_modules を除く。
+          # 要るものは gui/vendor/ にあり、node_modules を入れると容量が 100MB ほど増える。
           rsync -a --exclude node_modules gui/ "$stage/"
           cp target/release/cian-server "$stage/"
-          # **The font, or stop.** `vendor.js` prints a line and carries on
-          # when it cannot find one, so a build can quietly ship a package
-          # with no face in it and nothing fails. That happened once on the
-          # Windows side; it is not going to happen twice.
+          # 書体が無い場合は、ここでジョブを失敗させる。
+          # `vendor.js` は書体が見つからなくても終了コード 0 で終わり、書体の無い zip ができる。
           test -f "$stage/vendor/fonts/cian.ttf" \
             || { echo "vendor/fonts/cian.ttf is missing — the window would draw the listing in a proportional face"; exit 1; }
           cp packaging/macos/GUI.ja.txt "$stage/"
@@ -244,21 +187,11 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
 
-      # The window build embeds a font so the download needs nothing
-      # installed to run. Fetched here rather than committed: it is twelve
-      # megabytes that would sit in every clone forever.
-      # **Always.** The first gui-only build gated this on `everything` and the
-      # window's zip came back 6MB lighter — `gui/vendor.js` copies this same
-      # file into `vendor/fonts/cian.ttf`, which is the face the window draws
-      # its file-type glyphs with. The window's zip needs it; that one is
-      # optional, this is not.
-      # **中間物は作業ツリーの外に置く。** v3.4.14 と v3.4.15 の
-      # `cian-tui-win-x64.exe` は `-dirty` と名乗っていた ── ここで落とす
-      # `font.zip` と展開先の `font/` が `.gitignore` に無く、`cargo build`
-      # より前に置かれるので `crates/cian-tui/build.rs` の
-      # `git status --porcelain` が空でなくなる。タグの commit そのものを
-      # 建てているのに、資材は「編集が乗っている」と言い続けていた。
-      # 下の関門（`scripts/buildstamp.py`）が、戻ったら落ちる。
+      # ウィンドウ版に同梱する書体を取得する。約 12MB あるため、リポジトリには入れない。
+      # `gui/vendor.js` が `vendor/fonts/cian.ttf` にコピーするため、`everything` の指定に関わらず取得する。
+      #
+      # zip と展開先は作業ツリーの外に置く。作業ツリーに置くと `git status --porcelain` が空でなくなり、
+      # 資材が `-dirty` と表示する。元に戻った場合は、下の `scripts/buildstamp.py` が失敗する。
       - name: Fetch the bundled font
         shell: pwsh
         run: |
@@ -269,31 +202,21 @@ jobs:
         env:
           FONT_URL: https://github.com/yuru7/HackGen/releases/download/v2.10.0/HackGen_NF_v2.10.0.zip
 
-      # The engine, always: it is what the window in the zip talks to, and it
-      # is the fastest of the three to build.
+      # エンジンは毎回ビルドする。ウィンドウ版が起動時に使うためである。
       - name: Build the engine and the terminal build
         run: cargo build --release --bin cian-server --bin cian-tui
 
-      # The engine on its own, nine megabytes.
-      #
-      # The Electron front end is developed in-house against a prebuilt engine
-      # — Rust is not installed there and does not need to be, since the front
-      # end is JavaScript and the engine changes rarely. Carrying the whole
-      # 25MB package for one file that fits on anything is the sort of friction
-      # that stops people updating.
+      # エンジンだけの成果物も作る。社内には Rust が無く、ビルド済みのエンジンを使って
+      # ウィンドウ版を開発するため、エンジンだけをダウンロードできるようにする。
       - name: Stage the engine on its own
         shell: pwsh
         run: Copy-Item target/release/cian-server.exe cian-server-win-x64.exe
 
-      # **And the same file inside a zip.** A corporate network can refuse a
-      # bare `.exe` download outright, and one did: crmaine's deployment target
-      # could not fetch the engine from this release at all, and somebody had
-      # to wrap it by hand on the far side to get past the filter. A zip goes
-      # through. Both are published — whoever can take the `.exe` still should,
-      # and `crmaine`'s `gui/pack.js` accepts either.
+      # 同じ実行ファイルを zip にも入れる。`.exe` のダウンロードを拒否するネットワークがあるためである。
+      # crmaine の `gui/pack.js` は、`.exe` と zip のどちらも受け付ける。
       #
-      # One entry, at the root, under its own name: the zip is a wrapper, not a
-      # layout, and anything else means the far side has to know where to look.
+      # zip の直下に、元の名前のファイルを1つだけ入れる。
+      # ほかの構成にすると、展開した側がファイルの場所を探すことになる。
       - name: Wrap the engine for networks that refuse a bare exe
         shell: pwsh
         run: Compress-Archive -Path cian-server-win-x64.exe -DestinationPath cian-server-win-x64.exe.zip
@@ -306,26 +229,21 @@ jobs:
             cian-server-win-x64.exe
             cian-server-win-x64.exe.zip
 
-      # 端末版。macOS 側と同じ理由で、生と zip の2つ ── 会社の網は裸の
-      # `.exe` を断ることがあり、実際に断られた（エンジンの註にある形）。
+      # 端末版も、`.exe` と zip の2つを成果物にする。
+      # `.exe` のダウンロードを拒否するネットワークがあるためである。
       - name: Stage the terminal build
         shell: pwsh
         run: |
           Copy-Item target/release/cian-tui.exe cian-tui-win-x64.exe
           Compress-Archive -Path cian-tui-win-x64.exe -DestinationPath cian-tui-win-x64.exe.zip
 
-      # 上の macOS 側と同じ関門。**嘘が実際に出たのはこちら**（資材に
-      # 載るのが Windows の3点だけなので）。
+      # macOS のジョブと同じ検査で、版と SHA を確かめる。リリースに付くのは、このジョブの資材である。
       - name: The package says which build it is
         shell: pwsh
         run: python scripts/buildstamp.py cian-tui-win-x64.exe cian-server-win-x64.exe
 
-      # **素の Windows で起動すること。** 2026-11-28 に仮想環境の素の
-      # Windows 11 で起動せず、画面には何も出ないまま終了コードだけが
-      # `0xC0000135`（DLL が見つかりません）だった。要っていたのは
-      # `VCRUNTIME140.dll` ── 再頒布可能パッケージの中身で、Windows の素の
-      # 状態には無い。`.cargo/config.toml` の `crt-static` が適用されているかを、
-      # exe を走らせずに読んで確かめる。
+      # 再頒布可能パッケージの無い Windows でも起動できるかを、exe の取り込み先の DLL を読んで調べる。
+      # `.cargo/config.toml` の `crt-static` が外れると `VCRUNTIME140.dll` が必要になり、起動に失敗する。
       - name: The package starts on a Windows with nothing installed
         shell: pwsh
         run: python scripts/winstart.py cian-tui-win-x64.exe cian-server-win-x64.exe
@@ -338,47 +256,34 @@ jobs:
             cian-tui-win-x64.exe
             cian-tui-win-x64.exe.zip
 
-      # `gui/vendor/` — Monaco, monaco-vim, mermaid and the bundled font.
-      # The source bundle below carries it, which is what lets the machine that
-      # unpacks it run `node gui/pack.js` with no `npm install` and no network.
+      # `gui/vendor/`（Monaco・monaco-vim・mermaid・書体）を作り、下のソース一式に含める。
+      # 展開した環境では、`npm install` もネットワークも無しで `node gui/pack.js` を実行できる。
       - name: Fetch the editor's runtime
         run: |
           cd gui
           npm install --omit=dev --no-audit --no-fund
           node vendor.js
 
-      # **社内で組み立てるための一式 ── いまはこれが Windows の入口。**
-      # crmaine の `crmaine-src` と同じ考えで、持ち込むのはこれ（18MB）と
-      # エンジン1個だけ。社内で `node gui/pack.js` を叩けば、Electron ごと
-      # 同梱した `cian.exe` ができる。2026-09-12 の「やっぱり exe を叩かせるのが
-      # いちばんやりやすい」は、**CI が 123MB を焼くのではなく、社内のこの一行で
-      # 満たす**ことにした（2026-09-20、本人。社内に Electron はある）。
+      # 社内で `cian.exe` を組み立てるためのソース一式を作る。
+      # 社内では、一式とエンジンを置いて `node gui/pack.js` を実行すると、Electron を同梱した `cian.exe` ができる。
       #
-      # **No electron-builder.** crmaine reached the same conclusion and wrote
-      # down why: a tool that fetches while it builds leaves half-made output
-      # when the network drops, and that output looks finished. `gui/pack.js`
-      # copies and renames, then checks what it made.
+      # electron-builder は使わない。ビルド中にダウンロードするため、通信が切れると
+      # 未完成の出力が残り、完成したものと見分けられない。`gui/pack.js` は出力を最後に検査する。
       #
-      # **`npm install` は要らない。** `pack.js` が要るのは `gui/vendor/` が
-      # 埋まっていることだけで、それは上の「Fetch the editor's runtime」が
-      # 済ませている。`node_modules`（508MB）は入れない。
+      # `node_modules`（約 508MB）は入れない。`pack.js` に要るのは `gui/vendor/` の中身だけで、
+      # 上の「Fetch the editor's runtime」が作ってある。
       #
-      # **`pack.js` はリポジトリの形を前提にしている** ── `gui/` の親から
-      # `Cargo.toml`（版）・README・LICENSE・`examples/`・`packaging/windows/` を
-      # 読む。**同じ中身でも、形が違うと動かない** ── 前面だけを平らに展開する
-      # `cian-gui-win-x64.zip` では叩けなかった（その zip は 2026-09-20 に
-      # 資材から外した。この一式が同じ中身を repo の形で持っている）。
+      # フォルダの構成はリポジトリと同じにする。`pack.js` が `gui/` の親のフォルダから
+      # `Cargo.toml`・README・LICENSE・`examples/`・`packaging/windows/` を読むためである。
       #
-      # Rust のソースは入れない ── 梱包に要らないので。エンジンごと社内で
-      # 作りたい人には `cian-source-offline.zip`（`everything` の裏）がある。
-      # **同梱する vim。** 会社の Windows には vim が無く、入れることも
-      # できない ── `:vim` が「PATH にありません」としか言えなかったのが
-      # そこだ。cian は隣に置いた vim を使えるので（`editor::beside_exe`）、
-      # 一式に積んで一緒に運ぶ。持ち込むものを増やさないための同居で、
-      # **社内の手順は「一式とエンジンを持ち込んで `pack.js` 1本」のまま**。
+      # Rust のソースは入れない。エンジンも社内でビルドする場合は、
+      # `everything` を指定して作る `cian-source-offline.zip` を使う。
       #
-      # 落として削るのは `scripts/fetch-vim.py` ── オフライン版の一式も同じ
-      # ものを呼ぶ。pwsh と bash で二度書くと、片方を直したときに割れる。
+      # vim も同梱する。会社の Windows には vim が無く、追加もできないためである。
+      # cian は、実行ファイルの隣にある vim を `:vim` で使う（`editor::beside_exe`）。
+      #
+      # vim の取得は `scripts/fetch-vim.py` で行う。オフライン用の一式も同じスクリプトを使うため、
+      # 取得するファイルが2つの一式で食い違わない。
       - name: Fetch the bundled vim
         shell: pwsh
         run: python scripts/fetch-vim.py vim
@@ -395,21 +300,21 @@ jobs:
           Copy-Item examples/init.lua "$stage/examples/"
           New-Item -ItemType Directory -Force -Path "$stage/packaging/windows" | Out-Null
           Copy-Item packaging/windows/*.txt "$stage/packaging/windows/"
-          # `gui/` は node_modules を除いて丸ごと。`pack.js` 自身と `vendor/` が要る。
+          # `gui/` は node_modules 以外を全部入れる。`pack.js` 自身と `vendor/` が要る。
           robocopy gui "$stage/gui" /E /XD node_modules | Out-Null
           if ($LASTEXITCODE -ge 8) { throw "robocopy failed: $LASTEXITCODE" }
           $global:LASTEXITCODE = 0
-          # 同梱の vim。`pack.js` がここから `cian.exe` の隣へ写す。
+          # 同梱する vim を入れる。`pack.js` が `cian.exe` の隣にコピーする。
           robocopy vim "$stage/vim" /E | Out-Null
           if ($LASTEXITCODE -ge 8) { throw "robocopy failed: $LASTEXITCODE" }
           $global:LASTEXITCODE = 0
-          # **出口で検証する。** `vendor.js` は写せなくても続けるので、
-          # 書体の抜けた一式が黙って出る（窓版の zip で一度やっている）。
+          # zip にする前に、必要なファイルが揃っているかを調べる。
+          # `vendor.js` はコピーに失敗しても続行するため、調べないと書体の無い一式ができる。
           foreach ($need in "$stage/gui/pack.js", "$stage/gui/vendor/fonts/cian.ttf",
                             "$stage/gui/vendor/monaco/vs/loader.js", "$stage/packaging/windows/SRC.ja.txt") {
             if (!(Test-Path $need)) { throw "$need is missing — the bundle would not build" }
           }
-          # 同梱の vim は階の名前が版で変わるので、名前ではなく中身で見る。
+          # vim のフォルダの名前は版で変わるため、`vim.exe` を中から探して確かめる。
           if (!(Get-ChildItem "$stage/vim" -Recurse -Filter vim.exe)) {
             throw "$stage/vim holds no vim.exe — :vim would not work on a machine without one"
           }
@@ -422,17 +327,14 @@ jobs:
           name: cian-src-win
           path: cian-src-win.zip
 
-  # The whole of cian as one file that builds with no network at all: the
-  # source, and every crate it depends on already downloaded. This is what
-  # goes in-house, where the point is to change cian rather than to run it.
+  # ソースと、依存するクレートの全部を1つにまとめ、ネットワーク無しでビルドできる一式を作る。
+  # 社内で cian 自体を改修する人が使う。
   #
-  # Vendored on Linux although the target is Windows — `cargo vendor` works
-  # from Cargo.lock, which lists every platform's crates, so the tree it
-  # writes is not the runner's. The job after this one proves that on a real
-  # Windows machine rather than trusting it.
+  # 作業は Linux で行う。`cargo vendor` は Cargo.lock にある全 OS 分のクレートを取得するため、
+  # runner の OS で中身は変わらない。Windows でビルドできることは、次のジョブが確かめる。
   source-offline:
     needs: version
-    # Only when asked for — see the note above `jobs:`.
+    # `everything` を指定した場合だけ実行する。理由は `jobs:` の上のコメントに書いてある。
     if: inputs.everything
     runs-on: ubuntu-latest
     steps:
@@ -440,8 +342,8 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      # Carried, not fetched. A build behind a company firewall cannot reach
-      # GitHub for it, and without it the window build has no font.
+      # 書体を一式に含める。社内からは GitHub に接続できず、
+      # 書体が無いとウィンドウ版の表示が崩れるためである。
       - name: Fetch the bundled font
         run: |
           mkdir -p vendor-font
@@ -451,10 +353,8 @@ jobs:
         env:
           FONT_URL: https://github.com/yuru7/HackGen/releases/download/v2.10.0/HackGen_NF_v2.10.0.zip
 
-      # The editor's runtime, for the same reason as the font: a machine behind
-      # a company firewall cannot npm install, and without this the GUI opens
-      # files into an empty window. `--omit=dev` leaves out Electron itself —
-      # a hundred megabytes that is carried separately anyway.
+      # Monaco などの部品を一式に含める。社内では npm install を実行できず、部品が無いとエディタが開かない。
+      # `--omit=dev` で Electron を除く。約 100MB あり、別に用意するためである。
       - name: Fetch the editor's runtime
         run: |
           cd gui
@@ -464,15 +364,13 @@ jobs:
       - name: Vendor every dependency
         run: |
           mkdir -p .cargo
-          # **足す。上書きしない。** `.cargo/config.toml` には配る Windows の
-          # exe を静的に結び付ける指定が入っていて、上書きすると
-          # オフラインで建てたエンジンだけが素の Windows で起動しなくなる。
+          # `.cargo/config.toml` には追記し、上書きしない。上書きすると `crt-static` の指定が消え、
+          # オフラインでビルドしたエンジンが、再頒布可能パッケージの無い Windows で起動しなくなる。
           cargo vendor --versioned-dirs vendor >> .cargo/config.toml
           echo "vendored crates: $(ls vendor | wc -l)"
           du -sh vendor
 
-      # 同梱の vim。窓版の書体と同じで、**運ぶもので、取りにいくものでは
-      # ない** ── 社内からは配布元に届かない。
+      # vim を一式に含める。社内からは vim の配布元に接続できないためである。
       - name: Fetch the bundled vim
         run: python3 scripts/fetch-vim.py vim
 
@@ -480,7 +378,7 @@ jobs:
         run: |
           stage=cian-source-offline
           mkdir -p "$stage"
-          # The tracked tree, exactly — no target/, no .git, nothing local.
+          # git が追跡しているファイルだけを入れる。target/ や .git、手元だけのファイルは入らない。
           git archive HEAD | tar -x -C "$stage"
           cp -R vendor .cargo "$stage/"
           mkdir -p "$stage/vendor-font"
@@ -505,12 +403,11 @@ jobs:
           name: cian-source-offline
           path: cian-source-offline.zip
 
-  # Does the bundle actually build with nothing but itself? `--offline` makes
-  # cargo fail rather than quietly reach crates.io, so a green run here is the
-  # claim the package makes, tested on the platform it is for.
+  # 作った一式だけでビルドできるかを、Windows で確かめる。
+  # `--offline` を付けると、足りないクレートがある場合に、cargo がダウンロードせずに失敗する。
   source-offline-check:
     needs: source-offline
-    # Only when asked for — see the note above `jobs:`.
+    # `everything` を指定した場合だけ実行する。理由は `jobs:` の上のコメントに書いてある。
     if: inputs.everything
     runs-on: windows-latest
     steps:
@@ -529,22 +426,19 @@ jobs:
         working-directory: cian-source-offline
         run: cargo build --release --offline --bin cian-tui --bin cian-server
 
-  # One release, made once, over the finished set of packages.
+  # 資材が全部揃ってから、リリースを1回だけ作る。
   publish:
     needs: [macos, windows-x64, source-offline-check]
-    # `always()`, because a skipped need would otherwise skip this too, and
-    # three of the four are skipped on an ordinary tag now. The one that must
-    # have succeeded is named explicitly.
+    # `always()` は、`everything` を指定せずに前のジョブが飛ばされた場合も、publish を実行するための指定である。
+    # 成功が必要な windows-x64 と macos は、条件に名前を書いて確かめる。
     if: always() && startsWith(github.ref, 'refs/tags/') && needs.windows-x64.result == 'success' && needs.macos.result == 'success'
     runs-on: ubuntu-latest
     steps:
-      # The generated notes are a list of commits, which answers a question
-      # nobody arriving here is asking. Files with names like
-      # cian-src-win.zip, and no hint which one is the program — the download
-      # page has to say which to take before it says what changed.
+      # ダウンロードの案内を取得し、自動生成の変更一覧の上に載せる。
+      # 変更一覧だけでは、どのファイルをダウンロードすればよいかが分からないためである。
       #
-      # First, and into a subdirectory: checkout cleans what it checks out
-      # into, and dist/ is not something to hand it the chance to clean.
+      # dist/ を作る前に、専用のフォルダへ取得する。
+      # checkout は取得先のフォルダの中身を消すためである。
       - name: The download guide, above the generated notes
         uses: actions/checkout@v5
         with:
@@ -558,23 +452,17 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # **資材は3点＋チェックサム**（2026-09-20、本人の判断。13点あった）。
-      # 物差しは「その機械で作れないものだけ置く」:
+      # リリースには、社内で作れないものだけを付ける。資材3点と SHA256SUMS である。
       #
-      #   cian-src-win.zip            前面一式と同梱 vim。社内で pack.js が cian.exe にする
-      #   cian-server-win-x64.exe.zip エンジン。社内では作れない（Rust ＋ C）
-      #   cian-tui-win-x64.exe.zip    端末版。同じ理由
+      # cian-src-win.zip            ウィンドウ版の一式と vim。社内で pack.js が cian.exe にする
+      # cian-server-win-x64.exe.zip エンジン。社内には Rust と C のコンパイラが無く、作れない
+      # cian-tui-win-x64.exe.zip    端末版。理由はエンジンと同じ
       #
-      # 外したもの ── Mac の5点（彼の Mac は Rust も Node も揃っていて、試すなら
-      # **下のジョブが今も作っている成果物**で足りる。タグを切らずに Actions を
-      # 手回しして `gh run download` で取れる）、`cian-win-x64.zip`（123MB。社内で
-      # `pack.js` が同じものを作る）、`cian-gui-win-x64.zip`（`cian-src-win.zip` が
-      # 同じ中身を repo の形で持っている）、裸の `.exe` 2つ（**zip が通る網は
-      # 裸も通るが、逆は通らない** ── 実際に断られた網がある）。
+      # macOS の資材は、`gh run download` で成果物から取得できるため付けない。
+      # `.exe` は、zip を取得できる環境なら zip で足りるため付けない。
       #
-      # ジョブの側は何も削っていない: 成果物は全部これまで通り上がり、**この一覧に
-      # 載っているものだけがリリースに付く**。落としたものは行に出るので、資材を
-      # 足したつもりで黙って落ちることはない。
+      # 下の `keep` に名前がある資材だけがリリースに付く。除いた資材の名前はログに表示するため、
+      # 資材を追加して `keep` に書き忘れた場合は、ログで気づける。
       - name: Keep only what a release hands out
         working-directory: dist
         run: |
@@ -585,16 +473,15 @@ jobs:
               *) rm -rf "$f"; echo "not published: $f" ;;
             esac
           done
-          # 出口で検証する。`everything` の裏の一本だけは無くて当たり前なので
-          # 数えない ── 残りの3つは、無ければリリースを止める。
+          # 必要な3点が揃っているかを調べ、欠けていればリリースを止める。
+          # `cian-source-offline.zip` は `everything` を指定した場合だけできるため、調べない。
           for need in cian-src-win.zip cian-server-win-x64.exe.zip cian-tui-win-x64.exe.zip; do
             test -f "$need" || { echo "::error::$need never arrived — the release would be missing it"; exit 1; }
           done
           ls -l
 
-      # A Windows machine cut off from the network is the one that most needs
-      # to know its zip arrived whole. `sha256sum -c SHA256SUMS` on the far
-      # side, or `Get-FileHash` on Windows itself.
+      # ダウンロードした zip が壊れていないかを、利用者が確かめるためのファイルを作る。
+      # `sha256sum -c SHA256SUMS`、Windows では `Get-FileHash` で照合する。
       - name: Checksums
         working-directory: dist
         run: |

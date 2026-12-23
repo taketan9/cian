@@ -1,5 +1,5 @@
 //! Windows でビルドする場合、`cian-tui.exe` にアイコンとプロパティの文言を埋め込む。
-//! エクスプローラーとスタートメニューは exe の中のアイコンを読むため、隣の `cian.ico` では表示されない。
+//! エクスプローラーとスタートメニューは exe の中のアイコンを読み、隣に置いた `cian.ico` は使わないためである。
 
 fn main() {
     stamp();
@@ -13,7 +13,7 @@ fn stamp() {}
 fn stamp() {
     // `packaging/icon.py` がリポジトリの最上位に書き出したアイコンを使う。
     let icon = concat!(env!("CARGO_MANIFEST_DIR"), "/../../cian.ico");
-    // アイコンが無い場合はビルドを止める。メッセージだけ出して続けると、アイコンの無い exe が配られるためである。
+    // アイコンが無い場合はビルドを止める。警告だけでビルドを続けると、アイコンの無い exe を配布してしまうためである。
     assert!(
         std::path::Path::new(icon).exists(),
         "cian.ico is missing from the repository root — run `python3 packaging/icon.py`"

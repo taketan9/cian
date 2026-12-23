@@ -6,14 +6,14 @@ use std::path::PathBuf;
 use crate::settings_edit::live_block;
 use crate::settings_list::{entries_in, field_of, quote, quote_block};
 
-/// スニペット1つ。
+/// スニペットの1つを表す。
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Snip {
     pub name: String,
     pub cmd: String,
-    /// 送ってすぐ走らせるか。既定 `true`。
+    /// 送った直後に実行するかを持つ。既定は `true` である。
     pub enter: bool,
-    /// 送る前に訊くか。既定 `false`。
+    /// 送る前に確認するかを持つ。既定は `false` である。
     pub confirm: bool,
     /// もとの行に `enter` / `confirm` が書いてあったかを表す。書いてあった値は
     /// 既定と同じでも書き戻す。
@@ -33,7 +33,7 @@ fn snip_entries(lines: &[String]) -> Vec<(usize, usize)> {
     }
 }
 
-/// 書いてあるスニペットを、書いてある順に。
+/// 書いてあるスニペットを、書いてある順に返す。
 pub fn snips_in(text: &str) -> Vec<Snip> {
     let lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
     snip_entries(&lines)
@@ -44,7 +44,7 @@ pub fn snips_in(text: &str) -> Vec<Snip> {
             Snip {
                 name: field_of(&lines, from, to, "name"),
                 cmd: field_of(&lines, from, to, "cmd"),
-                // 書いていなければ既定である。
+                // 書いていなければ既定の値を使う。
                 enter: enter.is_empty() || enter == "true",
                 confirm: confirm == "true",
                 wrote_enter: !enter.is_empty(),
@@ -55,13 +55,13 @@ pub fn snips_in(text: &str) -> Vec<Snip> {
         .collect()
 }
 
-/// スニペット1つを、1行の Lua に。
+/// スニペット1つを、表の1項目の Lua に変換する。
 fn render(s: &Snip, indent: &str) -> String {
-    // `cmd` だけは長括弧 `[[ … ]]` のまま書き戻す。1行のエスケープに畳むと、
+    // `cmd` だけは長括弧 `[[ … ]]` のまま書き戻す。`\n` を使った1行の文字列に変えると、
     // 設定画面で別の項目を1つ直しただけで、複数行のコマンドの見た目が変わるためである。
     let mut parts =
         vec![format!("name = {}", quote(&s.name)), format!("cmd = {}", quote_block(&s.cmd))];
-    // 既定と違うときと、もとから書いてあったときだけである。
+    // 既定と違う場合と、もとから書いてあった場合だけ書き出す。
     if !s.enter || s.wrote_enter {
         parts.push(format!("enter = {}", s.enter));
     }
@@ -71,7 +71,7 @@ fn render(s: &Snip, indent: &str) -> String {
     format!("{indent}{{ {} }},", parts.join(", "))
 }
 
-/// `name` のスニペットを、足す・直す・消す。`row` が `None` なら消す。
+/// `name` のスニペットを追加・変更・削除する。`row` が `None` なら削除する。
 pub fn set_snip_in(text: &str, name: &str, row: Option<&Snip>) -> String {
     let (nl, mut lines) = crate::settings_edit::split_lines(text);
     let trailing = lines.last().map(|l| l.is_empty()).unwrap_or(false);
@@ -155,7 +155,7 @@ cian.snippets {
         assert_eq!(got.len(), 3, "{got:#?}");
         assert_eq!(got[0].name, "ログ");
         assert_eq!(got[0].cmd, "tail -f /var/log/messages");
-        // 書いていなければ既定（すぐ走る、訊かない）。
+        // 書いていなければ既定の値（送った直後に実行し、確認しない）になる。
         assert!(got[0].enter && !got[0].confirm);
         assert!(!got[0].wrote_enter && !got[0].wrote_confirm);
         assert!(got[1].confirm && got[1].wrote_confirm);
@@ -163,7 +163,7 @@ cian.snippets {
     }
 
     /// 長括弧で書いた複数行の `cmd` を、設定画面が全行読めることを確かめる。
-    /// `[[` の直後の改行は Lua の規則で1つ除かれるため、`[[` だけが表示されてはいけない。
+    /// 1行目だけを読むと、設定画面には `[[` だけが表示されるためである。
     #[test]
     fn a_long_bracket_command_is_read_whole() {
         const LONG: &str = "\
@@ -185,7 +185,7 @@ connect GKSUSR/GKSUSR@db01
     }
 
     /// 読んで書き戻して再び読み、複数行の `cmd` が長括弧のまま残ることを確かめる。
-    /// `"…\n…"` に畳むと、利用者が触っていない行の見た目まで変わるためである。
+    /// `"…\n…"` の1行に変えると、利用者が変えていない項目の見た目まで変わるためである。
     #[test]
     fn a_multi_line_command_survives_the_round_trip() {
         const LONG: &str = "\
@@ -204,7 +204,7 @@ two
         assert_eq!(again[0].cmd, row.cmd, "往復して同じ: {out}");
     }
 
-    /// 中に `]]` があっても閉じられる（`=` を足す。Lua の規則）。
+    /// 値の中に `]]` があっても、`=` を足した長括弧で正しく囲む。
     #[test]
     fn a_command_holding_the_closing_bracket_still_closes() {
         let mut row = snips_in(SN)[0].clone();
@@ -220,7 +220,7 @@ two
         row.enter = true; // 既定と同じ値に戻した
         let out = set_snip_in(SN, "下書き", Some(&row));
         assert!(out.contains("enter = true"), "書いてあったので書き戻す: {out}");
-        // もとから書いていない行は、既定のまま静かに。
+        // もとから書いていない項目は、既定の値でも書き足さない。
         let mut plain = snips_in(SN)[0].clone();
         plain.cmd = "tail -f /var/log/syslog".into();
         let out2 = set_snip_in(SN, "ログ", Some(&plain));
@@ -269,7 +269,7 @@ two
         assert_eq!(crate::settings_edit::syntax_error(&out), None, "{out}");
     }
 
-    /// シェルへ送る一行に、引用符もバックスラッシュも入る。
+    /// 引用符とバックスラッシュを含むコマンドも、書き込んで読み直せる。
     #[test]
     fn a_command_with_quotes_survives() {
         let row = Snip {
@@ -298,7 +298,7 @@ two
         assert_eq!(back.last().unwrap().cmd, cmd, "{out}");
     }
 
-    /// タブとバックスラッシュも。
+    /// バックスラッシュを含む複数行のコマンドも、書き込んで読み直せる。
     #[test]
     fn tabs_and_backslashes_survive() {
         let cmd = "awk -F'\\t' '{print $1}'\nwc -l";

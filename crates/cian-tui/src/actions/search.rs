@@ -260,12 +260,12 @@ impl App {
         Ok(())
     }
 
-    /// 使用中のペインのディレクトリより下を、別のスレッドで検索する。
+    /// アクティブなペインのディレクトリより下を、別のスレッドで検索する。
     pub(crate) fn start_find(&mut self, needle: &str, mode: cian_core::search::Mode) {
         self.begin_find(needle, mode, None);
     }
 
-    /// 使用中のペインに、下の階層のファイルをすべて平らに並べる（ブランチ表示）。
+    /// アクティブなペインに、下の階層のファイルをすべて平らに並べる（ブランチ表示）。
     /// 空の名前で検索し、結果をダイアログではなくペインに入れる。
     pub(crate) fn start_branch_view(&mut self) {
         let label = tr(self.lang, "branch", "ブランチ").to_string();
@@ -346,7 +346,7 @@ impl App {
         self.message = Some(format!("{} {}", n, tr(self.lang, "entries", "件")));
     }
 
-    /// `b` の処理で、使用中のペインのブランチ表示を切り替える。
+    /// `b` の処理で、アクティブなペインのブランチ表示を切り替える。
     pub(crate) fn toggle_branch_view(&mut self) {
         if self.active_pane().map(|p| p.is_flat()).unwrap_or(false) {
             if let Some(p) = self.active_pane_mut() {

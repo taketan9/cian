@@ -807,14 +807,14 @@ use super::*;
         let mut app = App::new(dir.clone(), dir.clone(), en_config()).unwrap();
         app.start_commit();
 
-        // 空の枠が、入力中で開く。
+        // 空の入力欄が、入力中の状態で開く。
         match &app.popup {
             Popup::CommitMessage { buffer, editing, drafted, .. } => {
-                assert!(buffer.is_empty(), "自分で書くので中身は空: {buffer:?}");
-                assert!(*editing, "入力中から始まる");
-                assert!(!*drafted, "AI の下書きではない");
+                assert!(buffer.is_empty(), "入力欄が空ではない: {buffer:?}");
+                assert!(*editing, "入力中の状態で開いていない");
+                assert!(!*drafted, "AI の下書きとして扱っている");
             }
-            other => panic!("コミットの枠が開いていない: {other:?}"),
+            other => panic!("コミットの入力欄が開いていない: {other:?}"),
         }
 
         for c in "add a.txt".chars() {
@@ -823,8 +823,8 @@ use super::*;
         app.handle_key(code(KeyCode::Esc)).unwrap(); // 編集終了
         app.handle_key(code(KeyCode::Enter)).unwrap(); // コミット
 
-        assert!(matches!(app.popup, Popup::None), "コミット後は閉じる: {:?}", app.popup);
-        assert_eq!(cian_core::git::staged_diff(&dir).as_deref(), Some(""), "ステージは空になった");
+        assert!(matches!(app.popup, Popup::None), "コミットの後も入力欄が開いている: {:?}", app.popup);
+        assert_eq!(cian_core::git::staged_diff(&dir).as_deref(), Some(""), "コミットの後もステージに変更が残っている");
         let log = std::process::Command::new("git").arg("-C").arg(&dir).args(["log", "-1", "--pretty=%s"]).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&log.stdout).trim(), "add a.txt");
     }
@@ -2389,7 +2389,7 @@ fn the_settings_keymap_table_matches_the_actions_cian_accepts() {
             by_action.push((act, spellings));
         }
     }
-    assert!(by_action.len() >= 40, "読めていない: {by_action:?}");
+    assert!(by_action.len() >= 40, "操作の名前をソースから読み取れていません: {by_action:?}");
 
     let in_table: Vec<&str> =
         cian_lua::settings_keymap::binds().iter().map(|b| b.action).collect();
@@ -2400,10 +2400,10 @@ fn the_settings_keymap_table_matches_the_actions_cian_accepts() {
         .collect();
     let accepted: Vec<&str> = by_action.iter().flat_map(|(_, s)| s.clone()).collect();
     let invented: Vec<_> = in_table.iter().filter(|n| !accepted.contains(n)).collect();
-    assert!(missing.is_empty(), "設定画面から縛れない動作があります: {missing:?}");
-    assert!(invented.is_empty(), "cian が受け取らない名前が表にあります: {invented:?}");
+    assert!(missing.is_empty(), "設定画面から割り当てられない操作があります: {missing:?}");
+    assert!(invented.is_empty(), "cian の操作に無い名前が表にあります: {invented:?}");
     // 操作ごとに1行とし、別名で二重に出さない。
-    assert_eq!(in_table.len(), by_action.len(), "表の行数が動作の数と違います");
+    assert_eq!(in_table.len(), by_action.len(), "表の行数が操作の数と違います");
 
     // 説明の無い行を作らない。名前だけでは、何の操作かが利用者に分からない。
     for b in cian_lua::settings_keymap::binds() {

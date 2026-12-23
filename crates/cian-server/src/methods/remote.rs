@@ -33,13 +33,13 @@ impl Session {
         }))
     }
 
-    // 接続をワーカーで行い、呼び出しには操作の番号を返す。エンジンは要求を1つずつ処理し、接続で最大20秒待つためである。
-    // 結果は `connected` の通知で届く。ワーカーは結果を `connects` に置き、要求を処理するスレッドの `connectdone` が設定する。
+    // 接続をワーカーで始め、操作の番号を返す。接続には最大20秒かかり、エンジンで待つとほかの要求を処理できないためである。
+    // 結果は `connected` の通知で届く。ワーカーは接続を `connects` に置き、`connectdone` がペインに設定する。
     pub(super) fn on_connect(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
-        // ペインが有るかを、接続の前に確かめる。無いペインは、20秒の待ちの後ではなく前に断るためである。
+        // ペインの指定が正しいかを、接続の前に確かめる。接続を待った後でエラーにしないためである。
         self.pane_mut(&which)?;
-        // 接続先は、入力した値か、設定の名前で受け取る。名前の場合はパスワードをエンジンが引き、秘密をエンジンの外へ出さない。
+        // 接続先は、入力された値か、設定のホストの番号で受け取る。設定のホストのパスワードは、ウィンドウ版に渡さずにエンジンが読む。
         let (base, secret) = if let Some(hi) = req.params["preset_host"].as_u64() {
             let cfg = cian_lua::load();
             let h = cfg
@@ -77,7 +77,7 @@ impl Session {
                     port: req.params["port"].as_u64().unwrap_or(22) as u16,
                     user: req.params["user"].as_str().unwrap_or("").to_string(),
                     password: String::new(),
-                    // 手で入力した接続では、鍵も入力が要る。鍵の置き場所は `init.lua` である。
+                    // 接続先を入力した場合は、鍵のパスも入力された値を使う。
                     key: req.params["key"].as_str().map(std::path::PathBuf::from),
                     key_pass: req.params["key_pass"].as_str().map(str::to_string),
                 },
@@ -102,8 +102,8 @@ impl Session {
         Ok(serde_json::json!({ "connecting": true, "op": op, "who": label }))
     }
 
-    // ワーカーが終えた接続を、ウィンドウ版が改めて頼んだ場合だけペインに設定する。
-    // 待つ間に利用者が Esc で中止した場合に、数秒後にペインがサーバへ切り替わらないためである。
+    // ワーカーが終えた接続を、ウィンドウ版が `connectdone` を送った場合だけペインに設定する。
+    // 待つ間に利用者が Esc で中止した場合に、後からペインがサーバの表示に切り替わるのを防ぐためである。
     pub(super) fn on_connectdone(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let op = req.params["op"].as_u64().unwrap_or(0);
@@ -134,7 +134,7 @@ impl Session {
             };
             (h.to_string(), p.to_string())
         };
-        // 指定のパスか、カーソルの行か、1つ上の階層を開く。
+        // 指定のパス・カーソル位置のディレクトリ・1つ上の階層のどれかを開く。
         let want = match req.params["path"].as_str() {
             Some(p) => p.to_string(),
             None if req.params["up"].as_bool().unwrap_or(false) => {
@@ -158,7 +158,7 @@ impl Session {
         }))
     }
 
-    // 片方のペインがサーバの場合に、反対側へコピーする。コピーと送信の違いはどちらのペインにいるかで決まるため、キーは `c` のままにする。
+    // 片方のペインがサーバの場合に、反対側へコピーする。送信か受信かは、アクティブなペインがどちらかで決まる。
     pub(super) fn on_transfer(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let from = req.params["pane"].as_str().unwrap_or("left").to_string();
         let to = if from == "left" { "right" } else { "left" };
@@ -172,7 +172,7 @@ impl Session {
         let Some(target) = target else {
             anyhow::bail!("どちらのペインもサーバではありません");
         };
-        // サーバからサーバへは、手元の機械を経由して送る。2つのサーバが互いに届かないネットワークでは、経由する以外の経路が無いためである。
+        // サーバからサーバへは、手元の PC を経由して送る。サーバ同士が直接接続できない場合があるためである。
         if up && down {
             return self.relay_transfer(&from, to, &paths);
         }
@@ -184,8 +184,8 @@ impl Session {
         };
         let stop = std::sync::atomic::AtomicBool::new(false);
         let (mut ok, mut errors) = (0usize, Vec::new());
-        // ローカルの操作と同じ進捗を通知し、転送中も画面の進捗バーを動かす。`op` は 0 にし、ジョブの列には入れない。
-        // SFTP の転送はジョブの列を通らない。列を組み直すと、ローカルのコピーを壊す危険があるためである。
+        // ローカルの操作と同じ形で進捗を通知し、転送中も画面の進捗バーを動かす。
+        // ジョブの列には入れないため、番号は `transfer_op` を使う。
         let out = self.out.clone();
         let total_files = paths.len();
         let op = self.transfer_op;
@@ -216,7 +216,7 @@ impl Session {
                 cian_scp::upload(&target, p, &cian_scp::remote_join(&dest, &name), None, &mut ctl)
                     .map(|_| ())
             } else {
-                // リモートの行の `path` は、リモートの絶対パスである。
+                // サーバのペインでは、項目の `path` はサーバの絶対パスである。
                 cian_scp::download(
                     &target,
                     &p.display().to_string(),
@@ -225,7 +225,7 @@ impl Session {
                 ).map(|_| ())
             };
             match r {
-                // 設定で求められた場合は、読み戻してチェックサムを比べる。途中で切れた転送を成功と報告しないためである。
+                // ベリファイが有効な場合は、サーバのファイルを読み直してチェックサムを比べる。途中で切れた転送を、成功と表示しないためである。
                 Ok(()) if self.verify_transfers => {
                     let (remote, local) = if up {
                         (cian_scp::remote_join(&dest, &name), p.clone())
@@ -241,7 +241,7 @@ impl Session {
                 Err(e) => errors.push(format!("{name}: {e}")),
             }
         }
-        // 両側が変わった可能性があるため、ローカルの側を読み直す。
+        // 転送でファイルが増減した可能性があるため、ローカルのペインを読み直す。
         for which in ["left", "right"] {
             if !self.remotes.contains_key(which) {
                 let _ = self.pane_mut(which).map(|p| p.reload());
@@ -307,7 +307,7 @@ impl Session {
                     &to_target, &hop, &cian_scp::remote_join(&dest, &name), None, &mut ctl,
                 ).map(|_| ())
             });
-            // 届いたかどうかに関わらず、一時ファイルを消す。利用者のファイルを一時領域に残さないためである。
+            // 届いたかどうかに関わらず、一時ファイルを消す。利用者のファイルを、一時ディレクトリに残さないためである。
             let _ = std::fs::remove_file(&hop);
             match step {
                 Ok(()) => ok += 1,
@@ -317,8 +317,8 @@ impl Session {
         Ok(self.transfer_done("relay", ok, errors))
     }
 
-    // サーバの上で作成・名前の変更・削除を行う。キーはローカルと同じ `a`・`A`・`r`・`d` を使う。
-    // SFTP にはゴミ箱が無いため、リモートの削除はゴミ箱を経ずに削除する。
+    // サーバのファイルの作成・名前の変更・削除・移動をする。
+    // SFTP にはゴミ箱が無いため、削除したファイルは元に戻せない。
     pub(super) fn on_remoteop(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let Some(target) = self.remotes.get(&which).cloned() else {
@@ -363,7 +363,7 @@ impl Session {
                 let mut gone = 0usize;
                 for p in &paths {
                     let path = p.display().to_string();
-                    // 行が持つディレクトリかどうかの情報を SFTP に渡す。rmdir と unlink は別の呼び出しで、取り違えると失敗するためである。
+                    // ディレクトリかどうかを一覧から調べて渡す。SFTP では、ディレクトリとファイルで削除の命令が違うためである。
                     let is_dir = self
                         .pane_mut(&which)?
                         .entries
@@ -376,7 +376,7 @@ impl Session {
                 }
                 format!("{gone} 件を削除しました")
             }
-            // サーバの中での移動は、SFTP の rename で行う。名前の変更との違いは、新しい名前にディレクトリが付くかだけである。
+            // サーバの中での移動は、SFTP の rename で行う。新しい名前に、移動先のディレクトリを付けて渡す。
             "move" => {
                 let to_dir = arg(req, "to");
                 if to_dir.is_empty() {
@@ -411,7 +411,7 @@ impl Session {
         Ok(reply)
     }
 
-    // 比べるために取得した一時ファイルを削除する。ウィンドウ版が、並べたパネルか単体のリモート表示を閉じた際に呼ぶ。
+    // 比べるために取得した一時ファイルを削除する。ウィンドウ版が、比較の画面か、サーバのファイルの表示を閉じたときに呼ぶ。
     pub(super) fn on_dropfetched(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         self.drop_fetched();
         if let Some((_, _, at)) = self.remote_member.take() {
@@ -441,7 +441,7 @@ impl Session {
         Ok(serde_json::json!({ "path": at.display().to_string(), "name": name }))
     }
 
-    // 編集したコピーを、取得元のサーバへ書き戻す。
+    // サーバから取得して編集したファイルを、取得元のサーバへ書き戻す。
     pub(super) fn on_remotesave(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let Some((target, remote_path, at)) = self.remote_member.clone() else {
             anyhow::bail!("サーバから開いたファイルがありません");
@@ -459,7 +459,7 @@ impl Session {
         Ok(serde_json::json!({ "saved": name }))
     }
 
-    // ローカルのファイルを、ペインのリモートのディレクトリへ送る。ペインがサーバの場合の貼り付けとデスクトップからのドロップである。
+    // ローカルのファイルを、ペインが表示しているサーバのディレクトリへ送る。貼り付けと、デスクトップからのドロップで使う。
     pub(super) fn on_uploadpaths(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let Some(target) = self.remotes.get(&which).cloned() else {
@@ -472,7 +472,7 @@ impl Session {
                 .ok_or_else(|| anyhow::anyhow!("転送先のディレクトリが分かりません"))?
         };
         let paths: Vec<std::path::PathBuf> = if req.method == "uploadclip" {
-            // レジスタの中身はエンジンが持ち、ウィンドウ版には渡していない。
+            // 貼り付けの対象は、エンジンが保持している。
             let held = self.clip.clone()
                 .ok_or_else(|| anyhow::anyhow!("クリップボードは空です"))?;
             if !cian_core::clip::survives(held.op) {
@@ -497,7 +497,7 @@ impl Session {
                 Err(e) => errors.push(format!("{name}: {e}")),
             }
         }
-        // 送ったファイルが一覧に出るように、送り先を一覧し直す。
+        // 送ったファイルが一覧に出るように、サーバのディレクトリを読み直す。
         let (resolved, entries) = cian_scp::list_dir(&target, &dest)?;
         let label = format!("{}@{}", target.user, target.host);
         let rows = remote_rows(&resolved, &entries);

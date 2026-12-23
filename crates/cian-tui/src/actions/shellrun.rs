@@ -16,15 +16,15 @@ impl App {
         self.message = Some(tr(self.lang, "command at prompt. review and press Enter", "プロンプトに入れました。内容を確認して Enter を押下してください").into());
     }
 
-    /// コマンドの行をシェルのパネルへ送る。シェルが起動していない場合は、先に起動する。
+    /// コマンドの行をシェルパネルへ送る。シェルが起動していない場合は、先に起動する。
     pub(crate) fn run_in_shell(&mut self, mut cmd: String) {
-        // 走らせる改行は `cian_core::shellwhere::ENTER`（CR）である。LF を送ると
-        // PowerShell は継続プロンプトで待ち、コマンドが走らない。
+        // コマンドを実行する改行は `cian_core::shellwhere::ENTER`（CR）である。LF を送ると
+        // PowerShell は継続プロンプトで待ち、コマンドを実行しない。
         cmd.push_str(std::str::from_utf8(cian_core::shellwhere::ENTER).unwrap_or("\r"));
         let cwd = self.shell_cwd();
         self.shell.ensure(&cwd);
         self.focus(FocusedPane::Shell);
-        // 書き込みは今の行の後ろに付くため、送る前にプロンプトを空にする（残った字とコマンドがつながって走る）。
+        // 送る前にプロンプトを空にする。書き込みは今の行の後ろに付き、残った字とコマンドがつながって実行されるためである。
         // 空にするキーはシェルの種類ごとに `cian-core` が決める。起動の途中（`None`）では行が空のため、何も送らない。
         let clear = {
             let screen = self
@@ -43,8 +43,8 @@ impl App {
         }
     }
 
-    /// `:each <template>` の処理で、マークしたファイル（無ければカーソルの下）ごとに1回ずつコマンドを走らせる。
-    /// `{}` を引用符つきのパスに置き換え（無ければ末尾に付け）、結果が見えるように使用中のシェルへ順に送る。
+    /// `:each <template>` の処理で、マークしたファイル（無ければカーソルの下）ごとに1回ずつコマンドを実行する。
+    /// `{}` を引用符つきのパスに置き換え（無ければ末尾に付け）、結果が見えるようにアクティブなシェルへ順に送る。
     pub(crate) fn run_each(&mut self, template: &str) {
         let template = template.trim();
         if template.is_empty() {
@@ -124,7 +124,7 @@ impl App {
         }
     }
 
-    /// スニペットをシェルへ渡す。`enter` の場合は改行を付けて走らせる。
+    /// スニペットをシェルへ渡す。`enter` の場合は改行を付けて実行する。
     /// それ以外は、利用者が確認できるようにプロンプトへ入力するだけにする。
     pub(crate) fn deliver_snippet(&mut self, cmd: &str, enter: bool) {
         if enter {
@@ -171,14 +171,14 @@ impl App {
     }
 
     /// コピーと移動の先に選んだディレクトリを、履歴の先頭に記録する。
-    /// 反対側のペイン以外へ送る先は同じ場所が続きやすく、毎回パスを入力する手間を省くためである。
+    /// 反対のペイン以外へ送る先は同じ場所が続きやすく、毎回パスを入力する手間を省くためである。
     pub(crate) fn remember_dest(&mut self, dest: &Path) {
         self.dest_history.retain(|p| p != dest);
         self.dest_history.insert(0, dest.to_path_buf());
         self.dest_history.truncate(DEST_HISTORY_CAP);
     }
 
-    /// 選択したファイルを送る先を、反対側のペイン以外からも選べる一覧を開く。
+    /// 選択したファイルを送る先を、反対のペイン以外からも選べる一覧を開く。
     pub(crate) fn start_dest_picker(&mut self, op: PendingOp) {
         let targets = self.target_paths();
         if targets.is_empty() {
@@ -188,7 +188,7 @@ impl App {
         self.open_popup(Popup::DestPicker { op, targets, cursor: 0 });
     }
 
-    /// 送り先の一覧の行を返す。反対側のペインを先頭に置き、履歴を続ける。
+    /// 送り先の一覧の行を返す。反対のペインを先頭に置き、履歴を続ける。
     pub(crate) fn dest_choices(&self) -> Vec<(String, PathBuf)> {
         let mut out = Vec::new();
         if let Some(other) = self.opposite_pane_cwd() {

@@ -1,9 +1,9 @@
-//! F3 のビューアーが使う、外部のクレートに頼らない構文の色付けを行う。
+//! F3 のビューアの構文の色付けを、外部のクレートを使わずに行う。
 //! 行ごとに字句を分けて文字ごとに [`Category`] を返し、行をまたいで持つのは複数行のコメントの中かどうかだけである。
 
 use std::path::Path;
 
-/// 連続した文字が、構文の上で何であるかを表す。
+/// 文字の構文上の種類を表す。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
     Plain,
@@ -485,7 +485,7 @@ mod tests {
         let c = &cats("let x = \"hi\"; // note", Lang::Rust)[0];
         assert_eq!(c[0], Category::Keyword, "`let` is a keyword");
         assert_eq!(c[8], Category::Str, "inside the string");
-        // The `// note` tail is a comment.
+        // 行末の `// note` は、コメントになる。
         assert!(c.iter().rev().take(4).all(|&x| x == Category::Comment), "trailing comment");
     }
 

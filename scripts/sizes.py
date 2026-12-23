@@ -18,7 +18,7 @@ FUNC_LIMIT = 100
 WINDOW = 10
 EXTS = (".rs", ".js", ".py", ".html", ".css", ".sh", ".lua")
 SKIP = re.compile(r"^(?:gui/vendor/|gui/node_modules/)")
-# 数えた件数の下限である。数え方が壊れて関数を取りこぼした場合に、0件のまま合格するのを防ぐ。
+# 数えた件数の下限である。対象のファイルや関数を取りこぼした場合に、0件のまま合格するのを防ぐ。
 LEAST_FILES = 150
 LEAST_FUNCS = 3000
 
@@ -167,7 +167,7 @@ def brace_end(blanked: str, start: int) -> int | None:
 def expr_end(blanked: str, start: int) -> int | None:
     """start から始まる式の終わり（括弧の外で最初の ; か、式を囲む括弧が閉じる位置）を返す。
 
-    本体が { で始まらないアロー関数（`() => [ … ]`）を測るためにある。{ を探すと、式の後ろにある別の関数の本体まで数えるためである。
+    本体が { で始まらないアロー関数（`() => [ … ]`）の行数を数えるために使う。{ を探すと、後ろにある別の関数まで数える。
     """
     depth = 0
     for j in range(start, len(blanked)):
@@ -289,7 +289,7 @@ def main() -> int:
     groups = now.pop("_groups")
     if seen_files < LEAST_FILES or seen_funcs < LEAST_FUNCS:
         print(f"NG: 数えたファイルが {seen_files} 個、関数が {seen_funcs} 個しかありません"
-              f"（下限 {LEAST_FILES} 個・{LEAST_FUNCS} 個）。数え方の取りこぼしを疑ってください")
+              f"（下限 {LEAST_FILES} 個・{LEAST_FUNCS} 個）。files() と functions() が対象を取りこぼしていないかを確認してください")
         return 1
     if "--list" in sys.argv:
         for f, n in sorted(now["files"].items(), key=lambda x: -x[1]):
@@ -319,7 +319,7 @@ def main() -> int:
               "同じ処理は共通の関数にまとめてください（--list で一覧を表示します）")
         return 1
     print(f"OK: 3,000行を超えるファイル {len(now['files'])}個、100行を超える関数 {len(now['functions'])}個、"
-          f"10行以上同じ処理が続く組 {now['duplicates']}組（{seen_files}ファイル・{seen_funcs}関数を数えた）")
+          f"10行以上同じ処理が続く組 {now['duplicates']}組（調べた数 {seen_files}ファイル・{seen_funcs}関数）")
     shrunk = (len(now["files"]) < len(ledger.get("files", {})) or len(now["functions"]) < len(ledger.get("functions", {}))
               or now["duplicates"] < ledger.get("duplicates", 0))
     if shrunk:

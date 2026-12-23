@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""UNREACHED.ja.md に、今の版の章があり、届かなかったものの表か「無し」の1行が書いてあるかを調べる。
-使い方は `python3 scripts/unreached.py [--list]` である。何も書かない版は「届かないものは無い」と区別できない。"""
+"""UNREACHED.ja.md に今の版の章があり、手元で確かめられなかった項目の表か「無し」の1行が書いてあるかを調べる。
+使い方は `python3 scripts/unreached.py [--list]` である。何も書かないと、項目が無いのか、書き忘れたのかを区別できない。"""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DOC = ROOT / "UNREACHED.ja.md"
 
-# 下限：章がまるごと読めなくなったら、通さずに失敗する
+# 章の数の下限である。見出しの形が変わって章を読み取れなくなった場合に、検査を失敗させる。
 LEAST_SECTIONS = 2
 
 NONE_MARKS = ("無し", "なし")
@@ -23,7 +23,7 @@ def version() -> str:
     block = text.split("[workspace.package]", 1)[1]
     m = re.search(r'^version\s*=\s*"([^"]+)"', block, re.M)
     if not m:
-        raise SystemExit("Cargo.toml の [workspace.package] に version が無い")
+        raise SystemExit("Cargo.toml の [workspace.package] に version がありません")
     return m.group(1)
 
 
@@ -48,7 +48,7 @@ def sections(text: str) -> dict[str, str]:
 
 def judge(body: str) -> tuple[bool, str]:
     """版の章に、表の行か「無し」の宣言のどちらか1つだけがあるかを判定する。
-    空の章は「届かなかったものは無い」と読めるが、実際は誰も確かめていないためである。"""
+    空の章は「確かめられなかった項目は無い」と読めるが、書き忘れの場合もあるためである。"""
     rows = [
         l
         for l in body.splitlines()
@@ -62,21 +62,21 @@ def judge(body: str) -> tuple[bool, str]:
         if l.strip()
     )
     if rows and said_none:
-        return False, "行が並んでいるのに「無し」とも書いてある（どちらか）"
+        return False, "表の行と「無し」の両方が書いてあります。どちらか1つにしてください"
     if rows:
         return True, f"{len(rows)} 件"
     if said_none:
         return True, "無し"
-    return False, "空。「無し」と書くか、届かなかったものを書くこと"
+    return False, "章が空です。手元で確かめられなかった項目の表か、`**無し**` の1行を書いてください"
 
 
 def main() -> int:
     listing = "--list" in sys.argv
     print("=" * 72)
-    print("  この版が、手元から届かなかったところを言っているか")
+    print("  手元で確かめられなかった項目が、版ごとに UNREACHED.ja.md に書いてあるか")
     print("=" * 72)
     if not DOC.exists():
-        print(f"  ✗ {DOC.name} が無い")
+        print(f"  ✗ {DOC.name} がありません")
         print("=" * 72)
         return 1
 
@@ -93,23 +93,22 @@ def main() -> int:
 
     if ver not in secs:
         bad.append(
-            f"いまの版 v{ver} の章が無い。届かなかったものを書くか、"
-            "`## v{v}` に `**無し**` の1行を書くこと".replace("{v}", ver)
+            f"いまの版 v{ver} の章がありません。"
+            "`## v{v}` の章を作り、確かめられなかった項目の表か `**無し**` の1行を書いてください".replace("{v}", ver)
         )
     if len(secs) < LEAST_SECTIONS:
         bad.append(
-            f"章が {len(secs)} しか読めていない（下限 {LEAST_SECTIONS}）"
-            "。見出しの形が変わって、この検査が何も報告しない"
+            f"章を {len(secs)} 個しか読み取れません（下限 {LEAST_SECTIONS}）。"
+            "見出しは `## v3.5.4` の形で書いてください"
         )
 
     if bad:
-        print(f"\n  {len(bad)} 件あります。\n")
+        print(f"\n  直す必要のある章が {len(bad)} 件あります\n")
         for b in bad:
             print(f"  ✗ {b}")
-        print("\n  「確かめた」と言える範囲は、基準が届く範囲だけです。")
         print("=" * 72)
         return 1
-    print(f"  版 {len(secs)} 章、いまの v{ver} も答えています")
+    print(f"  {len(secs)} 個の版の章がすべて書いてあります（いまの版 v{ver} を含む）")
     print("=" * 72)
     return 0
 

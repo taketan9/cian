@@ -17,7 +17,7 @@ for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")
 
 # 配布元は https://github.com/vim/vim-win32-installer/releases である。版は固定し、
-# 上げる場合は VERSION を手で書き換える。最新に追従すると、配った vim が予告なく変わる。
+# 上げる場合は VERSION を手で書き換える。常に最新を取得すると、配布する vim が気づかないうちに変わる。
 VERSION = "9.2.1122"
 URL = (
     "https://github.com/vim/vim-win32-installer/releases/download"
@@ -36,7 +36,7 @@ BINARIES = [
     "diff.exe",
 ]
 
-# vim のランタイムである。構文の色分けとインデントの定義を含むため、削ると vim が色なしで動く。
+# vim のランタイムである。構文の色分けとインデントの定義を含むため、削ると色分けが表示されない。
 RUNTIME_DIRS = [
     "syntax",
     "ftplugin",
@@ -77,7 +77,7 @@ def wanted(rel: str) -> bool:
 
 def main() -> int:
     out = sys.argv[1] if len(sys.argv) > 1 else "vim"
-    print(f"vim {VERSION} を落とします")
+    print(f"vim {VERSION} をダウンロードします")
     with urllib.request.urlopen(URL) as r:
         blob = r.read()
     print(f"  取得 {len(blob) / 1024 / 1024:.1f} MB")
@@ -108,11 +108,11 @@ def main() -> int:
             exe = os.path.join(root, "vim.exe")
             break
     if exe is None:
-        print("vim.exe が残っていません。配布元の形が変わった可能性があります")
+        print("展開先に vim.exe がありません。配布元の zip の構成が変わった場合は、wanted() を直してください")
         return 1
     for name in RUNTIME_DIRS:
         if not os.path.isdir(os.path.join(os.path.dirname(exe), name)):
-            print(f"{name}/ が残っていません。色分けの無い vim になります")
+            print(f"展開先に {name}/ がありません。配布元の zip の構成が変わった場合は、RUNTIME_DIRS を直してください")
             return 1
 
     print(f"  残した {kept} ファイル / {total / 1024 / 1024:.1f} MB")

@@ -36,7 +36,7 @@ use super::*;
             other => panic!("expected the grep prompt, got {other:?}"),
         }
 
-        // キーの案内には、押しても何も起きない `T` を載せない。
+        // キーの案内に `T` が載っていないことを確かめる。
         let hints = key_hints(&app);
         assert!(
             hints.iter().all(|(k, _)| *k != "T"),
@@ -44,13 +44,13 @@ use super::*;
         );
     }
 
-    /// キーの案内が、もう1つの入力方式への切り替えを表示することを確かめる。
+    /// キーの案内に、もう1つのキー操作（vim か notepad）への切り替えが出ることを確かめる。
     /// 案内が無いと、通常モードで文字が入らない利用者は、切り替えの場所を知る手段が無い。
     #[test]
     fn the_hint_bar_offers_the_other_grammar() {
         let (_d, mut app) = viewer_on("alpha\n");
         let keys: Vec<&str> = key_hints(&app).into_iter().map(|(k, _)| k).collect();
-        // `T` は一覧で切り替えのメニューを開くキーである。ビューアでは vi の移動のキーになるため、案内に載せない。
+        // `T` は一覧で切り替えのメニューを開くキーである。ビューアでは文字へ移動するキーになるため、案内に載せない。
         assert!(!keys.contains(&"T"), "T does nothing in the editor: {keys:?}");
         assert!(keys.contains(&":notepad"), "vim's bar offers the switch: {keys:?}");
         assert!(keys.contains(&"i"), "and still says how to type: {keys:?}");
@@ -59,17 +59,17 @@ use super::*;
         app.sync_edit_style();
         let hints = key_hints(&app);
         let keys: Vec<&str> = hints.iter().map(|(k, _)| *k).collect();
-        // メモ帳の方式にはコマンド行が無く `:notepad` を入力できないため、案内にはパネルのメニューを載せる。
+        // notepad のキー操作にはコマンド行が無く `:notepad` を入力できないため、案内にはパネルのメニューを載せる。
         assert!(keys.contains(&"S-Enter"), "notepad's bar offers the way back: {keys:?}");
         assert!(!keys.contains(&"T"), "{keys:?}");
         assert!(keys.contains(&"Ctrl+S"), "{keys:?}");
-        // メモ帳の方式には Esc で抜けるモードも `:q` を入力するコマンド行も無いため、どちらも案内しない。
+        // notepad のキー操作には Esc で抜けるモードも `:q` を入力するコマンド行も無いため、どちらも案内しない。
         assert!(!keys.contains(&":q"), "no command line in this grammar: {keys:?}");
         let esc = hints.iter().find(|(k, _)| *k == "Esc").map(|(_, v)| *v);
         assert_eq!(esc, Some("close"), "Esc closes rather than leaving a mode");
     }
 
-    /// メモ帳の方式で Ctrl+左右の矢印キーを押すと、カーソルが単語の単位で動くことを確かめる。
+    /// notepad のキー操作で Ctrl+左右の矢印キーを押すと、カーソルが単語の単位で動くことを確かめる。
     #[test]
     fn notepad_style_steps_by_word_with_ctrl() {
         let (_d, mut app) = viewer_on("alpha bravo charlie\n");
@@ -324,7 +324,7 @@ use super::*;
         );
     }
 
-    /// Enter でファイルをペインの中に開き、Ctrl+Enter で関連付けられたアプリを起動することを確かめる。
+    /// Enter でファイルがペインの中に開き、ディレクトリでは中へ移動することを確かめる。アプリの起動は Ctrl+Enter で行う。
     /// Enter でアプリが起動すると、中身を見たいだけの利用者が、起動したアプリを閉じる手間を負う。
     #[test]
     fn enter_reads_the_file_and_ctrl_enter_launches_it() {
@@ -1185,7 +1185,7 @@ use super::*;
             python: "python3".into(), auth_mode: "mock".into(), ..Default::default()
         });
         let mut app = App::new(p.clone(), p, config).unwrap();
-        app.ai_ready = Some(true); // AI の確認は非同期のため、模擬の AI を使える状態にしておく
+        app.ai_ready = Some(true); // AI の接続の検査は別のスレッドで動くため、模擬の AI を使える状態にしておく
         app.active_pane_mut().unwrap().cursor = 1; // readme.txt（0番目は `..`）
         let _ = render(&mut app, 100, 40);
         app.look_inside(); // F3 のビューアを開く
@@ -1481,7 +1481,7 @@ use super::*;
     }
 
     /// 書庫の中のファイルで F3 を押すと、一時ファイルに取り出してビューアで開くことを確かめる。
-    /// Markdown のファイルは、整形した表示で開く。
+    /// 題名に書庫の名前が出ることも確かめる。
     #[test]
     fn f3_views_an_archive_member() {
         let d = tempfile::tempdir().unwrap();
@@ -1619,7 +1619,7 @@ use super::*;
     #[test]
     fn e_opens_the_encoding_picker_and_applies_the_choice() {
         let d = tempfile::tempdir().unwrap();
-        // "日本語" in Shift_JIS: mojibake as UTF-8 until switched.
+        // Shift_JIS の「日本語」である。文字コードを切り替えるまでは、UTF-8 として読まれて文字化けする。
         std::fs::write(d.path().join("s.txt"), [0x93u8, 0xfa, 0x96, 0x7b, 0x8c, 0xea, b'\n']).unwrap();
         let p = d.path().to_path_buf();
         let mut app = App::new(p.clone(), p, en_config()).unwrap();

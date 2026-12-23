@@ -170,7 +170,7 @@ pub(super) fn editor_prompt_parts(
     } else if let Some(q) = find_input {
         Some(format!("/{}_", q))
     } else if count.is_some() || pending.is_some() {
-        // `48G` の `4` や `zz` の1つ目の `z` など、入力途中のコマンドを出す。どこまで押したかを画面で確かめるためである。
+        // `48G` の `4` や `zz` の1つ目の `z` など、入力途中のコマンドを出す。どこまで入力したかを画面で確かめるためである。
         let typed = format!(
             "{}{}",
             pending.map(String::from).unwrap_or_default(),

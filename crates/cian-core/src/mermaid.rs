@@ -1,5 +1,5 @@
 //! 文書の ```mermaid の囲みを取り出し、ブラウザが図を描けるページに変換する。
-//! 両前端が `:mermaid` を同じ意味で扱えるように、取り出しとページの生成を mermaid.rs にまとめている。
+//! 両前端の `:mermaid` が同じ結果になるよう、取り出しとページの生成を cian-core に置く。
 
 /// `source` から ```mermaid の囲みの中身を1つずつ取り出して返す。
 pub fn extract_blocks(source: &[String]) -> Vec<String> {
@@ -30,7 +30,7 @@ pub fn extract_blocks(source: &[String]) -> Vec<String> {
     blocks
 }
 
-/// 取り出した図を、単独で開けるページに埋め込んで返す。
+/// 取り出した図を埋め込んだ HTML のページを返す。
 /// `script` は mermaid を読み込む要素で、ページの隣に置いたコピーか CDN を指す。
 pub fn page(blocks: &[String], script: &str) -> String {
     let escape = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");

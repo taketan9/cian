@@ -39,7 +39,7 @@ pub(super) const METHODS: &[(&str, super::Handler)] = &[
 ];
 
 impl Session {
-    // 両方のペインの今の状態を返す。前端が起動時と、状態を変える可能性のある操作の後に頼む。
+    // 左右のペインの今の状態を返す。前端が、起動時と、ペインが変わる可能性のある操作の後に呼ぶ。
     pub(super) fn on_state(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         Ok(serde_json::json!({
             "left": PaneView::of_side(&self.left),
@@ -51,18 +51,18 @@ impl Session {
     pub(super) fn on_list(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let path = req.params["path"].as_str().map(|raw| {
-            // `~` と相対パスは、エンジンのプロセスの場所ではなくペインの場所から解決する。`..` を素のまま判定すると、プロセスの場所を見るためである。
+            // `~` と相対パスは、エンジンのプロセスの場所ではなくペインの場所から解決する。`..` のような相対パスを、利用者はペインの場所を基準に入力するためである。
             let p = std::path::PathBuf::from(shellexpand(raw));
-            // 変換した SharePoint のアドレスは絶対パスとして扱う。`\\host@SSL\…` を最上位と判断するのは Windows だけである。
-            // ほかの OS ではペインのディレクトリに連結され、エラーが入力していないパスを表示するためである。
+            // 変換した SharePoint のアドレスは絶対パスとして扱う。Windows 以外では相対パスと判定され、
+            // ペインの場所と連結した、利用者が入力していないパスがエラーに表示されるためである。
             if p.is_absolute() || raw != cian_core::sharepoint::to_unc(raw) {
                 p
             } else {
                 self.pane_cwd(&which).join(p)
             }
         });
-        // パスにできない SharePoint のリンクは、移る前に断る。リンクの種類と、代わりにコピーするものを表示する。
-        // 正しいのに開けないリンクには、サインインの手順を表示する。
+        // パスに変換できない SharePoint のリンクは、移動する前に断る。リンクの種類と、代わりにコピーするアドレスを表示する。
+        // アドレスは正しいのに開けない場合は、サインインの手順を表示する。
         if let Some(raw) = req.params["path"].as_str() {
             if let Some(why) = cian_core::sharepoint::refuse(raw) {
                 anyhow::bail!("{why}");
@@ -92,7 +92,7 @@ impl Session {
         self.view(&which)
     }
 
-    // カーソルの行の中へ入るか、親のディレクトリへ出る。
+    // カーソル位置のディレクトリに入るか、親のディレクトリへ移る。
     pub(super) fn on_enter(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let at = req.params["cursor"].as_u64().map(|n| n as usize);
@@ -100,7 +100,7 @@ impl Session {
         if let Some(n) = at {
             pane.cursor = n.min(pane.entries.len().saturating_sub(1));
         }
-        // 書庫の中の行のパスはディスクに無いため、通常の移動ではディレクトリが見つからない。ディレクトリの行は、接頭辞の一覧を表示する。
+        // 書庫の表示中は、通常の移動を使わない。中の項目はディスクに無いため、書庫の中の一覧を作り直して表示する。
         if let Some((archive, sub)) = pane.archive_view() {
             let (archive, sub) = (archive.to_path_buf(), sub.to_string());
             let Some(row) = pane.entries.get(pane.cursor) else {
@@ -110,8 +110,8 @@ impl Session {
                 return self.archive_up(&which, &archive, &sub);
             }
             if !row.is_dir {
-                // ウィンドウ版は書庫のメンバーを自分で読む（Enter と F3 は展開して開く経路を通る）。
-                // 次の `bail!` に来るのは古い前端のため、メッセージで操作を案内する。
+                // ウィンドウ版は、書庫の中のファイルを `archiveview` で開く。
+                // `enter` では開けないため、使うキーをメッセージで案内する。
                 anyhow::bail!("アーカイブ内のファイルは F3 で開いてください");
             }
             let deeper = format!("{sub}{}/", row.name);
@@ -145,7 +145,7 @@ impl Session {
         let pane = self.pane_mut(&which)?;
         let row = at.unwrap_or(pane.cursor);
         pane.toggle_mark_at(row);
-        // マークした後にカーソルを1行下へ動かす。1回の押下でマークして次の行へ進むためである。
+        // マークした後にカーソルを1行下へ動かす。同じキーを続けて押下すると、連続した行をマークできる。
         if at.is_none() && pane.cursor + 1 < pane.entries.len() {
             pane.cursor += 1;
         }
@@ -167,7 +167,7 @@ impl Session {
         self.view(&which)
     }
 
-    // 指定した行だけをマークし、ほかは外す。範囲選択は動くたびに起点からマークし直すため、切り替えではなく集合を指定する。
+    // 指定した行だけをマークし、ほかは外す。範囲選択で、カーソルが動くたびに範囲全体を指定し直すために使う。
     pub(super) fn on_setmarks(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let want: std::collections::HashSet<String> = req.params["paths"]
@@ -191,7 +191,7 @@ impl Session {
         self.view(&which)
     }
 
-    // 左右がそれぞれタブの一覧を持ち、有効なタブがペインになる。新しいタブは今の場所で開く。
+    // 指定の側に、今と同じ場所を開いた新しいタブを足す。
     pub(super) fn on_tabnew(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let here = self.pane_mut(&which)?.cwd.clone();
@@ -227,12 +227,12 @@ impl Session {
         Ok(serde_json::to_value(PaneView::of_side(side))?)
     }
 
-    // 実行中のジョブの一覧を返す。止める処理は別の方法が持つ。
+    // 実行中と待機中のジョブの一覧を返す。
     pub(super) fn on_queue(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         Ok(serde_json::json!({ "jobs": self.jobs.listing() }))
     }
 
-    // パターンでマークする。`*.rs` は正規表現ではなく glob として読む。利用者は `*` を glob の意味で入力するためである。
+    // 名前がパターンに合う項目をマークする。パターンは `*.rs` のような glob で、正規表現ではない。
     pub(super) fn on_markglob(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let pattern = req.params["glob"].as_str().unwrap_or("*").to_string();
@@ -259,7 +259,7 @@ impl Session {
         Ok(reply)
     }
 
-    // ディレクトリの中身を、中へ移らずに読む。`:preview` がカーソルの下のフォルダを表示するためで、ほかの一覧の方法はペインを移す。
+    // ディレクトリの中身を、ペインを移さずに読む。プレビューが、カーソル位置のフォルダの中を表示するために使う。
     pub(super) fn on_peekdir(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let path = std::path::PathBuf::from(arg(req, "path"));
         if !path.is_dir() {
@@ -271,7 +271,7 @@ impl Session {
                 let name = e.file_name().into_string().ok()?;
                 Some((e.file_type().ok()?.is_dir(), name))
             })
-            // プレビューは一覧を見せるだけのため、1000件で打ち切る。端末版も `LIST_CAP` で打ち切り、中へは1回の押下で入れる。
+            // プレビューの表示用のため、1000件で打ち切る。端末版も `LIST_CAP` で打ち切る。
             .take(1000)
             .collect();
         rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase())));
@@ -283,7 +283,7 @@ impl Session {
         }))
     }
 
-    // 選択したファイルを開かずに、先頭か末尾の行を返す。
+    // 選択したファイルの、先頭か末尾の行だけを返す。
     pub(super) fn on_peek(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let (path, name, is_dir) = self.selected(&which)?;
@@ -324,14 +324,14 @@ impl Session {
         Ok(serde_json::json!({ "bps": self.limit_bps }))
     }
 
-    // 端末版が `T` のメニューに持つ切り替えを返し、設定する。どちらの前端でも保存しない。
-    // セッションごとの判断であり、前回の検証の設定が残ると、大きな送信の際に予期せず動作するためである。
+    // 端末版の `T` のメニューと同じ切り替えの値を返し、指定があれば変更する。どちらの前端も、値を保存しない。
+    // 保存すると、前回有効にしたベリファイが、次の起動の後の大きな転送でも動作し、時間がかかるためである。
     pub(super) fn on_switches(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         if let Some(v) = req.params["verify"].as_bool() {
             self.verify_transfers = v;
         }
         if let Some(v) = req.params["cloud"].as_bool() {
-            // cian-core のプロセス全体の設定にする。検索・チェックサム・重複の検索がどれも参照するため、引数で渡さない。
+            // 検索・集計・重複の検索がどれも参照するため、cian-core がプロセス全体の設定として持つ。
             cian_core::cloud::set_include(v);
         }
         Ok(serde_json::json!({
@@ -351,7 +351,7 @@ impl Session {
         self.view(&which)
     }
 
-    // ペインの履歴を戻る。2つのペインは別の場所を表示するため、履歴はペインごとに持つ。
+    // ペインの履歴を1つ戻るか、1つ進む。履歴はペインごとに持つ。
     pub(super) fn on_back(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let pane = self.pane_mut(&which)?;
@@ -377,7 +377,7 @@ impl Session {
         }))
     }
 
-    // ウィンドウ版の `:` の行で Tab を押下した際の補完である。端末版と同じ `path_completions` を使い、前端で動作を揃える。
+    // ウィンドウ版の `:` の行で Tab を押下した際の補完の候補を返す。端末版と同じ `path_completions` を使う。
     pub(super) fn on_complete(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let word = req.params["word"].as_str().unwrap_or("").to_string();
@@ -400,7 +400,7 @@ impl Session {
         self.view(&which)
     }
 
-    // 常設のマスク（`:mask *.log`）を設定する。`filter` は `go_to` のたびに消えるが、マスクは消えない。
+    // マスク（`:mask *.log`）を設定する。`filter` の絞り込みはディレクトリを移ると消えるが、マスクは残る。
     pub(super) fn on_mask(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let spec = req.params["text"].as_str().unwrap_or("").trim().to_string();
@@ -412,8 +412,8 @@ impl Session {
         self.view(&which)
     }
 
-    // `:mirror` の入り切りを切り替える。状態はエンジンが持つ。両方の
-    // ペインを持っているのはエンジンで、ウィンドウ版は結果を描くだけである。
+    // `:mirror` の入と切を切り替える。左右のペインはエンジンが管理するため、
+    // 状態もエンジンが持つ。
     pub(super) fn on_mirror(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         self.mirror = !self.mirror;
         Ok(serde_json::json!({ "on": self.mirror }))
@@ -440,8 +440,8 @@ impl Session {
             _ => SortKey::Name,
         };
         let pane = self.pane_mut(&which)?;
-        // 同じキーを2回押下すると並びを逆にし、呼び出し側が順序を指定した場合は指定に従う。
-        // cian の表示は新しい順で開く。切り替えだけでは、2回に1回は古い順になるためである。
+        // 同じ項目での並べ替えを繰り返すと、順序を逆にする。`reverse` の指定がある場合は指定に従う。
+        // 逆にするだけでは、更新日時の新しい順で開きたい場合に、2回に1回は古い順になるためである。
         let reverse = match req.params["reverse"].as_bool() {
             Some(want) => want,
             None => pane.sort.key == key && !pane.sort.reverse,
@@ -454,7 +454,7 @@ impl Session {
         }))
     }
 
-    // ペインのディレクトリより下を、ワーカーで辿る。ピッカーは空で開いて結果を順に足し、辿り終えるのを待たない。
+    // ペインのディレクトリより下のファイルを、ワーカーで集め始める。ピッカーは、集め終えるのを待たずに結果を順に表示する。
     pub(super) fn on_find(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let root = match which.as_str() {
@@ -465,7 +465,7 @@ impl Session {
         Ok(serde_json::json!({ "root": root.display().to_string() }))
     }
 
-    // 入力した語に対して、見つかった中の上位を返す。あいまい検索の照合をエンジンの1か所に置くためである。
+    // 集めたファイルのうち、入力した語に合うものを、合う順に返す。
     pub(super) fn on_rank(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let query = req.params["query"].as_str().unwrap_or("");
         let limit = req.params["limit"].as_u64().unwrap_or(200) as usize;
@@ -484,7 +484,7 @@ impl Session {
         Ok(serde_json::json!({ "rows": rows, "of": self.find.found() }))
     }
 
-    // 見つかったパスへペインを移す。ディレクトリならディレクトリの中へ、ファイルならファイルのフォルダへ移り、カーソルを置く。
+    // 指定のパスへペインを移す。ディレクトリなら中を開き、ファイルなら親のディレクトリを開いてファイルにカーソルを置く。
     pub(super) fn on_reveal(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let path = PathBuf::from(req.params["path"].as_str().unwrap_or(""));

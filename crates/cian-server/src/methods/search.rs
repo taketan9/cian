@@ -11,7 +11,7 @@ pub(super) const METHODS: &[(&str, super::Handler)] = &[
 ];
 
 impl Session {
-    // 名前で探すか、ファイルの中を grep する。2つはモードだけが違い、パターンの書き方（`/re/` は正規表現）は共通のため、方法を1つにする。
+    // ファイルを名前で探すか、中身を grep する。どちらもパターンの書き方は共通で、`/re/` と書くと正規表現になる。
     pub(super) fn on_search(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let needle = req.params["needle"].as_str().unwrap_or("").to_string();
@@ -49,7 +49,7 @@ impl Session {
         }))
     }
 
-    // パスの一覧を、ファイルの一覧としてペインに読み込む（端末版のパネル化）。検索結果にマークを付けて操作できるようになる。
+    // 検索で見つかったファイルなどを、一覧としてペインに表示する（端末版のパネル化）。マークやコピーなどの操作ができる。
     pub(super) fn on_panelize(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let paths: Vec<std::path::PathBuf> = paths_of(req);
@@ -70,10 +70,10 @@ impl Session {
         self.view(&which)
     }
 
-    // 左右を比べる。`=` は1つのキーなので、方法も1つにする。2つのファイルは行ごとに、2つのディレクトリは再帰で比べる。
+    // 左右のカーソル位置の項目を比べる。ファイル同士は行ごとに比べ、ディレクトリ同士は中の階層まで比べる。
     pub(super) fn on_compare(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
-        // 前の比較で取得した一時ファイルを、次の比較の前に削除する。ウィンドウが閉じ損ねた場合も、サーバの中身を残さないためである。
-        // 直後の `twofiles` は `=` が取得した一時ファイルを使い回すため、同じファイルを二度取得しない。
+        // 前の比較で取得した一時ファイルを、次の比較の前に削除する。前の比較の画面が正しく閉じられなかった場合にも、サーバのファイルを残さないためである。
+        // 直後の `twofiles` は、`compare` が取得した一時ファイルを使うため、同じファイルを2回取得しない。
         self.drop_fetched();
         let ok = req.params["ok"].as_bool().unwrap_or(false);
         let (lp0, ln, ld) = self.selected("left")?;
@@ -81,8 +81,8 @@ impl Session {
         if ld != rd {
             anyhow::bail!("{ln} と {rn} は種類が違います");
         }
-        // ディレクトリ同士はパスをそのまま使う（サーバのものは `here_or_fetched` が断る）。大きさの上限は両側に掛ける。
-        // `=` は差分を取った後に並べる画面へ進む。一覧の段階で上限を外しても、次の段階で断られるためである。
+        // ファイル同士の場合は、左右の両方に大きさの上限を適用する。
+        // `=` は、差分を求めた後に左右を並べる編集画面を開き、編集画面にも同じ上限があるためである。
         let (lp, rp) = if ld {
             self.both_sides_are_here("比べられません")?;
             (lp0, rp0)
@@ -110,7 +110,7 @@ impl Session {
                 "rows": rows,
             }));
         }
-        // 文字コードの指定がある場合は、両側を指定の文字コードで読んでから比べる（端末版の `e`）。
+        // 文字コードの指定がある場合は、左右を指定の文字コードで読んでから比べる（端末版の `e`）。
         // Shift_JIS のファイルを UTF-8 で読むと、日本語を含む行がすべて違う行になるためである。
         use cian_core::viewer::TextEncoding as E;
         let enc = match req.params["enc"].as_str() {
@@ -124,7 +124,7 @@ impl Session {
             Some(enc) => cian_core::diff::diff_files_with_encoding(&lp, &rp, enc)?,
             None => cian_core::diff::diff_files(&lp, &rp)?,
         };
-        // 初期設定では前後3行を残して折りたたむ。変わった箇所を見る画面で、同じ行が続くと変更が埋もれるためである。
+        // 初期設定では前後3行を残して折りたたむ。同じ行が長く続くと、変更した箇所を見つけにくいためである。
         // 端末版の `f` と同じく、`folded` が false の場合は折りたたまずに返す。
         let folded = if req.params["folded"].as_bool().unwrap_or(true) {
             cian_core::diff::fold(&d.rows, 3)
@@ -135,7 +135,7 @@ impl Session {
         Ok(serde_json::json!({
             "kind": "files",
             "left": ln, "right": rn,
-            // 名前に加えてパスも返す。`>` と `<` は片側を反対側へコピーするため、コピー先のパスが要る。
+            // `>` と `<` で片側を反対側へコピーするときに必要なため、パスも返す。
             "left_path": lp.display().to_string(),
             "right_path": rp.display().to_string(),
             "added": d.added, "removed": d.removed, "changed": d.changed,
@@ -145,8 +145,8 @@ impl Session {
         }))
     }
 
-    // 画面の内容のうち、ディスクの内容と違う行を返す。編集した場所を行の横に表示するためである。
-    // 比較は `cian_core::diff` で行う。ウィンドウ版で別に比べると、差分のパネルや F7 の移動と結果が食い違うためである。
+    // 編集中の内容のうち、ディスクのファイルと違う行を返す。ウィンドウ版が、編集した行に印を表示するために使う。
+    // 比較は `cian_core::diff` で行う。ウィンドウ版で別に計算すると、差分の画面や F7 の移動と結果が違うことがあるためである。
     pub(super) fn on_diskdiff(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let path = std::path::PathBuf::from(arg(req, "path"));
         let now: Vec<String> = req.params["lines"]
@@ -197,7 +197,7 @@ fn diff_row_json(r: &cian_core::diff::Row) -> serde_json::Value {
     }
 }
 
-/// フォルダの比較の1行（片方にだけ在る・中身が違う）を、画面に送る形にする。
+/// フォルダの比較の1行（片方にだけある・内容が違う）を、画面に送る形にする。
 fn dir_row_json(e: &cian_core::dirdiff::Entry) -> serde_json::Value {
     serde_json::json!({
         "rel": e.rel.display().to_string(),

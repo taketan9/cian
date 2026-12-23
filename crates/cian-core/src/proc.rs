@@ -1,4 +1,4 @@
-//! ほかのプログラムを、コンソールのウィンドウを出さずに起動する。Windows ではコンソールの無いウィンドウ版が起動すると、黒いウィンドウが前に出るためである。
+//! ほかのプログラムを、コンソールのウィンドウを出さずに起動する。Windows のウィンドウ版では、黒いウィンドウが前面に出るためである。
 //! cian が出力を読むために実行するものはすべて [`quiet`] を使い、利用者が見る外部エディタだけは `Command::new` を使う。
 
 use std::ffi::OsStr;
@@ -14,7 +14,7 @@ pub fn quiet(program: impl AsRef<OsStr>) -> Command {
 }
 
 /// 利用者が設定に書いたコマンドの1行を、OS のシェル（Windows は `cmd /C`、Mac は `sh -c`）で動かす形にする。
-/// 設定には利用者が端末に打つとおりの文字を書けるためである。コンソールのウィンドウは開かない。
+/// 利用者が、端末に入力するのと同じ書き方で設定に書けるようにするためである。コンソールのウィンドウは開かない。
 pub fn shell(cmd: &str) -> Command {
     let mut c = quiet(if cfg!(windows) { "cmd" } else { "sh" });
     c.args(if cfg!(windows) { ["/C", cmd] } else { ["-c", cmd] });
@@ -37,7 +37,7 @@ pub fn hide(cmd: &mut Command) {
 }
 
 /// パスか URL を、デスクトップの既定のアプリで開く。`&Path` も `&str` も `AsRef<OsStr>` のため、1つの関数で両方を受ける。
-/// `open`・`xdg-open`・`cmd /C start ""` の分け方を前端ごとに書かないよう、cian-core に置く。
+/// 使うコマンド（`open`・`xdg-open`・`cmd /C start ""`）は OS で違うため、両前端が呼べるよう cian-core に置く。
 pub fn open_with_desktop(target: impl AsRef<OsStr>) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
     let mut cmd = quiet("open");
@@ -59,7 +59,7 @@ pub fn open_with_desktop(target: impl AsRef<OsStr>) -> std::io::Result<()> {
     Ok(())
 }
 
-/// 絞り込み（フィルター）の実行の結果を持つ。
+/// [`shell_filter`] で実行したコマンドの結果を持つ。
 pub struct Filtered {
     /// シェルの終了コードである。終了コードが無い場合（シグナルで止まった場合）は -1 である。
     pub code: i32,
@@ -69,8 +69,8 @@ pub struct Filtered {
     pub err: String,
 }
 
-/// シェルに1行のコマンドを1回だけ実行させる引数を返す。プログラム名の拡張子を除いた部分で選ぶため、絶対パスでも名前だけでも動く。
-/// PowerShell には `-NoProfile` も付ける。プロファイルが出す文字が、ファイルの中に入るためである。
+/// シェルに1行のコマンドを1回だけ実行させる引数を返す。シェルは、パスと拡張子を除いた名前で見分ける。
+/// PowerShell には `-NoProfile` も付ける。プロファイルの出力が、置き換えるファイルの中身に混ざるためである。
 fn one_shot_args(program: &str) -> &'static [&'static str] {
     let stem = std::path::Path::new(program)
         .file_stem()
@@ -106,8 +106,8 @@ pub fn shell_filter(
     let mut child = cmd
         .spawn()
         .with_context(|| format!("could not start {program}"))?;
-    // 入力は別のスレッドで書く。`sort` のように全部を読む前に多く書くコマンドは、パイプが埋まって待つためである。
-    // 同じスレッドで書くと、cian とコマンドが互いを待って止まる。
+    // 入力は別のスレッドで書く。コマンドが入力を読み終える前に多く出力すると、パイプが一杯になる。
+    // 同じスレッドで書くと、cian は書き込みを、コマンドは出力を待ち、どちらも進まなくなる。
     let mut stdin = child.stdin.take().expect("piped");
     let owned = input.to_vec();
     let writer = std::thread::spawn(move || {
@@ -124,7 +124,7 @@ pub fn shell_filter(
 }
 
 /// コマンドを実行し、`secs` 秒を過ぎたら止めてエラーを返す。エラーの文に、待った秒数を書く。
-/// `password_cmd` が応答しないと、エンジンの要求の処理が止まり、ウィンドウ全体が待つためである。
+/// 上限が無いと、`password_cmd` が応答しない場合に、エンジンの要求の処理が止まり、ウィンドウ全体が待つためである。
 pub fn output_within(mut cmd: Command, secs: u64) -> Result<std::process::Output> {
     use std::io::Read;
 
@@ -197,7 +197,7 @@ mod tests {
     #[test]
     fn a_command_that_writes_more_than_a_pipe_holds_still_finishes() {
         // パイプが持てる量を超えて書くコマンドでも、終わることを確かめる。
-        // 出力を読まずに子を待つと止まり、時間の上限がコマンドではなく読み方の誤りを測ってしまうためである。
+        // 出力を読まずに終了を待つと、パイプが一杯になってコマンドが終わらず、時間の上限のエラーになるためである。
         if cfg!(windows) {
             return;
         }

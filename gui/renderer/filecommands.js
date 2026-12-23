@@ -1,5 +1,5 @@
 'use strict';
-// ファイルの情報を出すコマンド（件数・容量・属性・ハッシュ・検索）とビジュアル選択を持つ。
+// ファイルの情報を出すコマンド（件数・容量・属性・ハッシュ・検索）とビジュアル選択を定義する。
 
 async function cmdCount() {
     const r = await ask('count', { pane: state.focus });
@@ -105,7 +105,7 @@ async function cmdSearch(mode, needle) {
     hits.list = r.hits.map((h) => ({ path: h.path, line: h.line ? h.line.n : 0 }));
     hits.at = -1;
     hits.needle = needle;
-    // 状態行の「探しています…」を、見つかった件数で置き換える。
+    // 状態行の「検索しています…」を、見つかった件数で置き換える。
     // 置き換えないと、探索の途中か、終わって何も見つからなかったかを利用者が区別できないためである。
     say(rows.length
         ? tr(`${rows.length} found`, `${rows.length} 件見つかりました`)
@@ -207,8 +207,7 @@ async function cmdHistory() {
     if (!r) return;
     const rows = [
         ...r.back.map((p) => ({ n: '←', label: p })),
-        // 「いまここ」は口語すぎる、と言われた。一覧の中で自分の位置を示す
-        // 語は「現在地」とする。地図でも案内でも使われている、説明の要らない語である。
+        // 履歴の一覧の中で、今のフォルダを「現在地」と表示する。
         { n: '', label: r.cwd, sub: tr('current', '現在地') },
         ...r.forward.map((p) => ({ n: '→', label: p })),
     ];

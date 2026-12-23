@@ -252,7 +252,7 @@ pub(super) fn draw_simple_dialog(
     let Some((title, body, footer)) = simple_dialog_text(popup, lang) else { return };
     let (rect, inner_w) = simple_dialog_rect(popup, &body, area);
     clear_popup(f, rect);
-    // AI が関わる確認の枠は、手元のモデルの色にする。
+    // AI に関係する確認の枠は、AI の画面と同じ水色（[`AI_SIMPLE`]）にする。
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(border_type())
@@ -348,7 +348,7 @@ fn simple_dialog_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     }
 }
 
-/// サーバのファイルを比較のために取り寄せるかを確認する文を返す。
+/// サーバーのファイルを、比較のために取得するかを確認する文を返す。
 fn fetch_diff_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     let Popup::ConfirmFetchDiff { name, mb } = popup else { return None };
     let title = tr(lang, " fetch ", " 取り寄せ ").to_string();
@@ -539,10 +539,10 @@ fn text_input_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     Some((format!(" {} ", title), body, foot.to_string()))
 }
 
-/// 端末・タブ・ファイルを閉じるかを確認する文を返す。
+/// シェルのペイン・タブ・ファイルを閉じるかを確認する文を返す。
 fn close_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     let Popup::ConfirmClose { target } = popup else { return None };
-    // 閉じると失われるものの名前で問う。
+    // 閉じる対象の名前を示し、未保存の変更が失われる場合は書き添える。
     let what = match (target, lang) {
         (CloseTarget::ShellPane, Lang::Ja) => "このシェルペイン",
         (CloseTarget::ShellTab, Lang::Ja) => "このシェルタブ（分割ごと）",
@@ -561,7 +561,7 @@ fn close_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     ))
 }
 
-/// AI が説明から作ったコマンドを、端末へ入力するかを確認する文を返す。
+/// AI が説明から作ったコマンドを、シェルへ入力するかを確認する文を返す。
 fn ai_shell_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     let Popup::AiShellConfirm { command, .. } = popup else { return None };
     Some((
@@ -601,7 +601,7 @@ fn discard_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     ))
 }
 
-/// お気に入りを削除するかを確認する文を返す。
+/// ショートカットを削除するかを確認する文を返す。
 fn shortcut_delete_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     let Popup::ConfirmShortcutDelete { name, .. } = popup else { return None };
     let lines = vec![
@@ -695,7 +695,7 @@ fn dir_sync_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     ))
 }
 
-/// サーバ上のファイルを削除するかを確認する文を返す。
+/// サーバー上のファイルを削除するかを確認する文を返す。
 fn remote_delete_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     let Popup::ConfirmRemoteDelete { name, is_dir, .. } = popup else { return None };
     let head = if *is_dir {
@@ -741,7 +741,7 @@ fn remote_move_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     ))
 }
 
-/// スニペットを端末へ送信するかを確認する文を返す。
+/// スニペットをシェルへ送信するかを確認する文を返す。
 fn snippet_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     let Popup::ConfirmSnippet { name, cmd, .. } = popup else { return None };
     let head = if lang == Lang::Ja {
@@ -780,7 +780,7 @@ fn retry_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
         body.push(format!("  {}", crate::util::truncate(why, 76)));
         body.push(String::new());
     }
-    // 問いでは、実行するプログラムの名前を示す。
+    // 確認の文に、実行するプログラムの名前を示す。
     let (ask, note) = match (how, lang) {
         (RetryHow::Backup, Lang::Ja) => ("管理者の権限で robocopy を実行してやり直しますか？", "  権限（ACL）は変更しません"),
         (RetryHow::Backup, Lang::En) => ("Retry by running robocopy with administrator privileges?", "  No permissions (ACLs) are changed"),
@@ -825,7 +825,7 @@ fn simple_dialog_rect(popup: &Popup, body: &[String], area: Rect) -> (Rect, usiz
     (centered_rect(width, height, area), inner_w)
 }
 
-/// ダイアログの下端に並べるボタンと、それぞれが代わりを務めるキーを返す。
+/// ダイアログの下端に並べるボタンと、押下したときに送るキーを返す。
 fn dialog_buttons(popup: &Popup, lang: Lang) -> Vec<(&'static str, ZoneKind)> {
     let cancel = (tr(lang, "Cancel", "取消"), ZoneKind::Esc);
     let yes_no = vec![

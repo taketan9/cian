@@ -1,5 +1,5 @@
 'use strict';
-// テーマの選択と、文字の表示幅の表を持つ。
+// テーマの選択と、文字の表示幅の計算を処理する。
 
 /// `:theme` で、配色を名前で選ぶ。一覧には、ウィンドウ版の配色と端末版の配色をまとめて表示する。
 /// T のメニューは配色を順に切り替えるため、配色の名前が分かっている場合は `:theme` の方が速い。
@@ -53,7 +53,7 @@ async function cmdTheme(name) {
     show(tr('Themes', '配色'), tr(`${rows.length}. the top ${LOOKS.length} are this window's, the rest are cian-tui's`, `${rows.length} 種。上の ${LOOKS.length} つはウィンドウ版、残りは端末版の配色です`),
         rows, {
             filter: true,
-            // いま着ているものの上で開く。`●` と同じ行である。
+            // カーソルを、使用中の配色（`●` の行）に置いて開く。
             at: Math.max(0, rows.findIndex((r) => r.n === '●')),
             hint: tr('type to narrow (dracula, light, …)', 'フィルタ（dracula, light, …）'),
             foot: tr('type to narrow   ↑↓ dresses the window as you pass   Enter keep   Esc put it back', 'フィルタ   ↑↓ 選ぶとその場で変わります   Enter 決定   Esc 戻す'),

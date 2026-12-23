@@ -680,7 +680,7 @@ use super::*;
         assert!(app.right.active_ref().cursor > 0, "the listing under the pointer did");
     }
 
-    /// どの配色でも、Markdown のプレビューの字と背景の差が読める大きさになることを、画面の描画の結果で確かめる。
+    /// Markdown のプレビューの字と背景の差が、代表の12の配色で読める大きさになることを、描画の結果で確かめる。
     /// 日本語の段落・見出しの罫線・文中のコード・箇条書き・引用を含む文書を使う。
     #[test]
     fn the_preview_reads_on_every_preset() {
@@ -982,42 +982,42 @@ use super::*;
         // ビューアが処理しない語が表にあると、受け付けたのに何も起きないため、表の語がソースにあることを確かめる。
         // 表の部分は除いてから探す。残すと、表に足した誤った語が表自身と一致し、試験が通るためである。
         let whole = concat!(include_str!("../viewer/mod.rs"), include_str!("../viewer/keys.rs"), include_str!("../viewer/tabs.rs"), include_str!("../viewer/textops.rs"), include_str!("../viewer/editing.rs"), include_str!("../viewer/saving.rs"), include_str!("../viewer/vimkeys.rs"), include_str!("../viewer/replacebar.rs"));
-        let table_at = whole.find("pub(crate) const VIEWER_VERBS").expect("表がある");
-        let table_end = whole[table_at..].find("\n];").expect("表の終わり") + table_at;
+        let table_at = whole.find("pub(crate) const VIEWER_VERBS").expect("VIEWER_VERBS の表が見つかりません");
+        let table_end = whole[table_at..].find("\n];").expect("VIEWER_VERBS の表の終わりが見つかりません") + table_at;
         let src = format!("{}{}", &whole[..table_at], &whole[table_end..]);
         for group in crate::viewer::VIEWER_VERBS {
             for verb in *group {
                 assert!(
                     src.contains(&format!("\"{verb}\"")),
-                    "VIEWER_VERBS の :{verb} を viewer.rs が答えていません",
+                    "VIEWER_VERBS の :{verb} が、ビューアのソースにありません",
                 );
             }
         }
 
         let (_d, mut app) = viewer_on("c\nb\na\n");
-        // 一覧の `:` から。ビューアは開いている。
+        // ビューアを開いたまま、一覧の `:` から `:sort` を実行する。
         app.set_command_line("sort");
         app.mode = Mode::Command;
         app.run_command();
-        assert_eq!(viewer_lines(&app), vec!["a", "b", "c"], "一覧の : からソートできた");
+        assert_eq!(viewer_lines(&app), vec!["a", "b", "c"], "一覧の : から実行した :sort で並べ替わる");
 
-        // 開いていなければ、何が足りないかを言う（unknown command ではなく）。
+        // ビューアを開いていない場合は、知らないコマンドとは表示せず、ファイルの開き方を表示する。
         let (_d, mut app) = app_with(&["a.txt"]);
         run_cmd(&mut app, "sort");
         let said = app.message.clone().unwrap_or_default();
-        assert!(said.contains("Enter"), "開き方を言う: {said:?}");
-        assert!(!said.contains("unknown"), "unknown command とは言わない: {said:?}");
+        assert!(said.contains("Enter"), "ファイルの開き方を表示していない: {said:?}");
+        assert!(!said.contains("unknown"), "知らないコマンドとして扱っている: {said:?}");
 
         // `:branch` は別のスレッドで動くため、処理が始まったことだけを確かめる。結果は、`find_job` を待つ別の試験で確かめる。
         run_cmd(&mut app, "branch");
-        assert!(app.find_job.is_some(), ":branch がブランチビューを走らせる");
+        assert!(app.find_job.is_some(), ":branch の処理が始まっていない");
         let said = app.message.clone().unwrap_or_default();
-        assert!(!said.contains("unknown"), "名前は通る: {said:?}");
+        assert!(!said.contains("unknown"), ":branch を知らないコマンドとして扱っている: {said:?}");
 
         // 設定の画面は端末版に無いため、直すファイルの名前を表示する。
         run_cmd(&mut app, "settings");
         let said = app.message.clone().unwrap_or_default();
-        assert!(said.contains("init.lua"), "どこで直すかを言う: {said:?}");
+        assert!(said.contains("init.lua"), "直すファイルの名前を表示していない: {said:?}");
     }
 
 /// 全部のポップアップが、描いた範囲を記録し、外側のクリックで閉じることを確かめる。

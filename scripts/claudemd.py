@@ -11,11 +11,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# 下限：表が縮んだら、通さずに失敗する
+# 規則の行数と、検査の付いた規則の数の下限である。表を読み取れなくなった場合に、検査を失敗させる。
 LEAST_RULES = 12
 LEAST_GATES = 8
 
-# 検査の列に書いてあっても、実在を確かめる相手がいないもの
+# 検査の欄が「（手順…」で始まる規則は、対応するファイルが無いため、実在を確かめない。
 PROSE = ("（手順", "(手順")
 
 
@@ -61,7 +61,7 @@ def rust_test_names() -> set[str]:
 
 def gate_exists(gate: str, tests: set[str]) -> tuple[bool, str]:
     """検査の列から `scripts/x.py`（ファイル）と `` `name` ``（Rust の関数）を拾い、実在を確かめる。
-    `cargo …` は CI が同じものを走らせるため、走らせずに通す。"""
+    `cargo …` は CI が同じコマンドを実行するため、確かめずに合格とする。"""
     for tok in re.findall(r"`([^`]+)`", gate):
         tok = tok.strip()
         if tok.startswith("cargo "):
@@ -69,19 +69,19 @@ def gate_exists(gate: str, tests: set[str]) -> tuple[bool, str]:
         if "/" in tok or tok.endswith(".py"):
             p = ROOT / tok
             if not p.exists():
-                return False, f"そんなファイルは無い: {tok}"
+                return False, f"ファイルがありません: {tok}"
             return True, tok
         if re.fullmatch(r"[a-z_0-9]+", tok):
             if tok not in tests:
-                return False, f"そんなテストは無い: {tok}"
+                return False, f"テストの関数がありません: {tok}"
             return True, f"{tok}()"
     if any(gate.startswith(p) for p in PROSE):
         return True, "手順（検査なし）"
-    return False, "検査に、実在を確かめられるものが書かれていない"
+    return False, "検査の欄に、ファイル名もテストの関数名も書かれていません"
 
 
-# Windows のジョブが呼ぶ検査を、少なくとも LEAST_WIN_SCRIPTS 本は見つける。
-# 取り落として「所見なし」と言わないための下限である。
+# Windows のジョブが呼ぶスクリプトの数の下限である。
+# ワークフローを読み取れなくなった場合に、0件のまま合格するのを防ぐ。
 LEAST_WIN_SCRIPTS = 2
 
 
@@ -93,7 +93,7 @@ def cp1252_deaths() -> list[str]:
     found, bad = 0, []
     for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         text = wf.read_text(encoding="utf-8")
-        # ジョブごとに切って、`windows-latest` で走るものだけを見る。
+        # ジョブごとに分けて、`windows-latest` で実行するものだけを見る。
         for chunk in re.split(r"\n  (?=[A-Za-z][\w-]*:\n)", text):
             if "windows-latest" not in chunk:
                 continue
@@ -106,19 +106,19 @@ def cp1252_deaths() -> list[str]:
                 body = at.read_text(encoding="utf-8")
                 if "reconfigure(encoding=" not in body:
                     bad.append(
-                        f"scripts/{name}.py は Windows のジョブが呼ぶのに、"
-                        "標準出力を utf-8 に直していません（cp1252 で落ちます）"
+                        f"scripts/{name}.py は Windows のジョブが呼びますが、標準出力を UTF-8 に"
+                        "切り替えていません。日本語を表示すると cp1252 の変換で失敗します"
                     )
     if found < LEAST_WIN_SCRIPTS:
         bad.append(
-            f"Windows のジョブが呼ぶ検査を {found} 本しか見つけられていません"
-            f"（下限 {LEAST_WIN_SCRIPTS}）。この検査が何も報告していません"
+            f"Windows のジョブが呼ぶスクリプトが {found} 個しか見つかりません"
+            f"（下限 {LEAST_WIN_SCRIPTS}）。cp1252_deaths() の読み取り方を確認してください"
         )
     return bad
 
 
 def tmp_venvs() -> list[str]:
-    """追跡ファイルと未追跡ファイルが、人に渡す手順として `/tmp` の venv を名乗っていないかを確かめる。
+    """追跡ファイルと未追跡ファイルに、`/tmp` の下の venv のパスが書かれていないかを確かめる。
     `tempfile.mkdtemp` のように、その場で作って消す一時ディレクトリは対象外である。"""
     out = subprocess.run(
         ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
@@ -145,10 +145,10 @@ def main() -> int:
     listing = "--list" in sys.argv
     md = ROOT / "CLAUDE.md"
     print("=" * 72)
-    print("  CLAUDE.md の規則に、落ちる検査が付いているか")
+    print("  CLAUDE.md の規則の表に書いた検査が、実在するか")
     print("=" * 72)
     if not md.exists():
-        print("  ✗ CLAUDE.md が無い")
+        print("  ✗ CLAUDE.md がありません")
         print("=" * 72)
         return 1
 
@@ -170,29 +170,29 @@ def main() -> int:
 
     if len(rows) < LEAST_RULES:
         bad.append(
-            f"規則が {len(rows)} 行しか読めていない（下限 {LEAST_RULES}）"
-            "。表の形が変わって、この検査が何も報告しない"
+            f"規則を {len(rows)} 行しか読み取れません（下限 {LEAST_RULES}）。"
+            "表の形が変わった場合は、table_rows() を直してください"
         )
     if gated < LEAST_GATES:
         bad.append(
-            f"検査の付いた規則が {gated} しかない（下限 {LEAST_GATES}）"
+            f"検査の付いた規則が {gated} 行しかありません（下限 {LEAST_GATES}）"
         )
 
     for line in tmp_venvs():
-        bad.append(f"venv を `/tmp` に向けている。掃除で消える: {line}")
+        bad.append(f"venv の場所が `/tmp` の下です。OS が削除するため、~/.cache に変えてください: {line}")
 
     bad.extend(cp1252_deaths())
 
     if bad:
-        print(f"\n  検査の無い規則・届かない検査が {len(bad)} 件あります。\n")
+        print(f"\n  直す必要のある箇所が {len(bad)} 件あります\n")
         for b in bad:
             print(f"  ✗ {b}")
-        print("\n  規則は、落ちる検査が付くまで守られません。")
+        print("\n  検査の名前を実在するものに直すか、CLAUDE.md の表から行を外してください")
         print("=" * 72)
         return 1
     print(f"  規則 {len(rows)} 行、うち {gated} 行に実在する検査が付いています")
-    print("  venv を `/tmp` に向けているファイルはありません")
-    print("  Windows のジョブが呼ぶ検査は、cp1252 で落ちません")
+    print("  `/tmp` の下の venv を書いたファイルはありません")
+    print("  Windows のジョブが呼ぶスクリプトは、すべて標準出力を UTF-8 に切り替えています")
     print("=" * 72)
     return 0
 

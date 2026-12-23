@@ -1,7 +1,7 @@
 //! Markdown を読み取り、描き方の違う2つの前端に渡す。読み取りを cian-core に置き、描画は各前端に残す。
-//! 前端ごとに読み取ると `*a_b*` などの解釈が食い違うためである。CommonMark の全体ではなく、README とメモで使う書き方だけを読む。
+//! 前端ごとに読み取ると `*a_b*` などの解釈が食い違うためである。CommonMark の全体ではなく、README とメモでよく使う書き方だけを読む。
 
-/// 1つの意味を持つ文字の並びを表す。
+/// 1行の中の、太字やリンクなどの1つの部分を表す。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Inline {
     Text(String),
@@ -15,7 +15,7 @@ pub enum Inline {
         url: String,
     },
     /// `<span style="color:#rrggbb">…</span>` の部分である。Markdown に色の書き方が無いため、色の `span` だけを読む。
-    /// 検査を通った16進の色だけを通すため、`html` の「ファイルの文字はすべてエスケープする」は保たれる。
+    /// 色は、16進の値と確かめたものだけを HTML に書く。ほかのファイルの文字は、すべてエスケープする。
     Colored { text: String, color: String },
 }
 
@@ -43,8 +43,8 @@ pub enum Align {
     Right,
 }
 
-/// 1行を、意味ごとの並びに分ける。文法ではなく走査で読む。実際の文書では、行の中の記号はほとんど入れ子にならないためである。
-/// 閉じていない記号は文字として残す。迷い込んだ `*` を、利用者は文字として読むためである。
+/// 1行を、太字やリンクなどの部分に分ける。先頭から順に読み、入れ子は扱わない。実際の文書では、行の中の記号がほとんど入れ子にならないためである。
+/// 閉じていない記号は、強調ではなく文字として残す。
 pub fn inline(text: &str) -> Vec<Inline> {
     let chars: Vec<char> = text.chars().collect();
     let mut out: Vec<Inline> = Vec::new();
@@ -101,7 +101,7 @@ pub fn inline(text: &str) -> Vec<Inline> {
             }
         }
 
-        // 斜体（`*…*` か `_…_`）を読む。直後が空白なら斜体にしない。`a * b * c` の半分を強調にしないためである。
+        // 斜体（`*…*` か `_…_`）を読む。直後が空白なら斜体にしない。`a * b * c` の `b` を強調にしないためである。
         if c == '*' || c == '_' {
             if let Some(end) = chars[i + 1..].iter().position(|&x| x == c) {
                 let inner: String = chars[i + 1..i + 1 + end].iter().collect();
@@ -152,7 +152,7 @@ fn find_run(chars: &[char], from: usize, marker: [char; 2]) -> Option<usize> {
 }
 
 // ---- ブロックを見分ける関数 ----
-// 各関数は、1行について1つの問いだけに答える。
+// 各関数は、1行が見出し・表・箇条書きなどのどれかを、1種類ずつ判定する。
 
 /// 見出しのアンカーを GitHub と同じ規則で作る。小文字にし、空白を `-` にし、記号を除く。続く `-` はまとめない。
 /// GitHub は記号の前後の空白をそれぞれ `-` にし（`v12--notes`）、README のリンクも同じ形で書かれるためである。日本語は残す。
@@ -262,7 +262,7 @@ pub fn cell_align(sep: &str) -> Align {
 }
 
 // ---- HTML への書き出し（ウィンドウ版が使う） ----
-// ファイルの文字はすべてエスケープする。README は外から来たファイルで、プレビューが中身を実行してはいけないためである。
+// ファイルの文字はすべてエスケープする。README は外から来たファイルで、プレビューの中で、ファイルに書かれたスクリプトを動かさないためである。
 
 /// マークアップになる5つの文字をエスケープする。
 fn esc(s: &str) -> String {
@@ -281,7 +281,7 @@ fn esc(s: &str) -> String {
 }
 
 /// `href` に入れてよい URL を返す。http・https・mailto・相対パス以外はリンクにせず、文字として表示する。
-/// README は外から来たファイルで、`javascript:` のリンクを押下させないためである。
+/// README は外から来たファイルで、`javascript:` のリンクを押下できると危険なためである。
 fn safe_url(url: &str) -> Option<String> {
     let u = url.trim();
     let lower = u.to_ascii_lowercase();
@@ -332,7 +332,7 @@ fn inline_html(text: &str) -> String {
                 Some(href) => {
                     out.push_str(&format!("<a href=\"{href}\">{}</a>", esc(&text)));
                 }
-                // 安全でない URL は、隠さずに文字として表示し、押下できないようにする。
+                // 安全でない URL は、文字として表示するだけで、リンクにしない。
                 None => out.push_str(&esc(&text)),
             },
         }
@@ -348,7 +348,7 @@ pub fn to_html(lines: &[String]) -> String {
     // 開いている箇条書きの階層を、字下げで持つ。Markdown の入れ子は字下げだけで決まる。
     let mut open_lists: Vec<usize> = Vec::new();
 
-    // 項目の `<li>` は、何かが終わらせるまで開いておく。深い箇条書きは、上の項目の中に入れるためである。
+    // 項目の `<li>` は、次の項目か箇条書きの終わりまで閉じない。深い箇条書きを、上の項目の中に入れるためである。
     // `li_open` は、最も内側の箇条書きに閉じていない項目があることを表す。
     let mut li_open = false;
     while i < lines.len() {
@@ -395,7 +395,7 @@ pub fn to_html(lines: &[String]) -> String {
             continue;
         }
 
-        // `>メモ` のように空白の無い引用も引用として読む。下の段落の処理は `>` で止まる。
+        // `>メモ` のように、`>` の後に空白が無い行も引用として読む。下の段落の処理は `>` で止まる。
         // `>` の行を引用として読まないと i が進まず、ウィンドウ版のプレビューが止まる。
         if t.starts_with('>') {
             close_all_lists(&mut out, &mut open_lists, &mut li_open);
@@ -419,7 +419,7 @@ pub fn to_html(lines: &[String]) -> String {
         }
 
         // 段落は、現在の行と、ほかの種類ではない続く行で作る。行は空白でつなぐ。
-        // 改行で折り返した段落も1つの段落で、折り返しはウィンドウが行うためである。
+        // 改行で折り返した段落も1つの段落で、表示の幅に合わせた折り返しは、ウィンドウが行うためである。
         close_all_lists(&mut out, &mut open_lists, &mut li_open);
         let (para, next) = paragraph(lines, i);
         i = next;
@@ -533,7 +533,7 @@ fn table_html(lines: &[String], mut i: usize, out: &mut String) -> usize {
 }
 
 /// `lines[i]` から始まる段落の行と、段落の次の行の番号を返す。
-/// 1行目は無条件に取る。表にならない `| a |` のように、どの形にも当たらない行で i が進まないと、変換が止まらないためである。
+/// 1行目は、内容によらず段落に含める。表にならない `| a |` のような行で i が進まないと、変換が終わらないためである。
 fn paragraph(lines: &[String], mut i: usize) -> (Vec<String>, usize) {
     let mut para = Vec::new();
     while i < lines.len() {
@@ -556,7 +556,7 @@ fn paragraph(lines: &[String], mut i: usize) -> (Vec<String>, usize) {
 }
 
 /// 箇条書きの文字が `[ ] x` か `[x] x` で始まるかと、どちらかを返す。
-/// `[X]` も数える。ほかの機械で書かれたファイルも、cian が読むファイルのためである。
+/// 大文字の `[X]` も、チェック済みとして扱う。大文字で書くツールがあるためである。
 fn ticked(rest: &str) -> Option<bool> {
     let b = rest.as_bytes();
     if b.len() < 3 || b[0] != b'[' || b[2] != b']' {
@@ -569,8 +569,8 @@ fn ticked(rest: &str) -> Option<bool> {
     }
 }
 
-/// 1行のチェックボックスを付けるか外し、文書全体を返す。何番目のボックスかではなく、行番号で決める。
-/// 画面の表示は少し古い場合があるためである。チェックボックスでない行は変えない。
+/// `line` の行のチェックボックスのチェックを付けるか外し、文書全体を返す。変える行は行番号で指定する。
+/// チェックボックスでない行は変えない。画面の表示が古いと、行番号がずれている場合があるためである。
 pub fn set_check(text: &str, line: usize, done: bool) -> String {
     let mut lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
     let Some(row) = lines.get_mut(line) else { return text.to_string() };
@@ -592,7 +592,7 @@ pub fn set_check(text: &str, line: usize, done: bool) -> String {
 }
 
 /// 前書き（YAML）が先頭の何行を使うかを返す。1行目の `---` で始まり、次の `---` か `...` で終わる。
-/// 中身は読まず、範囲だけを決める。閉じていない `---` は区切り線として扱い、ファイルの残りを前書きにしない。
+/// 中身は解釈せず、範囲だけを決める。閉じていない `---` は区切り線として扱い、ファイルの残りを前書きにしない。
 fn front_matter_lines(lines: &[String]) -> usize {
     if lines.first().map(|l| l.trim_end()) != Some("---") {
         return 0;
@@ -640,7 +640,7 @@ mod tests {
 
     #[test]
     fn two_coloured_words_on_one_line_both_survive() {
-        // `find` はバイトを数え、走査は文字を数える。数え方を混ぜると、日本語を含む行で `span` の後まで飛び越える。
+        // `find` はバイト数を返し、走査は文字数で進む。数え方を混ぜると、日本語を含む行で `span` の後まで飛び越える。
         // 飛び越えると、次の `span` の途中から文字が出る。
         let line = "ふつうの字と<span style=\"color:#D9822B\">だいだいの字</span>と、\
 <span style=\"color:#0E93A8\">シアン</span>。";
@@ -669,7 +669,7 @@ mod tests {
         let out = to_html(&lines("<span onclick=\"x\">あ</span>"));
         assert!(out.contains("&lt;span"), "{out}");
         assert!(!out.contains("onclick=\"x\""), "{out}");
-        // 色でない span も字のままである。
+        // 色を指定しない `span` も、文字として表示する。
         let out = to_html(&lines("<span class=\"x\">あ</span>"));
         assert!(out.contains("&lt;span"), "{out}");
     }
@@ -683,7 +683,7 @@ mod tests {
         // 画面とファイルが食い違ったまま書き込むと、ファイルの別の行を変えるためである。
         assert_eq!(set_check(text, 9, true), text);
         assert_eq!(set_check("- ふつう\n", 0, true), "- ふつう\n");
-        // 字下げは字下げのまま
+        // 字下げは変えない
         assert_eq!(set_check("  - [ ] 中\n", 0, true), "  - [x] 中\n");
     }
 
@@ -712,7 +712,7 @@ mod tests {
 
     #[test]
     fn an_unclosed_mark_stays_text() {
-        // 迷い込んだ `*` は文字として扱う。閉じない強調の始まりとして読むと、行の残りがすべて強調になる。
+        // 対になっていない `*` は文字として扱う。強調の始まりとして読むと、行の残りがすべて強調になる。
         assert_eq!(inline("2 * 3 = 6"), vec![Inline::Text("2 * 3 = 6".into())]);
     }
 
@@ -774,14 +774,14 @@ mod tests {
         let html = to_html(&lines("```rust\nlet x = *p;\n```"));
         assert!(html.contains(r#"<code class="language-rust">"#), "{html}");
         assert!(html.contains("let x = *p;"), "{html}");
-        // 途中で強調にしない。
+        // コードの中の `*` は、強調として扱わない。
         assert!(!html.contains("<em>"), "{html}");
     }
 
     #[test]
     fn a_list_closes_before_what_follows_it() {
         // 外側の箇条書きの `</ul>` を出さずに記録だけを消すと、後の段落が箇条書きの中に入る。
-        // 箇条書きを含むすべての文書で、後の段落が字下げされたままになるため、確かめる。
+        // 後の段落が、字下げされたまま表示される。
         let html = to_html(&lines("- one\n  - deep\n- two\n\npara"));
         assert_eq!(html.matches("<ul>").count(), html.matches("</ul>").count(), "{html}");
         assert!(html.find("</ul>").unwrap() < html.find("<p>para").unwrap(), "{html}");
@@ -799,8 +799,8 @@ mod tests {
         let html = to_html(&lines("- [x] done\n- [ ] not"));
         assert!(html.contains("☑"), "{html}");
         assert!(html.contains("☐"), "{html}");
-        // チェックボックスを押下できるようにするには、行番号を書くだけでよい。`markdown::set_check` は行番号を受け取る。
-        // 前書きの行も数えることを確かめる。
+        // 行番号は、前書きの行も数えた値になることを確かめる。
+        // 押下されたときに `markdown::set_check` へ渡し、ファイルの該当の行を変えるためである。
         assert!(html.contains("data-line=\"0\""), "{html}");
         assert!(html.contains("data-line=\"1\""), "{html}");
         let with_front = to_html(&lines("---\ntitle: x\n---\n\n- [ ] a\n"));
@@ -811,7 +811,7 @@ mod tests {
     fn headings_get_an_anchor_to_link_to() {
         assert_eq!(slug("Usage"), "usage");
         assert_eq!(slug("Getting started!"), "getting-started");
-        // 2つの空白は2つの `-` になり、間の記号は除く。GitHub の規則と同じで、README のリンクは GitHub の規則で書かれている。
+        // 2つの空白は2つの `-` になり、間の記号は除く。GitHub の規則と同じである。README のリンクは、GitHub の規則で書かれている。
         assert_eq!(slug("v1.2 — notes (draft)"), "v12--notes-draft");
         // 日本語は残す。除くと、日本語の文書のすべての見出しが同じ空のアンカーになる。
         assert_eq!(slug("使い方"), "使い方");
@@ -826,7 +826,7 @@ mod tests {
 
 #[cfg(test)]
 mod no_hang {
- // ウィンドウ版のプレビューが止まらなくなった形（総点検）
+ // 表や引用に見えて、どの形にも当てはまらない行を渡しても、変換が終わることを確かめる。
     #[test]
     fn 表にならない縦棒や空白の無い引用でも止まらない() {
         for lines in [

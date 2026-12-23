@@ -67,7 +67,7 @@ impl App {
     // 1つのキーを処理する。キーを押す前後でペインの場所を比べ、`:mirror` の追従も行う。
     pub(crate) fn handle_key(&mut self, key: KeyEvent) -> Result<()> {
         // `:mirror` の追従は、すべてのキーが通る入口で判定する。
-        // ペインを移動する処理は多く、処理ごとに書くと、書き漏れた処理で反対側のペインが追従しない。
+        // ペインを移動する処理は多く、処理ごとに書くと、書き漏れた処理で反対のペインが追従しない。
         let was = self.mirror_anchor();
         let r = self.handle_key_body(key);
         self.mirror_follow(was);
@@ -137,7 +137,7 @@ impl App {
 
     fn handle_key_inner(&mut self, key: KeyEvent) -> Result<()> {
         let key = self.fold_command_key(key);
-        // 終わった作業を、キーを処理する前に取り込む。終わった作業の Esc 待ちが次のキーを消さないためである。
+        // 終わったファイル操作の結果を、キーを処理する前に受け取る。受け取らないと、操作の実行中とみなして次のキーを無視する。
         self.poll_op_job();
         self.poll_diff_job();
         if self.busy_job_key(key) || self.window_key(key) {
@@ -168,7 +168,7 @@ impl App {
     }
 
     /// コマンドとして読むキーの全角の記号を半角に直す。IME が `:` を `：` に変えて送るためである。
-    /// IME でしか打てない字が届いた場合は、IME が入っていることを記録する。
+    /// IME でしか入力できない字が届いた場合は、IME が ON であることを状態行で伝える。
     fn fold_command_key(&mut self, key: KeyEvent) -> KeyEvent {
         let KeyCode::Char(c) = key.code else { return key };
         if !self.key_is_a_command() {
@@ -388,8 +388,8 @@ impl App {
             // Enter は `y` と同じく「はい」である。
             // 上書きと完全な削除は、Enter で誤って選ばれないように別のキーに分けている。
             KeyCode::Char('y') | KeyCode::Enter => match &self.popup {
-                // 「大きいけど落とすか」に はい。承知を立てて、同じ2つで
-                // やり直す（`start_remote_diff`）。
+                // 大きいファイルを受け取る確認で「はい」を選んだ場合である。承認を記録し、同じ2つのファイルの
+                // 比較をもう一度始める（`start_remote_diff`）。
                 Popup::ConfirmFetchDiff { .. } => {
                     self.dismiss_to_viewer();
                     if let Some((a, b)) = self.diff_fetch_pending.take() {
@@ -1257,7 +1257,7 @@ impl App {
                 KeyCode::Char('G') | KeyCode::End => *cursor = n.saturating_sub(1),
                 // 左右のペインを、カーソルの違いがある場所へ移す。
                 KeyCode::Enter => self.dir_compare_goto(),
-                // c と p は一覧をコピーし、w は操作中のペインのフォルダに保存する。
+                // c と p は一覧をコピーし、w はアクティブなペインのフォルダに保存する。
                 KeyCode::Char('c') | KeyCode::Char('p') => self.copy_diff(),
                 KeyCode::Char('w') => self.start_diff_save_as(),
                 // > と < は、カーソルの項目を反対側へコピーする。
@@ -1903,7 +1903,7 @@ impl App {
     }
 
     pub(crate) fn handle_shell_key(&mut self, key: KeyEvent) -> Result<()> {
-        // キーを押下すると選択の強調を外す。下の Ctrl+C が選択の有無を見るため、捨てずに取り出しておく。
+        // キーを押下すると選択の強調を外す。下の Ctrl+C が選択の有無を調べるため、値は取り出して残す。
         let selection = self.shell_sel.take();
         let (alt_screen, app_cursor) = self.shell.active_modes();
         // Shift+←→ は選択を1桁広げる。全画面のアプリが動く間は、アプリへ渡す。
@@ -1924,7 +1924,7 @@ impl App {
         if !alt_screen && self.shell_scrollback_key(key) {
             return Ok(());
         }
-        // ほかのキーを打つと、最新の出力の位置へ戻る。見ていない画面へ入力しないためである。
+        // ほかのキーを押下すると、最新の出力の位置へ戻る。入力した位置が画面に見えないのを防ぐためである。
         if let Some(s) = self.shell.active_session() {
             if s.scrollback_pos() != 0 {
                 s.scroll_to_bottom();
@@ -2129,7 +2129,7 @@ impl App {
         self.normal_move_key(key)
     }
 
-    /// リモートのペインで、移動・転送・サーバ上の書き込みのキーを処理する。処理した場合に true を返す。
+    /// リモートのペインで、移動・転送・サーバー上の書き込みのキーを処理する。処理した場合に true を返す。
     fn remote_pane_key(&mut self, key: KeyEvent) -> bool {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
@@ -2180,7 +2180,7 @@ impl App {
                 self.command_cursor = 0;
                 self.command_hist_at = None;
             }
-            // Esc は、枝の表示と検索の一覧ではまず元のディレクトリへ戻り、それ以外ではマークと絞り込みを外す。
+            // Esc は、ブランチ表示と検索の一覧ではまず元のディレクトリへ戻り、それ以外ではマークと絞り込みを外す。
             (false, _, KeyCode::Esc) => {
                 if self.active_pane().map(|p| p.is_flat()).unwrap_or(false) {
                     if let Some(p) = self.active_pane_mut() {
@@ -2359,7 +2359,7 @@ impl App {
                     self.open_externally();
                 }
             }
-            // `o` は反対のペインのディレクトリを今のペインへ移し、`O` は今のペインのディレクトリを反対のペインへ移す。
+            // `o` は反対のペインのディレクトリをアクティブなペインで開き、`O` はアクティブなペインのディレクトリを反対のペインで開く。
             (false, false, KeyCode::Char('o')) => { self.sync_active_from_other()?; }
             (false, true, KeyCode::Char('O')) => { self.sync_other_from_active()?; }
             // Enter はダブルクリックと同じ処理である。書庫は OS で開かずに中へ入る。

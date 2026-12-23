@@ -1,6 +1,6 @@
 #!/bin/sh
-# bundle-gui.sh [--dock] [出力先.app] は、ウィンドウ版の .app を /Applications/cian.app などに作る。
-# .app は gui/ をコピーせずに参照するため、開くたびにリポジトリの最新の gui/ が動く。
+# ウィンドウ版の .app を作る。使い方は `bundle-gui.sh [--dock] [出力先.app]` である。--dock は Dock にも追加する。
+# .app はリポジトリの gui/ を参照するため、gui/ を変えても作り直さなくてよい。
 set -eu
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -17,8 +17,8 @@ done
 app=${app:-/Applications/cian.app}
 case "$app" in /*) ;; *) app=$(pwd)/$app ;; esac   # Dock の設定には絶対パスを書く必要がある
 
-# Electron 本体を run.sh と同じ順で探す。順は環境変数、リポジトリの隣の配布版、
-# npm で入れたものである。
+# Electron を run.sh と同じ順で探す。環境変数 CIAN_ELECTRON_DIST、リポジトリの隣の electron-v*、
+# npm で入れたものの順である。
 electron=
 if [ -n "${CIAN_ELECTRON_DIST:-}" ] && [ -d "${CIAN_ELECTRON_DIST}/Electron.app" ]; then
     electron=$CIAN_ELECTRON_DIST/Electron.app
@@ -33,7 +33,7 @@ fi
     exit 1
 }
 
-# 開いた直後に困るものを、.app を作る前に警告する。どちらも .app の欠陥ではないため止めない。
+# .app を開いた後に問題になる不足を、先に表示する。後から用意できるため、.app の作成は続ける。
 [ -f "$root/gui/vendor/monaco/vs/loader.js" ] \
     || echo "注意: gui/vendor が無いため、エディタを開けません。node gui/vendor.js を実行してください" >&2
 ls "$root"/target/*/cian-server >/dev/null 2>&1 \
@@ -50,7 +50,7 @@ cp -R "$electron" "$work"
 rm -rf "$work/Contents/_CodeSignature"   # 中身を変えるため、Electron の署名を残すと「壊れている」と表示される
 
 # Electron の plist を土台に、名前とアイコンを cian のものに書き換える。
-# CFBundleVersion は Electron の実体の版を表すため、Electron の値のまま残す。
+# CFBundleVersion は、中の Electron の版が分かるよう、Electron の値のまま残す。
 plist=$work/Contents/Info.plist
 set_key() {
     /usr/libexec/PlistBuddy -c "Set :$1 $2" "$plist" >/dev/null 2>&1 \
@@ -66,17 +66,17 @@ set_key CFBundleShortVersionString "$version"
 python3 "$root/packaging/macos/icns.py" "$work/Contents/Resources/cian.icns"
 rm -f "$work/Contents/Resources/electron.icns"
 
-# 起動スクリプトは同じ .app の中の Electron を exec する。Dock はアプリの名前と
-# アイコンを実行ファイルのある .app から取るため、外の Electron では表示が Electron になる。
+# 起動スクリプトは、cian.app の中の Electron を起動する。Dock は、実行ファイルのある .app の名前と
+# アイコンを表示するため、外にある Electron を起動すると、表示が Electron になる。
 cat > "$work/Contents/MacOS/cian" <<LAUNCH
 #!/bin/zsh
-# cian の入口である。Dock も Finder も Contents/MacOS/cian を実行する。
+# cian の起動スクリプトである。Dock と Finder が Contents/MacOS/cian を実行する。
 #
-# Dock から開いた場合の PATH は /usr/bin:/bin などだけで、cargo を含まないため足す。
+# Dock から開いた場合の PATH には cargo の場所が入っていないため、足す。
 PATH=/usr/local/bin:/opt/homebrew/bin:\$PATH
 
 # エンジンをビルドしてから開く。ビルドが失敗した場合も古いエンジンで開き、
-# 失敗の理由を cian-launch.log に残す（「直したのに適用されない」の原因を後から読めるようにする）。
+# 失敗の理由を cian-launch.log に残す。エンジンの変更が反映されない場合に、原因を調べられる。
 log=\${HOME}/Library/Logs/cian-launch.log
 {
     echo "--- \$(date '+%Y-%m-%d %H:%M:%S')  $root"
@@ -87,7 +87,7 @@ exec "\$0:A:h/Electron" "\$@"
 LAUNCH
 chmod +x "$work/Contents/MacOS/cian"
 
-# Electron は Resources/app を読む。本体の gui/main.js を指す数行だけを置く。
+# Electron は、起動時に Resources/app の main.js を読む。リポジトリの gui/main.js を読み込む処理だけを書く。
 mkdir -p "$work/Contents/Resources/app"
 cat > "$work/Contents/Resources/app/package.json" <<JSON
 {
@@ -116,8 +116,8 @@ if (fs.existsSync(body)) {
 }
 JS
 
-# 作った .app が破損と判定されないよう、中身を全部置いたあとで ad-hoc 署名する。
-# 配布用の署名と公証ではないため、作った機械で動かす用途にだけ使える。
+# .app が「壊れている」と表示されないよう、中身を全部置いた後で ad-hoc の署名を付ける。
+# 配布用の署名と公証ではないため、作った Mac でだけ使える。
 codesign --force --deep --sign - "$work" >/dev/null 2>&1 \
     || echo "注意: 署名できませんでした。起動はできますが、初回に警告が表示される場合があります" >&2
 
@@ -132,8 +132,8 @@ lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchSe
 
 echo "$app を作りました（cian ${version}）"
 
-# Dock に並べたあと、設定を読み直して入っているかを確かめる。`killall Dock` は
-# Dock がまだ書いていない並べ替えを消し、追加も消える場合があるためである。
+# Dock に追加した後、設定を読み直して、追加されたかを確かめる。Dock を再起動したときに、
+# Dock が古い並びを書き戻し、追加が消える場合があるためである。
 if [ "$dock" = yes ]; then
     in_dock() {
         defaults export com.apple.dock - 2>/dev/null \

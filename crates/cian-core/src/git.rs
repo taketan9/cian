@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
-/// 1つのファイルの porcelain の2文字の状態を持つ。
+/// `git status --porcelain` が1つのファイルについて出す、2文字の状態を持つ。
 /// `index` はステージ済みの側、`worktree` は未ステージの側で、どちらも git の記号（`M`・`A`・`D`・`?` など）である。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FileState {
@@ -14,7 +14,7 @@ pub struct FileState {
     pub worktree: char,
 }
 
-/// 色分けのための大まかな分類である。XY の記号を、一目で分かる種類にまとめる。
+/// 色分けのための大まかな分類である。2文字の状態を、色で見分けられる数の種類にまとめる。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GitMark {
     /// ステージ済み（インデックスに変更がある）。緑で表示する。
@@ -54,7 +54,7 @@ impl FileState {
         }
     }
 
-    /// `mark` になる記号を組み立てる。
+    /// [`Self::mark`] が `mark` を返すような、2文字の状態を作る。
     /// GitMark で状態を返すバックエンド（svn）が [`RepoStatus`] を作るために使う。
     fn from_mark(mark: GitMark) -> Self {
         let (index, worktree) = match mark {
@@ -153,7 +153,7 @@ fn git_output(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
     let out = crate::proc::quiet("git")
         .arg("-C")
         .arg(dir)
-        // 利用者のページャや問い合わせで、出力を受け取るコマンドが止まらないようにする。
+        // 利用者が設定したページャや入力の要求で、コマンドが止まらないようにする。
         .env("GIT_PAGER", "cat")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .args(args)
@@ -193,7 +193,7 @@ pub fn status(dir: &Path) -> Option<RepoStatus> {
             continue;
         }
         // 通常の項目は "XY <path>" である。
-        // 名前の変更とコピー（X が R か C）は次の NUL 区切りに元のパスが続くため、読み飛ばす。
+        // 名前の変更とコピー（X が R か C）では、次の NUL の後に元のパスが続くため、読み飛ばす。
         let bytes = field.as_bytes();
         if bytes.len() < 4 {
             continue;
@@ -280,7 +280,7 @@ pub struct Commit {
 /// `path` を指定した場合は、`path` のファイルを変えたコミットだけを返す。
 pub fn log(dir: &Path, path: Option<&Path>, limit: usize) -> Vec<Commit> {
     let n = format!("-{}", limit.max(1));
-    // 項目の間を単位区切り文字（0x1f）で区切る。件名にどんな文字があっても分けられるためである。
+    // 項目は制御文字（0x1f）で区切る。件名に使われない文字のため、件名の内容によらず分けられる。
     let mut args: Vec<String> = vec![
         "log".into(),
         "--no-color".into(),
@@ -363,8 +363,8 @@ fn epoch_ymd(ts: i64) -> Option<String> {
     chrono::DateTime::from_timestamp(ts, 0).map(|d| d.format("%Y-%m-%d").to_string())
 }
 
-/// ステージ済みの変更を `message` でコミットする。失敗した場合は、画面に出せるように git の誤りの文を返す。
-/// 出力は TUI の表示を崩さないように、端末へ出さずに受け取る。
+/// ステージ済みの変更を `message` でコミットする。失敗した場合は、画面に表示できるよう、git のエラーの文を返す。
+/// git の出力は端末へ出さずに受け取る。端末版の表示が崩れるためである。
 pub fn commit(dir: &Path, message: &str) -> Result<()> {
     let out = crate::proc::quiet("git")
         .arg("-C")
@@ -494,8 +494,8 @@ fn run_git(dir: &Path, verb: &str, paths: &[PathBuf]) -> Result<()> {
 }
 
 fn run_git_args(dir: &Path, args: &[String]) -> Result<()> {
-    // 出力を端末へ流さずに受け取る。git が進捗の文を端末に書くと、TUI の表示が崩れるためである。
-    // 失敗した場合は、受け取った標準エラーを誤りの文にする。
+    // 出力を端末へ流さずに受け取る。git が進捗を端末に書くと、端末版の表示が崩れるためである。
+    // 失敗した場合は、受け取った標準エラーをエラーの文にする。
     let out = crate::proc::quiet("git")
         .arg("-C")
         .arg(dir)
@@ -548,11 +548,11 @@ mod tests {
         assert_eq!(FileState { index: 'M', worktree: ' ' }.mark(), GitMark::Staged);
         assert_eq!(FileState { index: ' ', worktree: 'M' }.mark(), GitMark::Modified);
         assert_eq!(FileState { index: 'U', worktree: 'U' }.mark(), GitMark::Conflict);
-        // ステージ後にさらに変更した場合は、ステージ済みの色を出す。
+        // ステージした後にさらに変更した場合も、ステージ済みと分類する。
         assert_eq!(FileState { index: 'M', worktree: 'M' }.mark(), GitMark::Staged);
     }
 
-    /// 試験用のフォルダ `dir` で `git init` を実行し、git が在って成功したかを返す。
+    /// 試験用のフォルダ `dir` で `git init` を実行し、成功したかを返す。git が無い場合は false を返す。
     fn git_init(dir: &Path) -> bool {
         crate::proc::quiet("git")
             .arg("-C")
@@ -564,7 +564,7 @@ mod tests {
     }
 
     /// 使い捨ての本物のリポジトリで試す。git が無ければ飛ばす。
-    /// コミットは作者と署名の設定が CI の実行環境ごとに違うため使わず、add と未追跡だけを試す。
+    /// コミットは作者と署名の設定に左右されるため実行せず、`git add` した状態と未追跡の状態だけを試す。
     #[test]
     fn status_of_a_real_repo() {
         let d = tempfile::tempdir().unwrap();
@@ -609,7 +609,7 @@ mod tests {
         crate::proc::quiet("git").arg("-C").arg(dir).args(["add", "."]).status().unwrap();
         crate::proc::quiet("git").arg("-C").arg(dir).args(["commit", "-qm", "init"]).status().unwrap();
 
-        // Modify line 2, delete line 3, append a new line.
+        // 2行目を変え、3行目を削除し、末尾に行を足す。
         std::fs::write(&f, "a\nB\nd\ne\n").unwrap();
         let m = line_changes(dir, &f).expect("in a repo");
         assert_eq!(m.get(&0), None, "line 1 unchanged");
@@ -663,7 +663,7 @@ mod tests {
         assert!(b2[1].hash.starts_with("0000"), "line 2 is not committed yet: {:?}", b2[1]);
     }
 
-    /// AI のコミットメッセージの機能が使うステージ済みの差分を、commit が空にすることを確かめる。
+    /// AI がコミットのメッセージを作るときに読むステージ済みの差分が、コミットの後に空になることを確かめる。
     /// 実行環境の設定に頼らないように、作者をリポジトリの中で設定する。
     #[test]
     fn staged_diff_and_commit_round_trip() {

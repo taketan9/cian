@@ -5,28 +5,28 @@ use std::path::Path;
 
 use regex::Regex;
 
-/// エントリの種類である。一覧で色を分けて、一目で読めるようにするために持つ。
+/// エントリの種類である。一覧で、種類ごとに色を分けて表示するために使う。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// 文書の見出しなど、文章の範囲に名前を付けるもの。
+    /// 文書の見出しなど、文章の範囲に名前を付けるものである。
     Heading,
-    /// 型・クラス・モジュール・名前空間など、ほかのエントリを含むもの。
+    /// 型・クラス・モジュール・名前空間など、ほかのエントリを含むものである。
     Type,
-    /// 関数・メソッド・プロシージャ・make のターゲット。
+    /// 関数・メソッド・プロシージャ・make のターゲットである。
     Function,
-    /// 設定の章・ラベル・SQL の文など、入れ子を持たない目印。
+    /// 設定の章・ラベル・SQL の文など、中にほかのエントリを含まないものである。
     Section,
 }
 
 /// アウトラインの1つのエントリである。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
-    /// エントリが始まる行の番号（0 始まり）。
+    /// エントリが始まる行の番号（0 始まり）である。
     pub line: usize,
-    /// 深さ（0 が最も外側）。一覧の字下げと、折りたたむ範囲を決める。
+    /// 深さ（0 が最も外側）である。一覧の字下げと、折りたたむ範囲を決める。
     pub level: usize,
-    /// 一覧に表示する文で、行の前後の空白を除き、見分けに使った記号は残す。
-    /// `### Details` と並ぶ一覧では、`Notes` より `## Notes` の方が読みやすいためである。
+    /// 一覧に表示する文である。行の前後の空白を除き、`##` のような記号は残す。
+    /// `### Details` と `## Notes` が並ぶ一覧で、見出しの段の違いが分かるようにするためである。
     pub text: String,
     pub kind: Kind,
 }
@@ -35,7 +35,7 @@ pub struct Item {
 struct Rule {
     re: Regex,
     kind: Kind,
-    /// 深さを字下げではなく、捕獲した1つ目の組の長さで決めるかどうか。
+    /// true の場合は、深さを字下げではなく、正規表現の1つ目の組の長さで決める。
     /// Markdown の `#` のように、見出しが字下げされない書式で使う。
     level_from_capture: bool,
 }
@@ -82,14 +82,14 @@ fn rules(path: &Path) -> Vec<Rule> {
         ],
         "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" | "hh" => vec![
             rule(r"^\s*(?:typedef\s+)?(?:struct|union|enum|class|namespace)\s+\w", Kind::Type),
-            // 宣言ではなく定義だけを拾うため、波かっこの有無も見る。
+            // 宣言ではなく定義だけを見つけるため、`;` で終わる行を除く。
             rule(r"^[A-Za-z_][\w \t\*&:<>,]*\**\s*\w+\s*\([^;]*\)\s*(?:const\s*)?\{?\s*$", Kind::Function),
             rule(r"^\s*#\s*(?:define|pragma\s+mark)\s+\w", Kind::Section),
         ],
         "sh" | "bash" | "ksh" | "zsh" => vec![
             rule(r"^\s*(?:function\s+)?\w[\w\-]*\s*\(\s*\)\s*\{?", Kind::Function),
             rule(r"^\s*function\s+\w[\w\-]*\s*\{?", Kind::Function),
-            // 長いシェルスクリプトは、囲みのコメントで区切られていることが多いため、章として拾う。
+            // 長いシェルスクリプトは、`###` や `# ---` のコメントで区切られていることが多いため、章として扱う。
             rule(r"^#{2,}\s*\S|^#\s*-{3,}", Kind::Section),
         ],
         "sql" | "pks" | "pkb" | "prc" | "trg" => vec![
@@ -140,7 +140,7 @@ pub fn outline(path: &Path, lines: &[String]) -> Vec<Item> {
     }
     let mut raw: Vec<(usize, usize, String, Kind)> = Vec::new();
     for (i, line) in lines.iter().enumerate() {
-        // 1行につき最初に一致した規則だけを使う。後のゆるい規則が `pub fn` を二重に拾わないためである。
+        // 1行につき最初に一致した規則だけを使う。後にある大まかな規則が、同じ行をもう一度エントリにしないためである。
         for r in &rules {
             let Some(caps) = r.re.captures(line) else { continue };
             let depth = if r.level_from_capture {
@@ -172,7 +172,7 @@ fn indent_of(line: &str) -> usize {
 }
 
 /// エントリの範囲を、エントリの行から、同じか浅い段の次のエントリの前の行まで（末尾を含む）で返す。
-/// 下に何も無い1行だけのエントリは、折りたたむ物が無いため `None` を返す。
+/// 下に何も無い1行だけのエントリは、折りたたむ行が無いため `None` を返す。
 pub fn extent(items: &[Item], idx: usize, total_lines: usize) -> Option<(usize, usize)> {
     let item = items.get(idx)?;
     let end = items[idx + 1..]
@@ -212,11 +212,11 @@ mod tests {
         assert_eq!(texts(&items), ["struct Config {", "pub async fn run() {}", "fn helper() {}"]);
         assert_eq!(items[0].kind, Kind::Type);
         assert_eq!(items[1].kind, Kind::Function);
-        // 字下げだけから、字下げした行が1段深くなることを確かめる。
+        // 字下げした行が、1段深くなることを確かめる。
         assert!(items[2].level > items[1].level);
     }
 
-    /// シェルの関数の2つの書き方と、長いスクリプトを区切る囲みのコメントを拾うことを確かめる。
+    /// シェルの関数の2つの書き方と、長いスクリプトを区切る `###` のコメントを、エントリにすることを確かめる。
     #[test]
     fn shell_finds_both_function_forms_and_banners() {
         let items = on(

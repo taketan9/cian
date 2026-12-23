@@ -18,7 +18,7 @@ const FILE_SCAN_CAP: usize = 50_000;
 /// ファイルの検索の状態である。選択画面を開いたまま、別スレッドがディレクトリをたどる。
 pub(crate) struct FileScan {
     rx: std::sync::mpsc::Receiver<FileBatch>,
-    /// 選択画面を閉じたときに立て、検索を止める。止めないと、ネットワークのドライブを最後まで読み続ける。
+    /// 選択画面を閉じたときに true にして、検索を止める。止めないと、ネットワークのドライブを最後まで読み続ける。
     cancel: Arc<AtomicBool>,
     root: PathBuf,
     /// 選択画面に出したパスである。最近のファイルは検索より先に出すため、同じ行を重ねて出さないようにする。
@@ -145,7 +145,7 @@ impl App {
         self.recent_files.truncate(50);
     }
 
-    /// `:files` で、操作中のペインの下にあるファイルを検索する。
+    /// `:files` で、アクティブなペインの下の階層にあるファイルを検索する。
     /// 入力が空の間は、最近開いたファイルを先に、検索で見つけたファイルを後に並べる。
     pub(crate) fn start_file_finder(&mut self) {
         let Some(root) = self.cwd() else { return };

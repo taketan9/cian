@@ -375,7 +375,7 @@ impl App {
         Ok(false)
     }
 
-    /// `r` に続けて打った字で、カーソルから回数分の字を置き換える。
+    /// `r` に続けて入力した字で、カーソルから回数分の字を置き換える。
     fn viewer_replace_chars(&mut self, key: KeyEvent, n: usize) {
         let KeyCode::Char(c) = key.code else { return };
         if key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
@@ -383,7 +383,7 @@ impl App {
         }
         if let Popup::Viewer { view, undo, redo, line, col, dirty, hl, .. } = &mut self.popup {
             let mut chs: Vec<char> = view.lines[*line].chars().collect();
-            // 行末を越える場合は何も置き換えない。vi が半端な置き換えを断るためである。
+            // 行末を越える場合は、vi と同じく何も置き換えない。
             if *col + n <= chs.len() {
                 push_viewer_undo(undo, redo, &view.lines, *line, *col);
                 for ch in chs.iter_mut().skip(*col).take(n) {
@@ -567,7 +567,7 @@ impl App {
         if self.viewer_zz_key(key) || self.viewer_diff_step_key(key) {
             return true;
         }
-        // F12 はパネルのあるペインを拡大する。拡大の動きは省いて、すぐに描き直す。
+        // F12 はパネルのあるペインを拡大する。アニメーションは省いて、すぐに描き直す。
         if matches!(key.code, KeyCode::F(12)) && self.viewer_dock.is_some() {
             self.toggle_zoom();
             self.finish_anim();
@@ -577,7 +577,7 @@ impl App {
         if self.viewer_focus_key(key) {
             return true;
         }
-        // 印の `ma` は文法より先に見る。文法が `a` をテキストオブジェクトとして読むためである。
+        // 印の `ma` は文法より先に調べる。文法が `a` をテキストオブジェクトとして読むためである。
         if self.viewer_mark_key(key) {
             return true;
         }
@@ -591,7 +591,7 @@ impl App {
             self.viewer_repeat_change();
             return true;
         }
-        // vi の文法は `i` より先に見る。演算子の後の `i` はテキストオブジェクトの始まりのためである。
+        // vi の文法は `i` より先に調べる。演算子の後の `i` はテキストオブジェクトの始まりのためである。
         if self.viewer_vim_key(key) || self.viewer_enter_editor(key) {
             return true;
         }
@@ -657,7 +657,7 @@ impl App {
         true
     }
 
-    /// 読んでいる間の Shift+H / Shift+L / Shift+J で、左右のペインと端末へ移る。
+    /// 読んでいる間の Shift+H / Shift+L / Shift+J で、左右のペインとシェルパネルへ移る。
     /// 大文字かどうかで判定する。ウィンドウ版は字の Shift の情報を外して送るためである。
     fn viewer_focus_key(&mut self, key: KeyEvent) -> bool {
         // 入力途中の `g` や回数がある間は移らない。`gJ` の `J` はファイルの結合に使うためである。
@@ -854,7 +854,7 @@ impl App {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
-        // 分割は、端末のパネルと同じ Shift+F8 / F9 / F10 で操作する。
+        // 分割は、シェルパネルと同じ Shift+F8 / F9 / F10 で操作する。
         if shift && matches!(key.code, KeyCode::F(8) | KeyCode::F(9) | KeyCode::F(10)) {
             match key.code {
                 KeyCode::F(8) => self.split_viewer(true),
@@ -876,7 +876,7 @@ impl App {
             self.viewer_switch_tab(!shift);
             return true;
         }
-        // `]]` と `[[` は、編集の演算子より先に見る。演算子が1打目の括弧を消すためである。
+        // `]]` と `[[` は、編集の演算子より先に調べる。演算子の処理が、1打目の括弧の記録を消すためである。
         if self.viewer_outline_step_key(key) || self.viewer_edit_operator(key) {
             return true;
         }
@@ -997,7 +997,7 @@ impl App {
         {
             self.viewer_note_jump();
         }
-        // 数字は次の移動の回数として溜める（vim の `42G`）。
+        // 数字は、次の移動の回数として記録する（vim の `42G`）。
         if !ctrl {
             if let KeyCode::Char(c @ '0'..='9') = key.code {
                 if let Popup::Viewer { count, .. } = &mut self.popup {

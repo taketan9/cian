@@ -1,7 +1,7 @@
 'use strict';
 // エンジンが問い合わせなしに送る通知（進捗・完了・シェルの出力など）を受ける。
 
-/// エンジンが頼まれずに送る通知（進捗・完了・接続・シェルの終了）を受け取り、画面へ反映する。
+/// エンジンが自分から送る通知（進捗・完了・接続・シェルの終了）を受け取り、画面へ反映する。
 /// 受け取らない場合、コピーは進捗のまま止まって見え、失敗した処理も何も報告しない。
 window.cian.onEvent(async (msg) => {
     switch (msg.event) {
@@ -42,7 +42,7 @@ window.cian.onEvent(async (msg) => {
                 draw(state.focus);
             });
             if (msg.cancelled) say(tr(`${verb} stopped (${msg.ok} done)`, `${verb}を中止しました（${msg.ok} 件は済み）`), true);
-            // Windows で権限が無くて失敗した場合は、管理者として同じ転送をやり直すかを利用者に訊く。
+            // Windows で権限が無くて失敗した場合は、管理者として同じ転送をやり直すかを利用者に確認する。
             // 利用者が頼んでいない UAC の確認を勝手に出さないためである。
             else if (msg.elevate) { await offerRetry(msg, verb); }
             // 失敗したファイルはすべて名前を出す。件数だけでは、何が失敗したかが分からないためである。

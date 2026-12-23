@@ -278,13 +278,13 @@ use super::*;
                     wrapped += 1;
                     let follow = lines
                         .get(i)
-                        .unwrap_or_else(|| panic!("{which}／{lang:?}: 溢れた鍵の次に説明が無い\n  {line}"));
+                        .unwrap_or_else(|| panic!("{which}／{lang:?}: キーの欄に収まらない行の次に説明が無い\n  {line}"));
                     i += 1;
                     for col in 0..desc {
                         assert_eq!(
                             char_at_column(follow, col),
                             Some(' '),
-                            "{which}／{lang:?}: 続きの行が桁 {col} で字下げを破っている\n  {follow}",
+                            "{which}／{lang:?}: 続きの行の字下げの中（桁 {col}）に文字がある\n  {follow}",
                         );
                     }
                     assert_ne!(
@@ -294,8 +294,8 @@ use super::*;
                     );
                 }
                 // 調べた行の数に下限を置く。行を拾えなくなった場合に、何も調べないまま試験が通るのを防ぐ。
-                assert!(normal > 80, "{which}／{lang:?}: ふつうの行が {normal} 行しか無い");
-                assert!(wrapped > 0, "{which}／{lang:?}: 溢れた鍵が1行も無い。形が変わったか、数え損ねている");
+                assert!(normal > 80, "{which}／{lang:?}: キーと説明が1行に収まる項目が {normal} 行しか無い");
+                assert!(wrapped > 0, "{which}／{lang:?}: キーの欄に収まらない行が1行も無い。一覧の形が変わったか、行を数えられていない");
             }
         }
     }
@@ -364,7 +364,7 @@ use super::*;
     }
 
     /// 新しいショートカットの対象に、カーソルの行のパスが初めから入っていることを確かめる。
-    /// 空の欄では、目の前のファイルのパスを利用者が打つ手間が生じる。
+    /// 欄が空だと、利用者がカーソルの行のファイルのパスを自分で入力することになる。
     #[test]
     fn a_new_shortcut_defaults_its_target_to_the_current_entry() {
         let (_d, mut app) = app_with(&["a.txt", "b.txt"]);
@@ -889,7 +889,7 @@ use super::*;
         drain_op_job(&mut app);
         assert!(r.path().join("docs/deep/note.txt").exists(), "subtree extracted");
 
-        // 書庫からの移動は断る。移動には書庫の中の削除も要るためである。断る文が、できないことを言い切るのも確かめる。
+        // 書庫からの移動は断る。移動には書庫の中の削除も要るためである。断る文に、移動できないと書いてあることを確かめる。
         app.start_transfer(PendingOp::Move);
         let msg = app.message.clone().unwrap_or_default();
         assert!(
@@ -1066,7 +1066,7 @@ fn only_archives_cian_can_open_look_like_archives() {
             assert_ne!(
                 crate::render::icon_for(&e),
                 ARCHIVE_ICON,
-                "{name} は開けないので書庫のアイコンを付けない"
+                "{name} は開けないのに、書庫のアイコンが付いている"
             );
         }
     }

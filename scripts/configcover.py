@@ -24,21 +24,21 @@ def engine_text() -> str:
 # エンジンが自分で使うため、ウィンドウ版が読まなくてよい設定である。
 # エンジンに `options.<名前>` が無い名前を書くと検査が失敗し、免除の一覧が直さない設定の置き場になるのを防ぐ。
 ENGINE_SIDE = {
-    "shell": "どのシェルを起こすかはエンジンが決める",
-    "transfer_limit": "SFTP の絞りはエンジンの中で掛かる。ウィンドウ版は速度を知らなくてよい",
+    "shell": "起動するシェルはエンジンが決める",
+    "transfer_limit": "SFTP の速度の上限はエンジンが適用する。ウィンドウ版は値を使わない",
     "home": "引数が無いときに開く場所を、エンジンが `main()` で決める（端末版の `default_home` と同じ順）",
-    "editor": "外部エディタを起こすのはエンジン（`editexternal` → `cian_core::editor::resolve`）",
+    "editor": "外部エディタはエンジンが起動する（`editexternal` → `cian_core::editor::resolve`）",
 }
 
-# 送る側の下限である。`config_json` から名前が拾えなくなったら、検査ではなく
-# 読み取りが壊れている。
+# エンジンが送る設定の数の下限である。`config_json` の書き方が変わって名前を読み取れなくなった
+# 場合に、少ない件数のまま合格するのを防ぐ。
 FLOOR = 14
 
 
 def cfg_block() -> tuple[int, int]:
-    """エンジンの `config_json` が作る `json!({ … })` の範囲を、括弧の対応で切り出す。
+    """エンジンの `config_json` が作る `json!({ … })` の始まりと終わりの位置を、括弧の対応で求めて返す。
 
-    行数で切ると、間に1行入っただけで件数が減っても検査が気づかない。
+    決まった行数で切ると、行が増えたときに末尾の設定を読み落とすためである。
     """
     src = engine_text()
     at = src.index("json!({", src.index("fn config_json(")) + len("json!(")
@@ -50,7 +50,7 @@ def cfg_block() -> tuple[int, int]:
             depth -= 1
             if depth == 0:
                 return at, i
-    raise SystemExit(f"！ {ENGINE} の config_json の括弧が閉じていません")
+    raise SystemExit(f"！ {ENGINE} の config_json の閉じ括弧が見つかりません")
 
 
 def sends() -> list[str]:
@@ -58,7 +58,7 @@ def sends() -> list[str]:
     src = engine_text()
     at, end = cfg_block()
     body = src[at:end]
-    # ネストした中身（`note_roots` の内側など）まで拾わないよう、深さ1だけ見る。
+    # 入れ子の中の名前（`note_roots` の内側など）を数えないよう、一番外側の名前だけを集める。
     names, depth = [], 0
     for m in re.finditer(r'[{}]|"([a-z_]+)":', body):
         if m.group(0) == "{":
@@ -77,14 +77,14 @@ def engine_uses() -> set[str]:
     # `config_json` の中の名前は数えない。`config_json` はウィンドウ版へ値を渡すだけで、エンジンが使っている証拠にはならないためである。
     at, end = cfg_block()
     outside = src[:at] + src[end:]
-    # 改行をまたぐ書き方も拾う（`cian_lua::load()\n    .options\n    .home`）。
-    # rustfmt が折り返すと、免除が「使っていない」に化ける。
+    # rustfmt が改行した書き方（`cian_lua::load()\n    .options\n    .home`）も拾う。
+    # 拾わないと、エンジンが使っている設定を「使っていない」と誤って判定する。
     return set(re.findall(r"\boptions\s*\.\s*([a-z_]+)\b", outside))
 
 
 def reads() -> set[str]:
     """ウィンドウ版が読んでいる名前を、`c.foo`（`s.cfg` を受けた側）と `cfg.foo`（保存する側）の綴りから拾う。
-    使われ方までは見ない。見ようとすると検査が大きくなり、検査自身を信用できなくなるためである。"""
+    読んだ値を画面で使っているかまでは調べない。"""
     src = guisrc.renderer_text()
     return set(re.findall(r"\bc\.([a-z_]+)\b", src)) | set(
         re.findall(r"\bcfg\.([a-z_]+)\b", src)
@@ -95,18 +95,18 @@ def main() -> int:
     listing = "--list" in sys.argv
     sent = sends()
     if len(sent) < FLOOR:
-        print(f"！ 送る側から {len(sent)} 個しか拾えませんでした（下限 {FLOOR}）")
-        print("   エンジンの config_json の書き方が変わっていませんか")
+        print(f"！ エンジンが送る設定を {len(sent)} 個しか読み取れません（下限 {FLOOR}）")
+        print("   config_json の書き方が変わった場合は、sends() を直してください")
         return 1
     seen = reads()
 
-    # 免除の裏を取る。失敗した場合に直すのは、検査ではなく ENGINE_SIDE の一覧である。
+    # ENGINE_SIDE で免除した設定を、エンジンが本当に使っているかを確かめる。
     used = engine_uses()
     unbacked = [n for n in ENGINE_SIDE if n not in used]
     if unbacked:
-        print(f"！ 免除に書いてあるのにエンジンが使っていません: {', '.join(unbacked)}")
-        print(f"   {ENGINE.name} に `options.<名前>` がありません。"
-              " 免除は「エンジンが使う」という主張なので、使っていないなら免除ではない")
+        print(f"！ ENGINE_SIDE で免除した設定を、エンジンが使っていません: {', '.join(unbacked)}")
+        print(f"   {ENGINE.name} と methods/ に `options.<名前>` がありません。"
+              "ENGINE_SIDE から外し、ウィンドウ版で読んでください")
         return 1
 
     kept, missing, waived = [], [], []
@@ -126,14 +126,14 @@ def main() -> int:
           + (f"（エンジン側で使うもの {len(waived)} 件は除く）" if waived else ""))
     if missing:
         print()
-        print("  **送られているのに、ウィンドウ版が一度も読んでいないもの**"
-              "。メッセージを出さずに失敗するので、動かしても気づけません:")
+        print("  エンジンが送る設定のうち、ウィンドウ版が読んでいないもの"
+              "（利用者が init.lua に書いても、何も表示されずに無視されます）:")
         for name in missing:
             print(f"    ✗ {name}")
         if not listing:
             print()
-            print("  端末版が同じ設定で何をしているかは "
-                  "`grep -rn 'options.<名前>' crates/cian-tui/src`")
+            print("  ウィンドウ版で `cfg.<名前>` を読む処理を足してください。端末版での使い方は、"
+                  "`grep -rn 'options.<名前>' crates/cian-tui/src` で調べられます")
     if listing:
         print()
         print("  読んでいるもの :", " ".join(kept))

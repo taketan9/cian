@@ -1,4 +1,4 @@
-//! ファイルマネージャーから出ずに、表示のためにファイルを読む。先頭の一定量だけを読み、バイナリは16進で表示する。
+//! ビューアに表示するファイルを読む。先頭の一定量だけを読み、バイナリは16進で表示する。
 //! 読んだバイト列を保持し、利用者が選んだ別の文字コードで読み直せるようにする。
 
 use std::fs;
@@ -7,7 +7,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-/// 表示のために読む量を表す。普通のファイルは全体を表示でき、巨大なファイルもすぐ開ける量である。
+/// 表示のために読む量を表す。普通のファイルなら全体を表示でき、巨大なファイルでもすぐ開ける量にしている。
 pub const VIEW_LIMIT: u64 = 4 * 1024 * 1024;
 
 /// タブの幅を、プロセス全体で1つの設定として持つ。描画・クリック位置・矩形選択・`:expand` の
@@ -18,7 +18,7 @@ pub fn tab_width() -> usize {
     TAB_WIDTH.load(std::sync::atomic::Ordering::Relaxed).max(1)
 }
 
-/// 起動時と再読み込みの時に、`cian.set_option("tab_width", n)` の値を設定する。
+/// 起動時と設定の再読み込みの際に、`cian.set_option("tab_width", n)` の値を設定する。
 pub fn set_tab_width(n: usize) {
     TAB_WIDTH.store(n.clamp(1, 16), std::sync::atomic::Ordering::Relaxed);
 }
@@ -32,7 +32,7 @@ const SNIFF: usize = 8000;
 pub enum Eol {
     Lf,
     Crlf,
-    /// 古い Mac の CR を表す。少ないが、ほかの2つと同じ手間で保持できる。
+    /// 古い Mac が使っていた CR を表す。
     Cr,
 }
 
@@ -76,7 +76,7 @@ pub enum ViewKind {
     Binary,
 }
 
-/// ビューアが読める文字コードを表す。日本語の Windows で実際に出会う文字コードだけに絞っている。
+/// ビューアが読める文字コードを表す。日本語の Windows でよく使う文字コードだけを扱う。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextEncoding {
     Utf8,
@@ -122,13 +122,13 @@ impl TextEncoding {
         }
     }
 
-    /// `bytes` を `self` の文字コードで読む。先頭の BOM を除き、誤ったバイトは U+FFFD にして失敗しない。
+    /// `bytes` を `self` の文字コードで読む。先頭の BOM は除く。読めないバイトは U+FFFD に置き換え、エラーにしない。
     pub fn decode(self, bytes: &[u8]) -> String {
         self.engine().decode(bytes).0.into_owned()
     }
 
-    /// Shift_JIS で表せない文字を、最初に出た順に返す。encoding_rs は `&#128512;` と書いて成功を返すため、
-    /// 保存の前に確認しないと、文字参照のままファイルに残る。
+    /// Shift_JIS で表せない文字を、最初に出た順に返す。保存の前に、利用者に確認するためである。
+    /// 確認せずに保存すると、encoding_rs が `&#128512;` のような文字参照に置き換えて書く。
     pub fn cannot_hold(self, text: &str) -> Vec<char> {
         let mut out: Vec<char> = Vec::new();
         if self != TextEncoding::ShiftJis || !self.engine().encode(text).2 {
@@ -158,7 +158,7 @@ impl TextEncoding {
 #[derive(Debug, Clone)]
 pub struct View {
     pub kind: ViewKind,
-    /// 表示する行を、分割済みで、今の文字コードで読んだ形で持つ。
+    /// 今の文字コードで読み、行に分けた文字列を持つ。
     pub lines: Vec<String>,
     /// ファイル全体の大きさを持つ。読んだ量より大きい場合がある。
     pub total_bytes: u64,
@@ -166,12 +166,12 @@ pub struct View {
     pub truncated: bool,
     /// `lines` を読んだ文字コードを持つ。
     pub encoding: TextEncoding,
-    /// ファイルが BOM で始まっていたかを持つ。スクリプトの先頭の見えない3バイトは実行を失敗させるため、表示に印を出す。
+    /// ファイルが BOM で始まっていたかを持つ。スクリプトでは、先頭の見えない3バイトが原因で実行に失敗するため、画面に印を表示する。
     pub bom: bool,
     /// 読んだ時の改行コードを持ち、保存の時は同じ改行コードで書き戻す。
     pub eol: Eol,
     /// 元のファイルが末尾に改行を持っていたかを持つ。`str::lines()` は末尾の改行を落とすため、
-    /// 保存の時に区別できるよう保持する。見ただけのファイルが git の差分に出るのを防ぐためである。
+    /// 保存の時に元どおりに書けるよう保持する。変更していない末尾の行が git の差分に出るのを防ぐためである。
     pub trailing_eol: bool,
     /// 読んだ先頭のバイト列を持つ。[`View::redecode`] が別の文字コードで `lines` を作り直すために使う。
     bytes: Vec<u8>,
@@ -199,8 +199,8 @@ impl View {
     }
 }
 
-/// 読んだ文字列を、そのままの形で行に分ける。保存は分けた行を書き戻すため、タブを空白に展開しない。
-/// 展開すると Makefile などのタブが失われるためである。タブの描画は描画の側が行う。
+/// 読んだ文字列を行に分ける。タブは空白に展開しない。
+/// 保存では分けた行を書き戻すため、展開すると Makefile などのタブが失われる。
 fn to_lines(text: &str) -> Vec<String> {
     text.lines().map(str::to_string).collect()
 }
@@ -243,7 +243,7 @@ pub fn view_file(path: &Path) -> Result<View> {
         return Ok(View { kind: ViewKind::Text, lines, total_bytes, truncated, encoding: enc, bom: true, eol, trailing_eol, bytes: buf });
     }
 
-    // 先頭の数 KB に NUL があればバイナリとみなす。UTF-8 の文字列は NUL を含まず、バイナリは大半がヘッダーに含むためである。
+    // 先頭の数 KB に NUL があればバイナリとみなす。UTF-8 の文章は NUL を含まず、バイナリの多くは先頭の部分に NUL を含むためである。
     let binary = buf[..buf.len().min(SNIFF)].contains(&0);
     if binary {
         let lines = hex_dump(&buf);
@@ -254,13 +254,13 @@ pub fn view_file(path: &Path) -> Result<View> {
             total_bytes,
             truncated,
             encoding: TextEncoding::Utf8,
-            // 16進の表示は生のバイト列を書き戻すため、`trailing_eol` の値は読まれない。
+            // 16進の表示の保存ではバイト列をそのまま書き戻すため、`trailing_eol` の値は使わない。
             bom: false, eol, trailing_eol: false, bytes: buf,
         });
     }
 
     // UTF-8 で読めない場合は Shift_JIS で読み直し、誤りなく読めた場合だけ採用する。
-    // 上限で切ったファイルは最後の改行までで判定する。2バイト文字の途中で切れると SJIS の判定が失敗するためである。
+    // 上限で切ったファイルは最後の改行までで判定する。2バイト文字の途中で切れると、Shift_JIS と判定できないためである。
     if truncated {
         if let Some(end) = buf.iter().rposition(|&b| b == b'\n') {
             buf.truncate(end + 1);
@@ -312,14 +312,14 @@ impl View {
     }
 }
 
-/// 16進ダンプの `offset  hex bytes  |ascii|` の1行（16バイト）を作る。`format!` を使わずに桁を書き出す。
-/// 大きいファイルで組み立てが遅くなるのを防ぐためで、出力は `plainly` と一致する。
+/// 16進ダンプの `offset  hex bytes  |ascii|` の1行（16バイト）を作る。大きいファイルでも速く作れるよう、`format!` を使わずに桁を書き出す。
+/// 出力は、試験の `plainly`（`format!` を使う書き方）と一致する。
 fn hex_dump_line(index: usize, chunk: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     // 位置 8 桁 ＋ 空白 2 ＋ 16進の欄 49 ＋ 縦棒2本 ＋ ascii
     let mut s = String::with_capacity(8 + 2 + 49 + 2 + chunk.len());
 
-    // `{:08x}` と同じである。下限 8 桁で、桁が増えればその分だけ伸びる。
+    // `{:08x}` と同じく、位置は 8 桁以上で書く。8 桁に収まらない場合は、桁を増やす。
     let mut digits = [b'0'; 16];
     let mut n = index * 16;
     let mut k = 0;
@@ -346,7 +346,7 @@ fn hex_dump_line(index: usize, chunk: &[u8]) -> String {
         s.push(' ');
         width += 3;
     }
-    // `{:<49}` の左詰め。16 バイト揃っていれば 49 桁でちょうど埋まる。
+    // 16バイトに足りない行は、`{:<49}` と同じく空白で 49 桁まで埋める。
     for _ in width..49 {
         s.push(' ');
     }
@@ -369,7 +369,7 @@ mod tests {
     use super::*;
 
     /// `format!` で書いた16進の1行を返し、速い `hex_dump_line` と比べる基準にする。
-    /// 同じ関数で測り直すと、`hex_dump_line` 自身の誤りを検知できないためである。
+    /// `hex_dump_line` を使わずに書くことで、`hex_dump_line` の誤りを検知できる。
     fn plainly(index: usize, chunk: &[u8]) -> String {
         let mut hex = String::new();
         for (j, b) in chunk.iter().enumerate() {
@@ -387,8 +387,8 @@ mod tests {
 
     #[test]
     fn the_fast_hex_line_says_exactly_what_the_plain_one_said() {
-        // 全 256 バイトを通し、端（1・8・9・16 バイト）と、位置が 8 桁を
-        // 超える行（`{:08x}` が伸びるところ）も見る。
+        // 0x00〜0xFF のバイトを使い、行の長さ（1〜16 バイト）と、
+        // 8 桁に収まる位置と収まらない位置の両方を確かめる。
         let mut all: Vec<u8> = (0..=255u8).collect();
         all.extend((0..=255u8).rev());
         for n in [1usize, 2, 7, 8, 9, 15, 16] {
@@ -418,7 +418,7 @@ mod tests {
         assert_eq!(v.encoding, TextEncoding::Utf8);
     }
 
-    /// コンパイル済みのファイルは文字化けではなく16進で表示することを確かめる。16進ならヘッダーを読める。
+    /// バイナリのファイルを、文字化けした文字ではなく16進で表示することを確かめる。
     #[test]
     fn binary_becomes_a_hex_dump() {
         let d = tempfile::tempdir().unwrap();
@@ -476,12 +476,12 @@ mod tests {
         assert!(view_file(d.path()).is_err());
     }
 
-    /// Shift_JIS のファイルを、文字コードを選ばずに開けることを確かめる。選択で別の読み方にも切り替えられる。
+    /// Shift_JIS のファイルを、文字コードを選ばなくても正しく読めることと、選択で別の文字コードに切り替えられることを確かめる。
     #[test]
     fn shift_jis_auto_decodes_on_open() {
         let d = tempfile::tempdir().unwrap();
         let f = d.path().join("sjis.txt");
-        // "日本語" in Shift_JIS.
+        // `日本語` を Shift_JIS で書いたバイト列である。
         let sjis = [0x93, 0xfa, 0x96, 0x7b, 0x8c, 0xea, b'\n'];
         fs::write(&f, sjis).unwrap();
         let mut v = view_file(&f).unwrap();

@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
-/// エディタのコマンドを、ファイルの引数を除いて語に分けて返す。順は init.lua → `$VISUAL` → `$EDITOR` → nvim・vim・vi の順である。
-/// init.lua を先に見るのは、書いて指定した値のほうが、引き継いだ環境変数より利用者の意図に近いためである。
+/// 使うエディタを決め、コマンドを語に分けて返す（開くファイルは含めない）。init.lua・`$VISUAL`・`$EDITOR`・PATH の nvim・vim・vi の順に探す。
+/// init.lua の値は利用者が cian のために書いたもので、環境変数の値より優先する。
 pub fn pick(
     configured: Option<&str>,
     visual: Option<&str>,
@@ -31,7 +31,7 @@ pub fn beside_exe() -> Option<PathBuf> {
     beside(std::env::current_exe().ok()?.parent()?)
 }
 
-/// `start` から上へ3階層まで、`vim/` の下に実行できる vim があるかを探す。[`beside_exe`] の、`current_exe` を使わない部分である。
+/// `start` から上へ3階層まで、`vim/` の下に実行できる vim があるかを探す。試験のため、[`beside_exe`] から分けてある。
 /// ウィンドウ版のエンジンは `resources/app/` にあり、利用者が `vim/` を置く `cian.exe` の隣は2階層上のためである。
 pub fn beside(start: &std::path::Path) -> Option<PathBuf> {
     let mut here = start.to_path_buf();
@@ -47,20 +47,20 @@ pub fn beside(start: &std::path::Path) -> Option<PathBuf> {
     None
 }
 
-/// `dir` の直下、または `dir/vim92/` のような階の vim。
+/// `dir` の直下か、`dir/vim92/` のような1つ下のディレクトリにある vim のパスを返す。
 pub fn vim_in(dir: &std::path::Path) -> Option<PathBuf> {
     let exe = if cfg!(windows) { "vim.exe" } else { "vim" };
     if is_executable(&dir.join(exe)) {
         return Some(dir.join(exe));
     }
-    // 読めない階層は飛ばす。同梱が見つからない場合も、PATH の vim は先に調べ終わっている。
+    // `dir` を読めない場合は、同梱の vim が無いものとして `None` を返す。
     let mut kids: Vec<PathBuf> = std::fs::read_dir(dir)
         .ok()?
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| p.is_dir())
         .collect();
-    // 版が2つ並んでいたら、名前の大きいほう＝新しいほうを採る。
+    // 版のディレクトリが複数ある場合は、名前の順で最後のものを使う。`vim91` より `vim92` を選ぶためである。
     kids.sort();
     kids.into_iter().rev().find(|d| is_executable(&d.join(exe))).map(|d| d.join(exe))
 }
@@ -83,8 +83,8 @@ pub fn named(name: &str) -> Option<String> {
     choose(name, on_path, beside)
 }
 
-/// [`named`] の、PATH とファイルシステムを使わない判断の部分である。
-/// 判断を分けておくと、vim が入っている機械でも同梱の vim を選ぶ分岐を試験できる。
+/// [`named`] の判断だけを行い、PATH とファイルシステムは調べない。
+/// vim が PATH にある機械でも、同梱の vim を選ぶ場合を試験できるようにするためである。
 pub fn choose(name: &str, found: impl Fn(&str) -> bool, beside: Option<&str>) -> Option<String> {
     if found(name) {
         return Some(name.to_string());
@@ -159,22 +159,22 @@ mod tests {
     #[test]
     fn the_one_next_to_the_exe_is_the_last_resort() {
         let beside = Some("C:/cian/vim/vim92/vim.exe");
-        // PATH に何も無い。隣のものを使う
+        // PATH に何も無い場合は、隣の vim を使う
         assert_eq!(
             pick(None, None, None, |_| false, beside),
             Some(vec!["C:/cian/vim/vim92/vim.exe".into()])
         );
-        // PATH に vim がある。PATH の vim を使う
+        // PATH に vim がある場合は、PATH の vim を使う
         assert_eq!(
             pick(None, None, None, |n| n == "vim", beside),
             Some(vec!["vim".into()])
         );
-        // init.lua で名指ししてある。いちばん強い
+        // init.lua で指定した場合は、指定したエディタを最も優先する
         assert_eq!(
             pick(Some("code -w"), None, None, |_| false, beside),
             Some(vec!["code".into(), "-w".into()])
         );
-        // 隣にも無ければ、今までどおり「見つかりません」
+        // 隣にも無い場合は、何も返さない
         assert_eq!(pick(None, None, None, |_| false, None), None);
     }
     /// 配布元の zip は `vim/vim92/vim.exe` の形で、版の数字は変わる。
@@ -190,23 +190,23 @@ mod tests {
             std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
             exe
         };
-        // 版の階に入っている
+        // 版のディレクトリの中に vim がある
         let t = tempfile::tempdir().unwrap();
         let want = put(&t.path().join("vim").join("vim92"));
         assert_eq!(vim_in(&t.path().join("vim")), Some(want));
 
-        // 平らに置いてある
+        // `vim/` の直下に vim がある
         let t = tempfile::tempdir().unwrap();
         let want = put(&t.path().join("vim"));
         assert_eq!(vim_in(&t.path().join("vim")), Some(want));
 
-        // 版が2つ。新しいほうを採る
+        // 版のディレクトリが2つある場合は、新しいほうを使う
         let t = tempfile::tempdir().unwrap();
         put(&t.path().join("vim").join("vim91"));
         let want = put(&t.path().join("vim").join("vim92"));
         assert_eq!(vim_in(&t.path().join("vim")), Some(want));
 
-        // 階はあるが中身が無い。「同梱が無い」に落ちる
+        // 版のディレクトリはあるが中に vim が無い場合は、同梱の vim が無いものとして扱う
         let t = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(t.path().join("vim").join("vim92")).unwrap();
         assert_eq!(vim_in(&t.path().join("vim")), None);
@@ -222,7 +222,7 @@ mod tests {
         let top = t.path().join("cian");
         let app = top.join("resources").join("app");
         std::fs::create_dir_all(&app).unwrap();
-        // 人は cian.exe の隣に置く
+        // 利用者は `vim/` を cian.exe の隣に置く
         let vimdir = top.join("vim").join("vim92");
         std::fs::create_dir_all(&vimdir).unwrap();
         let exe = vimdir.join("vim");
@@ -244,9 +244,9 @@ mod tests {
         assert_eq!(choose("vim", none, beside), Some("C:/cian/vim/vim92/vim.exe".into()));
         assert_eq!(choose("vi", none, beside), Some("C:/cian/vim/vim92/vim.exe".into()));
         assert_eq!(choose("nvim", none, beside), None, "nvim は vim ではない");
-        // PATH にあればそちらが勝つ。自分の _vimrc が読まれるほう
+        // PATH に vim があれば、PATH の vim を使う。利用者の _vimrc が読まれるためである
         assert_eq!(choose("vim", |n| n == "vim", beside), Some("vim".into()));
-        // 隣にも無ければ断る
+        // 隣にも無い場合は `None` を返す
         assert_eq!(choose("vim", none, None), None);
     }
 

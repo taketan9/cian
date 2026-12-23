@@ -1,5 +1,5 @@
 //! AI を使う操作を `App` に足す。会話・コマンドの提案・コミットメッセージの下書き・エラーや差分の説明である。
-//! AI の結果と同じく一覧を確かめてから実行する、重複ファイルの検査と名前の変更も置く。
+//! 重複ファイルの検査と名前の変更も置く。AI の結果と同じく、利用者が一覧を確認してから実行する操作のためである。
 
 use super::*;
 
@@ -248,13 +248,13 @@ impl App {
         self.ai_request(AiPurpose::Chat, system, body);
     }
 
-    /// 使用中のシェルに見えているエラーを説明し、返事を会話に出す。
+    /// アクティブなシェルに見えているエラーを説明し、返事を会話に出す。
     /// 端末の表示内容を外部へ送るため、コマンドかメニューで選んだ場合だけ実行する。
     pub(crate) fn explain_shell_error(&mut self) {
         if !self.ai_configured() {
             return;
         }
-        // 使用中のシェルの、画面に見えている文字を取り出す。
+        // アクティブなシェルの、画面に見えている文字を取り出す。
         let screen = self.shell.active_session().and_then(|s| {
             s.parser().lock().ok().map(|p| p.screen().contents())
         });
@@ -438,7 +438,7 @@ impl App {
     /// どちらも無い場合は空の文字列を返す。
     pub(crate) fn ai_context_block(&self) -> String {
         let mut facts: Vec<String> = self.config.ai_context.clone();
-        // 使用中のシェルの接続先を設定のホストと照合し、記録してある OS・ミドルウェア・版を渡す。
+        // アクティブなシェルの接続先を設定のホストと照合し、記録してある OS・ミドルウェア・版を渡す。
         if let Some(host) = self.shell.active_title().and_then(|t| host_from_title(&t)) {
             for h in &self.config.ssh_hosts {
                 if h.host == host || h.name == host {
@@ -564,7 +564,7 @@ impl App {
         cian_core::chatlog::title_of(log)
     }
 
-    /// 会話で `Ctrl+R` を押したときに、今の会話を保存してから履歴の一覧を開く。
+    /// 会話で `Ctrl+R` を押下したときに、今の会話を保存してから履歴の一覧を開く。
     /// 履歴が無い場合は、空の一覧を開かずに通知を出す。
     pub(crate) fn open_ai_history(&mut self) {
         self.archive_current_ai_chat();
@@ -674,7 +674,7 @@ impl App {
         ));
     }
 
-    /// `description` の内容を行うコマンドをモデルに提案させる。シェルに入れる前に確認のダイアログを出す。
+    /// `description` の作業をするコマンドをモデルに提案させる。シェルに入れる前に確認のダイアログを出す。
     pub(crate) fn start_ai_shell_cmd(&mut self, description: &str) {
         let description = description.trim().to_string();
         if description.is_empty() {

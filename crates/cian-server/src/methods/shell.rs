@@ -70,10 +70,10 @@ impl Session {
         Ok(self.shell_reply())
     }
 
-    // タブに、作業の内容を表す名前を付ける。空の名前は番号の表示に戻す。
+    // タブに名前を付ける。空の名前を指定すると、番号の表示に戻る。
     pub(super) fn on_shellrename(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let name = arg(req, "name");
-        // タブの列は短い名前を並べる。長い名前は、ほかのタブを列から押し出すためである。
+        // 長い名前を付けると、ほかのタブを表示する幅が足りなくなるため、長さを制限する。
         if name.chars().count() > 24 {
             anyhow::bail!("名前は 24 文字までです");
         }
@@ -85,7 +85,7 @@ impl Session {
         Ok(self.shell_reply())
     }
 
-    // 仕切りを指定の位置へドラッグで動かす。`id` は分割の手前側の最初のペイン、`ratio` は境界の位置を分割に対する割合で表す。
+    // 仕切りを、ドラッグされた位置へ動かす。`id` は仕切りの左か上の最初のペイン、`ratio` は分割した範囲の中での位置の割合である。
     pub(super) fn on_shellsetratio(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let id = req.params["id"].as_u64().unwrap_or(0);
         let down = req.params["down"].as_bool().unwrap_or(false);
@@ -106,7 +106,7 @@ impl Session {
             anyhow::bail!("シェルが開いていません");
         };
         let id = tab.focus;
-        // 内側に同じ向きの分割が無いことは、失敗ではなく報告として返す。端末版と同じく、キーが外側の仕切りを動かす場合だからである。
+        // 動かせる仕切りが無い場合は、エラーにせず `moved` を false にして返す。
         let moved = tab.root.resize(id, wider, down);
         let mut reply = self.shell_reply();
         reply["moved"] = serde_json::Value::Bool(moved);
@@ -137,17 +137,17 @@ impl Session {
 
     // フォーカスのあるペインを閉じる。最後のペインを閉じるとタブも閉じる。
     pub(super) fn on_shellpaneclose(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
-        // 閉じるペインは、Shift+F10 ならフォーカスのあるペイン、シェルが自分で終了した場合は指定のペインである。閉じ方はどちらも同じである。
+        // 閉じるペインは、Shift+F10 ではフォーカスのあるペイン、シェルが終了した場合は `id` で指定されたペインである。
         let named = req.params["id"].as_u64();
         let owners: Vec<Vec<u64>> = self.tabs.iter().map(|t| {
             let mut ids = Vec::new();
             t.root.leaves(&mut ids);
             ids
         }).collect();
-        // ペインが見つからない場合にフォーカスのタブを閉じない理由は、`shell::tab_for_close` と、`tab_for_close` の試験にある。
+        // ペインが見つからない場合に、フォーカスのタブを閉じてはいけない。理由は `shell::tab_for_close` の説明にある。
         let Some(at) = shell::tab_for_close(&owners, named, self.shell_at) else {
             if named.is_some() {
-                // 既に終了したペインが、終了を通知してきた場合である。処理も報告も要らない。
+                // 既に閉じたペインの、終了の通知が後から届いた場合である。何もしない。
                 return Ok(self.shell_reply());
             }
             anyhow::bail!("シェルが開いていません");
@@ -181,11 +181,11 @@ impl Session {
         let Some(tab) = self.tabs.get(self.shell_at) else {
             anyhow::bail!("シェルが開いていません");
         };
-        // 同期が有効な場合は、タブの全ペインに入力を送る。
+        // シンクロ入力が有効な場合は、タブの全ペインに入力を送る。
         let targets: Vec<u64> = if tab.sync {
             let mut ids = Vec::new();
             tab.root.leaves(&mut ids);
-            // 対象を選んである場合は選んだペインに、無い場合は全ペインに送る。
+            // 対象のペインを選んである場合は、選んだペインだけに送る。
             if !tab.sync_members.is_empty() {
                 ids.retain(|i| tab.sync_members.contains(i));
             }
@@ -201,7 +201,7 @@ impl Session {
         Ok(serde_json::json!({}))
     }
 
-    // フォーカスのあるペインの拡大の表示と解除を切り替える。
+    // フォーカスのあるペインの、拡大と解除を切り替える。
     pub(super) fn on_shellpanezoom(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         let Some(tab) = self.tabs.get_mut(self.shell_at) else {
             anyhow::bail!("シェルが開いていません");
@@ -213,7 +213,7 @@ impl Session {
         Ok(reply)
     }
 
-    // ペインが表示する内容（以後の出力を含む）を、ファイルに書き出す。同じ要求をもう一度送ると止める。
+    // ペインの今の画面と以後の出力を、ファイルに記録する。記録中にもう一度呼ぶと止める。
     pub(super) fn on_shelllog(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let name = arg(req, "name");
         let dir = self.pane_cwd(req.params["pane"].as_str().unwrap_or("left"));
@@ -241,7 +241,7 @@ impl Session {
         };
         tab.sync = req.params["on"].as_bool().unwrap_or(!tab.sync);
         let on = tab.sync;
-        // 同期を始めた直後は全ペインが対象で、対象は後から選ぶ。
+        // シンクロ入力を切ったときは、選んだ対象も消す。次に始めた直後は、全ペインが対象になる。
         if !on {
             tab.sync_members.clear();
         }
@@ -250,7 +250,7 @@ impl Session {
         Ok(reply)
     }
 
-    // フォーカスのあるペインを同期の組に入れるか、外す。誰も選んでいない組は全ペインのため、最初に選ぶと組が絞られる（端末版の `toggle_sync_member`）。
+    // フォーカスのあるペインを、シンクロ入力の対象に入れるか、対象から外す。1つも選んでいない場合は、全ペインが対象である。
     pub(super) fn on_shellsyncmember(&mut self, _req: &Request) -> anyhow::Result<serde_json::Value> {
         let Some(tab) = self.tabs.get_mut(self.shell_at) else {
             anyhow::bail!("シェルが開いていません");
@@ -266,7 +266,7 @@ impl Session {
     }
 
     pub(super) fn on_shellresize(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
-        // 各ペインには、パネルではなくペイン自身の枠の大きさを渡す。全幅と誤ると、出力が誤った桁で折り返すためである。
+        // 各ペインには、パネルではなくペイン自身の枠の大きさを渡す。パネル全体の幅を渡すと、出力がペインの幅で折り返されないためである。
         let (rows, cols) = (
             req.params["rows"].as_u64().unwrap_or(24) as f32,
             req.params["cols"].as_u64().unwrap_or(80) as f32,
@@ -367,7 +367,7 @@ impl Session {
             anyhow::bail!("コマンドを入力してください");
         }
         let lines: Vec<String> = lines_of(req).unwrap_or_else(|| file.lines.clone());
-        // UTF-16 は例外として扱う。パイプで UTF-16 を読むコマンドが無いためである。
+        // UTF-16 のファイルは UTF-8 に変換して渡す。UTF-16 の入力を扱えるコマンドが、ほとんど無いためである。
         let enc = match file.encoding {
             cian_core::viewer::TextEncoding::Utf16Le
             | cian_core::viewer::TextEncoding::Utf16Be => {
@@ -376,7 +376,7 @@ impl Session {
             other => other,
         };
         let input = enc.encode(&(lines.join("\n") + "\n"));
-        // 下のパネルと同じシェルを、同じ方法で読む。`run` で打ったパイプが、下のパネルで打った場合と同じ動作になるためである。
+        // シェルパネルと同じシェルで実行する。パイプなどの書き方が、シェルパネルで入力した場合と同じ動作になるためである。
         let shell = cian_pty::split_command(
             &cian_lua::load().options.shell.unwrap_or_else(cian_pty::default_shell),
         );
@@ -391,7 +391,7 @@ impl Session {
         }
         let out = enc.decode(&done.out);
         let mut got: Vec<String> = out.split('\n').map(str::to_string).collect();
-        // コマンドの出力の末尾の改行は最後の行の終わりであり、後に空の行があるわけではない。
+        // 出力の末尾の改行によってできる、空の最後の行を取り除く。
         if got.last().is_some_and(|l| l.is_empty()) {
             got.pop();
         }
@@ -399,7 +399,7 @@ impl Session {
     }
 
     // `:ssh`・Shift+S・メニューの「SSH接続」は、ホストへのシェルのセッションをペインに開く（端末版の `App::ssh_connect` と同じ）。
-    // ホストのファイルを一覧に開くのは `:sftp` で、`init.lua` のホストをペインに開く。
+    // ホストのファイルの一覧をペインに表示するコマンドは、`:sftp` である。
     pub(super) fn on_sshshell(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let rows = req.params["rows"].as_u64().unwrap_or(24) as u16;
@@ -415,7 +415,7 @@ impl Session {
             .ok_or_else(|| anyhow::anyhow!("そのユーザーはありません"))?;
         let line = cian_core::auth::ssh_command(&u.name, &h.host, h.port);
         let label = format!("{}@{}", u.name, h.name);
-        // パスワードはコマンドを送る前に引く。`password_cmd` が遅い場合に、パスワードの入力の要求を取り逃さないためである。
+        // パスワードは `ssh` を実行する前に用意する。後から用意すると、`password_cmd` が遅い場合に、入力の要求に間に合わないためである。
         let secret = match (&u.password, &u.password_cmd) {
             (Some(p), _) => Some(p.clone()),
             (None, Some(cmd)) => {
@@ -424,7 +424,7 @@ impl Session {
             }
             (None, None) => None,
         };
-        // シェルのパネルが開いていない場合は、エラーにせずに開く。シェルが無いことは、接続の依頼を断る理由にならないためである。
+        // シェルパネルが開いていない場合は、エラーにせず、新しく開いて接続する。
         if self.tabs.is_empty() {
             let cwd = self.pane_mut(&which)?.cwd.clone();
             let id = self.new_shell(&cwd, rows, cols)?;

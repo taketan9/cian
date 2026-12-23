@@ -1,5 +1,5 @@
 //! russh で、SSH の接続越しにファイルを転送する。1つの認証済みの接続で SFTP を先に試し、使えなければ SCP を使う。
-//! サーバーのホスト鍵はまだ照合せずに受け入れる。照合は `BlindClient` に足す。
+//! サーバーのホスト鍵は照合せずに受け入れる（[`BlindClient`]）。照合は未実装である。
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,10 +28,10 @@ pub struct Target {
 }
 
 /// 設定の鍵が断られ、代わりに使うパスワードも無かったことを表すエラーである。
-/// 型にするのは、前端が鍵の拒否だけを見分けて、パスワードを尋ねて再試行するためである。
+/// 前端が鍵の拒否だけを見分け、パスワードを尋ねて再試行できるよう、専用の型にする。
 #[derive(Debug, Clone)]
 pub struct KeyRefused {
-    /// 使った鍵のパスである。表示してよい。パスフレーズは表示しない。
+    /// 使った鍵のパスである。パスは画面に表示してよいが、パスフレーズは表示しない。
     pub key: std::path::PathBuf,
 }
 
@@ -54,8 +54,8 @@ pub struct Ctl<'a> {
     pub cancel: &'a AtomicBool,
     /// 転送が進むたびに `(送ったバイト数, 全体のバイト数)` で呼ばれる。
     pub on_progress: &'a mut dyn FnMut(u64, u64),
-    /// 転送の速さの上限（1秒あたりのバイト数）である。`None` なら回線の限りの速さで送る。
-    /// サーバーへのコピーは共用のネットワークを使うため、業務時間に帯域を使い切らないように制限できる。
+    /// 転送の速さの上限（1秒あたりのバイト数）である。`None` なら制限しない。
+    /// 共用のネットワークの帯域を、業務時間に使い切らないようにするためである。
     pub limit_bps: Option<u64>,
 }
 
@@ -98,10 +98,10 @@ impl Transport {
     }
 }
 
-/// 1回の読み書きで送る大きさである。回線を休ませない大きさで、進捗と取り消しが遅れない大きさにしてある。
+/// 1回の読み書きで送る大きさである。転送が遅くならず、進捗の更新と取り消しも遅れない大きさにしてある。
 const CHUNK: usize = 64 * 1024;
 
-/// サーバーの鍵を照合せずに受け入れる。照合はまだ実装していない。
+/// サーバーのホスト鍵を照合せずに受け入れる。照合する場合は、`BlindClient` に処理を足す。
 struct BlindClient;
 
 impl Handler for BlindClient {
@@ -162,7 +162,7 @@ pub fn download(
     })
 }
 
-/// サーバーのファイルの中身を `on_bytes` へ流す。呼び出し側は読み直した中身のハッシュで転送を検証する。
+/// サーバーのファイルを読み、中身を順に `on_bytes` へ渡す。呼び出し側は、読んだ中身のハッシュで転送を検証する。
 /// SFTP だけを使うため、[`Err`] は「ファイルが壊れている」ではなく「検証できない」を表す。
 pub fn remote_read(
     target: &Target,
@@ -211,7 +211,7 @@ pub fn remote_join(dir: &str, name: &str) -> String {
     join(dir, name)
 }
 
-/// サーバーのパスの1つ上を返す。`/` の上は `/` のままにし、空のパスを返さない。
+/// サーバーのパスの1つ上を返す。`/` の上は `/` のままにし、空のパスは返さない。
 pub fn remote_parent(path: &str) -> String {
     let trimmed = path.trim_end_matches('/');
     match trimmed.rsplit_once('/') {
@@ -229,7 +229,7 @@ fn join(dir: &str, name: &str) -> String {
 }
 
 /// 転送を始める前に、作るディレクトリと送るファイルをすべて求めた計画である。
-/// SFTP には再帰の転送が無いためである。先に数えておくと、進捗バーの全体の量が途中で変わらない。
+/// SFTP には再帰の転送が無いためである。先に全体の量を求めるため、進捗バーの分母が途中で変わらない。
 #[derive(Debug, Default, Clone)]
 pub struct Plan {
     /// 作るディレクトリを浅い順に並べる。SFTP には `mkdir -p` が無く、親を先に作る必要があるためである。
@@ -322,7 +322,7 @@ pub fn plan_download(target: &Target, src: &str, dest_dir: &Path) -> Result<Plan
 }
 
 /// SFTP でサーバーのディレクトリの一覧を返す。ディレクトリを先に、次に名前の順に並べる。
-/// 正規化した絶対パスも返す。`.` などの相対パスから、`/` まで上へたどれるようにするためである。
+/// 正規化した絶対パスも返す。`.` などの相対パスで開いた場合も、上の階層へ移れるようにするためである。
 pub fn list_dir(target: &Target, remote_path: &str) -> Result<(String, Vec<RemoteEntry>)> {
     on_runtime(|| async {
         let handle = connect(target).await?;
@@ -344,8 +344,8 @@ pub fn list_dir(target: &Target, remote_path: &str) -> Result<(String, Vec<Remot
             let meta = entry.metadata();
             let mut is_dir = meta.is_dir();
             let mut size = meta.size.unwrap_or(0);
-            // READDIR はシンボリックリンクをリンクとして返す。リンク先を `stat` で1回たどり、実際の種類で表す。
-            // たどらないと、`/var/www` のようなリンクのディレクトリがファイルとして表示され、開けないためである。
+            // 一覧（READDIR）の応答では、シンボリックリンクの行き先の種類が分からない。`stat` で行き先の種類を調べる。
+            // 調べないと、`/var/www` のようなリンクのディレクトリがファイルとして表示され、開けないためである。
             let link = entry.file_type().is_symlink();
             if link {
                 if let Ok(target) = sftp.metadata(join(&canon, &name)).await {
@@ -515,7 +515,7 @@ async fn sftp_send(
 }
 
 async fn sftp_finish(sftp: &SftpSession, local: &Path, remote_path: &str, mode: Option<u32>) {
-    // 指定の権限と、手元のファイルの更新日時を1回の要求で設定する。
+    // 指定の権限と、手元のファイルの更新日時を、1回の要求で設定する。
     // サーバーが断っても中身は送り終えているため、失敗は無視する。
     let mtime = local_mtime_secs(local);
     if mode.is_some() || mtime.is_some() {
@@ -571,7 +571,7 @@ async fn sftp_download(
         return Err(e);
     }
     dst.flush().await.context("finish local file")?;
-    // ファイルを閉じてから日時を設定する。閉じる前だと、書き込みが日時を戻すためである。
+    // ファイルを閉じてから日時を設定する。閉じる前に設定すると、残りの書き込みで日時が変わるためである。
     drop(dst);
     tokio::fs::rename(&part, local)
         .await
@@ -662,7 +662,7 @@ async fn read_line<S: AsyncReadExt + Unpin>(stream: &mut S) -> Result<String> {
 }
 
 /// パスをリモートのシェル用に単一引用符で囲む。`scp -t` と `scp -f` の引数はシェルが展開するためである。
-/// 中の単一引用符は、いったん閉じてエスケープし、開き直す。
+/// 中の単一引用符は、引用符を閉じてからエスケープして書き、引用符を開き直す。
 fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
@@ -694,7 +694,7 @@ async fn scp_upload(
     scp_send(&mut stream, &name, total, mode, &mut src, ctl).await
 }
 
-/// 確立したストリームで SCP の受け取る側と通信し、ファイルの見出しを送ってから `src` を送り、保存を確かめる。
+/// 接続済みのストリームで、SCP の受け取る側（サーバー）と通信し、ファイルの見出しを送ってから `src` を送り、保存を確かめる。
 /// メモリ上のパイプで試験できるように、転送の型を引数で受け取る。
 async fn scp_send<S, R>(
     stream: &mut S,
@@ -757,7 +757,7 @@ async fn scp_download(
     }
 }
 
-/// 確立したストリームで SCP の送る側と通信し、ファイルを求めて C の行と中身を `dst` へ読む。
+/// 接続済みのストリームで、SCP の送る側（サーバー）と通信し、ファイルの中身を `dst` へ書く。
 /// メモリ上のパイプで試験できるように、転送の型を引数で受け取る。
 async fn scp_recv<S, W>(stream: &mut S, dst: &mut W, ctl: &mut Ctl<'_>) -> Result<()>
 where
@@ -818,7 +818,7 @@ where
 
 // 接続
 
-/// 非同期の処理を、専用の単一スレッドのランタイムで最後まで実行する。普通の作業スレッドから呼ぶためである。
+/// 非同期の処理を、専用の単一スレッドのランタイムで最後まで実行する。非同期ではない普通のスレッドから呼べるようにするためである。
 fn on_runtime<F, Fut, T>(f: F) -> Result<T>
 where
     F: FnOnce() -> Fut,
@@ -832,7 +832,7 @@ where
 }
 
 /// 接続とログインを待つ時間の上限（20秒）である。名前解決・TCP・鍵交換・認証のすべてを含む。
-/// 上限が無いと、接続だけ受けて応答しないホストでエンジンが止まり、ウィンドウが描き直されなくなるためである。
+/// 上限が無いと、接続を受け付けても応答しないホストでエンジンが待ち続け、ウィンドウの表示が更新されなくなるためである。
 const HANDSHAKE: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// 接続して認証する。[`HANDSHAKE`] を過ぎたら中止する。
@@ -856,7 +856,7 @@ async fn connect_now(target: &Target) -> Result<client::Handle<BlindClient>> {
         .with_context(|| format!("connect {}:{}", target.host, target.port))?;
 
     // 鍵があれば鍵を先に、パスワードを後に試す（`ssh` と同じ順）。鍵が断られてもパスワードを試す。
-    // 鍵が断られる理由の多くは、接続先のサーバーに鍵を登録していないことであるためである。
+    // 鍵が断られる理由の多くは、接続先のサーバーに鍵を登録していないことである。
     if let Some(path) = &target.key {
         let key = russh::keys::load_secret_key(path, target.key_pass.as_deref())
             .with_context(|| format!("read the key {}", path.display()))?;
@@ -911,7 +911,7 @@ mod tests {
     #[test]
     fn a_refused_key_stays_recognisable_under_a_context_layer() {
         // ウィンドウ版は鍵の拒否のときだけパスワードを尋ねるため、`.context()` を足しても見分けられる必要がある。
-        // ほかのエラーを鍵の拒否と見分けると、ホストが落ちているだけでパスワードを尋ねてしまう。
+        // ほかのエラーを鍵の拒否と判定すると、ホストが停止しているだけでもパスワードを尋ねてしまう。
         let refused = anyhow::Error::new(KeyRefused { key: "/home/u/.ssh/id_ed25519".into() })
             .context("connect example.com:22");
         assert_eq!(
@@ -978,7 +978,7 @@ mod tests {
             let server = tokio::spawn(async move {
                 let mut z = [0u8; 1];
                 remote.read_exact(&mut z).await.unwrap(); // クライアントが開始を求めた
-                // 先頭の T（時刻）の行を受け付けて、応答させる。
+                // 先に T（時刻）の行を送り、クライアントが応答することを確かめる。
                 remote.write_all(b"T1700000000 0 1700000000 0\n").await.unwrap();
                 remote.read_exact(&mut z).await.unwrap(); // T の行への応答
                 let header = format!("C0644 {} dl.bin\n", sent.len());
@@ -1050,7 +1050,7 @@ mod tests {
         );
     }
 
-    /// ファイルの計画は1項目で、ディレクトリを作らない。呼び出し側は種類を知らずに同じ関数を呼ぶ。
+    /// ファイルを1つ渡した場合の計画は、送るファイルが1つで、作るディレクトリは無いことを確かめる。
     #[test]
     fn a_file_is_a_plan_of_one() {
         let d = tempfile::tempdir().unwrap();

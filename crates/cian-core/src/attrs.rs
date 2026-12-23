@@ -1,5 +1,5 @@
-//! ファイルの属性とチェックサムを扱う。チェックサムは少しずつ読んで計算し、取り消しの値を受け取る。
-//! チェックサムを取りたいファイルは、たいてい大きいファイルのためである。
+//! ファイルの属性とチェックサムを扱う。チェックサムは少しずつ読んで計算し、途中で取り消せる。
+//! チェックサムを取るファイルは大きい場合が多く、計算に時間がかかるためである。
 
 use std::fs;
 use std::io::Read;
@@ -33,7 +33,7 @@ impl HashKind {
 }
 
 /// バイトを届いた順に渡し、最後に `finish` で16進の文字列を得るダイジェストである。
-/// SFTP で読み戻したリモートのファイルのように、1つのファイルに無いデータでも、同じ計算を1か所で行うためである。
+/// SFTP で読み直したリモートの中身のように、手元のファイルではないデータのハッシュも計算するためである。
 pub struct Hasher {
     kind: HashKind,
     md5: md5::Md5,
@@ -73,20 +73,20 @@ impl Hasher {
 }
 
 /// cian が最後まで読めないパスの種類を表す。名前付きパイプや `/dev/zero` を「ありません」と表示しないためである。
-/// 綴りの誤りと、読み始めたら返らないものとでは、利用者の取るべき対処が違う。
+/// 名前の入力の誤りと、読み終わらないファイルとでは、利用者の対処が違う。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Special {
     /// パスに何も無い。
     Missing,
     /// ディレクトリである。存在するが、読むファイルではない。
     Directory,
-    /// 名前付きパイプである。読むと、来ないかもしれない書き手を待つ。
+    /// 名前付きパイプである。読むと、ほかのプログラムが書き込むまで待ち続ける。
     Fifo,
-    /// デバイスである。`/dev/zero` は限りなく返し、読み終わらない。
+    /// デバイスである。`/dev/zero` はデータが尽きず、読み終わらない。
     Device,
     /// A socket.
     Socket,
-    /// 普通のファイルではない、ほかの何かである。
+    /// 上のどれにも当たらない、普通のファイルではないものである。
     Other,
 }
 
@@ -127,7 +127,7 @@ pub fn hash_file(path: &Path, kind: HashKind, cancel: &AtomicBool) -> Result<Opt
 }
 
 /// [`hash_file`] と同じ計算をし、`watch` に（読んだバイト数、ファイルのバイト数）を渡して進み具合を伝える。
-/// 大きなファイル1つでは、件数の進捗バーが「0 / 1」のまま動かず、止まったように見えるためである。
+/// ファイルが1つの場合、件数の進捗バーは「0 / 1」のまま動かず、止まったように見えるためである。
 pub fn hash_file_watching(
     path: &Path,
     kind: HashKind,
@@ -138,7 +138,7 @@ pub fn hash_file_watching(
         anyhow::bail!("通常ファイルではありません（{what:?}）: {}", path.display());
     }
     let mut f = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
-    // ファイルの大きさは進捗バーを描くためだけに使う。読む間にファイルが伸びても誤りにしない。
+    // ファイルの大きさは進捗バーを描くためだけに使う。読む間にファイルが大きくなっても、エラーにしない。
     // 完了として報告するのは、実際にハッシュを計算したバイト数である。
     let total = f.metadata().map(|md| md.len()).unwrap_or(0);
     let mut buf = vec![0u8; 1024 * 1024];
@@ -169,7 +169,7 @@ pub struct Attrs {
     pub readonly: bool,
     /// 所有者である。名前が分かる場合は名前を持つ。
     pub owner: Option<String>,
-    /// 大きさ（バイト）である。ディレクトリでは `None` である。ディレクトリのバイト数は、利用者の言う大きさではないためである。
+    /// 大きさ（バイト）である。ディレクトリでは `None` である。ディレクトリのバイト数は、配下のファイルの合計ではないためである。
     pub size: Option<u64>,
     /// ディレクトリなら true である。呼び出し側は大きさの代わりにフォルダと表示する。
     pub is_dir: bool,
@@ -204,7 +204,7 @@ pub fn read_attrs(path: &Path) -> Result<Attrs> {
     let meta = fs::metadata(path).with_context(|| format!("stat {}", path.display()))?;
     let readonly = meta.permissions().readonly();
     let is_dir = meta.is_dir();
-    // ディレクトリのバイト数は省き、呼び出し側がフォルダと表示する。利用者の言う大きさではないためである。
+    // ディレクトリのバイト数は省き、呼び出し側がフォルダと表示する。配下のファイルの合計ではないためである。
     let size = if is_dir { None } else { Some(meta.len()) };
 
     #[cfg(unix)]
@@ -281,11 +281,11 @@ mod tests {
     #[test]
     fn hashing_says_how_far_through_the_file_it_is() {
         // 進捗バーは読んだバイト数を全体のバイト数で割る。ファイル数だけを報告すると、大きなファイルの間は 0% のままになる。
-        // 進捗バーが読む関数で測ると、関数自身の計算の誤りを見つけられないため、数そのものを確かめる。
+        // 進捗の計算の誤りを検知できるよう、報告された数そのものを確かめる。
         let dir = std::env::temp_dir().join(format!("cian-watch-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let f = dir.join("big.bin");
-        // 3つの塊と少しの大きさにし、報告が2回以上あるようにする。
+        // 塊3つ分より少し大きくし、報告が4回以上になるようにする。
         let size = 1024 * 1024 * 3 + 7;
         fs::write(&f, vec![3u8; size]).unwrap();
         let cancel = AtomicBool::new(false);
@@ -358,8 +358,8 @@ mod tests {
         }
     }
 
-    /// 読み始めたら返らないものを、読み始めないことを確かめる。
-    /// エンジンは要求を1つずつ処理するため、返らない処理があるとウィンドウが描かれなくなる。
+    /// 読み終わらないものは、読み始める前に断ることを確かめる。
+    /// エンジンは要求を1つずつ処理するため、終わらない処理があると、ウィンドウの表示が更新されなくなる。
     #[cfg(unix)]
     #[test]
     fn hashing_refuses_what_never_ends() {
@@ -381,7 +381,7 @@ mod tests {
         assert_eq!(HashKind::parse("MD-5"), Some(HashKind::Md5));
         assert_eq!(HashKind::parse("sha256"), Some(HashKind::Sha256));
         assert_eq!(HashKind::parse("SHA-256"), Some(HashKind::Sha256));
-        // 名前の無い `:hash` は、既定の SHA-256 を使う。
+        // 種類を指定しない `:hash` は、既定の SHA-256 を使う。
         assert_eq!(HashKind::parse(""), Some(HashKind::Sha256));
         assert_eq!(HashKind::parse("crc32"), None);
     }
@@ -422,7 +422,7 @@ mod tests {
         assert_eq!(read_attrs(&f).unwrap().mode.unwrap() & 0o777, 0o600);
         assert_eq!(read_attrs(&f).unwrap().describe().split_whitespace().next().unwrap(), "rw-------");
 
-        // 記号の形は、推測せずに断る。
+        // `u+x` のような記号の形は、推測せずに断る。
         assert!(set_mode(&f, "u+x").is_err());
         assert!(set_mode(&f, "999").is_err(), "9 is not an octal digit");
         // 失敗の後も、モードは変わっていない。

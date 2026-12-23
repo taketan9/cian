@@ -159,7 +159,7 @@ impl App {
         let raw_verb = parts.next().unwrap_or("");
         let args: Vec<&str> = parts.collect();
         let rest = raw[raw_verb.len()..].trim();
-        // IME を入れたまま打った全角の動詞は半角に直す。引数のパスは全角を含みうるため、そのままにする。
+        // IME が ON のまま入力した全角の動詞は半角に直す。引数のパスは全角を含みうるため、そのままにする。
         let folded_verb;
         let verb = if raw_verb.is_ascii() {
             raw_verb
@@ -333,7 +333,7 @@ impl App {
             // 引数が無ければ反対のペインへ、あれば指定の場所へ転送する。
             "cp" | "copy" => self.cmd_transfer(PendingOp::Copy, rest),
             "mv" | "move" => self.cmd_transfer(PendingOp::Move, rest),
-            // `rm` は名前を取らない。名前を無視してマークを消すと、取り消せない誤りになるためである。
+            // `rm` は名前を取らない。名前を無視してマークしたファイルを削除すると、利用者の意図と違うファイルが失われるためである。
             "rm" | "del" | "delete" if !rest.is_empty() => {
                 self.message = Some(
                     tr(
@@ -370,7 +370,7 @@ impl App {
         true
     }
 
-    /// ビューアが答える動詞と、ウィンドウ版と名前をそろえた動詞を実行する。該当した場合に true を返す。
+    /// ビューアを操作する動詞と、ウィンドウ版と名前をそろえた動詞を実行する。該当した場合に true を返す。
     fn run_viewer_verb(&mut self, verb: &str, rest: &str, raw: &str) -> bool {
         // `:s` は置換の入力欄、`:g` は一致した行を消し、`:v` は一致した行だけを残す。
         match verb {
@@ -469,7 +469,7 @@ impl App {
         });
     }
 
-    /// `:limit 2M` でサーバとの転送速度の上限を設定し、`off` で外し、引数が無ければ今の上限を表示する。
+    /// `:limit 2M` でサーバーとの転送速度の上限を設定し、`off` で外し、引数が無ければ今の上限を表示する。
     fn cmd_limit(&mut self, rest: &str) {
         match rest {
             "" => {
@@ -557,7 +557,7 @@ impl App {
         }
     }
 
-    /// `pwd` の処理で、使用中のペインのディレクトリを表示し、別の場所に貼れるようにクリップボードへ入れる。
+    /// `pwd` の処理で、アクティブなペインのディレクトリを表示し、別の場所に貼れるようにクリップボードへ入れる。
     pub(crate) fn cmd_pwd(&mut self) {
         let Some(p) = self.active_pane() else {
             self.message = Some(tr(self.lang, "no active pane", "アクティブなペインがありません").into());
@@ -622,7 +622,7 @@ impl App {
         Ok(())
     }
 
-    /// `mkdir <name>` と `mkdir -p a/b/c` の処理で、使用中のペインのディレクトリに作る。
+    /// `mkdir <name>` と `mkdir -p a/b/c` の処理で、アクティブなペインのディレクトリに作る。
     pub(crate) fn cmd_mkdir(&mut self, args: &[&str]) {
         let parents = args.contains(&"-p");
         let names: Vec<&str> = args.iter().copied().filter(|a| !a.starts_with('-')).collect();
@@ -688,7 +688,7 @@ impl App {
         }
     }
 
-    /// `cp` と `mv` の処理である。引数が無ければ、選択した項目を反対側のペインへ送る。
+    /// `cp` と `mv` の処理である。引数が無ければ、選択した項目を反対のペインへ送る。
     /// 引数は送り先のディレクトリで、項目が1つなら新しいパスも指定できる。
     pub(crate) fn cmd_transfer(&mut self, op: PendingOp, arg: &str) {
         if arg.is_empty() {
@@ -815,7 +815,7 @@ impl App {
         }
     }
 
-    /// `df [-h|-k|-m|-g]` の処理で、使用中のペインがあるファイルシステムの空き容量を表示する。
+    /// `df [-h|-k|-m|-g]` の処理で、アクティブなペインがあるファイルシステムの空き容量を表示する。
     pub(crate) fn cmd_df(&mut self, args: &[&str]) {
         let unit = match args.iter().find(|a| a.starts_with('-')) {
             Some(flag) => match cian_core::inspect::Unit::parse(flag) {
@@ -896,7 +896,7 @@ impl App {
     }
 
     /// `:tar <name>` と `:targz <name>` の処理で、マークした項目（無ければカーソルの下）を tar にまとめる。
-    /// 作る場所は使用中のペインのディレクトリである。
+    /// 作る場所はアクティブなペインのディレクトリである。
     pub(crate) fn cmd_tar(&mut self, args: &[&str], gz: bool) {
         let Some(name) = args.iter().copied().find(|a| !a.starts_with('-')) else {
             self.message = Some(
@@ -969,7 +969,7 @@ impl App {
         ));
     }
 
-    /// `!cmd` の処理で、コマンドをシェルのパネルで走らせる。
+    /// `!cmd` の処理で、コマンドをシェルパネルで実行する。
     /// `%` は選択したパス、`%f` は今のファイル、`%d` はディレクトリに置き換える。
     pub(crate) fn run_bang(&mut self, cmd: &str) {
         let cmd = cmd.trim();

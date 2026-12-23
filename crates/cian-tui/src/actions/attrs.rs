@@ -26,7 +26,7 @@ impl App {
         self.start_extract(path, chosen, dest);
     }
 
-    /// カーソルの書庫を、使用中のペインの新しいフォルダに展開する。フォルダの名前は書庫の名前から作る。
+    /// カーソルの書庫を、アクティブなペインの新しいフォルダに展開する。フォルダの名前は書庫の名前から作る。
     /// `:unzip`・`:extract`・右クリックメニューが使い、zip と tar / tar.gz を扱う。
     pub(crate) fn extract_selected(&mut self) {
         let Some(p) = self.active_pane() else { return };
@@ -288,7 +288,7 @@ impl App {
         }
     }
 
-    /// `:mirror` がオンの場合に、使用中のペインの場所を返す。サーバーと書庫の表示中は `None` を返す。
+    /// `:mirror` がオンの場合に、アクティブなペインの場所を返す。サーバー・書庫・検索の一覧の表示中は `None` を返す。
     pub(crate) fn mirror_anchor(&mut self) -> Option<PathBuf> {
         if !self.mirror {
             return None;
@@ -310,7 +310,7 @@ impl App {
             FocusedPane::Right => FocusedPane::Left,
             FocusedPane::Shell => return,
         };
-        // 反対のペインがサーバーか書庫の場合は手元のディレクトリが無いため、移動先を作れない。
+        // 反対のペインがサーバー・書庫・検索の一覧の場合は、基準になる手元のディレクトリが無く、移動先を作れない。
         if self.side_pane(other).is_synthetic_view() {
             self.message = Some(
                 tr(
@@ -331,7 +331,7 @@ impl App {
                     );
                 }
             }
- // 移動先が無い場合は通知する。通知しないと、ミラーが故障したように見える。
+            // 移動先が無い場合は通知する。通知しないと、ミラーが故障したように見える。
             cian_core::ops::MirrorStep::Missing(target) => {
                 self.message = Some(if self.lang == crate::theme::Lang::Ja {
                     format!("ミラー: 反対のペインに移動先がありません: {}", target.display())

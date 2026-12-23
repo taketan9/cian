@@ -45,7 +45,7 @@ impl App {
             );
             return;
         }
-        // 直前の検索の語を、置換する語に入れておく。検索したばかりの語を置き換える場合が多いためである。
+        // 直前の検索の語を、置換前の欄に入れておく。検索したばかりの語を置き換える場合が多いためである。
         let seed = match &self.popup {
             Popup::Viewer { find_query: Some(q), .. } => q.clone(),
             _ => String::new(),

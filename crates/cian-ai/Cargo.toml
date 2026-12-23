@@ -9,12 +9,9 @@ description = "Optional AI helper for cian: Azure OpenAI over a bundled Python b
 
 [dependencies]
 anyhow = { workspace = true }
-# For `proc::quiet`: a probe that opens a console window on Windows is a
-# window the user did not ask for. See `cian_core::proc`.
+# `proc::quiet` を使う。補助プログラムの確認で、Windows にコンソールのウィンドウを出さないためである。
 cian-core = { workspace = true }
-# For `AiConfig::from_lua`. The mapping from `cian.ai{…}` to a request lived in
-# cian-tui, and the GUI's engine needs the same one — seven fields copied by
-# hand in two places is seven chances for them to stop agreeing.
+# `AiConfig::from_lua` で使う。`cian.ai{…}` を読む処理を前端ごとに書くと、項目の扱いが食い違うためである。
 cian-lua  = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

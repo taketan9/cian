@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""使い方は `python3 scripts/winstart.py [--list] <exe>...` で、exe を走らせずに取り込み先の DLL を読む。
-DLL を1つ以上読み取れて、素の Windows に無い再頒布可能パッケージ（VCRUNTIME140.dll など）を取り込んでいなければ合格である。"""
+"""Windows の exe が、再頒布可能パッケージの DLL（VCRUNTIME140.dll など）を必要としないかを、exe を実行せずに調べる。
+使い方は `python3 scripts/winstart.py [--list] <exe>...` である。--list を付けると、取り込み先の DLL を全部表示する。"""
 
 from __future__ import annotations
 
@@ -9,22 +9,22 @@ import sys
 from pathlib import Path
 
 # 標準出力をスクリプトの中で UTF-8 にする。Windows の runner は cp1252 で、日本語を出すと検査自身が失敗するためである。
-# Windows のジョブが呼ぶスクリプトに UTF-8 にする直しがあるかは、`scripts/claudemd.py` が監視する。
+# Windows のジョブが呼ぶほかのスクリプトも UTF-8 にしているかは、`scripts/claudemd.py` が調べる。
 for stream in (sys.stdout, sys.stderr):
     try:
         stream.reconfigure(encoding="utf-8", errors="replace")
     except (AttributeError, OSError):
         pass
 
-# 素の Windows に無いもの：入れるには再頒布可能パッケージが要る。
+# Windows に標準では入っていない DLL の名前の先頭である。再頒布可能パッケージを入れると追加される。
 REDIST = ("vcruntime", "msvcp", "concrt", "vcomp", "vcamp", "mfc")
 
-# 読み取れた取り込み先の下限である。0 件を「きれい」と読まないためである。
+# 読み取った DLL の数の下限である。取り込み表を読めなかった場合に、0件のまま合格するのを防ぐ。
 LEAST = 3
 
 
 def imports(path: Path) -> list[str]:
-    """PE の取り込み表にある DLL の名前。読めなければ空。"""
+    """exe（PE 形式）の取り込み表から DLL の名前を読んで返す。読み取れない場合は空の一覧を返す。"""
     b = path.read_bytes()
     if b[:2] != b"MZ":
         return []
@@ -35,13 +35,13 @@ def imports(path: Path) -> list[str]:
     opt_size, = struct.unpack_from("<H", b, pe + 20)
     opt = pe + 24
     magic, = struct.unpack_from("<H", b, opt)
-    # 取り込み表は data directory の2番目。PE32+ と PE32 で頭の長さが違う。
+    # 取り込み表は data directory の2番目にある。PE32+ と PE32 では、手前のヘッダーの長さが違う。
     dirs = opt + (112 if magic == 0x20B else 96)
     imp_rva, = struct.unpack_from("<I", b, dirs + 8)
     if not imp_rva:
         return []
 
-    # section をたどって RVA をファイルの位置に直す。
+    # セクションの表を使って、RVA をファイルの中の位置に変換する。
     table = []
     at = opt + opt_size
     for i in range(sections):
@@ -81,36 +81,36 @@ def main() -> int:
         return 1
 
     print("=" * 72)
-    print("  配る exe は、素の Windows で起動するか")
+    print("  配布する exe が、再頒布可能パッケージの無い Windows で起動するか")
     print("=" * 72)
     bad: list[str] = []
     for f in files:
         if not f.exists():
             print(f"  ✗ {f} がありません")
-            bad.append(f"{f.name}: ありません")
+            bad.append(f"{f.name}: ファイルがありません")
             continue
         got = imports(f)
         if show:
             for one in got:
                 print(f"  取り込み {f.name}: {one}")
         if len(got) < LEAST:
-            print(f"  ✗ {f.name}  取り込み先を {len(got)} 件しか読めませんでした（読み落としです）")
-            bad.append(f"{f.name}: 取り込み表を読めていません")
+            print(f"  ✗ {f.name}  取り込み先の DLL を {len(got)} 件しか読み取れません（下限 {LEAST}）")
+            bad.append(f"{f.name}: 取り込み表を読み取れません。exe が壊れていないかを確認してください")
             continue
         need = [d for d in got if d.lower().startswith(REDIST)]
         if need:
-            print(f"  ✗ {f.name}  {len(got)} 件中、再頒布が要るもの: {', '.join(need)}")
-            bad.append(f"{f.name}: {', '.join(need)} が要ります")
+            print(f"  ✗ {f.name}  DLL {len(got)} 件のうち、再頒布可能パッケージのもの: {', '.join(need)}")
+            bad.append(f"{f.name}: {', '.join(need)} が必要です")
         else:
-            print(f"  ✓ {f.name}  取り込み先 {len(got)} 件、どれも Windows に在るものです")
+            print(f"  ✓ {f.name}  DLL {len(got)} 件に、再頒布可能パッケージのものはありません")
     print("=" * 72)
     if bad:
         for one in bad:
             print(f"  ✗ {one}")
-        print("\n  素の Windows では起動しません（終了コード 0xC0000135）。")
-        print("  `.cargo/config.toml` の `crt-static` が適用されているか確かめてください。")
+        print("\n  DLL が必要な exe は、再頒布可能パッケージの無い Windows で起動しません（終了コード 0xC0000135）")
+        print("  `.cargo/config.toml` の `crt-static` が適用されているかを確認してください")
         return 1
-    print("  素の Windows で起動します")
+    print("  すべての exe が、再頒布可能パッケージの無い Windows で起動できます")
     return 0
 
 

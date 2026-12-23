@@ -5,7 +5,7 @@ use super::*;
 impl App {
     /// マウスのイベントを1つ処理する。
     pub(crate) fn handle_mouse(&mut self, ev: MouseEvent) {
-        // ダブルクリックでフォルダに入った場合も、もう一方のペインを連動させる。
+        // ダブルクリックでフォルダに入った場合も、反対のペインを連動させる。
         // ペインを動かす箇所が多いため、イベントの前後の位置を比べて動いたかを調べる。
         let was = self.mirror_anchor();
         self.handle_mouse_inner(ev);
@@ -54,7 +54,7 @@ impl App {
         if self.list_popup_mouse(ev) {
             return;
         }
-        // パネルとして置いたビューアの外では、マウスはポインタの下のペインと境界線のものである。
+        // パネルとして置いたビューアの外では、マウスの操作をポインタの下のペインか境界線に渡す。
         let panel_docked = matches!(self.popup, Popup::Viewer { .. }) && self.viewer_dock.is_some();
         let border_gesture = panel_docked
             && (self.drag.is_some()
@@ -86,7 +86,7 @@ impl App {
                 _ => {}
             }
         }
-        // スクロールバーは、ポインタが1桁の溝から外れてもドラッグを続ける。
+        // スクロールバーは、ポインタが1桁の幅から外れてもドラッグを続ける。
         if let Some(what) = self.scroll_drag {
             match ev.kind {
                 MouseEventKind::Drag(MouseButton::Left) => {
@@ -453,7 +453,7 @@ impl App {
         }
     }
 
-    /// ペインと端末のマウスを処理する。
+    /// ファイルのペインとシェルパネルのマウスを処理する。
     fn pane_mouse(&mut self, ev: MouseEvent) {
         let (col, row) = (ev.column, ev.row);
         if matches!(ev.kind, MouseEventKind::Down(MouseButton::Right)) {
@@ -484,7 +484,7 @@ impl App {
             self.focus(t);
         }
         match t {
-            // 端末は、分割したうちのポインタの下の側を選ぶ。
+            // シェルパネルでは、分割したペインのうちポインタの下にあるものを選ぶ。
             FocusedPane::Shell => self.select_shell_leaf_at(col, row),
             _ => self.cursor_to_row(t, row),
         }
@@ -517,7 +517,7 @@ impl App {
         }
     }
 
-    /// ホイールで、ポインタの下の一覧のカーソルか、端末の過去の出力を動かす。処理した場合に true を返す。
+    /// ホイールで、ポインタの下の一覧のカーソルか、シェルの過去の出力を動かす。処理した場合に true を返す。
     fn pane_wheel(&mut self, ev: MouseEvent) -> bool {
         if !matches!(ev.kind, MouseEventKind::ScrollDown | MouseEventKind::ScrollUp) {
             return false;
@@ -531,7 +531,7 @@ impl App {
                     p.move_cursor(if up { -3 } else { 3 });
                 }
             }
-            // 端末はフォーカスを移さず、ポインタの下の分割を動かす。
+            // シェルパネルではフォーカスを移さず、ポインタの下のペインの出力を動かす。
             Some(FocusedPane::Shell) => {
                 self.select_shell_leaf_at(col, row);
                 if let Some(s) = self.shell.active_session() {
@@ -543,7 +543,7 @@ impl App {
         true
     }
 
-    /// 端末の文字の選択を、ドラッグで広げ、離した時点でコピーする。処理した場合に true を返す。
+    /// シェルの文字の選択を、ドラッグで広げ、離した時点でコピーする。処理した場合に true を返す。
     fn shell_select_mouse(&mut self, ev: MouseEvent) -> bool {
         if self.shell_sel.is_none() {
             return false;
@@ -570,7 +570,7 @@ impl App {
     }
 
     /// 題の行の戻る・進むの矢印、パンくず、列の見出し、タブの押下を処理する。処理した場合に true を返す。
-    /// パンくずはタブの名前の中に描くため、タブより先に見る。
+    /// パンくずはタブの名前の中に描くため、タブより先に調べる。
     fn title_row_click(&mut self, col: u16, row: u16) -> bool {
         let in_rect = |r: Rect| hit_rect(r, col, row);
         if let Some((pane, fwd, _)) = self.nav_rects.iter().copied().find(|(_, _, r)| in_rect(*r)) {
@@ -606,7 +606,7 @@ impl App {
             self.apply_sort_key(key);
             return true;
         }
-        // タブは境界線より先に見る。端末のタブの行は、ファイルと端末の境界線の行に重なるためである。
+        // タブは境界線より先に調べる。シェルのタブの行は、ファイルとシェルパネルの境界線の行に重なるためである。
         if let Some((pane, idx, _)) = self.tab_rects.iter().copied().find(|(_, _, r)| in_rect(*r)) {
             self.focus(pane);
             match pane {
@@ -628,7 +628,7 @@ impl App {
             Some(FocusedPane::Shell) => {
                 self.focus(FocusedPane::Shell);
                 self.select_shell_leaf_at(col, row);
-                // 端末の本文を押下した場合は、文字の選択の起点を置く。
+                // シェルの本文を押下した場合は、文字の選択の起点を置く。
                 self.shell_sel = self
                     .shell_leaves
                     .iter()
@@ -672,7 +672,7 @@ impl App {
     }
 
     /// マウスの下にあるクリックの範囲を返す。後から登録した範囲を優先する。
-    /// 広い行の上に重ねた小さいボタンを、行より先に押せるようにするためである。
+    /// 広い行の上に重ねた小さいボタンを、行より先に押下できるようにするためである。
     pub(crate) fn zone_at(&self, col: u16, row: u16) -> Option<ZoneKind> {
         self.popup_zones
             .iter()
@@ -802,7 +802,7 @@ impl App {
         Ok(())
     }
 
-    /// ファイルのドラッグを終える。もう一方のペインでは転送の確認を開き、シェルではパスを入力する。
+    /// ファイルのドラッグを終える。反対のペインでは転送の確認を開き、シェルではパスを入力する。
     /// 動かさずに離した場合と、元のペインで離した場合は何もしない。
     pub(crate) fn finish_file_drag(&mut self, over: Option<FocusedPane>, mods: KeyModifiers) {
         let Some(drag) = self.file_drag.take() else { return };

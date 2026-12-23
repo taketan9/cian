@@ -40,16 +40,16 @@ pub(super) const METHODS: &[(&str, super::Handler)] = &[
 ];
 
 impl Session {
-    // ファイルの操作を行う。どの操作も、何かに触れる前に報告に使う番号を返す。
+    // コピー・移動・削除を始める。ファイルを変える前に、進捗の通知に付ける番号を返す。
     pub(super) fn on_copy(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
-        // 呼び出し側がパスを指定した場合はパスを、無い場合はマークを使う。重複の確認の画面が選んだ行を、ペインのマークにしないためである。
+        // `paths` の指定があれば使い、無ければペインのマークを使う。重複ファイルの画面で選んだファイルは、ペインのマークに反映されないためである。
         let named = paths_of(req);
         let paths = if named.is_empty() { self.targets(&which)? } else { named };
         if paths.is_empty() {
             anyhow::bail!("対象がありません");
         }
-        // ローカルとリモートをまたぐかを確かめる。リモートのペインの `cwd` はローカルの元の場所を指し、通常のコピーではサーバに届かないためである。
+        // ローカルとリモートをまたぐかを確かめる。リモートのペインの `cwd` は接続前のローカルの場所のままで、通常のコピーではサーバに送られないためである。
         if matches!(req.method.as_str(), "copy" | "move") {
             if let Some(reply) = self.copy_across_remote(&which, req.method == "move", &paths)? {
                 return Ok(reply);
@@ -63,7 +63,7 @@ impl Session {
             "move" => (Kind::Move, Some(self.other_cwd(&which))),
             _ => (Kind::Delete, None),
         };
-        // ウィンドウ版の確認の答えを読み、初期値は端末版と同じにする。既にある行き先は上書きの指定が無ければ飛ばし、削除はゴミ箱へ送る。
+        // ウィンドウ版の確認の答えを読み、初期値は端末版と同じにする。同じ名前のファイルは、上書きの指定が無ければ飛ばす。削除はゴミ箱へ送る。
         let conflict = match req.params["conflict"].as_str() {
             Some("overwrite") => cian_core::ops::Conflict::Overwrite,
             _ => cian_core::ops::Conflict::Skip,
@@ -81,8 +81,8 @@ impl Session {
         Ok(serde_json::json!({ "op": op, "count": count, "queued": queued }))
     }
 
-    /// コピーと移動で、片方のペインがサーバの場合に、転送の仕事を始めて返事を返す。
-    /// 両方がローカルの場合は None を返す。サーバのペインの `cwd` はローカルのフォルダのままで、普通のコピーではサーバに届かないためである。
+    /// コピーと移動で、片方のペインがサーバの場合に、転送を始めて返事を返す。
+    /// 両方がローカルの場合は None を返す。ローカル同士のコピーは、呼び出し側が通常の方法で行う。
     fn copy_across_remote(
         &mut self,
         which: &str,
@@ -105,7 +105,7 @@ impl Session {
                     let Some(target) = dst_t else {
                         anyhow::bail!("反対のペインはサーバに接続していません")
                     };
-                    // フォルダも送る。`plan_upload` が階層を辿り、転送の仕事がファイルより先にフォルダを作る。
+                    // フォルダも送る。`plan_upload` がフォルダの中を調べ、転送の処理がファイルより先にフォルダを作る。
                     jobs::Remote::Up {
                         target,
                         files: paths.to_vec(),
@@ -123,12 +123,12 @@ impl Session {
                         dest: there_local,
                     }
                 }
-                // サーバからサーバへ、cian の動く機械を経由して送る。
+                // サーバからサーバへ、手元の PC を経由して送る。
                 (true, Some(dest)) => {
                     let (Some(src), Some(dst)) = (src_t, dst_t) else {
                         anyhow::bail!("左右のどちらかのペインがサーバに接続していません")
                     };
-                    // 同じサーバの中の移動は、名前の変更で行う。手元を経由すると全部のバイトを往復させ、名前の変更の一度に終わる性質も失うためである。
+                    // 同じサーバの中の移動は、名前の変更で行う。手元を経由すると、すべてのデータを往復させることになり、時間がかかるためである。
                     let same = src.host == dst.host
                         && src.port == dst.port
                         && src.user == dst.user;
@@ -168,7 +168,7 @@ impl Session {
     }
 
     /// コピーで、もう一方のペインが zip の中を表示している場合に、zip へ追加する件数を返す。
-    /// 書き込むのは画面が確かめた後の `zipadd` である。zip の中でない場合は None を返す。
+    /// zip の中でない場合は None を返す。zip への書き込みは、利用者が画面で確認した後に `zipadd` が行う。
     fn copy_into_archive(&mut self, which: &str, cut: bool, count: usize) -> anyhow::Result<Option<serde_json::Value>> {
         let into = {
             let other = self.pane_mut(if which == "left" { "right" } else { "left" })?;
@@ -193,7 +193,7 @@ impl Session {
         Ok(None)
     }
 
-    // 選択を後の貼り付けのために預かり、別の場所に置く。`c`・`m` は反対側のペインへ直接送り、`clip` は行き先がまだ画面に無い場合に使う。
+    // 選択したファイルを、後で貼り付けるために記録する。反対側のペインへ直接送る `c`・`m` と違い、行き先を後から開ける。
     pub(super) fn on_clip(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let op = match req.params["op"].as_str() {
@@ -215,7 +215,7 @@ impl Session {
     pub(super) fn on_paste(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let dest = self.pane_mut(&which)?.cwd.clone();
-        // エンジンは OS のクリップボードを読めず、読めるのはウィンドウ版だけである。`plan` は代わりの手段をクロージャで受け取る。
+        // `plan` の2つ目の引数は、OS のクリップボードを読む処理である。エンジンは読まないため、空を返す `Vec::new` を渡す。
         let (paths, op) =
             match cian_core::clip::plan(self.clip.as_ref(), Vec::new, &dest) {
                 cian_core::clip::Paste::Empty => {
@@ -231,12 +231,12 @@ impl Session {
             self.clip = None;
         }
         let count = paths.len();
-        // 端末版の貼り付けと同じく、既にあるものは飛ばす。既にあるものは残り、貼り付けをやり直す手間は小さいためである。
+        // 端末版の貼り付けと同じく、同じ名前のファイルは飛ばす。上書きすると、元のファイルを戻せないためである。
         let (job, queued) = self.jobs.start(
             jobs::Plan::of(kind), paths, Some(dest), self.out.clone(),
             self.undo.clone(), self.redo.clone(),
         );
-        // どちらの操作を行ったかを返す。押下したキーは「貼り付け」で、コピーか移動かはレジスタだけが持つためである。
+        // コピーと移動のどちらを行ったかを返す。貼り付けのキーは共通で、前端にはどちらになったか分からないためである。
         Ok(serde_json::json!({
             "op": job,
             "queued": queued,
@@ -245,7 +245,7 @@ impl Session {
         }))
     }
 
-    // 今の場所のファイルを数え、測る。計算は端末版の試験済みの cian-core が行い、エンジンはウィンドウ版の要求を中継する。
+    // 現在のディレクトリより下のファイル数と行数を集計する。計算は cian-core が行う。
     pub(super) fn on_count(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let paths = self.targets(&which)?;
@@ -287,7 +287,7 @@ impl Session {
         if spec.is_empty() {
             anyhow::bail!("モードを指定してください（例: 644）");
         }
-        // サーバの上では同じ操作を別の呼び出しで行う。`:chmod` をサーバでも使えるようにし、シェルに移らずに済むためである。
+        // サーバのペインでは、SFTP で権限を変更する。
         if let Some(target) = self.remotes.get(&which).cloned() {
             let mode = u32::from_str_radix(spec.trim_start_matches("0o"), 8)
                 .map_err(|_| anyhow::anyhow!("8進数で入力してください（例: 644）"))?;
@@ -320,7 +320,7 @@ impl Session {
         Ok(serde_json::json!({ "changed": paths.len(), "on": on }))
     }
 
-    // 名前の無い `:touch` で、選択したものの時刻を今に更新する。名前を付けた場合は `create` の `touch: true` がファイルを作る。
+    // 名前を付けずに `:touch` を実行した場合に、選択したファイルの更新時刻を今にする。名前を付けた場合は `create` が扱う。
     pub(super) fn on_touchnow(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let paths = self.targets(&which)?;
@@ -340,7 +340,7 @@ impl Session {
             Some("md5") => cian_core::attrs::HashKind::Md5,
             _ => cian_core::attrs::HashKind::Sha256,
         };
-        // 件数の上限は選択に掛け、時間には掛けない。200件を超える一覧は読まれず、行はすべて1つの通知で送るためである。
+        // 対象の件数に上限を付ける。結果は1つの通知でまとめて送り、多すぎると読みにくいためである。
         let paths: Vec<std::path::PathBuf> =
             self.targets(&which)?.into_iter().take(200).collect();
         if paths.is_empty() {
@@ -351,7 +351,7 @@ impl Session {
         Ok(serde_json::json!({ "op": op, "queued": queued, "count": count }))
     }
 
-    // ペインの下で大きいものを探す。ホームディレクトリでは数分かかるため、取り消しのフラグを持つワーカーで実行する。
+    // 現在のディレクトリより下で、容量の大きい項目を探す。数分かかることがあるため、途中で取り消せるようにワーカーで実行する。
     pub(super) fn on_du(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let dir = match req.params["path"].as_str() {
@@ -371,7 +371,7 @@ impl Session {
         }))
     }
 
-    // 一括の名前の変更は、先に計画を返す。`:renamepattern` は多数のファイルの名前を変えるため、新しい名前を変える前に確認できるようにする。
+    // `:renamepattern` で変更後の名前の一覧を返す。多数のファイルの名前を変える前に、利用者が確認できるようにするためである。
     pub(super) fn on_renameplan(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let pattern = req.params["pattern"].as_str().unwrap_or("").to_string();
@@ -397,8 +397,8 @@ impl Session {
         let rows = req.params["rows"].as_array().cloned().unwrap_or_default();
         let mut done = 0usize;
         let mut errors: Vec<String> = Vec::new();
-        // フォルダごとに二段で名前を変え、名前の入れ替え（a↔b）を行えるようにする。処理は端末版と同じ `ops::rename_batch` が行う。
-        // 1件ずつ `rename_in_place` を呼ぶと、`a → b` の時点で `b` があるため断られ、上書きすると `b` が消えるためである。
+        // フォルダごとにまとめて、`ops::rename_batch` で名前を変える。仮の名前を経由するため、名前の入れ替え（a↔b）もできる。
+        // 1件ずつ `rename_in_place` を呼ぶと、`a → b` の時点で `b` が残っているため失敗する。
         let mut by_dir: std::collections::BTreeMap<std::path::PathBuf, Vec<(String, String)>> =
             Default::default();
         for row in &rows {
@@ -426,7 +426,7 @@ impl Session {
                     }
                     done += n;
                 }
-                // ウィンドウ版の画面は日本語で言う（エンジンのほかの断りと揃える）。
+                // 理由は、エンジンのほかのエラーと同じく日本語で返す。
                 Err(e) => errors.push(match &e {
                     cian_core::ops::Refused::Exists(name) => {
                         format!("{name} は既にあります")
@@ -457,7 +457,7 @@ impl Session {
         }))
     }
 
-    // デスクトップからペインに落としたファイルを、移動する。ほかの場所でフォルダの間をドラッグした場合と同じ動作である。
+    // デスクトップからペインにドロップされたファイルを移動する。
     pub(super) fn on_drop(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let paths: Vec<std::path::PathBuf> = paths_of(req);
@@ -484,7 +484,7 @@ impl Session {
         Ok(serde_json::json!({ "count": paths.len() }))
     }
 
-    // ペインがあるディスクの空き容量を返す。
+    // ペインのディレクトリがあるディスクの空き容量を返す。
     pub(super) fn on_df(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let at = self.pane_mut(&which)?.cwd.clone();
@@ -516,7 +516,7 @@ impl Session {
         Ok(serde_json::json!({ "rows": rows }))
     }
 
-    // 反対側のペインではない場所へ、コピーか移動をする。
+    // 指定されたディレクトリへ、コピーか移動をする。
     pub(super) fn on_copyto(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let dest = req.params["dest"].as_str().unwrap_or("").trim().to_string();
@@ -545,12 +545,12 @@ impl Session {
     }
 
     // 1つの項目を新しい名前でコピーか移動する（転送のダイアログの `r`）。端末版と同じく、移動は名前の変更1回で行う。
-    // コピーは元の名前で置いてから名前を変える。コピーの処理を1つに保つためである。
+    // コピーは、ファイルなら新しい名前へ直接行い、ディレクトリなら元の名前で置いてから名前を変える。
     pub(super) fn on_transferas(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let src = std::path::PathBuf::from(req.params["src"].as_str().unwrap_or(""));
         let dest_dir = std::path::PathBuf::from(req.params["dest"].as_str().unwrap_or(""));
         let name = arg(req, "name");
-        // 断る理由を分けて表示する。「正しくありません」では、空なのか区切り文字が入っているのかが分からず、利用者が直せないためである。
+        // 名前が空の場合と、区切り文字が入っている場合を分けて表示する。利用者が直す箇所を分かるようにするためである。
         if name.is_empty() {
             anyhow::bail!("名前を入力してください");
         }
@@ -568,7 +568,7 @@ impl Session {
             std::fs::rename(&src, &target)?;
             self.did(Undo::Moved { pairs: vec![(target.clone(), src)] });
         } else if src.is_dir() {
-            // ディレクトリは、いったん元の名前でコピー先に置く。元の名前の場所が使われている場合は、上書きせずに断る。
+            // ディレクトリは、いったん元の名前でコピー先に置く。同じ名前の項目が既にある場合は、上書きせずに断る。
             let landed = dest_dir.join(src.file_name().unwrap_or_default());
             if landed != target && landed.exists() {
                 anyhow::bail!("{} が既にあるため、名前を変えてコピーできません", landed.display());
@@ -578,7 +578,7 @@ impl Session {
                 std::fs::rename(&landed, &target)?;
             }
         } else {
-            // ファイルは新しい名前へ直接コピーする。元の名前の場所に、無関係のファイルがある場合があるためである。
+            // ファイルは新しい名前へ直接コピーする。元の名前で置くと、コピー先にある同じ名前のファイルを上書きすることがあるためである。
             std::fs::copy(&src, &target)?;
         }
         for which in ["left", "right"] {
@@ -605,7 +605,7 @@ impl Session {
     pub(super) fn on_writefile(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let name = arg(req, "name");
-        // 断る理由を分けて表示する。「正しくありません」では、空なのか区切り文字が入っているのかが分からず、利用者が直せないためである。
+        // 名前が空の場合と、区切り文字が入っている場合を分けて表示する。利用者が直す箇所を分かるようにするためである。
         if name.is_empty() {
             anyhow::bail!("名前を入力してください");
         }
@@ -623,7 +623,7 @@ impl Session {
         Ok(serde_json::json!({ "wrote": name }))
     }
 
-    // `:g/re/d` と `:v/re/d` で、合う行を残すか、合う行を消す。ログから不要な行を1つのコマンドで除くために使う。
+    // `:g/re/d` は正規表現に合う行を消し、`:v/re/d` は合う行だけを残す。
     pub(super) fn on_grepdel(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let lines: Vec<String> = lines_of(req).unwrap_or_default();
         let pattern = arg(req, "pattern");
@@ -651,7 +651,7 @@ impl Session {
             anyhow::bail!("行がありません");
         }
         let end = (at + count).min(lines.len());
-        // 連結する前に各行の前後の空白を取り除く。空白を残すと、利用者が求めていない空白が続くためである。
+        // 連結する前に各行の前後の空白を取り除く。残すと、連結した箇所に余分な空白が入るためである。
         let joined = lines[at..end]
             .iter()
             .map(|l| l.trim())
@@ -663,8 +663,8 @@ impl Session {
         Ok(serde_json::json!({ "lines": out, "joined": end - at }))
     }
 
-    // 「アクセスが拒否された」転送を、管理者の権限で実行し直す（Windows の UAC）。昇格したプロセスが処理するため、進捗は表示しない。
-    // cian は終わるまで待ち、結果を報告する。
+    // アクセスを拒否されたコピーか移動を、管理者の権限で実行し直す（Windows の UAC）。
+    // 別のプロセスが処理するため進捗は表示せず、終わるまで待って結果を返す。
     pub(super) fn on_elevate(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let dest = std::path::PathBuf::from(arg(req, "dest"));
         let move_after = req.params["kind"].as_str() == Some("move");
@@ -680,10 +680,10 @@ impl Session {
             })
             .collect();
         let n = items.len();
-        // `mode: "backup"` は、プロセスが持つ管理者の権限で ACL を越えて読み書きし、ほかの値は昇格した新しいプロセスを起動する。
-        // どちらが正しいかは cian が管理者で動いているかで決まり、利用者しか知らないため、ウィンドウ版が訊いて答えを渡す。
+        // `mode: "backup"` は、cian 自身の管理者の権限で、ACL に関わらず読み書きする。ほかの値では、管理者のプロセスを新しく起動する。
+        // どちらを使うかは利用者がウィンドウ版で選ぶ。cian を管理者として起動している場合は `backup` を使う。
         if req.params["mode"].as_str() == Some("backup") {
-            // 断られた転送の答えを引き継ぐ。初期値は飛ばすにする。既にあるファイルを残す再実行はやり直せるが、上書きは戻せないためである。
+            // 同じ名前のファイルの扱いは、失敗した転送の答えを引き継ぐ。答えが無い場合は、元に戻せない上書きを避けて飛ばす。
             let conflict = if req.params["conflict"].as_str() == Some("overwrite") {
                 cian_core::ops::Conflict::Overwrite
             } else {
@@ -715,8 +715,8 @@ impl Session {
         }))
     }
 
-    // 転送を承認する前に、実際に動くファイルの数と大きさを返す。フォルダを「1 件」と確認しても、中身の量が分からないためである。
-    // 転送と同じ `plan_upload` で数える。リモートの階層は辿らない。ディレクトリごとに往復が要り、答えが判断に間に合わないためである。
+    // 転送の確認で表示する、ファイルの数と大きさを返す。フォルダを「1 件」と表示しても、中身の量が分からないためである。
+    // 転送と同じ `plan_upload` で数える。サーバのフォルダの中は数えない。ディレクトリごとに通信が必要で、確認の表示に時間がかかるためである。
     pub(super) fn on_transferplan(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let paths = paths_of(req);
         let mut files = 0usize;
@@ -742,7 +742,7 @@ impl Session {
         Ok(serde_json::json!({ "files": files, "bytes": bytes, "rows": rows }))
     }
 
-    // 名前をその場で変える。名前はファイル名だけで、パスは受け付けない。移動は `move` が行い、確認のダイアログに2つの意味を持たせないためである。
+    // 同じディレクトリの中で名前を変える。パスは受け付けず、別のディレクトリへの移動は `move` が行う。
     pub(super) fn on_rename(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let to = req.params["name"].as_str().unwrap_or("").trim().to_string();
@@ -754,8 +754,8 @@ impl Session {
         }
         let (from, _, _) = self.selected(&which)?;
         let dest = from.with_file_name(&to);
-        // 断る理由は、起きたことに合わせる。既にある名前は `rename_in_place` が断るが、書き込めないディレクトリでは権限で失敗する。
-        // 権限の失敗を「すでにあります」と表示すると、利用者は無い同名のファイルを探すためである。
+        // 同じ名前がある場合と、権限が無いなどのほかの失敗を分けて表示する。
+        // 権限の失敗を「既にあります」と表示すると、利用者が、存在しない同名のファイルを探すことになるためである。
         cian_core::ops::rename_in_place(&from, &to).map_err(|e| {
             if dest.symlink_metadata().is_ok() {
                 anyhow::anyhow!("{to} は既にあります")
@@ -769,7 +769,7 @@ impl Session {
         self.view(&which)
     }
 
-    // 見ているペインに、新しいファイルかディレクトリを作る。
+    // 指定のペインのディレクトリに、新しいファイルかディレクトリを作る。
     pub(super) fn on_create(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let name = arg(req, "name");
@@ -780,7 +780,7 @@ impl Session {
         let pane = self.pane_mut(&which)?;
         let at = pane.cwd.clone();
         let made = if dir && req.params["deep"].as_bool().unwrap_or(false) {
-            // `:mkdir -p a/b/c` の戻す手順には、作った一番外側のディレクトリを記録する。一番外側を消すと、中の階層も消えるためである。
+            // `:mkdir -p a/b/c` の取り消しのために、新しく作ったディレクトリのうち、一番上のものを記録する。消せば、中の階層も消えるためである。
             let full = at.join(&name);
             std::fs::create_dir_all(&full)?;
             let first = name.split(['/', '\\']).next().unwrap_or(&name);
@@ -788,7 +788,7 @@ impl Session {
         } else if dir {
             cian_core::ops::create_dir(&at, &name)?
         } else if req.params["touch"].as_bool().unwrap_or(false) && at.join(&name).exists() {
-            // 既にあるものに `:touch` を実行した場合は、失敗にせず時刻を更新する。touch の本来の動作だからである。
+            // 既にあるファイルに `:touch` を実行した場合は、コマンドの touch と同じく、失敗にせず更新時刻を今にする。
             let full = at.join(&name);
             std::fs::OpenOptions::new().append(true).open(&full)?;
             filetime_now(&full)?;
@@ -802,7 +802,7 @@ impl Session {
         self.view(&which)
     }
 
-    // 直前の手順を、種類を問わず1つ戻す。
+    // 直前の操作を1つ取り消すか、取り消した操作を1つやり直す。
     pub(super) fn on_undo(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let taking = if req.method == "undo" { &self.undo } else { &self.redo };
         let Some(step) = taking.pop() else {
@@ -829,7 +829,7 @@ impl Session {
                 cian_core::ops::rename_in_place(to, &name)?;
             }
             Undo::Created { path } => {
-                // 作ったばかりの空のものは、ゴミ箱を経ずに削除する。ゴミ箱へ送ると、説明の要る不要なものが残るためである。
+                // 新しく作ったファイルとディレクトリは、ゴミ箱に入れずに削除する。
                 if path.is_dir() {
                     std::fs::remove_dir(path)?;
                 } else {
@@ -847,7 +847,7 @@ impl Session {
                     }
                 }
             }
-            // `Copied` だけは戻すとやり直すで処理が違う。戻すと作ったファイルを削除し、やり直すともう一度コピーする。ほかの手順は向きを問わない。
+            // `Copied` だけは、取り消しとやり直しで処理が違う。取り消しは作ったファイルをゴミ箱へ移し、やり直しはもう一度コピーする。
             Undo::Copied { srcs, dest, .. } if !undoing => self.redo_copy(srcs, dest)?,
             Undo::Copied { srcs, dest, paths } => self.undo_copy(srcs, dest, paths)?,
         }
@@ -860,12 +860,12 @@ impl Session {
         }))
     }
 
-    /// コピーをやり直す。作ったものは、コピーの前に数えて取り消しの記録に入れる。
-    /// コピーの後では行き先がすべて在り、`copy_creates` が空を返すためである。
+    /// コピーをやり直す。新しく作るファイルを、コピーの前に調べて取り消しの記録に入れる。
+    /// コピーの後では行き先にすべてのファイルがあり、`copy_creates` が空を返すためである。
     fn redo_copy(&mut self, srcs: &[std::path::PathBuf], dest: &std::path::Path) -> anyhow::Result<()> {
         let made = cian_core::ops::copy_creates(srcs, dest);
         for src in srcs {
-            // 上書きせずに飛ばす。取り消しが消したのはコピーが作ったものだけで、同じ名前の今のファイルは別のものであるためである。
+            // 同じ名前のファイルがあれば飛ばす。取り消しの後に、利用者が作った別のファイルを上書きしないためである。
             cian_core::ops::copy_one(
                 src,
                 dest,
@@ -880,28 +880,28 @@ impl Session {
         Ok(())
     }
 
-    /// コピーを取り消す。コピーが作ったもののうち、まだ在るものをゴミ箱へ移す。
-    /// 移せなかったものが残る場合は、取り消しの記録に戻し、もう一度押せるようにする。
+    /// コピーを取り消す。コピーが作ったファイルのうち、残っているものをゴミ箱へ移す。
+    /// 移せなかったファイルは取り消しの記録に戻し、もう一度取り消せるようにする。
     fn undo_copy(
         &mut self,
         srcs: &[std::path::PathBuf],
         dest: &std::path::Path,
         paths: &[std::path::PathBuf],
     ) -> anyhow::Result<()> {
-        // 一覧はコピーの前に作ったため、書けなかったファイルも載っている。在るものだけを消し、利用者が対処できない失敗を出さない。
+        // `paths` はコピーの前に作るため、コピーに失敗したファイルも含む。実際にあるファイルだけを対象にし、無意味なエラーを出さない。
         let here: Vec<_> =
             paths.iter().filter(|p| p.exists()).cloned().collect();
-        // ゴミ箱へ移す。削除で取り消す唯一の操作であり、取り消し自体も戻せるようにするためである。
+        // 完全には削除せず、ゴミ箱へ移す。誤って取り消した場合に、ファイルを戻せるようにするためである。
         let r = cian_core::ops::delete_many(
             &here,
             cian_core::ops::DeleteMode::Trash,
         );
         if let Some(first) = r.errors.first().cloned() {
-            // 移せなかったファイルだけを取り消しの記録に戻す。権限で断られた場合に、利用者が権限を直してもう一度押下できるためである。
+            // 移せなかったファイルだけを取り消しの記録に戻す。権限が無くて失敗した場合に、利用者が権限を直してからもう一度取り消せるようにするためである。
             let left: Vec<_> =
                 here.into_iter().filter(|p| p.exists()).collect();
             if !left.is_empty() {
-                // やり直しの記録からは外す。半分が残っており、やり直す内容が1つに決まらない。
+                // やり直しの記録からは外す。一部のファイルが残っており、やり直す内容が決まらないためである。
                 self.redo.pop();
                 self.undo.push(Undo::Copied {
                     srcs: srcs.to_vec(),

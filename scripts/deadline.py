@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""crates/ の中で、時間の上限が無い子プロセスの待ちと、種類を確かめずに開くファイルを数える。
-使い方は `python3 scripts/deadline.py [--list]` で、エンジンが1つの待ちで止まるとウィンドウ全体が止まるためにある。"""
+"""crates/ の中で、時間の上限が無い子プロセスの待ちと、ファイルを開く呼び出しを数え、件数の上限と比べる。
+使い方は `python3 scripts/deadline.py [--list]` である。エンジンが1つの待ちで止まると、ウィンドウ全体が操作できなくなる。"""
 
 from __future__ import annotations
 
@@ -22,21 +22,21 @@ OPENS = re.compile(r"(fs::read_to_string\(|fs::read\(|File::open\()")
 # 時間の上限が無くてよい待ちを、理由つきで「ファイル:関数名」の形で書く。
 # 行番号をキーにしないのは、1行足すたびに一覧が実態と合わなくなるためである。
 WAIT_OK = {
-    # 利用者がその場にいて、終わるまで待つのが仕事のものである。
+    # 利用者の操作が終わるまで待つ必要がある処理である。
     "crates/cian-tui/src/lib.rs:suspend_and_edit":
-        "外部エディタ。利用者がそれを閉じるまで待つのが正しい動き",
+        "外部エディタ。利用者がエディタを閉じるまで待つ",
     "crates/cian-core/src/elevate.rs:run_elevated":
-        "昇格した実行。UAC の同意を待つので、上限を置くと同意の途中で切れる",
-    # ビルドの中。走るのは cargo の中で、ウィンドウはまだ無い。
-    "crates/cian-tui/build.rs:main": "ビルド時。ウィンドウ版はまだ存在しない",
-    "crates/cian-server/build.rs:main": "ビルド時。ウィンドウ版はまだ存在しない",
-    # 自分で上限を持っているものである。
-    "crates/cian-core/src/proc.rs:output_within": "これが上限そのもの",
+        "管理者権限での実行。UAC の同意を待つため、上限を置くと同意の途中で打ち切る",
+    # cargo がビルド中に実行する処理である。cian の画面は止まらない。
+    "crates/cian-tui/build.rs:main": "ビルド時だけ実行する",
+    "crates/cian-server/build.rs:main": "ビルド時だけ実行する",
+    # 時間の上限を実装している関数と、利用者が入力したコマンドを待つ関数である。
+    "crates/cian-core/src/proc.rs:output_within": "時間の上限を実装している関数",
     "crates/cian-core/src/proc.rs:shell_filter":
-        "`:%!cmd` の実装。利用者が自分で打った1本で、終わるまでが仕事",
+        "`:%!cmd` の実装。利用者が入力したコマンドが終わるまで待つ",
 }
 
-# 開く前の種類の判定が要らないファイルである。設定や cian 自身の資材を読み、利用者が指定したファイルは開かない。
+# 開く前に種類を確かめなくてよいソースである。cian の設定と付属のファイルだけを開き、利用者が選んだファイルは開かない。
 OPEN_OK_FILES = {
     "crates/cian-lua/src/lib.rs",
     "crates/cian-lua/src/settings_edit.rs",
@@ -51,7 +51,7 @@ OPEN_OK_FILES = {
 WAIT_CEILING = 23
 OPEN_CEILING = 49
 
-# 取りこぼし防止の下限である。
+# 数えた件数の下限である。対象を取りこぼした場合に、少ない件数のまま合格するのを防ぐ。
 LEAST_FILES = 80
 LEAST_WAITS = 25
 LEAST_OPENS = 40
@@ -71,7 +71,7 @@ def alive(text: str) -> list[tuple[int, str]]:
                 in_test = False
             continue
         if "#[cfg(test)]" in line:
-            skip_until = n + 3  # 次の数行のうちに mod か fn が来ます
+            skip_until = n + 3  # `#[cfg(test)]` の後の3行以内に mod か fn が来る
             continue
         if 0 < skip_until and n <= skip_until and ("mod " in line or "fn " in line):
             if "{" in line:
@@ -125,22 +125,22 @@ def main() -> int:
                 opens.append((rel, f"{rel}:{n}", line.strip()[:70]))
 
     print("=" * 72)
-    print("  上限の無い待ちを数えます。総ざらいの第2段")
+    print("  時間の上限が無い待ちと、ファイルを開く呼び出しの件数")
     print("=" * 72)
-    print(f"  読んだファイル {scanned} 枚（試験の中は見ていません）")
+    print(f"  読んだファイル {scanned} 個（試験のコードは除く）")
     print()
-    print(f"  ① 子プロセスを待つところ     上限なし {len(waits)} 件"
-          f"（件数の上限 {WAIT_CEILING}）／理由つきで許したもの {allowed_waits} 件")
-    print(f"  ② ファイルを開いているところ   {len(opens)} 件（件数の上限 {OPEN_CEILING}）")
+    print(f"  ① 時間の上限が無い子プロセスの待ち   {len(waits)} 件"
+          f"（件数の上限 {WAIT_CEILING}）。ほかに WAIT_OK で除いた待ち {allowed_waits} 件")
+    print(f"  ② ファイルを開く呼び出し             {len(opens)} 件（件数の上限 {OPEN_CEILING}）")
     print()
 
     if show:
-        print("  ① 上限の無い待ち")
+        print("  ① 時間の上限が無い待ち")
         for key, where, line in waits:
             print(f"    {where}")
             print(f"      {line}")
         print()
-        print("  ② ファイルを開いている箇所")
+        print("  ② ファイルを開く呼び出し")
         for _, where, line in opens:
             print(f"    {where}")
             print(f"      {line}")
@@ -148,26 +148,27 @@ def main() -> int:
 
     bad = []
     if scanned < LEAST_FILES:
-        bad.append(f"読んだファイルが {scanned} 枚しかありません（{LEAST_FILES} 枚以上のはず）")
+        bad.append(f"読んだファイルが {scanned} 個しかありません（件数の下限 {LEAST_FILES}）")
     if len(waits) + allowed_waits < LEAST_WAITS:
-        bad.append(f"待つところが {len(waits) + allowed_waits} 件しか見つかりません"
-                   f"（{LEAST_WAITS} 件以上のはず）。探し方が壊れています")
+        bad.append(f"子プロセスの待ちが {len(waits) + allowed_waits} 件しか見つかりません"
+                   f"（件数の下限 {LEAST_WAITS}）。WAITS の正規表現を確認してください")
     if len(opens) < LEAST_OPENS:
-        bad.append(f"読み込みが {len(opens)} 件しか見つかりません（{LEAST_OPENS} 件以上のはず）")
+        bad.append(f"ファイルを開く呼び出しが {len(opens)} 件しか見つかりません（件数の下限 {LEAST_OPENS}）")
     if len(waits) > WAIT_CEILING:
-        bad.append(f"上限の無い待ちが {len(waits)} 件に増えました（件数の上限 {WAIT_CEILING}）")
+        bad.append(f"時間の上限が無い待ちが {len(waits)} 件に増えました（件数の上限 {WAIT_CEILING}）")
     if len(opens) > OPEN_CEILING:
-        bad.append(f"読み込みが {len(opens)} 件に増えました（件数の上限 {OPEN_CEILING}）")
+        bad.append(f"ファイルを開く呼び出しが {len(opens)} 件に増えました（件数の上限 {OPEN_CEILING}）")
 
     print("=" * 72)
     if bad:
         for b in bad:
             print(f"  ✗ {b}")
         print()
-        print("  待ちに時間の上限を入れてから、件数の上限を下げてください。`--list` で場所が出ます")
+        print("  場所は `--list` で表示します。待ちには `output_within` で時間の上限を付け、"
+              "ファイルは開く前に `attrs::special` で種類を確かめてください")
         return 1
-    print("  件数の上限の中です。触った箇所から少しずつ時間の上限を入れて、"
-          "件数の上限も一緒に下げること")
+    print("  件数は上限を超えていません。減らした場合は、"
+          "WAIT_CEILING と OPEN_CEILING も同じ数まで下げてください")
     return 0
 
 

@@ -1,9 +1,9 @@
-//! `{ … }, { … }` が並ぶ表を読む。SSH ホストとスニペットが同じ読み方を共用する。
-//! 書き戻す形は2つで違うため、共用するのは読む処理（括弧の釣り合い・コメント・行末の注）だけである。
+//! `{ … }, { … }` が並ぶ表を読む。SSH ホストとスニペットの設定が使う。
+//! 書き戻す形は2つで違うため、共用するのは読む処理（括弧の対応・コメント・行末の注）だけである。
 
 use crate::settings_edit::braces;
 
-/// `start` から `end` のあいだに並ぶ `{ … }` の、それぞれの行範囲を返す。
+/// `start` から `end` までの間に並ぶ `{ … }` の、それぞれの行範囲を返す。
 /// `start` は表の開き括弧の行（`hosts = {` など）のため、次の行から読む。
 pub(crate) fn entries_in(lines: &[String], start: usize, end: usize) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
@@ -26,14 +26,14 @@ pub(crate) fn entries_in(lines: &[String], start: usize, end: usize) -> Vec<(usi
     }
     out
 }
-/// 行範囲の中の `key = 値` を取り出す。`users` は入れ子のため、字面のまま返す。
+/// 行範囲の中の `key = 値` を取り出す。`users` は入れ子の表のため、書いてある文字のまま返す。
 pub(crate) fn field_of(lines: &[String], from: usize, to: usize, key: &str) -> String {
     let body = lines[from..=to].join("\n");
     let head = format!("{key} =");
     let mut at = 0;
     while let Some(i) = body[at..].find(&head) {
         let i = at + i;
-        // 直前が英字なら別の名前（`key_pass` の中の `key`）。
+        // 直前が英数字か `_` の場合は、別の名前の一部である（`api_key` の中の `key` など）。
         let before = body[..i].chars().next_back();
         if before.map(|c| c.is_alphanumeric() || c == '_').unwrap_or(false) {
             at = i + head.len();
@@ -51,7 +51,7 @@ pub(crate) fn field_of(lines: &[String], from: usize, to: usize, key: &str) -> S
     }
     String::new()
 }
-/// 値ひとつ。文字列なら引用符を外し、表なら釣り合う `}` まで字面のままである。
+/// 値を1つ読む。文字列なら引用符を外し、表なら対応する `}` までを書いてある文字のまま返す。
 fn value_at(rest: &str) -> String {
     let chars: Vec<char> = rest.chars().collect();
     if chars.first() == Some(&'"') || chars.first() == Some(&'\'') {
@@ -121,7 +121,7 @@ fn value_at(rest: &str) -> String {
     rest.split([',', '\n', '}']).next().unwrap_or("").trim().to_string()
 }
 /// 複数行の文字列を長括弧 `[[ … ]]` で書き出す。中に `]]` があれば `=` を足す。
-/// 使うのは `{ … }` の表だけである。1行1設定の `cian.set_option` で使うと、書き換えが行を半分だけ置き換えるためである。
+/// 使うのは `{ … }` の表だけである。`cian.set_option` の書き換えは1行を単位とし、複数行の値を途中までしか置き換えられないためである。
 pub(crate) fn quote_block(s: &str) -> String {
     if !(s.contains('\n') || s.contains('\r')) {
         return quote(s);
@@ -138,7 +138,7 @@ pub(crate) fn quote_block(s: &str) -> String {
                 .chain(std::iter::once('['))
                 .collect();
             // 開き括弧の直後の改行は Lua が1つ除くため、改行を1つ足す。
-            // 足さないと、読み直すたびに先頭の行が1行目に詰まるためである。
+            // 足さないと、値が改行で始まる場合に、読み直すたびに先頭の空の行が消えるためである。
             return format!("{open}\n{s}{close}");
         }
         eq += 1;

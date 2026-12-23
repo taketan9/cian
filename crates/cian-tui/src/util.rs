@@ -103,7 +103,7 @@ pub(crate) fn vlen(view: &cian_core::viewer::View, l: usize) -> usize {
 }
 
 /// 単語の移動で、2つの文字を同じ種類とみなすかを返す。word は記号で切れ、WORD（`big`）は空白まで続く。
-/// `w` と `W` の動きがずれないように、下の移動の関数はどれも `big` を受け取って1つで両方を扱う。
+/// `w` と `W` の動きがずれないように、下の移動の関数は `big` を受け取り、1つの関数で両方を扱う。
 pub(crate) fn same_class(a: char, b: char, big: bool) -> bool {
     if big {
         a.is_whitespace() == b.is_whitespace()
@@ -315,7 +315,7 @@ pub(crate) fn viewer_find(
         return None;
     }
     // 書き方は `:find` / `:grep` と同じである。`/re/` は正規表現、ほかは大文字と小文字を区別しない部分一致になる。
-    // 読めない式は入力の時点で断るため、読めなかった場合は一致なしとして扱う。
+    // 読めない式は入力の時点でエラーにするため、読めなかった場合は一致なしとして扱う。
     let matcher = cian_core::search::Matcher::parse(query).ok()?;
     let n = view.lines.len();
 

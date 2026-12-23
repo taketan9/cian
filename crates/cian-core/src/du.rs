@@ -1,5 +1,5 @@
 //! ディレクトリの直下の項目ごとに配下の合計の大きさを求め、大きい順に並べる。ファイルの中身は読まない。
-//! シンボリックリンクはたどらない。上の階層へ戻るリンクで、走査が終わらなくなったり二重に数えたりしないためである。
+//! シンボリックリンクはたどらない。上の階層へ戻るリンクで、走査が終わらなくなったり二重に数えたりするのを防ぐためである。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,7 @@ pub struct DuEntry {
 }
 
 /// `dir` の直下の項目ごとに大きさを合計し、大きい順に返す。`on_progress` は数えた項目の件数を受け取る。
-/// `cancel` が立つと走査を中止し、そこまでの合計を返す。
+/// `cancel` が true になると走査を中止し、そこまでの合計を返す。
 pub fn analyze(dir: &Path, cancel: &AtomicBool, on_progress: &mut dyn FnMut(u64)) -> Vec<DuEntry> {
     let mut out = Vec::new();
     let Ok(rd) = fs::read_dir(dir) else { return out };
@@ -56,7 +56,7 @@ fn dir_size(dir: &Path, cancel: &AtomicBool, visited: &mut u64, on_progress: &mu
         let Ok(rd) = fs::read_dir(&d) else { continue };
         for e in rd.flatten() {
             *visited += 1;
-            // 進捗は512件ごとに報告する。1件ごとに呼ぶと、走査より報告の時間が長くなるためである。
+            // 進捗は512件ごとに報告する。1件ごとに呼ぶと、走査より報告に時間がかかるためである。
             if *visited % 512 == 0 {
                 on_progress(*visited);
             }
