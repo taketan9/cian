@@ -16,6 +16,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const { Engine } = require('./engine');
+const { startFolder } = require('./startfolder');
 
 let engine = null;
 
@@ -141,10 +142,8 @@ app.whenReady().then(async () => {
     seedConfig();
     nameTheDock();
     installMenu();
-    // 引数のうち `-` で始まらない最初の1つを開始フォルダにする。Chromium のスイッチはどの位置にも来るためである。
-    // 引数が無い場合は何も渡さず、エンジンが init.lua の `home`、ホームの順で決める（端末版の `default_home` と同じ）。
-    const where = process.argv.slice(2).find((a) => !a.startsWith('-'));
-    engine = new Engine(where || null);
+    // 引数が無い場合は null を渡し、エンジンが init.lua の `home`、ホームの順で決める（端末版の `default_home` と同じ）。
+    engine = new Engine(startFolder(process.argv, process.defaultApp));
     // 画面からの呼び出しを、メソッド名ごとエンジンに渡す。メソッドを足すたびに main.js を直さないためである。
     ipcMain.handle('cian', async (_event, method, params) => {
         try {

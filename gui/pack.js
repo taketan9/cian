@@ -177,7 +177,7 @@ function layApp(appDir, platform) {
 /// 組み立てた配布物の中身を検査し、欠けたものがあれば止める。`vendor.js` はフォントが無くても続けるため、検査しないとフォントの無い zip が出る。
 function checkOut(target, appDir, platform) {
     const bad = [];
-    const need = ['main.js', 'renderer.js', 'index.html', 'engine.js', 'preload.js',
+    const need = ['main.js', 'renderer.js', 'index.html', 'engine.js', 'startfolder.js', 'preload.js',
                   'vendor/monaco/vs/loader.js', 'vendor/fonts/cian.ttf'];
     // 画面のファイルは index.html が読み込む名前をすべて確かめる。
     // renderer/ のファイルが1つ欠けると、画面は出るが、欠けたファイルが持つ操作だけが動かないためである。
