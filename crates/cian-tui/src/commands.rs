@@ -19,7 +19,7 @@ impl App {
         if rest.trim().is_empty() {
             pane.set_mask("");
             self.message = Some(if was.is_empty() {
-                tr(self.lang, "usage: :mask *.log   (no mask is set)", "使い方: :mask *.log   （いまマスクはありません）").into()
+                tr(self.lang, "usage: :mask *.log   (no mask is set)", "使い方: :mask *.log   （マスクは設定していません）").into()
             } else if self.lang == crate::theme::Lang::Ja {
                 format!("マスクを外しました（{was}）")
             } else {
@@ -339,7 +339,7 @@ impl App {
                     tr(
                         self.lang,
                         "rm works on the marks, or the file under the cursor. it takes no name",
-                        "rm はマークかカーソル位置のファイルを消します。名前は指定できません",
+                        "rm はマークしたファイルかカーソル位置のファイルを削除します。名前は指定できません",
                     )
                     .into(),
                 )
@@ -418,7 +418,7 @@ impl App {
                     tr(
                         self.lang,
                         "no settings screen in a terminal. edit init.lua (`:log` says where it is)",
-                        "端末版に設定画面はありません。init.lua を直接直してください（場所は `:log`）",
+                        "端末版に設定画面はありません。init.lua を直接編集してください（場所は `:log` で表示します）",
                     )
                     .into(),
                 )
@@ -447,7 +447,7 @@ impl App {
                     tr(
                         self.lang,
                         "the two looks are the window's. a terminal has one, and :view opens the file under the cursor",
-                        "表示モードの切替はウィンドウ版のものです。端末版の見た目は一つで、:view はカーソル位置のファイルを開きます",
+                        "表示モードの切替はウィンドウ版だけの機能です。端末版の :view はカーソル位置のファイルを開きます",
                     )
                     .into(),
                 )
@@ -462,10 +462,10 @@ impl App {
         self.message = Some(if self.key_probe {
             format!(
                 "{} [keyboard: {mode}]",
-                tr(self.lang, "showing every key as cian receives it. :keys again to stop", "受け取ったキーをそのまま表示します。止めるには もう一度 :keys"),
+                tr(self.lang, "showing every key as cian receives it. :key again to stop", "受け取ったキーをそのまま表示します。もう一度 :key で止まります"),
             )
         } else {
-            tr(self.lang, "key report off", "キー表示をやめました").to_string()
+            tr(self.lang, "key report off", "キーの表示を止めました").to_string()
         });
     }
 

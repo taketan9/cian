@@ -76,7 +76,7 @@ mod tests {
     #[test]
     fn non_subsequence_does_not_match() {
         assert!(score("xyz", "readme.md").is_none());
-        assert!(score("mdd", "readme.md").is_none()); // only two d's? m-d-d needs two d after m
+        assert!(score("mdd", "readme.md").is_none()); // m の後に d が2つ必要だが、名前には1つしか無い
     }
 
     #[test]

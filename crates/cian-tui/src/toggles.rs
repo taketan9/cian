@@ -164,7 +164,7 @@ impl App {
                         tr(
                             self.lang,
                             "preview on. but it draws in the shell panel, which is not open here (Shift+J)",
-                            "プレビュー ON。ただし表示先のシェル枠が開いていません（Shift+J）",
+                            "プレビュー ON。ただし表示先のシェルパネルが開いていません（Shift+J）",
                         )
                         .into(),
                     );
@@ -178,7 +178,7 @@ impl App {
                        "⚠ sweeps will now download cloud-only files",
                        "⚠ 一括処理がクラウド上のファイルをダウンロードします").into()
                 } else {
-                    tr(self.lang, "sweeps skip cloud-only files", "一括処理はクラウド上のファイルを飛ばします").into()
+                    tr(self.lang, "sweeps skip cloud-only files", "一括処理はクラウド上のファイルをスキップします").into()
                 });
             }
             // メニューも含めて、画面全体の言語を切り替える（`MenuItem::Lang` を参照）。

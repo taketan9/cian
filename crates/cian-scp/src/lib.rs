@@ -381,7 +381,7 @@ pub fn make_file(target: &Target, path: &str) -> Result<()> {
         let sftp = open_sftp(&handle).await.context("SFTP subsystem unavailable")?;
         let r = async {
             if sftp.metadata(path).await.is_ok() {
-                anyhow::bail!("{path} はすでにあります");
+                anyhow::bail!("{path} は既にあります");
             }
             sftp.create(path).await.with_context(|| format!("touch {path}"))?;
             Ok(())
@@ -642,7 +642,7 @@ async fn read_ack<S: AsyncReadExt + Unpin>(stream: &mut S) -> Result<()> {
         0 => Ok(()),
         code => {
             let msg = read_line(stream).await.unwrap_or_default();
-            Err(anyhow!("向こうの scp が{}を返しました: {}", if code == 1 { "警告" } else { "エラー" }, msg.trim()))
+            Err(anyhow!("サーバーの scp が{}を返しました: {}", if code == 1 { "警告" } else { "エラー" }, msg.trim()))
         }
     }
 }
@@ -776,8 +776,8 @@ where
                 stream.write_all(&[0u8]).await.ok(); // 時刻の行に応答して続ける
                 stream.flush().await.ok();
             }
-            Some(1) | Some(2) => return Err(anyhow!("向こうの scp がエラーを返しました: {}", l[1..].trim())),
-            _ => return Err(anyhow!("scp の返事が読めません: {:?}", l)),
+            Some(1) | Some(2) => return Err(anyhow!("サーバーの scp がエラーを返しました: {}", l[1..].trim())),
+            _ => return Err(anyhow!("サーバーの scp の応答を解釈できません: {:?}", l)),
         }
     };
     // C<権限> <大きさ> <名前>

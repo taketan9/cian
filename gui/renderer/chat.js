@@ -282,5 +282,5 @@ function resolvedFace() {
         const name = raw.trim().replace(/^["\']|["\']$/g, '');
         if (faceIsHere(name)) return name;
     }
-    return tr('(none of them. the browser chose)', '(どれも入っていないので、ブラウザが選びました)');
+    return tr('(none of them. the browser chose)', '(どれも入っていないため、ブラウザが選びました)');
 }

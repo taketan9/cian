@@ -196,7 +196,7 @@ impl App {
                     self.message = Some(tr(
                         self.lang,
                         "running in the background. :queue to manage",
-                        "バックグラウンドで実行中。:queue で管理",
+                        "バックグラウンドで実行中です。:queue で管理できます",
                     ).into());
                 }
                 _ => {}
@@ -1891,7 +1891,7 @@ impl App {
         self.message = Some(tr(
             self.lang,
             "selecting. Ctrl+C copies, Esc clears",
-            "選択中。Ctrl+C でコピー、Esc で解除",
+            "選択中です。Ctrl+C でコピー、Esc で解除できます",
         ).into());
     }
 
@@ -1992,7 +1992,7 @@ impl App {
         self.message = Some(if at == 0 {
             tr(self.lang, "live output", "最新の出力").into()
         } else if self.lang == Lang::Ja {
-            format!("{at} 行さかのぼり中。何か入力すると戻ります")
+            format!("{at} 行前の出力を表示中です。何か入力すると最新に戻ります")
         } else {
             format!("{at} lines back. typing returns to the end")
         });
@@ -2148,7 +2148,7 @@ impl App {
                 self.message = Some(tr(
                     self.lang,
                     "remote pane: not available (c copy, m move, A/a/r/d write)",
-                    "リモートペインではできません（c コピー, m 移動, A/a/r/d 書込）",
+                    "リモートペインではできません（c コピー、m 移動、A/a/r/d 書き込み）",
                 ).into());
             }
             // j/k・マーク・絞り込み・並べ替えは、取得した一覧に対して通常どおり処理する。

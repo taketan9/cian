@@ -27,7 +27,7 @@ function buildCommandsFirst() {
     { name: 'hash', alias: ['md5', 'sha256'], about: tr("checksum (sha256 by default; :hash md5 too)", 'チェックサム（既定 sha256、:hash md5 も）'), run: (a, as_) => cmdHash(as_ === 'md5' ? 'md5' : a) },
     { name: 'find', about: tr("find by name, through the whole tree", '名前で探す（この下すべて）'), arg: tr('name', '名前'), run: (a) => cmdSearch('name', a) },
     { name: 'grep', about: tr("search inside files, through the whole tree", 'ファイルの中を探す（この下すべて）'), arg: tr('a string, or /a regex/', '文字列か /正規表現/'), run: (a) => cmdSearch('content', a) },
-    { name: 'branch', about: tr("flatten everything below here, one file per line", 'この配下を1ファイル1行に平坦化'), run: cmdBranch },
+    { name: 'branch', about: tr("flatten everything below here, one file per line", 'この配下の全ファイルを、1行に1つずつ1つの一覧に表示'), run: cmdBranch },
     { name: 'diff', alias: ['compare'], about: tr("compare the two panes (also =)", '左右を比較（= でも）'), run: cmdCompare },
     { name: 'diffedit', about: tr("open the two files side by side, both editable", '左右のファイルを並べて、どちらも編集できる形で開く'), run: cmdDiffEdit },
     { name: 'renamepattern', about: tr("bulk rename by a pattern: {name}_{n3}.{ext}", '一括リネーム: {name}_{n3}.{ext}'), arg: tr('pattern', 'パターン'), run: cmdRenamePattern },
@@ -46,7 +46,7 @@ function buildCommandsFirst() {
     { name: 'discard', alias: ['revert', 'svnrevert'], about: tr("discard worktree changes", '作業ツリーの変更を破棄'), run: () => cmdVcs('discard') },
     { name: 'duplicate', alias: ['dup', 'dedup'], about: tr("find files with identical contents", '中身が同じファイルを探す'), run: cmdDedup },
     { name: 'redo', about: tr("redo what u undid", 'u で取り消した操作をやり直す'), run: redo },
-    { name: 'image', about: tr("how images are drawn (a window always draws them)", '画像の表示方式（ウィンドウ版では常に描画されます）'), run: () => say(tr('a window always draws images. just press F3', 'ウィンドウ版では画像は常に表示されます。F3 でどうぞ')) },
+    { name: 'image', about: tr("how images are drawn (a window always draws them)", '画像の表示方式（ウィンドウ版では常に描画されます）'), run: () => say(tr('a window always draws images. just press F3', 'ウィンドウ版では画像は常に表示されます。F3 で開きます')) },
     // `finder` は `:files` の別名のため、`:view` の別名にしない。2つのコマンドに同じ別名があると、先の方にしか届かない。
     // `:view finder` は引数として受け付ける（cmdView が details に読み替える）。
     { name: 'view', alias: ['classic', 'details'], about: tr("which mode the window is in. :view classic | details", 'モード。:view classic | details'), arg: 'classic / details', optional: true, run: cmdView },
@@ -60,11 +60,11 @@ function buildCommandsFirst() {
     { name: 'ailog', alias: ['logtriage', 'triage'], hidden: true, about: tr("AI: triage the selected log (:ai log)", 'AI: 選択したログを診断する（:ai log）'), run: cmdAiLog },
     // AI の入口は `:ai` と `:aicmd` の2つである。`:ai` は引数を省けば空の会話を開き、引数で用途を振り分ける（端末版の `new_ai_chat` と同じ）。
     // `:aicmd` はシェル向けで、答えが1行のコマンドのため別に残す。古い名前（`:aierror` など）は受け付けるが、一覧には出さない。
-    { name: 'ai', alias: ['chat'], needsAi: true, about: tr("AI: ask. :ai commit / error / diff / log for what is on screen", 'AI: 訊く。:ai commit / error / diff / log で画面のものを渡す'), arg: tr('what to ask, or commit / error / diff / log', '訊きたいこと、または commit / error / diff / log'), optional: true, run: cmdAi },
+    { name: 'ai', alias: ['chat'], needsAi: true, about: tr("AI: ask. :ai commit / error / diff / log for what is on screen", 'AI: 質問する。:ai commit / error / diff / log で画面の内容を渡す'), arg: tr('what to ask, or commit / error / diff / log', '質問、または commit / error / diff / log'), optional: true, run: cmdAi },
     // `explain` は別名にしない。端末版では `:aierror` の別名のため、同じ名前が2つの用途を持つことになる。
     { name: 'aidiff', alias: ['explaindiff'], hidden: true, about: tr("AI: explain the diff on screen (:ai diff)", 'AI: 表示中の差分を説明する（:ai diff）'), run: cmdAiDiff },
     { name: 'office', about: tr("open the cloud copy of an Office document", 'Office 文書のクラウド側を開く'), run: () => cmdOffice('office') },
-    { name: 'officelink', about: tr("write a .url to the cloud copy (this is the one to paste in a mail)", 'クラウド側への .url を作る（メールに貼るのはこれ）'), run: () => cmdOffice('officelink') },
+    { name: 'officelink', about: tr("write a .url to the cloud copy (this is the one to paste in a mail)", 'クラウド側への .url を作成（メールに貼り付ける場合に使います）'), run: () => cmdOffice('officelink') },
     // `:source` は端末版と同じく init.lua の読み直しにする。端末版で入力できる名前が、ウィンドウ版で動かなくならないためである。
     { name: 'reload', alias: ['source'], about: tr("reload init.lua", 'init.lua を読み直す'), run: cmdReload },
     { name: 'key', about: tr("report each key as received (again stops)", '受け取ったキーをそのまま表示（もう一度で止める）'), run: toggleKeyEcho },
@@ -73,15 +73,15 @@ function buildCommandsFirst() {
     { name: 'sync', alias: ['broadcast'], about: tr("shell: type into every pane at once (also Ctrl+S)", 'シェル: 全ペインにシンクロ入力（Ctrl+S でも）'), run: cmdSync },
     { name: 'snip', alias: ['snippet'], about: tr("a saved command, to the shell (also Ctrl+Shift+Enter)", '保存したコマンドをシェルへ（Ctrl+Shift+Enter でも）'), run: cmdSnippets },
     { name: 'sessionlog', about: tr("record the shell to a file, or stop", 'シェルの記録をファイルに保存する／止める'), run: cmdShellLog },
-    { name: 'shellname', alias: ['tabname'], about: tr("name this shell tab (double-clicking the tab does it too)", 'このシェルタブに名前を付ける（タブを二度押しでも）'), arg: tr('name', '名前'), optional: true, run: cmdShellName },
+    { name: 'shellname', alias: ['tabname'], about: tr("name this shell tab (double-clicking the tab does it too)", 'このシェルタブに名前を付ける（タブのダブルクリックでも）'), arg: tr('name', '名前'), optional: true, run: cmdShellName },
     { name: 'zoom', about: tr("zoom whichever surface has the keys, and back (also F12)", 'いま選んでいる枠を広げる／戻す（F12 でも）'), run: zoomFocused },
     { name: 'df', about: tr("free space on the disk", 'ディスクの空き容量'), run: cmdDf },
     { name: 'wc', about: tr("lines / words / bytes", '行／単語／バイト数'), run: cmdWc },
     { name: 'head', about: tr("the first lines (:head -n 20)", '先頭だけ見る（:head -n 20）'), arg: tr('-n count', '-n 数'), optional: true, run: (a) => cmdPeek(a, false) },
     { name: 'tail', about: tr("the last lines (:tail -n 20)", '末尾だけ見る（:tail -n 20）'), arg: tr('-n count', '-n 数'), optional: true, run: (a) => cmdPeek(a, true) },
     { name: 'recent', alias: ['oldfiles'], about: tr("recently-opened files", '最近開いたファイル'), run: cmdRecent },
-    { name: 'version', alias: ['about'], about: tr("the version, and where it lives", '版と居場所'), run: cmdVersion },
-    { name: 'jump', about: tr("jump to a bookmark or somewhere you have been (also Z)", '登録した場所と履歴へ飛ぶ（Z でも）'), run: cmdJump },
+    { name: 'version', alias: ['about'], about: tr("the version, and where it lives", '版と、読んでいる設定の場所'), run: cmdVersion },
+    { name: 'jump', about: tr("jump to a bookmark or somewhere you have been (also Z)", '登録した場所か履歴の場所へ移動（Z でも）'), run: cmdJump },
     { name: 'palette', about: tr("every command (also C)", 'コマンド一覧（C でも）'), run: openPalette },
     { name: 'markall', alias: ['selectall'], about: tr("mark everything (also Ctrl+A)", '全部マーク（Ctrl+A でも）'), run: () => mark(true) },
     { name: 'rename', alias: ['ren'], about: tr("rename (also r)", 'リネーム（r でも）'), run: rename },
@@ -102,50 +102,50 @@ function buildCommandsSecond() {
     { name: 'moveto', about: tr("move to a named place", '指定した場所へ移動'), arg: tr('where to', '行き先'), run: (a) => cmdTo('moveto', a) },
     { name: 'revealos', alias: ['showinfinder'], about: tr("reveal in Finder / Explorer", 'Finder / エクスプローラで表示'), run: cmdRevealOs },
     { name: 'edit', alias: ['e'], about: tr("open in the external editor ($EDITOR)", '外部エディタで開く（$EDITOR）'), run: cmdEditExternal },
-    { name: 'vi', alias: ['vim', 'nvim'], about: tr("open the file in that editor, in a shell tab of its own", 'そのエディタを新しいシェルタブで開く'), run: cmdEditorTab },
+    { name: 'vi', alias: ['vim', 'nvim'], about: tr("open the file in that editor, in a shell tab of its own", 'ファイルを、新規シェルタブの vi / vim / nvim で開く'), run: cmdEditorTab },
     { name: 'notepad', alias: ['editstyle', 'vimkey'], about: tr("editor keys: :notepad vim / notepad", 'エディタのキー操作: :notepad vim / notepad'), arg: 'vim / notepad', optional: true, run: cmdEditStyle },
     { name: 'new', alias: ['scratch'], about: tr("a scratch buffer (:w gives it a name)", '下書きを開く（:w で名前を付けて保存）'), run: cmdScratch },
     { name: 'limit', alias: ['speed', 'ratelimit'], about: tr("cap the transfer rate. :limit 2m / 500k / off", '転送の速さの上限。:limit 2m / 500k / off'), arg: '2m / 500k / off', optional: true, run: cmdLimit },
     { name: 'summary', alias: ['summarize', 'summarise'], about: tr("AI: summarise the open file", 'AI: 開いているファイルを要約'), run: cmdSummary },
     { name: 'aicommit', alias: ['commitmsg'], hidden: true, about: tr("AI: a commit message from the staged diff (:ai commit)", 'AI: ステージ済みの差分からコミットメッセージを作る（:ai commit）'), run: cmdAiCommit },
- // 一語で両方。どちらのリポジトリかはディレクトリが知っている。
-    { name: 'commit', alias: ['svncommit'], about: tr("commit. git records it here, svn sends it to the server", 'コミット。git は手元に、svn はサーバに届きます'), run: cmdCommit },
+ // git と svn のコミットを `:commit` で受け付ける。どちらを使うかは、今のフォルダのリポジトリで決める。
+    { name: 'commit', alias: ['svncommit'], about: tr("commit. git records it here, svn sends it to the server", 'コミット。git は手元に記録し、svn はサーバに送ります'), run: cmdCommit },
     { name: 'aierror', alias: ['explain'], hidden: true, about: tr("AI: explain the shell's last error (:ai error)", 'AI: シェルの直近のエラーを説明する（:ai error）'), run: cmdAiError },
     { name: 'ime', alias: ['inputmethod'], about: tr("input method. off in vim's normal mode (cian.ime)", 'IME 連携。vim のノーマルモードで自動オフ（cian.ime）'), run: cmdIme },
     { name: 'blame', about: tr("who last changed each line of the open file", '各行を最後に変えた人（開いているファイル）'), run: cmdBlame },
     { name: 'enc', alias: ['encoding'], about: tr("re-read the open file under another encoding", '開いているファイルの文字コードを変えて読み直す'), arg: 'utf8 / sjis / utf16le / utf16be', optional: true, run: cmdEncoding },
-    { name: 'ws', about: tr("show or hide tabs, trailing spaces and the rest", 'タブ・行末の空白などを見せる／隠す'), run: toggleWs },
-    { name: 'ruler', alias: ['cross'], about: tr("show or hide the column ruler", '桁の目盛りを出す／消す'), run: toggleRuler },
+    { name: 'ws', about: tr("show or hide tabs, trailing spaces and the rest", 'タブ・行末の空白などを表示する／隠す'), run: toggleWs },
+    { name: 'ruler', alias: ['cross'], about: tr("show or hide the column ruler", '桁の目盛りを表示する／隠す'), run: toggleRuler },
     { name: 's', about: tr("replace in the open file, s/old/new/g", '開いているファイルを置換 s/古い/新しい/g'), arg: 's/…/…/', run: cmdSubstitute },
     { name: 'g', about: tr("delete the matching lines (:g/re/d)", '一致した行を削除（:g/re/d）'), arg: tr('regex', '正規表現'), run: (a) => cmdLineFilter(a, false) },
     { name: 'v', about: tr("keep only the matching lines (:v/re/d)", '一致した行だけ残す（:v/re/d）'), arg: tr('regex', '正規表現'), run: (a) => cmdLineFilter(a, true) },
     { name: 'combine', alias: ['join'], about: tr("join the next line (:combine 3 for three; :combine! without a space)", '次の行を連結（:combine 3 で3行、:combine! は空白なし）'), arg: tr('how many lines', '行数'), optional: true, run: cmdCombine },
-    { name: 'theme', alias: ['colorscheme', 'colourscheme'], about: tr("twenty-one palettes. choosing one dresses the window (also in T\u2019s menu)", '配色 21 種。選ぶとその場で変わります（T のメニューにも）'), arg: tr('name', '名前'), optional: true, run: cmdTheme },
+    { name: 'theme', alias: ['colorscheme', 'colourscheme'], about: tr("twenty-one palettes. choosing one dresses the window (also in T\u2019s menu)", '配色 21 種。選ぶとその場で変わります（T のメニューからも）'), arg: tr('name', '名前'), optional: true, run: cmdTheme },
     { name: 'redraw', alias: ['refresh!'], about: tr("redraw the screen", '画面を描き直す'), run: () => { draw('left'); draw('right'); say(tr('redrawn', '描き直しました')); } },
     { name: 'preview', about: tr("follow the cursor and show what it is on (again stops)", 'カーソルのファイルを追って表示（もう一度で止める）'), run: togglePreview },
     // 端末版の `:mermaid` は図をブラウザで開く。ウィンドウ版はプレビューに図を描き、`:mermaid!` でブラウザでも開く。
     { name: 'mermaid', alias: ['diagram'], about: tr("draw the mermaid diagrams (:mermaid! for a browser)", 'mermaid 図を描く（:mermaid! でブラウザ）'), run: (a, as_) => (as_ === 'mermaid!' ? cmdMermaidOut() : cmdMermaid()), alias: ['mermaid!'] },
  // `:render` は Markdown のプレビューである。`:source` は端末版と同じ init.lua の読み直しに使うため、`:render` の別名にしない。
-    { name: 'render', about: tr("set the Markdown (also Ctrl+E)", 'Markdown を組んで表示（Ctrl+E でも）'), run: togglePreview2 },
+    { name: 'render', about: tr("set the Markdown (also Ctrl+E)", 'Markdown を整形して表示（Ctrl+E でも）'), run: togglePreview2 },
     { name: 'queue', about: tr("what is running, and how to stop it", '実行中の操作を見る・止める'), run: cmdQueue },
     { name: 'tab', about: tr("a new tab (also t / F9)", '新しいタブ（t / F9 でも）'), run: () => tabNew() },
     { name: 'tabclose', about: tr("close the tab (also w / F10)", 'タブを閉じる（w / F10 でも）'), run: () => tabClose() },
     // 端末版と同じ短い名前と書き方（`:mkdir -p` など）で受け付ける。
     { name: 'mkdir', alias: ['md'], about: tr("make a folder (:mkdir -p a/b/c)", 'ディレクトリを作る（:mkdir -p a/b/c）'), arg: tr('name', '名前'), run: cmdMkdir },
-    { name: 'touch', about: tr("no name: stamp the selection with now. a name: make that file", '名前なし: 選択の日時をいまに。名前あり: そのファイルを作る'), arg: tr('name (leave it out to stamp the selection)', '名前（省略すると選択の日時を更新）'), optional: true, run: cmdTouch },
-    { name: 'cp', alias: ['copy'], about: tr("copy. to the other pane with no argument, or :cp <where>", 'コピー。引数なしで反対ペインへ、:cp <行き先> でそこへ'), arg: tr('where to', '行き先'), optional: true, run: (a) => a ? cmdTo('copyto', a) : operate('copy') },
-    { name: 'mv', alias: ['move'], about: tr("move. to the other pane with no argument, or :mv <where>", '移動。引数なしで反対ペインへ、:mv <行き先> でそこへ'), arg: tr('where to', '行き先'), optional: true, run: (a) => a ? cmdTo('moveto', a) : operate('move') },
+    { name: 'touch', about: tr("no name: stamp the selection with now. a name: make that file", '名前なし: 選択の日時を今にする。名前あり: ファイルを作る'), arg: tr('name (leave it out to stamp the selection)', '名前（省略すると選択の日時を更新）'), optional: true, run: cmdTouch },
+    { name: 'cp', alias: ['copy'], about: tr("copy. to the other pane with no argument, or :cp <where>", 'コピー。引数なしで反対ペインへ、:cp <行き先> で指定先へ'), arg: tr('where to', '行き先'), optional: true, run: (a) => a ? cmdTo('copyto', a) : operate('copy') },
+    { name: 'mv', alias: ['move'], about: tr("move. to the other pane with no argument, or :mv <where>", '移動。引数なしで反対ペインへ、:mv <行き先> で指定先へ'), arg: tr('where to', '行き先'), optional: true, run: (a) => a ? cmdTo('moveto', a) : operate('move') },
     { name: 'rm', alias: ['del', 'delete'], about: tr("delete (to the trash)", '削除（ゴミ箱へ）'), run: () => operate('delete') },
-    { name: 'pwd', about: tr("show this folder and put it on the clipboard", 'いまの場所を表示してクリップボードへ'), run: cmdPwd },
+    { name: 'pwd', about: tr("show this folder and put it on the clipboard", '今の場所を表示し、クリップボードへコピー'), run: cmdPwd },
     { name: 'ls', alias: ['dir'], about: tr("reload (:ls -a toggles the dotfiles)", '読み直す（:ls -a で隠しファイル切替）'), run: cmdLs },
     { name: 'q', alias: ['quit'], about: tr("quit (it asks)", '閉じる（確認します）'), run: cmdQuit },
-    { name: 'each', about: tr("a command per marked file. {} is the path", 'マーク各ファイルにコマンド。{} がパス'), arg: tr('command', 'コマンド'), run: cmdEach },
-    { name: 'nobom', alias: ['stripbom'], about: tr("strip UTF-8 BOMs (UTF-16 is left alone)", 'UTF-8 BOM を除去（UTF-16 は触らない）'), run: cmdNoBom },
+    { name: 'each', about: tr("a command per marked file. {} is the path", 'マークしたファイルごとにコマンドを実行。{} がパス'), arg: tr('command', 'コマンド'), run: cmdEach },
+    { name: 'nobom', alias: ['stripbom'], about: tr("strip UTF-8 BOMs (UTF-16 is left alone)", 'UTF-8 BOM を除去（UTF-16 は変えない）'), run: cmdNoBom },
     { name: 'renamelist', about: tr("rename by editing the list of names", '名前の一覧を編集してリネーム'), run: cmdRenameList },
     { name: 'outline', about: tr("the headings of the open file", '開いているファイルの見出し一覧'), run: cmdOutline },
     { name: 'sort', about: tr("sort the lines of the open file", '開いているファイルの行をソート'), run: () => textOp('sort') },
     { name: 'rsort', about: tr("sort the lines in reverse", '行を逆順ソート'), run: () => textOp('rsort') },
-    { name: 'uniq', about: tr("drop duplicate lines", '重複行を落とす'), run: () => textOp('uniq') },
+    { name: 'uniq', about: tr("drop duplicate lines", '重複行を削除'), run: () => textOp('uniq') },
     { name: 'han', about: tr("full-width ASCII \u2192 half-width", '全角ASCII → 半角'), run: () => textOp('han') },
     { name: 'zen', about: tr("half-width kana \u2192 full-width", '半角カナ → 全角'), run: () => textOp('zen') },
     { name: 'expand', about: tr("leading tabs \u2192 spaces", '行頭のタブ → スペース'), run: () => textOp('expand') },
@@ -165,9 +165,9 @@ function buildCommandsSecond() {
     { name: 'forward', about: tr("forward, one directory", 'ひとつ先のディレクトリへ'), run: () => step('forward') },
 
     { name: 'cd', alias: ['goto'], about: tr(":cd <path> / :cd .. / :cd - / :cd ~", ':cd <パス> / :cd .. / :cd - / :cd ~'), arg: tr('path', 'パス'), run: cmdCd },
-    { name: 'mirror', about: tr("the other pane makes the same move", '反対のペインが同じ動きをする'), run: cmdMirror },
-    // AFXW のマスク。`/` の絞り込みと違って、ディレクトリを移っても残り続ける。
-    { name: 'mask', about: tr("a standing filter that follows you: :mask *.log", '付けたまま歩くフィルタ: :mask *.log'), arg: tr('*.log, or /regex/ (empty takes it off)', '*.log か /正規表現/（省略で解除）'), optional: true, run: cmdMask },
+    { name: 'mirror', about: tr("the other pane makes the same move", '反対のペインも同じように移動'), run: cmdMirror },
+    // `:mask` の絞り込みは、`/` の絞り込みと違い、ディレクトリを移動しても残る。
+    { name: 'mask', about: tr("a standing filter that follows you: :mask *.log", 'ディレクトリを移動しても残るフィルタ: :mask *.log'), arg: tr('*.log, or /regex/ (empty takes it off)', '*.log か /正規表現/（省略で解除）'), optional: true, run: cmdMask },
     { name: 'hidden', about: tr("show / hide dotfiles", '隠しファイルの表示切替'), run: toggleHidden },
     { name: 'refresh', alias: ['rescan'], about: tr("reload", '読み直す'), run: reread },
     { name: 'undo', about: tr("undo the last operation", '直前の操作を取り消す'), run: undo },
@@ -189,7 +189,7 @@ async function cmdCd(dest) {
 /// シェルで動いているプログラムが止まるため、確認の文で終了を確かめる理由を伝える。
 async function cmdQuit() {
     if (!await confirm(tr('Quit cian', 'cian を終了します'),
-        term.on ? tr('anything running in the shell ends', 'シェルで動いているものは終わります') : '')) {
+        term.on ? tr('anything running in the shell ends', 'シェルで実行中のプログラムも終了します') : '')) {
         say(tr('stopped', 'やめました'));
         return;
     }
@@ -230,7 +230,7 @@ async function cmdMask(spec) {
     if (!text) {
         say(was
             ? tr(`mask off (was ${was})`, `マスクを外しました（${was}）`)
-            : tr('usage: :mask *.log   (no mask is set)', '使い方: :mask *.log   （いまマスクはありません）'));
+            : tr('usage: :mask *.log   (no mask is set)', '使い方: :mask *.log   （マスクは設定していません）'));
         return;
     }
     const n = r.entries.filter((e) => !e.parent).length;
@@ -286,7 +286,7 @@ async function hopHit(step) {
 async function cmdQueue() {
     const r = await ask('queue', {});
     if (!r) return;
-    if (!r.jobs.length) { say(tr('nothing is running', '動いている操作はありません')); return; }
+    if (!r.jobs.length) { say(tr('nothing is running', '実行中の操作はありません')); return; }
     const verb = { copy: tr('copy', 'コピー'), move: tr('move', '移動'), delete: tr('delete', '削除') };
     const waiting = r.jobs.filter((j) => j.state === 'waiting').length;
     show(tr('Operation queue', '操作キュー'), waiting ? tr(`1 running, ${waiting} waiting`, `実行中 1 件、待ち ${waiting} 件`) : tr('1 running', '実行中 1 件'),
@@ -294,11 +294,11 @@ async function cmdQueue() {
             // 実行中の処理には ▶ を付け、待ち中の処理と区別する。
             n: j.state === 'running' ? '▶' : `#${j.op}`,
             label: tr(`${verb[j.kind] || j.kind}  ${j.total}`, `${verb[j.kind] || j.kind}  ${j.total} 件`),
-            sub: j.stopping ? tr('stopping…', '止めています…')
+            sub: j.stopping ? tr('stopping…', '中止しています…')
                 : j.state === 'waiting' ? tr(`waiting   ${j.dest || ''}`, `待機中   ${j.dest || ''}`) : (j.dest || ''),
             op: j.op,
         })), {
-            foot: tr('x stop (or cancel, if it is waiting)   b leave it running   Esc close', 'x 中止（待機中なら取り消し）   b 動かしたまま閉じる   Esc 閉じる'),
+            foot: tr('x stop (or cancel, if it is waiting)   b leave it running   Esc close', 'x 中止（待機中なら取り消し）   b 実行したまま閉じる   Esc 閉じる'),
             act: {
                 x: async () => {
                     const row = report.rows[report.at];
@@ -311,7 +311,7 @@ async function cmdQueue() {
                 b: () => {
                     hideProg();
                     closeReport();
-                    say(tr('it is still running (:queue comes back to it)', '操作は動いたままです（:queue で戻れます）'));
+                    say(tr('it is still running (:queue comes back to it)', '操作は実行を続けています（:queue で戻れます）'));
                 },
             },
         });
@@ -327,7 +327,7 @@ async function cmdMacros() {
         return;
     }
     show(tr('Macros', 'マクロ'), r.where || '', r.macros.map((m) => ({
-        n: m.script ? tr('script', 'スクリプト') : tr(`${m.panes} panes`, `${m.panes}枚`),
+        n: m.script ? tr('script', 'スクリプト') : tr(`${m.panes} panes`, `${m.panes} ペイン`),
         label: m.name,
         sub: m.script
             ? tr('Lua. it moves files and says what it did', 'Lua です。ファイルを操作して、結果を表示します')
@@ -366,7 +366,7 @@ async function cmdMacros() {
             }
             takeShell(done);
             setShellFocus(true);
-            say(tr(`${done.name}. ${done.opened} panes opened as tabs`, `${done.name}. ${done.opened} 枚をタブで開きました`));
+            say(tr(`${done.name}. ${done.opened} panes opened as tabs`, `${done.name}: ${done.opened} ペインをタブで開きました`));
         },
     });
 }
@@ -468,7 +468,7 @@ async function cmdShortcuts(keepLevel = false) {
         rows.length ? (r.where || '') : tr('nothing bookmarked yet', '登録がありません'), rows, {
         // パスの列の開始位置を揃える。上下に読み比べるためである。
         align: true,
-        foot: tr('Enter open / go   a add   A group   r rename   d delete   p path   Esc close', 'Enter 開く／そこへ   a 追加   A まとめる   r 名前   d 削除   p パス   Esc 閉じる'),
+        foot: tr('Enter open / go   a add   A group   r rename   d delete   p path   Esc close', 'Enter 開く／移動   a 追加   A グループ作成   r 名前   d 削除   p パス   Esc 閉じる'),
         // Enter で、フォルダなら中へ入り、ショートカットならその場所へ移動する（端末版と同じ）。
         pick: (row) => {
             if (row.up) { scPath.pop(); closeReport(); cmdShortcuts(true); return; }
@@ -486,7 +486,7 @@ async function cmdShortcuts(keepLevel = false) {
                 cmdShortcuts(true);
             },
             A: async () => {
-                const name = await askFor(tr('a name for the group', 'まとめの名前'), '');
+                const name = await askFor(tr('a name for the group', 'グループの名前'), '');
                 if (name === null || !name.trim()) return;
                 await edit({ do: 'group', value: name.trim() });
             },
@@ -539,7 +539,7 @@ async function promptAiCmd() {
         { hint: tr("what you want", 'やりたいこと'), note: ':aicmd', wide: true },
     );
     if (what === null) return;
-    if (!what.trim()) { say(tr("nothing to describe", 'やりたいことが空です'), true); return; }
+    if (!what.trim()) { say(tr("nothing to describe", 'やりたいことを入力してください'), true); return; }
     await cmdAiCmd(what.trim());
 }
 
@@ -551,14 +551,14 @@ async function cmdAiCmd(want) {
     aiWaiting = async (answer) => {
         // AI が返したコマンドは、シェルへ入れる前に確認を出す（端末版の `AiShellConfirm` と同じ）。確認なしで入れると、利用者が誤って Enter を押下するためである。
         const line = answer.trim().split('\n')[0].replace(/^[$#>]\s*/, '');
-        if (!line) { say(tr('the answer came back empty', '返事が空でした'), true); return; }
-        const ok = await confirm(tr('Put this command at the prompt?', 'このコマンドをプロンプトに置きますか'),
-            tr(`${line}\n\nit is only placed; nothing is run`, `${line}\n\n置くだけで実行はしません`));
+        if (!line) { say(tr('the answer came back empty', 'AI の答えが空でした'), true); return; }
+        const ok = await confirm(tr('Put this command at the prompt?', 'このコマンドをプロンプトに入力しますか'),
+            tr(`${line}\n\nit is only placed; nothing is run`, `${line}\n\n入力するだけで、実行はしません`));
         if (!ok) { say(tr('stopped', 'やめました')); return; }
         if (!term.on) await openShell();
         await ask('shellinput', { text: line });
         setShellFocus(true);
-        say(tr('Enter runs it, Ctrl+C throws it away. nothing has run', 'Enter で実行、Ctrl+C で捨てる。実行はしていません'));
+        say(tr('Enter runs it, Ctrl+C throws it away. nothing has run', 'Enter で実行、Ctrl+C で破棄。まだ実行はしていません'));
     };
 }
 
@@ -649,7 +649,7 @@ async function cmdMermaidOut() {
     }
     const r = await ask('mermaid', { text: viewer.ed.getModel().getValue() });
     if (!r) return;
-    say(tr(`opened ${r.blocks} mermaid block(s) in the browser (${r.offline ? 'offline' : 'via CDN'})`, `mermaid を ${r.blocks} 件ブラウザで開きました（${r.offline ? 'offline' : 'via CDN'}）`));
+    say(tr(`opened ${r.blocks} mermaid block(s) in the browser (${r.offline ? 'offline' : 'via CDN'})`, `mermaid を ${r.blocks} 件ブラウザで開きました（${r.offline ? 'オフライン' : 'CDN 経由'}）`));
 }
 
 /// `:summary` で、開いているファイルの要約を AI に頼む（端末版の `summarize_viewer` と同じ）。
@@ -737,7 +737,7 @@ async function cmdReload() {
     if (!r) return;
     // init.lua の一部は起動時にしか読まないため、再起動が必要な項目があることを状態行に書く。
     say(tr(`init.lua re-read (AI ${r.ai ? 'yes' : 'no'}, `, `init.lua を読み直しました（AI ${r.ai ? 'あり' : 'なし'}、`)
-        + tr(`${r.sync_maps} sync maps, ${r.ssh_hosts} hosts). borders and the like need a restart`, `同期 ${r.sync_maps} 件、SSH ${r.ssh_hosts} 件）— 枠線などは再起動が要ります`));
+        + tr(`${r.sync_maps} sync maps, ${r.ssh_hosts} hosts). borders and the like need a restart`, `同期 ${r.sync_maps} 件、SSH ${r.ssh_hosts} 件）。枠線などは再起動後に反映されます`));
 }
 
 /// `:key` で、ウィンドウが受け取ったキーをそのまま表示する。
@@ -747,7 +747,7 @@ const keyEcho = { on: false };
 function toggleKeyEcho() {
     keyEcho.on = !keyEcho.on;
     say(keyEcho.on
-        ? tr('key echo: each key is shown and nothing is run (Esc stops)', 'キー表示: 押したキーを出すだけで、何も実行しません（Esc で止める）')
+        ? tr('key echo: each key is shown and nothing is run (Esc stops)', 'キー表示: 押下したキーを表示するだけで、何も実行しません（Esc で止める）')
         : tr('key echo stopped', 'キー表示を止めました'));
 }
 
@@ -799,7 +799,7 @@ async function cmdSshPicker() {
             // パスワードを cian が入力する場合は、状態行に接続先を出して利用者に伝える。
             say(c.keyed
                 ? tr(`→ ${c.who}`, `→ ${c.who}`)
-                : tr(`→ ${c.who} (the password goes in when it is asked for)`, `→ ${c.who}（訊かれたらパスワードを送ります）`));
+                : tr(`→ ${c.who} (the password goes in when it is asked for)`, `→ ${c.who}（パスワードを求められたら送ります）`));
         },
     });
 }
@@ -842,14 +842,14 @@ async function connectPreset(pane, row) {
     let c = await go(password);
     if (!c || !c.need_password) return c;
     // 拒否された鍵の名前を出す。直すにはどの鍵かが要り、鍵の名前は表示しても安全なためである。
-    say(tr(`the key ${c.key} was refused by ${c.who}`, `鍵 ${c.key} が ${c.who} に断られました`), true);
+    say(tr(`the key ${c.key} was refused by ${c.who}`, `鍵 ${c.key} が ${c.who} に拒否されました`), true);
     password = await askPass();
     if (password === null) return null;
     c = await go(password);
     if (c && c.need_password) {
         // パスワードが2回とも空の場合は、接続していないことを状態行に出す。
         say(tr(`no password given. ${row.who} is not connected`,
-            `パスワードが空です。${row.who} には繋いでいません`), true);
+            `パスワードが空です。${row.who} には接続していません`), true);
         return null;
     }
     return c;
@@ -901,7 +901,7 @@ async function cmdSend(dir) {
     }
     const rows = sshRows(r.hosts);
     show(dir === 'up' ? tr('Upload → server', 'アップロード → サーバ') : tr('Download ← server', 'ダウンロード ← サーバ'),
-        tr(`${rows.length} hosts (init.lua’s cian.ssh). opening in the ${other === 'left' ? 'left' : 'right'} pane`, `${rows.length} 件（init.lua の cian.ssh）— ${other === 'left' ? '左' : '右'}のペインに開きます`),
+        tr(`${rows.length} hosts (init.lua’s cian.ssh). opening in the ${other === 'left' ? 'left' : 'right'} pane`, `${rows.length} 件（init.lua の cian.ssh）。${other === 'left' ? '左' : '右'}のペインに開きます`),
         rows, {
             filter: true,
             hint: tr('type to narrow (host or user)', 'フィルタ（ホスト名・ユーザー）'),
@@ -914,8 +914,8 @@ async function cmdSend(dir) {
                 draw(other);
                 // 送り先はペインで移動して選び、`c` で送るよう伝える。
                 say(dir === 'up'
-                    ? tr(`${c.host}  ${c.path}. walk to where it goes, then c`, `${c.host}  ${c.path}。送り先まで移動して c`)
-                    : tr(`${c.host}  ${c.path}. mark what to fetch and press c there`, `${c.host}  ${c.path}。取ってくるものをマークして、そちらで c`));
+                    ? tr(`${c.host}  ${c.path}. walk to where it goes, then c`, `${c.host}  ${c.path}。送り先まで移動して c を押下してください`)
+                    : tr(`${c.host}  ${c.path}. mark what to fetch and press c there`, `${c.host}  ${c.path}。ダウンロードするものをマークして c を押下してください`));
             },
         });
 }
@@ -938,7 +938,7 @@ async function cmdConnect() {
     if (!r) return;
     // 入力したホストへの接続は鍵を送らないため、鍵の拒否はほぼ起きないが、起きた場合は伝える。
     if (r.need_password) {
-        say(tr(`the key ${r.key} was refused by ${r.who}`, `鍵 ${r.key} が ${r.who} に断られました`), true);
+        say(tr(`the key ${r.key} was refused by ${r.who}`, `鍵 ${r.key} が ${r.who} に拒否されました`), true);
         return;
     }
     state[state.focus] = r.pane;
@@ -974,7 +974,7 @@ async function remoteOp(what) {
         if (!rows.length) { say(tr('nothing to work on', '対象がありません'), true); return; }
         if (!await confirm(
             tr(`Delete ${rows.length} from the server`, `${rows.length} 件をサーバから削除します`),
-            tr('there is no trash there. this cannot be undone\n\n', 'ゴミ箱はありません。元に戻せません\n\n') + rows.map((x) => x.name).join('\n'),
+            tr('there is no trash there. this cannot be undone\n\n', 'サーバにはゴミ箱が無いため、元に戻せません\n\n') + rows.map((x) => x.name).join('\n'),
         )) { say(tr('stopped', 'やめました')); return; }
     }
     const r = await ask('remoteop', { pane: which, what, name });
@@ -1014,7 +1014,7 @@ async function transfer() {
     const up = !!state[other].remote;
     const relay = up && !!state[which].remote;
     const head = relay
-        ? tr(`Send ${what.length} to the other server`, `${what.length} 件を反対のサーバへ`)
+        ? tr(`Send ${what.length} to the other server`, `${what.length} 件を反対のサーバへ送信`)
         : tr(`${up ? 'Upload' : 'Download'} ${what.length}`, `${what.length} 件を ${up ? 'アップロード' : 'ダウンロード'}`);
     // サーバーからサーバーへ直接は送れないため、ファイルが手元のパソコンを経由することを確認の文に書く。
     const body = what.map((x) => x.name).join('\n')
@@ -1125,7 +1125,7 @@ async function cmdOutline() {
             line: i.line,
         })),
         {
-            foot: tr('Enter go there   Esc close', 'Enter そこへ   Esc 閉じる'),
+            foot: tr('Enter go there   Esc close', 'Enter 移動   Esc 閉じる'),
             pick: (row) => {
                 closeReport();
                 viewer.ed.revealLineInCenter(row.line + 1);

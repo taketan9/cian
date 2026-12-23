@@ -78,7 +78,7 @@ impl Session {
             | "gui_main_pct" | "gui_panes_pct"
             | "theme")
         {
-            anyhow::bail!("覚えられない項目です: {key}");
+            anyhow::bail!("保存できない項目です: {key}");
         }
         // 書けなかった場合は、失敗を返す。配色を選んでも次の起動で戻る場合に、書けないのか読めないのかを区別するためである。
         // `ask()` は失敗を状態行にそのまま表示する。
@@ -174,7 +174,7 @@ impl Session {
         let said = match req.params["do"].as_str().unwrap_or("") {
             "group" => {
                 if value.is_empty() {
-                    anyhow::bail!("名前を入れてください");
+                    anyhow::bail!("名前を入力してください");
                 }
                 nodes.push(cian_lua::shortcuts::Node {
                     name: value.clone(), target: None, children: Some(Vec::new()),
@@ -183,34 +183,34 @@ impl Session {
             }
             "rename" => {
                 if value.is_empty() {
-                    anyhow::bail!("名前を入れてください");
+                    anyhow::bail!("名前を入力してください");
                 }
-                let Some(at) = want else { anyhow::bail!("どれを直すか分かりません") };
+                let Some(at) = want else { anyhow::bail!("変更する行が指定されていません") };
                 let Some(n) = at_mut(&mut nodes, at, &mut 0) else {
                     anyhow::bail!("その行はありません")
                 };
                 n.name = value.clone();
-                format!("{value} に変えました")
+                format!("名前を {value} に変更しました")
             }
             "target" => {
-                let Some(at) = want else { anyhow::bail!("どれを直すか分かりません") };
+                let Some(at) = want else { anyhow::bail!("変更する行が指定されていません") };
                 let Some(n) = at_mut(&mut nodes, at, &mut 0) else {
                     anyhow::bail!("その行はありません")
                 };
                 if n.children.is_some() {
-                    anyhow::bail!("まとめには行き先がありません");
+                    anyhow::bail!("まとめには行き先を設定できません");
                 }
                 n.target = Some(value.clone());
-                format!("行き先を {value} に変えました")
+                format!("行き先を {value} に変更しました")
             }
             "delete" => {
-                let Some(at) = want else { anyhow::bail!("どれを消すか分かりません") };
+                let Some(at) = want else { anyhow::bail!("削除する行が指定されていません") };
                 if !remove_at(&mut nodes, at, &mut 0) {
                     anyhow::bail!("その行はありません");
                 }
                 "削除しました".to_string()
             }
-            other => anyhow::bail!("知らない操作: {other}"),
+            other => anyhow::bail!("対応していない操作です: {other}"),
         };
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -242,7 +242,7 @@ impl Session {
         };
         let target = cwd.display().to_string();
         if nodes.iter().any(|n| n.target.as_deref() == Some(target.as_str())) {
-            anyhow::bail!("すでに登録されています");
+            anyhow::bail!("既に登録されています");
         }
         nodes.push(cian_lua::shortcuts::Node::leaf(name.clone(), target.clone()));
         if let Some(dir) = path.parent() {
@@ -334,7 +334,7 @@ impl Session {
     fn run_script_macro(&mut self, mac: &cian_lua::macros::Macro, which: &str) -> anyhow::Result<serde_json::Value> {
         let want = &mac.name;
         let Some(src) = mac.script.clone() else {
-            anyhow::bail!("{want} に script がありません")
+            anyhow::bail!("{want} に実行する処理（run）がありません")
         };
         let dir = self.pane_mut(which)?.cwd.clone();
         let other = self.other_cwd(which);
@@ -506,13 +506,13 @@ impl Session {
             });
             if let Some(r) = &row {
                 if r.name.trim().is_empty() || r.cmd.trim().is_empty() {
-                    anyhow::bail!("名前とコマンドの両方が要ります");
+                    anyhow::bail!("名前とコマンドの両方を入力してください");
                 }
             }
             out = cian_lua::settings_snips::set_snip_in(&out, name, row.as_ref());
         }
         if let Some(why) = cian_lua::settings_edit::syntax_error(&out) {
-            anyhow::bail!("書こうとした中身が Lua として読めません。保存しませんでした: {why}");
+            anyhow::bail!("保存する内容が Lua として読めないため、保存しませんでした: {why}");
         }
         cian_lua::settings_edit::write_init(&write_to, &out)
             .map_err(|e| anyhow::anyhow!("{}: {e}", write_to.display()))?;
@@ -572,7 +572,7 @@ impl Session {
         for change in req.params["keys"].as_array().cloned().unwrap_or_default() {
             let Some(action) = change["action"].as_str() else { continue };
             if !known.contains(&action) {
-                anyhow::bail!("知らない動作です: {action}");
+                anyhow::bail!("対応していない動作です: {action}");
             }
             let key = change["key"].as_str().filter(|k| !k.trim().is_empty());
             // `cian.set_keymap` が受け付けるのは「1文字」か「修飾+1文字」である。受け付けない綴りは、起動時に適用されないため保存の前に断る。
@@ -585,7 +585,7 @@ impl Session {
             out = cian_lua::settings_keymap::set_keymap_in(&out, action, key);
         }
         if let Some(why) = cian_lua::settings_edit::syntax_error(&out) {
-            anyhow::bail!("書こうとした中身が Lua として読めません。保存しませんでした: {why}");
+            anyhow::bail!("保存する内容が Lua として読めないため、保存しませんでした: {why}");
         }
         cian_lua::settings_edit::write_init(&write_to, &out)
             .map_err(|e| anyhow::anyhow!("{}: {e}", write_to.display()))?;
@@ -659,14 +659,14 @@ impl Session {
             });
             if let Some(r) = &row {
                 if r.name.trim().is_empty() || r.host.trim().is_empty() {
-                    anyhow::bail!("名前とアドレスの両方が要ります");
+                    anyhow::bail!("名前とアドレスの両方を入力してください");
                 }
             }
             out = cian_lua::settings_ssh::set_host_in(&out, name, row.as_ref());
         }
         // 保存の結果が Lua として読めない場合は、書かずに断る。
         if let Some(why) = cian_lua::settings_edit::syntax_error(&out) {
-            anyhow::bail!("書こうとした中身が Lua として読めません。保存しませんでした: {why}");
+            anyhow::bail!("保存する内容が Lua として読めないため、保存しませんでした: {why}");
         }
         cian_lua::settings_edit::write_init(&write_to, &out)
             .map_err(|e| anyhow::anyhow!("{}: {e}", write_to.display()))?;
@@ -700,7 +700,7 @@ impl Session {
                 .iter()
                 .find(|f| f.name == name)
             else {
-                anyhow::bail!("知らない設定です: {name}");
+                anyhow::bail!("対応していない設定です: {name}");
             };
             let lua = change["value"]
                 .as_str()
@@ -720,7 +720,7 @@ impl Session {
         }
         // 書く前に、Lua として読めるかを確かめる。壊れた init.lua を書き残さないためである。
         if let Some(why) = cian_lua::settings_edit::syntax_error(&out) {
-            anyhow::bail!("書こうとした中身が Lua として読めません。保存しませんでした: {why}");
+            anyhow::bail!("保存する内容が Lua として読めないため、保存しませんでした: {why}");
         }
         cian_lua::settings_edit::write_init(&write_to, &out)
             .map_err(|e| anyhow::anyhow!("{}: {e}", write_to.display()))?;

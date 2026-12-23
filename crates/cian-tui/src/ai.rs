@@ -165,7 +165,7 @@ impl App {
             return false;
         }
         if !self.ai_ready() {
-            self.message = Some(tr(self.lang, "AI unavailable (python, packages, or sign-in)", "AI を利用できません（python・パッケージ・サインインのいずれか）").into());
+            self.message = Some(tr(self.lang, "AI unavailable (python, packages, or sign-in)", "AI を利用できません（python・パッケージ・サインインのいずれかに問題があります）").into());
             return false;
         }
         true
@@ -188,7 +188,7 @@ impl App {
                 tr(
                     self.lang,
                     "AI unavailable (python, packages, or sign-in). the feature is hidden",
-                    "AI を利用できません（python・パッケージ・サインインのいずれか）。機能は表示されません",
+                    "AI を利用できません（python・パッケージ・サインインのいずれかに問題があります）。機能は表示されません",
                 )
                 .into(),
             );
@@ -229,7 +229,7 @@ impl App {
             return;
         }
         if !self.ai_ready() {
-            self.message = Some(tr(self.lang, "AI unavailable (python, packages, or sign-in)", "AI を利用できません（python・パッケージ・サインインのいずれか）").into());
+            self.message = Some(tr(self.lang, "AI unavailable (python, packages, or sign-in)", "AI を利用できません（python・パッケージ・サインインのいずれかに問題があります）").into());
             return;
         }
         // 送る量に上限を置く。大きなファイルの全文を送ると、モデルのトークンの上限を超えるためである。
@@ -269,7 +269,7 @@ impl App {
             return;
         }
         if !self.ai_ready() {
-            self.message = Some(tr(self.lang, "AI unavailable (python, packages, or sign-in)", "AI を利用できません（python・パッケージ・サインインのいずれか）").into());
+            self.message = Some(tr(self.lang, "AI unavailable (python, packages, or sign-in)", "AI を利用できません（python・パッケージ・サインインのいずれかに問題があります）").into());
             return;
         }
         let body = truncate_text_for_ai(&text, 8_000);
@@ -294,7 +294,7 @@ impl App {
             return;
         };
         if !self.ai_ready() {
-            self.message = Some(tr(self.lang, "AI unavailable (python, packages, or sign-in)", "AI を利用できません（python・パッケージ・サインインのいずれか）").into());
+            self.message = Some(tr(self.lang, "AI unavailable (python, packages, or sign-in)", "AI を利用できません（python・パッケージ・サインインのいずれかに問題があります）").into());
             return;
         }
         let body = truncate_diff_for_ai(&text, 8_000);
@@ -324,11 +324,11 @@ impl App {
             .filter(|e| !e.is_dir && !e.is_parent)
             .map(|e| (e.path.clone(), e.name.clone()));
         let Some((path, name)) = picked else {
-            self.message = Some(tr(self.lang, "select a log file to triage", "調査するログファイルを選んでください").into());
+            self.message = Some(tr(self.lang, "select a log file to triage", "調査するログファイルを選択してください").into());
             return;
         };
         if !self.ai_ready() {
-            self.message = Some(tr(self.lang, "AI unavailable (python, packages, or sign-in)", "AI を利用できません（python・パッケージ・サインインのいずれか）").into());
+            self.message = Some(tr(self.lang, "AI unavailable (python, packages, or sign-in)", "AI を利用できません（python・パッケージ・サインインのいずれかに問題があります）").into());
             return;
         }
         // ログは新しい記録が末尾にあるため、先頭ではなく末尾を読む。
@@ -356,7 +356,7 @@ impl App {
             return;
         };
         if !self.ai_ready() {
-            self.message = Some(tr(self.lang, "AI unavailable (python, packages, or sign-in)", "AI を利用できません（python・パッケージ・サインインのいずれか）").into());
+            self.message = Some(tr(self.lang, "AI unavailable (python, packages, or sign-in)", "AI を利用できません（python・パッケージ・サインインのいずれかに問題があります）").into());
             self.restore_viewer();
             return;
         }
@@ -751,7 +751,7 @@ impl App {
             return;
         }
         if !self.ai_ready() {
-            self.message = Some(tr(self.lang, "AI unavailable (python, packages, or sign-in)", "AI を利用できません（python・パッケージ・サインインのいずれか）").into());
+            self.message = Some(tr(self.lang, "AI unavailable (python, packages, or sign-in)", "AI を利用できません（python・パッケージ・サインインのいずれかに問題があります）").into());
             return;
         }
         let stat = cian_core::git::staged_stat(&dir).unwrap_or_default();
@@ -969,14 +969,14 @@ impl App {
     /// Ctrl+V と Cmd+V は、端末が文字の貼り付けに使うため割り当てない。
     pub(crate) fn attach_clipboard_image(&mut self) {
         let Some(cb) = self.clipboard.as_mut() else {
-            self.message = Some(tr(self.lang, "no clipboard", "クリップボードなし").into());
+            self.message = Some(tr(self.lang, "no clipboard", "クリップボードを利用できません").into());
             return;
         };
         let img = match cb.get_image() {
             Ok(i) => i,
             Err(_) => {
                 self.message =
-                    Some(tr(self.lang, "clipboard has no image", "クリップボードに画像なし").into());
+                    Some(tr(self.lang, "clipboard has no image", "クリップボードに画像がありません").into());
                 return;
             }
         };

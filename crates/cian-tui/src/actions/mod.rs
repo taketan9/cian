@@ -68,10 +68,10 @@ fn copy_failed(lang: Lang, why: &str) -> String {
 /// 保存できなかった場合は理由を出す。出さないと、次の起動で配色が戻る原因を区別できない。
 fn theme_said(lang: Lang, name: &str, why: Option<String>) -> String {
     match why {
-        None if lang == Lang::Ja => format!("配色: {name}（覚えました）"),
+        None if lang == Lang::Ja => format!("配色: {name}（保存しました）"),
         None => format!("theme: {name} (saved)"),
-        Some(e) if lang == Lang::Ja => format!("⚠ 配色 {name} を覚えられません: {e}"),
-        Some(e) => format!("⚠ cannot remember theme {name}: {e}"),
+        Some(e) if lang == Lang::Ja => format!("⚠ 配色 {name} を保存できません: {e}"),
+        Some(e) => format!("⚠ cannot save theme {name}: {e}"),
     }
 }
 

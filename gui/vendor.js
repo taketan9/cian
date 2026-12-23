@@ -54,7 +54,7 @@ const missing = WANTED.filter(([from]) => !fs.existsSync(path.join(MODULES, from
 if (missing.length) {
     console.error('node_modules に無いものがあります:');
     for (const [from] of missing) console.error(`  ${from}`);
-    console.error('\ngui/ で npm install を先に走らせてください。');
+    console.error('\ngui/ で npm install を先に実行してください。');
     process.exit(1);
 }
 

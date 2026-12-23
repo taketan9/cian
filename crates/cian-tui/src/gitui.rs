@@ -265,7 +265,7 @@ impl App {
                 tr(
                     self.lang,
                     "update is svn's. the git version is a pull, which merges, and that stays in your own git",
-                    "update は svn のものです。git の同じ手は pull で、merge を伴うので cian には入れていません",
+                    "update は svn 専用です。git で同じ操作をする pull は、merge を伴うため cian では使えません",
                 )
                 .into(),
             );

@@ -158,7 +158,7 @@ document.addEventListener('keydown', (e) => {
         e.stopPropagation();
         e.preventDefault();
         hideProg();
-        say(tr('running in the background. :queue manages it', 'バックグラウンドで実行中。:queue で管理'));
+        say(tr('running in the background. :queue manages it', 'バックグラウンドで実行中です。:queue で管理できます'));
         return;
     }
     // ほかのキーは一覧に渡さずに止める。進捗バーの表示中に入力した `d` が、裏の一覧でファイルを削除するためである。

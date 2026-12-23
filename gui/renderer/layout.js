@@ -116,7 +116,7 @@ function togglePreview() {
         if (!term.on) openShell().then(() => { blurShell(); showPreview(); });
         else showPreview();
         say(tr('preview on. the shell panel follows the cursor (Shift+J for the shell)',
-               'プレビュー: シェルパネルがカーソルを追います（Shift+J でシェルに戻る）'));
+               'プレビュー ON。シェルパネルがカーソルに追従します（シェルは Shift+J）'));
     } else {
         preview.at = null;
         paintPreview(null);
@@ -154,7 +154,7 @@ function showPreview() {
         const row = pane && pane.entries[pane.cursor];
         if (!row || row.parent) { paintPreview(null); return; }
         // サーバーのペインはプレビューしない。カーソルが通過するたびにダウンロードするためである（端末版と同じ）。
-        if (pane.remote) { paintPreview(previewNote(tr('a server pane. no preview (it would download every file)', 'サーバのペインです。プレビューしません（毎回ダウンロードになります）'))); return; }
+        if (pane.remote) { paintPreview(previewNote(tr('a server pane. no preview (it would download every file)', 'サーバのペインです。プレビューしません（毎回ダウンロードが必要なため）'))); return; }
         if (preview.at === row.path) return;
         preview.at = row.path;
         if (row.is_dir) {

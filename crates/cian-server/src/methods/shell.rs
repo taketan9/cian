@@ -228,7 +228,7 @@ impl Session {
             }));
         }
         if name.is_empty() {
-            anyhow::bail!("ログの名前がありません");
+            anyhow::bail!("ログの名前を入力してください");
         }
         let at = dir.join(name);
         sh.start_log(&at)?;
@@ -329,7 +329,7 @@ impl Session {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let line = req.params["line"].as_str().unwrap_or("").to_string();
         if line.trim().is_empty() {
-            anyhow::bail!("コマンドがありません");
+            anyhow::bail!("コマンドを入力してください");
         }
         let cwd = self.pane_mut(&which)?.cwd.clone();
         let paths = self.targets(&which).unwrap_or_default();
@@ -348,7 +348,7 @@ impl Session {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let line = req.params["line"].as_str().unwrap_or("").to_string();
         if !line.contains("{}") {
-            anyhow::bail!("{{}} がありません（例: :each grep -l foo {{}}）");
+            anyhow::bail!("ファイル名を入れる位置に {{}} を書いてください（例: :each grep -l foo {{}}）");
         }
         let paths = self.targets(&which)?;
         for p in &paths {
@@ -364,7 +364,7 @@ impl Session {
         };
         let line = req.params["cmd"].as_str().unwrap_or("").trim().to_string();
         if line.is_empty() {
-            anyhow::bail!("コマンドがありません");
+            anyhow::bail!("コマンドを入力してください");
         }
         let lines: Vec<String> = lines_of(req).unwrap_or_else(|| file.lines.clone());
         // UTF-16 は例外として扱う。パイプで UTF-16 を読むコマンドが無いためである。
@@ -412,7 +412,7 @@ impl Session {
         let u = h
             .users
             .get(req.params["user"].as_u64().unwrap_or(0) as usize)
-            .ok_or_else(|| anyhow::anyhow!("そのユーザはありません"))?;
+            .ok_or_else(|| anyhow::anyhow!("そのユーザーはありません"))?;
         let line = cian_core::auth::ssh_command(&u.name, &h.host, h.port);
         let label = format!("{}@{}", u.name, h.name);
         // パスワードはコマンドを送る前に引く。`password_cmd` が遅い場合に、パスワードの入力の要求を取り逃さないためである。
@@ -436,12 +436,12 @@ impl Session {
             self.shell_at = self.tabs.len() - 1;
         }
         if self.shell_now().is_none() {
-            anyhow::bail!("シェルが開けませんでした");
+            anyhow::bail!("シェルを開けませんでした");
         }
         self.write_command(&line)?;
         if let Some(secret) = secret {
             let Some(sh) = self.shell_now() else {
-                anyhow::bail!("シェルが開けませんでした");
+                anyhow::bail!("シェルを開けませんでした");
             };
             sh.arm_auth(secret);
         }

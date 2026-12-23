@@ -91,7 +91,7 @@ impl App {
             tr(
                 self.lang,
                 "IME is on. commands need it off. cian can switch it for you: see cian.ime{} (:ime)",
-                "IME が ON です。コマンドは OFF で。cian が自動で切替できます: cian.ime{}（:ime）",
+                "IME が ON です。OFF にしてください。cian.ime{} を設定すると自動で切り替わります（:ime）",
             )
             .into()
         });
@@ -118,7 +118,7 @@ impl App {
                     tr(
                         self.lang,
                         "ime: back to what you were typing with",
-                        "ime: 直前の入力状態に復帰",
+                        "ime: 直前の入力ソースに戻しました",
                     )
                     .into(),
                 );
@@ -132,7 +132,7 @@ impl App {
             None => tr(self.lang, "not set yet", "まだ切り替えていません"),
         };
         let remembered = remembered_source().unwrap_or_else(|| {
-            tr(self.lang, "(nothing yet. text opens off)", "（まだ覚えていません。入力のときもオフのまま）").into()
+            tr(self.lang, "(nothing yet. text opens off)", "（まだ記録がありません。入力のときもオフのままです）").into()
         });
         let last = match last_switch()
             .lock()
@@ -159,13 +159,13 @@ impl App {
             tr(
                 self.lang,
                 "Commands are always off. Typing gets back whatever you last",
-                "コマンド操作中は常にオフ。入力するときは、直前に自分が使って",
+                "コマンドの操作中は常にオフにします。入力するときは、直前に使って",
             )
             .to_string(),
             tr(
                 self.lang,
                 "typed with. cian reads it each time it takes the keyboard back",
-                "いた入力ソースに戻します（毎回読み取って覚えています）",
+                "いた入力ソースに戻します（オフにする前に毎回読み取ります）",
             )
             .to_string(),
             tr(

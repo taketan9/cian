@@ -130,7 +130,7 @@ function applyKeymaps(list) {
     for (const { key, action } of list || []) {
         const spec = keySpec(key);
         if (!spec) { bad.push(tr(`${key} (not a key I can read)`, `${key}（キーとして読めません）`)); continue; }
-        if (!ACTIONS[action]) { bad.push(tr(`${action} (no such action)`, `${action}（そんな動作はありません）`)); continue; }
+        if (!ACTIONS[action]) { bad.push(tr(`${action} (no such action)`, `${action}（その名前の動作はありません）`)); continue; }
         bound.set(spec, action);
     }
     keymapErrors = bad;
@@ -218,7 +218,7 @@ document.addEventListener('keydown', (e) => {
     else if (k === 'c' && !e.ctrlKey && !e.metaKey) operate('copy');
     else if (k === 'm' && bare) {
         // サーバーとの移動は未実装で、`c` でコピーするよう表示する。移動には、ダウンロードの後に元を削除する処理が要るためである。
-        if (state[state.focus].remote) say(tr('moving to or from a server is not built yet. use c to copy', 'サーバとの移動はまだです。c でコピーしてください'), true);
+        if (state[state.focus].remote) say(tr('moving to or from a server is not built yet. use c to copy', 'サーバとの移動には対応していません。c でコピーしてください'), true);
         else operate('move');
     }
     else if (k === 'd' && bare) {
@@ -290,7 +290,7 @@ document.addEventListener('keydown', (e) => {
     else if (k === 'ArrowRight' && e.altKey) step('forward');
     // サーバーの行はクリップボードに入れない。クリップボードはローカルのパスを持ち、サーバーのパスを貼り付けると存在しないパスになるためである。
     else if ((k === 'c' || k === 'x') && mod(e) && state[state.focus].remote) {
-        say(tr('a file on a server cannot be held on the clipboard. use c', 'サーバ上のファイルはクリップボードに持てません。c で転送してください'), true);
+        say(tr('a file on a server cannot be held on the clipboard. use c', 'サーバ上のファイルはクリップボードに入れられません。c で転送してください'), true);
     }
     // サーバーのペインに貼り付けると、記録したファイルをアップロードする。記録したパスはエンジンが持ち、ウィンドウ版には送らない。
     else if (((k === 'v' && mod(e)) || (k === 'y' && bare)) && state[state.focus].remote) {

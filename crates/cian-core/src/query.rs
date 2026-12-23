@@ -64,8 +64,8 @@ mod tests {
         assert!(hits("週報 仕事 定型", "仕事 週報"));
         assert!(!hits("週報 仕事", "仕事 買い物"));
         assert!(hits("買うもの 家", "仕事 OR 家"));
-        assert!(hits("なんでも", ""), "空の問いは全部に当たる");
-        // 大文字小文字は問わない。
+        assert!(hits("なんでも", ""), "空の検索語は、すべてに一致する");
+        // 大文字と小文字は区別しない。
         assert!(hits("Weekly Report", "weekly"));
     }
 }

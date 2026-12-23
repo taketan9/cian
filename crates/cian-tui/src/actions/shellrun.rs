@@ -13,7 +13,7 @@ impl App {
             Some(s) => s.write_input(cmd.as_bytes()),
             None => self.pending_shell_input = Some(cmd.to_string()),
         }
-        self.message = Some(tr(self.lang, "command at prompt. review and press Enter", "プロンプトに入れました。確認して Enter").into());
+        self.message = Some(tr(self.lang, "command at prompt. review and press Enter", "プロンプトに入れました。内容を確認して Enter を押下してください").into());
     }
 
     /// コマンドの行をシェルのパネルへ送る。シェルが起動していない場合は、先に起動する。
@@ -51,13 +51,13 @@ impl App {
             self.message = Some(tr(
                 self.lang,
                 "usage: :each <command with {} for each file>",
-                "使い方: :each <コマンド（{} が各ファイルに展開）>",
+                "使い方: :each <コマンド（{} は各ファイルのパスに置き換え）>",
             ).into());
             return;
         }
         let paths = self.target_paths();
         if paths.is_empty() {
-            self.message = Some(tr(self.lang, "nothing selected", "選択なし").into());
+            self.message = Some(tr(self.lang, "nothing selected", "選択されていません").into());
             return;
         }
         let (lines, skipped) = each_lines(template, &paths);
@@ -65,7 +65,7 @@ impl App {
             self.message = Some(tr(
                 self.lang,
                 "no usable paths. a name holds \" $ ` or a line break, which the shell would read",
-                "使えるパスがありません。名前に \" $ ` か改行があり、シェルが解釈してしまいます",
+                "使えるパスがありません。名前に \" $ ` か改行があり、シェルが別の意味に解釈します",
             ).into());
             return;
         }
@@ -89,7 +89,7 @@ impl App {
         if self.config.snippets.is_empty() {
             self.message = Some(
                 tr(self.lang, "no snippets configured (cian.snippets{…} in init.lua)",
-                   "スニペット未設定（init.lua の cian.snippets{…}）").into(),
+                   "スニペットが未設定です（init.lua の cian.snippets{…} に追加）").into(),
             );
             return;
         }
@@ -129,7 +129,7 @@ impl App {
     pub(crate) fn deliver_snippet(&mut self, cmd: &str, enter: bool) {
         if enter {
             self.run_in_shell(cmd.to_string());
-            self.message = Some(tr(self.lang, "snippet sent", "スニペットを送信").into());
+            self.message = Some(tr(self.lang, "snippet sent", "スニペットを送信しました").into());
         } else {
             self.insert_ai_command_at_prompt(cmd);
         }

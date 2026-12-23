@@ -185,7 +185,7 @@ impl Shell {
     pub fn start_log(&self, at: &std::path::Path) -> anyhow::Result<()> {
         self.session
             .lock()
-            .map_err(|_| anyhow::anyhow!("シェルに触れません"))?
+            .map_err(|_| anyhow::anyhow!("シェルを操作できません"))?
             .start_log(at)
     }
 

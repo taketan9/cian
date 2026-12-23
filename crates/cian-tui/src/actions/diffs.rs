@@ -290,7 +290,7 @@ impl App {
         };
         match found {
             Some(i) => *scroll = i,
-            None => self.message = Some(tr(self.lang, "no more matches", "一致なし").into()),
+            None => self.message = Some(tr(self.lang, "no more matches", "一致する行がありません").into()),
         }
     }
 

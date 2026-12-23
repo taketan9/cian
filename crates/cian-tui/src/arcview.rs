@@ -130,7 +130,7 @@ impl App {
             self.message = Some(tr(
                 self.lang,
                 "encrypted zip. use :unzip to extract with the password",
-                "暗号化zip。:unzip でパスワード指定で展開してください",
+                "暗号化された zip です。:unzip でパスワードを入力して展開してください",
             ).into());
             return;
         }

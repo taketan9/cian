@@ -317,7 +317,7 @@ impl Session {
                     _ => (spec.as_str(), 1),
                 };
                 let n: u64 = num.trim().parse()
-                    .map_err(|_| anyhow::anyhow!("読めません: {spec}（例 2m / 500k / off）"))?;
+                    .map_err(|_| anyhow::anyhow!("速さの指定を読めません: {spec}（例: 2m / 500k / off）"))?;
                 Some(n * mul)
             };
         }
@@ -345,7 +345,7 @@ impl Session {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let pane = self.pane_mut(&which)?;
         if !pane.is_flat() {
-            anyhow::bail!("一覧はもともとのディレクトリです");
+            anyhow::bail!("表示中の一覧は、通常のディレクトリです");
         }
         pane.leave_flat()?;
         self.view(&which)
@@ -358,8 +358,8 @@ impl Session {
         let moved = if req.method == "back" { pane.go_back()? } else { pane.go_forward()? };
         if !moved {
             anyhow::bail!(
-                "{}に履歴がありません",
-                if req.method == "back" { "前" } else { "先" }
+                "{}履歴がありません",
+                if req.method == "back" { "戻れる" } else { "進める" }
             );
         }
         self.view(&which)

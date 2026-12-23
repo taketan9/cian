@@ -50,7 +50,7 @@ async function cmdTheme(name) {
     // 一覧を開く前の配色を記録する。Esc で元の配色に戻すためである（一覧の下端に「Esc 戻す」と表示している）。
     const was = palette ? { palette } : { look };
     const rows = themeRows();
-    show(tr('Themes', '配色'), tr(`${rows.length}. the top ${LOOKS.length} are this window's, the rest are cian-tui's`, `${rows.length} 種。上の ${LOOKS.length} つはウィンドウ版のもの、あとは cian-tui のもの`),
+    show(tr('Themes', '配色'), tr(`${rows.length}. the top ${LOOKS.length} are this window's, the rest are cian-tui's`, `${rows.length} 種。上の ${LOOKS.length} つはウィンドウ版、残りは端末版の配色です`),
         rows, {
             filter: true,
             // いま着ているものの上で開く。`●` と同じ行である。

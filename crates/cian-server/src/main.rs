@@ -305,7 +305,7 @@ impl Session {
             return Ok(Ok(path));
         };
         if is_dir {
-            anyhow::bail!("サーバのディレクトリは比べられません。先に手元へ落としてください");
+            anyhow::bail!("サーバのディレクトリは比べられません。先に手元へコピーしてください");
         }
         let len = {
             let pane = self.pane_mut(which)?;
@@ -314,7 +314,7 @@ impl Session {
         // 開けない大きさの場合は、取得する前に断る。並べて直す画面は grep と同じ 8MB の上限で断り、取得した後に断ると待たせるだけになるためである。
         if let Some(c) = ceiling {
             if len > c {
-                anyhow::bail!("{}MB を超えるので並べられません", c / (1024 * 1024));
+                anyhow::bail!("{}MB を超えるファイルは並べられません", c / (1024 * 1024));
             }
         }
         if !ok && len > cian_scp::ASK_ABOVE_BYTES {
@@ -384,7 +384,7 @@ impl Session {
     fn both_sides_are_here(&mut self, verb: &str) -> anyhow::Result<()> {
         for which in ["left", "right"] {
             if self.pane_mut(which)?.remote_view().is_some() {
-                anyhow::bail!("サーバのファイルは{verb}。先に手元へ落としてください");
+                anyhow::bail!("サーバのファイルは{verb}。先に手元へコピーしてください");
             }
         }
         Ok(())
@@ -638,10 +638,10 @@ impl Session {
             }
             // 鏡の追従を止めた場合は、`mirror_said` を返して状態行に表示させる。通知せずに止まると、壊れたように見えるためである。
             cian_core::ops::MirrorStep::Missing(target) => Some(serde_json::json!({
-                "said": format!("mirror: no {}", target.display()),
+                "said": format!("ミラー: 反対のペインに移動先がありません: {}", target.display()),
             })),
             cian_core::ops::MirrorStep::NotAStep => Some(serde_json::json!({
-                "said": "mirror: that was a jump, not a step",
+                "said": "ミラー: 離れた場所への移動のため、反対のペインは動かしていません",
             })),
         }
     }
@@ -1091,18 +1091,18 @@ fn verify_transfer(
     let local = match hash_file(local_path, kind, cancel) {
         Ok(Some(h)) => h,
         Ok(None) => return Err("ベリファイを中止しました".into()),
-        Err(e) => return Err(format!("ベリファイ: 手元のファイルが読めません: {e}")),
+        Err(e) => return Err(format!("ベリファイできません。手元のファイルが読めません: {e}")),
     };
     let mut hasher = Hasher::new(kind);
     if let Err(e) = cian_scp::remote_read(target, remote_path, cancel, &mut |b| hasher.update(b)) {
-        return Err(format!("ベリファイできません: {e}"));
+        return Err(format!("ベリファイできません。サーバのファイルが読めません: {e}"));
     }
     let remote = hasher.finish();
     if remote == local {
         Ok(())
     } else {
         let short = |s: &str| s.chars().take(12).collect::<String>();
-        Err(format!("中身が違います。手元 {}… ≠ 向こう {}…", short(&local), short(&remote)))
+        Err(format!("内容が一致しません。手元 {}… ≠ サーバ {}…", short(&local), short(&remote)))
     }
 }
 

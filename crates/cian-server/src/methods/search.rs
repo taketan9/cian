@@ -16,7 +16,7 @@ impl Session {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let needle = req.params["needle"].as_str().unwrap_or("").to_string();
         if needle.is_empty() {
-            anyhow::bail!("探す文字列がありません");
+            anyhow::bail!("検索する文字列を入力してください");
         }
         let mode = match req.params["mode"].as_str() {
             Some("content") => cian_core::search::Mode::Content,
@@ -54,7 +54,7 @@ impl Session {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let paths: Vec<std::path::PathBuf> = paths_of(req);
         if paths.is_empty() {
-            anyhow::bail!("読み込むものがありません");
+            anyhow::bail!("一覧に表示するファイルがありません");
         }
         let label = req.params["label"].as_str().unwrap_or("結果").to_string();
         let pane = self.pane_mut(&which)?;

@@ -52,7 +52,7 @@ impl Session {
         };
         let dest = cwd.join(format!("{stem}.{ext}"));
         if dest.exists() {
-            anyhow::bail!("{} はすでにあります", dest.display());
+            anyhow::bail!("{} は既にあります", dest.display());
         }
         let report = quietly(|ctl| match kind.as_str() {
             "tar" => cian_core::archive::create_tar(&paths, &dest, false, ctl),
@@ -159,7 +159,7 @@ impl Session {
         };
         // 書き戻せるのは zip だけで、それ以外は断る。`zip_modify` を tar に使うと、tar の名前の zip を書くためである。
         if !zip_writable(&archive) {
-            anyhow::bail!("書き戻せるのは zip だけです（tar はまだ）");
+            anyhow::bail!("この形式のアーカイブには書き戻せません");
         }
         // ウィンドウ版が持っている内容を一時ファイルに書いてから詰める。一時ファイルを書いた前提で詰めると、展開した直後の内容で上書きするためである。
         if let Some(lines) = lines_of(req) {
@@ -195,7 +195,7 @@ impl Session {
             anyhow::bail!("追加する対象がありません");
         }
         if !zip_writable(&archive) {
-            anyhow::bail!("これは書き換えられない形式です");
+            anyhow::bail!("この形式のアーカイブは書き換えられません");
         }
         let report = archive_modify(&archive, &[], &[], &paths, &sub);
         if !report.errors.is_empty() {
@@ -232,7 +232,7 @@ impl Session {
             a.to_path_buf()
         };
         if !zip_writable(&archive) {
-            anyhow::bail!("これは書き換えられない形式です");
+            anyhow::bail!("この形式のアーカイブは書き換えられません");
         }
         if member.is_empty() {
             anyhow::bail!("対象がありません");

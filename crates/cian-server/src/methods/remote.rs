@@ -49,9 +49,9 @@ impl Session {
             let u = h
                 .users
                 .get(req.params["preset_user"].as_u64().unwrap_or(0) as usize)
-                .ok_or_else(|| anyhow::anyhow!("そのユーザはありません"))?;
-            // 鍵だけのログインではパスワードが無い。`cian_scp::connect` が先に鍵を試し、ウィンドウ版が送ったパスワードは鍵が断られた場合に使う。
-            // `password_cmd` は時間の上限を付けてワーカーで実行する。要求を処理するスレッドで実行すると、返らないコマンドでウィンドウが止まるためである。
+                .ok_or_else(|| anyhow::anyhow!("そのユーザーはありません"))?;
+            // 鍵だけの設定ではパスワードが無い。`cian_scp::connect` が先に鍵を試し、サーバが鍵を拒否した場合に、入力されたパスワードを使う。
+            // `password_cmd` は時間の上限を付けてワーカーで実行する。要求を処理するスレッドで実行すると、コマンドが終わらない場合にウィンドウ版が止まるためである。
             let secret = match (&u.password, &u.password_cmd) {
                 (Some(p), _) => Secret::Given(p.clone()),
                 (None, Some(cmd)) => Secret::FromCommand(cmd.clone()),
@@ -85,7 +85,7 @@ impl Session {
             )
         };
         if base.host.is_empty() || base.user.is_empty() {
-            anyhow::bail!("ホストとユーザが要ります");
+            anyhow::bail!("ホストとユーザーを入力してください");
         }
         let start = req.params["path"].as_str().unwrap_or(".").to_string();
         let label = format!("{}@{}", base.user, base.host);
@@ -125,7 +125,7 @@ impl Session {
     pub(super) fn on_remotelist(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let Some(target) = self.remotes.get(&which).cloned() else {
-            anyhow::bail!("このペインはサーバに繋がっていません");
+            anyhow::bail!("このペインはサーバに接続していません");
         };
         let (label, here) = {
             let pane = self.pane_mut(&which)?;
@@ -178,7 +178,7 @@ impl Session {
         }
         let dest = if up {
             self.pane_mut(to)?.remote_view().map(|(_, p)| p.to_string())
-                .ok_or_else(|| anyhow::anyhow!("転送先が分かりません"))?
+                .ok_or_else(|| anyhow::anyhow!("転送先のディレクトリが分かりません"))?
         } else {
             self.pane_mut(to)?.cwd.display().to_string()
         };
@@ -275,7 +275,7 @@ impl Session {
         let to_target = self.remotes.get(to).cloned()
             .ok_or_else(|| anyhow::anyhow!("送り先がサーバではありません"))?;
         let dest = self.pane_mut(to)?.remote_view().map(|(_, p)| p.to_string())
-            .ok_or_else(|| anyhow::anyhow!("転送先が分かりません"))?;
+            .ok_or_else(|| anyhow::anyhow!("転送先のディレクトリが分かりません"))?;
         let relay = std::env::temp_dir().join("cian-relay");
         std::fs::create_dir_all(&relay)?;
         let stop = std::sync::atomic::AtomicBool::new(false);
@@ -322,7 +322,7 @@ impl Session {
     pub(super) fn on_remoteop(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let Some(target) = self.remotes.get(&which).cloned() else {
-            anyhow::bail!("このペインはサーバに繋がっていません");
+            anyhow::bail!("このペインはサーバに接続していません");
         };
         let here = {
             let pane = self.pane_mut(&which)?;
@@ -374,7 +374,7 @@ impl Session {
                     cian_scp::remove(&target, &path, is_dir)?;
                     gone += 1;
                 }
-                format!("{gone} 件を消しました")
+                format!("{gone} 件を削除しました")
             }
             // サーバの中での移動は、SFTP の rename で行う。名前の変更との違いは、新しい名前にディレクトリが付くかだけである。
             "move" => {
@@ -397,9 +397,9 @@ impl Session {
                     )?;
                     moved += 1;
                 }
-                format!("{moved} 件を {to_dir} へ移しました")
+                format!("{moved} 件を {to_dir} へ移動しました")
             }
-            other => anyhow::bail!("知らないリモート操作: {other}"),
+            other => anyhow::bail!("対応していないリモート操作です: {other}"),
         };
         let (_, entries) = cian_scp::list_dir(&target, &here)?;
         let label = format!("{}@{}", target.user, target.host);
@@ -423,7 +423,7 @@ impl Session {
     pub(super) fn on_remoteview(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let Some(target) = self.remotes.get(&which).cloned() else {
-            anyhow::bail!("このペインはサーバに繋がっていません");
+            anyhow::bail!("このペインはサーバに接続していません");
         };
         let (rpath, name, is_dir) = self.selected(&which)?;
         if is_dir {
@@ -463,13 +463,13 @@ impl Session {
     pub(super) fn on_uploadpaths(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let Some(target) = self.remotes.get(&which).cloned() else {
-            anyhow::bail!("このペインはサーバに繋がっていません");
+            anyhow::bail!("このペインはサーバに接続していません");
         };
         let dest = {
             let pane = self.pane_mut(&which)?;
             pane.remote_view()
                 .map(|(_, p)| p.to_string())
-                .ok_or_else(|| anyhow::anyhow!("転送先が分かりません"))?
+                .ok_or_else(|| anyhow::anyhow!("転送先のディレクトリが分かりません"))?
         };
         let paths: Vec<std::path::PathBuf> = if req.method == "uploadclip" {
             // レジスタの中身はエンジンが持ち、ウィンドウ版には渡していない。
@@ -483,7 +483,7 @@ impl Session {
             paths_of(req)
         };
         if paths.is_empty() {
-            anyhow::bail!("送るものがありません");
+            anyhow::bail!("送信するファイルがありません");
         }
         let stop = std::sync::atomic::AtomicBool::new(false);
         let (mut ok, mut errors) = (0usize, Vec::new());

@@ -44,7 +44,7 @@ impl App {
         let url = cian_core::office::cloud_url(&path, &maps).ok_or_else(|| {
             tr(self.lang,
                "that file is not inside a configured library",
-               "そのファイルは設定済みライブラリの中にありません").to_string()
+               "このファイルは、設定済みのライブラリの中にありません").to_string()
         })?;
         Ok((path, doc, url))
     }
@@ -126,7 +126,7 @@ impl App {
                 *visual = Some(ViewVisual::Line);
             }
             self.message = Some(if self.lang == Lang::Ja {
-                format!("{n} 行すべて選択（y でコピー、Esc で解除）")
+                format!("{n} 行をすべて選択しました（y でコピー、Esc で解除）")
             } else {
                 format!("all {n} line(s) selected. y copies, Esc clears")
             });
@@ -141,7 +141,7 @@ impl App {
             }
         }
         self.message = Some(if self.lang == Lang::Ja {
-            format!("{n} 件マーク（Space で個別解除、Esc で全解除）")
+            format!("{n} 件をマークしました（Space で個別解除、Esc で全解除）")
         } else {
             format!("{n} marked. Space unmarks one, Esc clears them")
         });
@@ -162,7 +162,7 @@ impl App {
         let Some(job) = self.find_job.as_ref() else { return Ok(()) };
         if job.mode != cian_core::search::Mode::Content {
             self.message =
-                Some(tr(self.lang, "replace works on a grep, not a name search", "置換は grep の結果にだけできます（名前で探した結果では使えません）").into());
+                Some(tr(self.lang, "replace works on a grep, not a name search", "置換は grep の結果でのみ使えます（名前の検索の結果では使えません）").into());
             return Ok(());
         }
         let pattern = job.query.clone();
@@ -197,7 +197,7 @@ impl App {
             Ok(m) => m,
             Err(e) => {
                 self.message = Some(if self.lang == Lang::Ja {
-                    format!("検索の書き方が読めません: {e}")
+                    format!("検索のパターンを読めません: {e}")
                 } else {
                     format!("bad pattern: {e}")
                 });
@@ -238,7 +238,7 @@ impl App {
             return Ok(());
         };
         if !plan.changes.iter().any(|c| c.picked) {
-            self.message = Some(tr(self.lang, "nothing checked. nothing was written", "チェックが無いので何も書いていません").into());
+            self.message = Some(tr(self.lang, "nothing checked. nothing was written", "チェックが無いため、何も書き込んでいません").into());
             return Ok(());
         }
         let report = cian_core::grepedit::apply(&plan.changes);

@@ -125,7 +125,7 @@ function seedConfig() {
         }
     } catch (e) {
         // 既定の設定を配置できなくても cian は起動する。起動を中止せず、原因をログに残す。
-        console.error(`default-config を配れませんでした: ${e.message}`);
+        console.error(`default-config をコピーできませんでした: ${e.message}`);
     }
 }
 

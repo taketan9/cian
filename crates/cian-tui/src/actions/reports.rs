@@ -88,8 +88,8 @@ impl App {
             "" => self.show_state_report(),
             "off" => {
                 self.message = Some(match cian_core::log::stop() {
-                    Some(p) => format!("{} — {}", tr(self.lang, "log off", "ログを止めました"), p.display()),
-                    None => tr(self.lang, "the log was already off", "ログはもともとオフです").into(),
+                    Some(p) => format!("{}: {}", tr(self.lang, "log off", "ログを止めました"), p.display()),
+                    None => tr(self.lang, "the log was already off", "ログは既にオフです").into(),
                 });
             }
             arg => {
@@ -174,7 +174,7 @@ impl App {
             Err(e) => {
                 self.open_popup(Popup::Notice {
                     lines: vec![
-                        tr(self.lang, "the bookmarks could not be saved:", "ブックマークを保存できませんでした:")
+                        tr(self.lang, "the shortcuts could not be saved:", "ショートカットを保存できませんでした:")
                             .to_string(),
                         e.to_string(),
                         String::new(),
@@ -201,7 +201,7 @@ impl App {
             Some("sixel") => "blocks",
             _ => "auto",
         };
-        let _ = state_set("images", next); // 画面の形は次の行で言う
+        let _ = state_set("images", next); // 選んだ方式は、下の `message` で表示する
         self.gfx_picker = image_picker(next);
         self.gfx_failed = false;
         self.preview_gfx = None;

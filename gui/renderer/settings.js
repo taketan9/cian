@@ -135,24 +135,24 @@ function settingsAiHtml(wasOpen) {
     const aiOn = Object.values(settings.ai).some((v) => v) || settings.touchedAi.size > 0;
     const ai = `<details class="sgrp" data-g="ai"${aiOn || wasOpen.has('ai') ? ' open' : ''}><summary>${esc(tr('AI', 'AI'))}`
         + `<span class="snum">7</span>`
-        + (aiOn ? '' : `<span class="sset">${esc(tr('off until an endpoint is set', 'エンドポイントを入れるまでオフです'))}</span>`)
+        + (aiOn ? '' : `<span class="sset">${esc(tr('off until an endpoint is set', 'エンドポイントを入力するまでオフです'))}</span>`)
         + '</summary>'
         + aiRow('endpoint', tr('Endpoint', 'エンドポイント'),
                 tr('the gateway cian asks. empty means the AI stays off',
-                   'cian が訊きに行く先です。空のままなら AI はオフです'))
+                   'cian が AI に接続する URL です。空の場合、AI はオフです'))
         + aiRow('model', tr('Model', 'モデル'),
                 tr('on Azure and broker auth this is the deployment name, and it goes in the URL',
-                   'Azure とブローカー認証では、これはデプロイ名で、URL に入ります'))
+                   'Azure とブローカー認証では、デプロイ名を入力します。URL の一部になります'))
         + aiRow('auth_mode', tr('Auth', '認証'),
                 tr('broker (Windows AAD), apikey, or mock (for development)',
                    'broker（Windows の AAD）、apikey、mock（開発者用）'))
-        + aiRow('api_version', tr('API version', 'API バージョン'), tr('for example 2025-04-01-preview', 'たとえば 2025-04-01-preview です'))
+        + aiRow('api_version', tr('API version', 'API バージョン'), tr('for example 2025-04-01-preview', '例: 2025-04-01-preview'))
         + aiRow('api_key', tr('API key', 'API キー'),
                 tr('only with apikey. written into init.lua in the clear, like every other setting',
-                   'apikey のときだけです。ほかの設定と同じく init.lua に平文で書かれます'))
+                   '認証が apikey の場合だけ使います。ほかの設定と同じく init.lua に平文で保存します'))
         + aiRow('api_base_url', tr('OpenAI-compatible base', 'OpenAI 互換のベース'),
                 tr('for a gateway that takes the model in the body rather than the path',
-                   'モデルをパスではなく本文で受けるゲートウェイ向けです'))
+                   'モデル名を URL ではなくリクエストの本文で受け取るゲートウェイに使います'))
         + aiRow('python', tr('Python', 'Python'), tr('the interpreter that runs the client', 'クライアントを動かすインタプリタです'))
         + '</details>';
     return ai;
@@ -180,7 +180,7 @@ function settingsSshHtml(wasOpen) {
         return `<div class="shost${gone ? ' gone' : ''}">`
             + `<div class="shhead">${esc(h.name || tr('(new)', '（新規）'))}`
             + `<button class="sdrop" data-hdrop="${esc(h.name || '')}" data-hi="${i}">`
-            + esc(gone ? tr('undo', 'やめる') : tr('remove', '消す')) + '</button></div>'
+            + esc(gone ? tr('undo', '元に戻す') : tr('remove', '削除')) + '</button></div>'
             + f('name', tr('Name', '名前'), 'web1')
             + f('host', tr('Address', 'アドレス'), '10.0.1.11')
             + f('port', tr('Port', 'ポート'), '22')
@@ -188,7 +188,7 @@ function settingsSshHtml(wasOpen) {
             + (h.users
                 ? `<div class="shelp">${esc(tr('users: ', 'users: '))}<code>${esc(h.users)}</code>　`
                   + esc(tr('edited in init.lua. keys and passwords keep their shape there',
-                           'ここでは直せません。鍵やパスワードの形を保つため init.lua で直します')) + '</div>'
+                           'この画面では編集できません。鍵やパスワードの書き方を保つため、init.lua で編集してください')) + '</div>'
                 : '')
             + '</div>';
     };
@@ -196,12 +196,12 @@ function settingsSshHtml(wasOpen) {
         .concat(settings.newHosts.map((h, i) => hostRow(h, settings.ssh.hosts.length + i)))
         .join('');
     const sshWhere = settings.ssh.writes
-        ? `<div class="shelp">${esc(tr('written into ', '書き先: '))}<code>${esc(settings.ssh.writes)}</code></div>`
+        ? `<div class="shelp">${esc(tr('written into ', '書き込み先: '))}<code>${esc(settings.ssh.writes)}</code></div>`
         : '';
     // SSH の設定ファイルを誰でも読める場合は、警告を表示する。平文のパスワードを書いた利用者が、書いた直後に気付けるようにするためである。
     const sshWarn = settings.ssh.worldReadable
         ? `<div class="sbad">${esc(tr('this file is readable by anyone on this machine. chmod 600 it if it holds a password',
-              'このファイルはこのパソコンの誰からでも読めます。パスワードを書くなら chmod 600 してください'))}</div>`
+              'このファイルは、このパソコンのすべての利用者が読めます。パスワードを書く場合は chmod 600 を実行してください'))}</div>`
         : '';
     const open2 = settings.ssh.hosts.length || settings.newHosts.length || wasOpen.has('ssh');
     const ssh = `<details class="sgrp" data-g="ssh"${open2 ? ' open' : ''}>`
@@ -223,7 +223,7 @@ function settingsKeysHtml(L, wasOpen) {
             : b.key;
         const waiting = settings.capturing === b.action;
         const shown = waiting
-            ? tr('press a key…', 'キーを押してください…')
+            ? tr('press a key…', 'キーを押下してください…')
             : (cur || tr('(default)', '（既定のまま）'));
         return `<div class="srow${cur ? ' set' : ''}">`
             + `<div class="slabel">${esc(b.label[L])}<span class="sname">${esc(b.action)}</span></div>`
@@ -238,7 +238,7 @@ function settingsKeysHtml(L, wasOpen) {
     const keysOpen = settings.keys.binds.some((b) => b.key)
         || settings.touchedKeys.size > 0 || wasOpen.has('keys');
     const keysWhere = settings.keys.writes
-        ? `<div class="shelp">${esc(tr('written into ', '書き先: '))}<code>${esc(settings.keys.writes)}</code></div>`
+        ? `<div class="shelp">${esc(tr('written into ', '書き込み先: '))}<code>${esc(settings.keys.writes)}</code></div>`
         : '';
     const keys = settings.keys.binds.length
         ? `<details class="sgrp" data-g="keys"${keysOpen ? ' open' : ''}>`
@@ -249,7 +249,7 @@ function settingsKeysHtml(L, wasOpen) {
               : '')
           + '</summary>'
           + `<div class="shelp">${esc(tr('what you bind here is looked at first. every key you do not bind keeps working as it does now, and ? lists those',
-                'ここで割り当てたキーが先に適用されます。割り当てていないキーは今までどおり動きます。既定の一覧は ? にあります'))}</div>`
+                'ここで割り当てたキーが優先されます。割り当てていないキーは既定のまま動作します。既定の一覧は ? で表示できます'))}</div>`
           + keysWhere + settings.keys.binds.map(keyRow).join('') + '</details>'
         : '';
     return keys;
@@ -283,17 +283,17 @@ function settingsSnipsHtml(wasOpen) {
         return `<div class="shost${gone ? ' gone' : ''}">`
             + `<div class="shhead">${esc(s.name || tr('(new)', '（新規）'))}`
             + `<button class="sdrop" data-sdrop="${esc(key)}">`
-            + esc(gone ? tr('undo', 'やめる') : tr('remove', '消す')) + '</button></div>'
-            + f('name', tr('Name', '名前'), tr('what the picker shows', 'ピッカーに出る名前'))
+            + esc(gone ? tr('undo', '元に戻す') : tr('remove', '削除')) + '</button></div>'
+            + f('name', tr('Name', '名前'), tr('what the picker shows', '一覧に表示する名前'))
             + f('cmd', tr('Command', 'コマンド'), 'tail -f /var/log/messages', true)
             + `<div class="shelp">${esc(tr('more than one line is fine. each line runs in turn',
-                  '複数行でも構いません。上から順に実行します'))}</div>`
+                  '複数行を入力できます。上から順に実行します'))}</div>`
             + flag('enter', tr('Run at once', 'すぐ実行する'),
                    tr('no types it into the shell for you to look at first',
-                      'いいえを選ぶと、シェルに入力するだけで実行しません'))
-            + flag('confirm', tr('Ask first', '送る前に訊く'),
+                      '「いいえ」を選択すると、シェルに入力するだけで実行しません'))
+            + flag('confirm', tr('Ask first', '送る前に確認する'),
                    tr('for the ones you do not want to send by accident',
-                      '間違って送りたくないものに'))
+                      '誤って送ると困るコマンドで「はい」を選択します'))
             + '</div>';
     };
     const snipRows = settings.snips.snips.map((s, i) => snipRow(s, i))
@@ -304,9 +304,9 @@ function settingsSnipsHtml(wasOpen) {
         + `<summary>${esc(tr('Snippets', 'スニペット'))}`
         + `<span class="snum">${settings.snips.snips.length + settings.newSnips.length}</span></summary>`
         + `<div class="shelp">${esc(tr('a line of shell with a name on it. Ctrl+Shift+Enter or :snip picks one',
-              'シェルへ送る一行に名前を付けたものです。Ctrl+Shift+Enter か :snip で選びます'))}</div>`
+              'シェルへ送るコマンドに名前を付けたものです。Ctrl+Shift+Enter か :snip で選択します'))}</div>`
         + (settings.snips.writes
-            ? `<div class="shelp">${esc(tr('written into ', '書き先: '))}<code>${esc(settings.snips.writes)}</code></div>`
+            ? `<div class="shelp">${esc(tr('written into ', '書き込み先: '))}<code>${esc(settings.snips.writes)}</code></div>`
             : '')
         + snipRows
         + `<div class="srow"><button id="se-addsnip">${esc(tr('add a snippet', 'スニペットを追加'))}</button></div>`
@@ -327,7 +327,7 @@ function settingsElsewhereHtml(L, wasOpen) {
         + (e.path ? `<div class="shelp"><code>${esc(e.path)}</code></div>` : '')).join('');
     const elsewhere = settings.elsewhere.length
         ? `<details class="sgrp" data-g="elsewhere"${wasOpen.has('elsewhere') ? ' open' : ''}>`
-          + `<summary>${esc(tr('Edited elsewhere', 'ここでは直せないもの'))}`
+          + `<summary>${esc(tr('Edited elsewhere', 'この画面では編集できない設定'))}`
           + `<span class="snum">${settings.elsewhere.length}</span></summary>${others}</details>`
         : '';
     return elsewhere;
@@ -456,7 +456,7 @@ function settingsRowHtml(f, L) {
                 `<option value="${esc(val)}"${shown === val ? ' selected' : ''}>${esc(label)}</option>`).join('')
             + '</select>';
         if (f.kind === 'bool') {
-            input = pick([['true', tr('on', '入')], ['false', tr('off', '切')]]);
+            input = pick([['true', tr('on', 'オン')], ['false', tr('off', 'オフ')]]);
         } else if (f.kind === 'choice') {
             // 選択肢は `{ value, label }` で持つ。シェルだけは2つが違う（値は `powershell.exe`、表示は「Windows PowerShell」）。
             input = pick(f.choices.map((c) => [c.value, c.label]));
@@ -467,8 +467,8 @@ function settingsRowHtml(f, L) {
         // init.lua に書いてある設定には、行を消すボタンを付ける。依頼は「更新・登録・削除」で、削除も要るためである。
         const drop = isSet(f)
             ? `<button class="sdrop" data-drop="${esc(f.name)}" `
-              + `title="${esc(tr('remove this line from init.lua', 'この行を init.lua から消します'))}">`
-              + esc(tr('remove', '消す')) + '</button>'
+              + `title="${esc(tr('remove this line from init.lua', 'この行を init.lua から削除します'))}">`
+              + esc(tr('remove', '削除')) + '</button>'
             : '';
         // 片方の前端にしか適用されない設定は、適用される前端を表示する。適用されない設定を、適用されるように見せないためである。
         const only = f.applies === 'tui'
@@ -516,7 +516,7 @@ function drawSettings() {
 
     const bad = settings.error
         ? `<div class="sbad">${esc(tr('init.lua does not read as Lua. nothing is saved until it does',
-              'init.lua が Lua として読めません。直すまで保存できません'))}\n${esc(settings.error)}</div>`
+              'init.lua を Lua として読めません。修正するまで保存できません'))}\n${esc(settings.error)}</div>`
         : '';
     el.seBody.innerHTML = bad + cats.map((g, i) => {
         const n = g.items.filter(isSet).length;
@@ -554,11 +554,11 @@ function drawSettingsFoot() {
     el.seFoot.textContent = settings.failed
         ? tr(`could not save: ${settings.failed}`, `保存できませんでした: ${settings.failed}`)
         : settings.error
-            ? tr('read the file first', 'まず init.lua を直してください')
+            ? tr('read the file first', '先に init.lua を修正してください')
             : n
                 ? tr(`${n} change(s). saved into ${where.join(' / ')}`,
                      `${n} 件の変更を ${where.join(' / ')} に書きます`)
-                : tr('nothing changed yet', 'まだ何も変えていません');
+                : tr('nothing changed yet', '変更はありません');
     el.seFoot.dataset.bad = settings.failed ? '1' : '';
     el.seSave.textContent = tr('Save', '保存');
     el.seCancel.textContent = tr('Close', '閉じる');
@@ -581,12 +581,12 @@ function captureKey(e) {
     // IME が入力を処理している間は、文字がウィンドウ版に届かないため、IME をオフにするよう表示する。
     if (e.key === 'Process' || e.isComposing) {
         say(tr('the input method has this key. turn it off and press again',
-               '入力方式（IME）がこのキーを使っています。オフにしてもう一度押してください'), true);
+               'IME がこのキーを使っています。IME をオフにして、もう一度押下してください'), true);
         return;
     }
     if ([...e.key].length !== 1) {
         say(tr(`${e.key} cannot be bound. cian takes one character, with ctrl or alt in front`,
-               `${e.key} は割り当てられません。1文字か、ctrl / alt ＋1文字です`), true);
+               `${e.key} は割り当てられません。1文字か、ctrl / alt と1文字の組み合わせを使えます`), true);
         return;
     }
     const mods = [];
@@ -609,7 +609,7 @@ async function saveSettings() {
     if (!set.length && !ai.length && !hosts.length && !keys.length && !snips.length) { return; }
     // `ask` は断られると null を返し、理由を状態行に表示する。理由をパネルにも残すため、直前のメッセージを取得する。
     const refused = () => {
-        settings.failed = status.msg || tr('refused', '断られました');
+        settings.failed = status.msg || tr('refused', '拒否されました');
         drawSettingsFoot();
     };
     if (snips.length) {

@@ -156,7 +156,7 @@ pub fn output_within(mut cmd: Command, secs: u64) -> Result<std::process::Output
                 let _ = child.kill();
                 let _ = child.wait();
                 let _ = reading.join();
-                anyhow::bail!("{secs} 秒で返りませんでした");
+                anyhow::bail!("{secs} 秒以内に終わりませんでした");
             }
             None => std::thread::sleep(std::time::Duration::from_millis(50)),
         }

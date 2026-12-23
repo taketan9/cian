@@ -72,7 +72,7 @@ impl App {
                 self.message = Some(tr(
                     self.lang,
                     "copy adds to the zip; move is not supported",
-                    "zipへはコピー（追加）だけです。移動はできません",
+                    "zip へはコピー（追加）だけできます。移動はできません",
                 ).into());
                 return;
             }
@@ -161,7 +161,7 @@ impl App {
             Ok(v) => v,
             Err(e) => {
                 self.message = Some(if self.lang == Lang::Ja {
-                    format!("名前の変換が読めません: {}", e)
+                    format!("改名のパターンを読めません: {}", e)
                 } else {
                     format!("rename pattern: {}", e)
                 });

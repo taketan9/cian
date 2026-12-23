@@ -40,7 +40,7 @@ function activeVim() {
 /// Monaco は挿入を2つ以上の単位に区切るため、`u` は記録した前の版まで一度に戻す。
 const vimUndo = new WeakMap();
 let vimPre = null;       // 挿入に入る打鍵の直前の版
-let vimFrom = null;      // いま続いている挿入が始まった版
+let vimFrom = null;      // 実行中の挿入が始まった版
 let vimInsert = false;
 
 function vimUndoBook(model) {
@@ -251,9 +251,9 @@ async function cmdSvn(what) {
         && repo[state.focus] && repo[state.focus].v && repo[state.focus].v.kind === 'git') {
         say(what === 'update'
             ? tr("update is svn's. the git version is a pull, which merges, and that stays in your own git",
-                 'update は svn のものです。git の同じ手は pull で、merge を伴うので cian には入れていません')
+                 'update は svn 専用です。git で同じ操作をする pull は、merge を伴うため cian では使えません')
             : tr("resolve is svn's. git's conflicts are settled in your own git",
-                 'resolve は svn のものです。git の競合は自分の git で解決してください'));
+                 'resolve は svn 専用です。git の競合は git のコマンドで解決してください'));
         return;
     }
     let message;

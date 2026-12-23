@@ -48,7 +48,7 @@ for (const which of ['left', 'right']) {
         const paths = [...e.dataTransfer.files]
             .map((f) => window.cian.pathOf(f))
             .filter(Boolean);
-        if (!paths.length) { say(tr('the dropped items have no path I can read', '落とされたものの場所が分かりません'), true); return; }
+        if (!paths.length) { say(tr('the dropped items have no path I can read', 'ドロップされた項目の場所が分かりません'), true); return; }
         const dest = state[which];
         if (!dest) return;
         // リモートのペインでは、落としたファイルをアップロードする。`pane.cwd` へ移動すると、画面に見えない手元のディレクトリへ移るためである。

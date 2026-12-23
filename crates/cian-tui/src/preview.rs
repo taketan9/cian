@@ -104,11 +104,11 @@ impl App {
             tr(
                 self.lang,
                 "preview on. the shell panel follows the cursor (Shift+J for the shell)",
-                "プレビューON。シェル枠がカーソルに追従（シェルは Shift+J）",
+                "プレビュー ON。シェルパネルがカーソルに追従します（シェルは Shift+J）",
             )
             .into()
         } else {
-            tr(self.lang, "preview off", "プレビューOFF").into()
+            tr(self.lang, "preview off", "プレビュー OFF").into()
         });
     }
 
@@ -277,7 +277,7 @@ pub(crate) fn preview_target(app: &App) -> Result<PathBuf, String> {
         return Err(tr(
             app.lang,
             "inside an archive. F3 views a member",
-            "アーカイブ内。メンバーは F3 で閲覧",
+            "アーカイブの中です。ファイルは F3 で閲覧できます",
         )
         .into());
     }
@@ -285,7 +285,7 @@ pub(crate) fn preview_target(app: &App) -> Result<PathBuf, String> {
         return Err(tr(
             app.lang,
             "remote pane. no preview (it would download every file)",
-            "リモートペイン。プレビューなし（毎回ダウンロードになるため）",
+            "リモートペインではプレビューしません（毎回ダウンロードになるため）",
         )
         .into());
     }
@@ -295,14 +295,14 @@ pub(crate) fn preview_target(app: &App) -> Result<PathBuf, String> {
         Some(e) if e.cloud && !cian_core::cloud::include() => Err(tr(
             app.lang,
             "☁ This file has not been downloaded yet.\n\n             Showing it here would fetch it over the network, and holding a\n             cursor down a folder would fetch every file in it.\n\n             F3 opens this one (and downloads it).\n             T → \"Read ☁ cloud-only files\" previews them from now on",
-            "☁ このファイルはまだダウンロードされていません。\n\n             ここに表示するとネットワーク越しに取得することになり、\n             カーソルを押しっぱなしにするとディレクトリ内が全部落ちてきます。\n\n             F3 でこの1つを開けます（ダウンロードされます）。\n             T →「☁ クラウド上のファイルも読む」で以後プレビューします",
+            "☁ このファイルはまだダウンロードされていません。\n\n             ここに表示すると、ネットワーク越しに取得します。\n             カーソルを動かし続けると、ディレクトリ内のファイルをすべて取得します。\n\n             F3 で、このファイルだけをダウンロードして開けます。\n             T →「クラウド上（☁）のファイルも読む」で以後プレビューします",
         )
         .into()),
         // 自動では開かない拡張子である。`.vsix` のような zip は展開に時間がかかり、画面が止まるためである。
         Some(e) if skip_preview(app, &e.path) => Err(tr(
             app.lang,
             "preview off for this kind (preview_skip). F3 opens it",
-            "この拡張子はプレビュー対象外です（preview_skip）— F3 で開けます",
+            "この拡張子はプレビュー対象外です（preview_skip）。F3 で開けます",
         )
         .into()),
         Some(e) => Ok(e.path.clone()),

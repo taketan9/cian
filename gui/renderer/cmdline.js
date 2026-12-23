@@ -103,7 +103,7 @@ async function runTypedCommand(line) {
     }
     if (!cmd) {
         // 不明なコマンドは、入力した名前を添えて表示する。利用者が一覧と見比べられるのは名前だけのためである。
-        say(tr(`:${name}?. C lists every command`, `:${name} は知りません。C でコマンド一覧`), true);
+        say(tr(`:${name}?. C lists every command`, `:${name} というコマンドはありません。C でコマンド一覧`), true);
         return;
     }
     await runCommand(cmd, arg);

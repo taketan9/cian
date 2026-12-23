@@ -41,7 +41,7 @@ pub fn robocopy_args(item: &CopyItem, moving: bool, on_conflict: Conflict) -> Re
     let name = item
         .src
         .file_name()
-        .ok_or_else(|| anyhow!("{} の名前が取れません", item.src.display()))?
+        .ok_or_else(|| anyhow!("{} からファイル名を取り出せません", item.src.display()))?
         .to_string_lossy()
         .into_owned();
 
@@ -110,7 +110,7 @@ pub fn backup_copy(items: &[CopyItem], move_after: bool, on_conflict: Conflict) 
         }
     }
     report.note = Some(if report.errors.is_empty() {
-        "administrator's backup mode — no permissions were changed".to_string()
+        "administrator's backup mode; no permissions were changed".to_string()
     } else {
         "backup mode could not get past it either".to_string()
     });
@@ -135,7 +135,7 @@ fn run_one(item: &CopyItem, moving: bool, on_conflict: Conflict) -> Result<()> {
     let last = said.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
     Err(anyhow!(
         "robocopy /B exited {code}{}",
-        if last.is_empty() { String::new() } else { format!(" — {last}") }
+        if last.is_empty() { String::new() } else { format!(": {last}") }
     ))
 }
 

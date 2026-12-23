@@ -74,7 +74,7 @@ const FIELDS: &[Field] = &[
         label_en: "Display mode",
         label_ja: "表示モード",
         help_en: "classic is the two-pane file manager with a terminal. details is one pane at a time",
-        help_ja: "classic は2画面ファイラ・ターミナルです。details は1画面ずつ表示します",
+        help_ja: "classic は2つのペインとシェルパネルを並べます。details はペインを1つずつ表示します",
     },
     Field {
         name: "borders",
@@ -87,8 +87,8 @@ const FIELDS: &[Field] = &[
         category_ja: "表示",
         label_en: "Frame corners",
         label_ja: "枠の角",
-        help_en: "plain on the legacy Windows console, which has no rounded glyphs",
-        help_ja: "古い Windows コンソールには丸い角の文字が無いので plain になります",
+        help_en: "left unset, the legacy Windows console gets plain, as it has no rounded glyphs",
+        help_ja: "自動の場合、丸い角の文字を表示できない古い Windows コンソールでは plain になります",
     },
     Field {
         name: "nerd_fonts",
@@ -101,8 +101,8 @@ const FIELDS: &[Field] = &[
         category_ja: "表示",
         label_en: "Nerd Font glyphs",
         label_ja: "Nerd Font の記号",
-        help_en: "file-type icons and the branch/disk symbols. off by default: most terminals have no Nerd Font",
-        help_ja: "ファイル種別のアイコンや枝・ディスクの記号です。既定は切です。持っていない環境のほうが多いためです",
+        help_en: "file-type icons and the branch/disk symbols. they show as boxes in a terminal without a Nerd Font",
+        help_ja: "ファイル種別のアイコンと、ブランチ・ディスクの記号を表示します。Nerd Font が無い端末では文字化けします",
     },
     Field {
         name: "key_hints",
@@ -116,7 +116,7 @@ const FIELDS: &[Field] = &[
         label_en: "Key hints",
         label_ja: "キーヒントの表示",
         help_en: "the row of keys above the status line",
-        help_ja: "状態行の上に出る、いま押せるキーの並びです",
+        help_ja: "状態行の上に、そのとき使えるキーの一覧を1行で表示します",
     },
     Field {
         name: "show_hidden",
@@ -129,8 +129,8 @@ const FIELDS: &[Field] = &[
         category_ja: "表示",
         label_en: "Dotfiles",
         label_ja: "隠しファイルの表示",
-        help_en: "T and :hidden flip it while cian runs",
-        help_ja: "動かしている間は T と :hidden で切り替えられます",
+        help_en: "lists files whose name starts with a dot. T and :hidden switch it while cian runs",
+        help_ja: "名前が . で始まるファイルを一覧に表示します。起動中は T のメニューか :hidden で切り替えられます",
     },
     Field {
         name: "animation_ms",
@@ -144,7 +144,7 @@ const FIELDS: &[Field] = &[
         label_en: "Transition length (ms)",
         label_ja: "画面の動きの長さ（ミリ秒）",
         help_en: "split, zoom and close. 0 turns the motion off",
-        help_ja: "分割・ズーム・閉じるの動きです。0 で動きません",
+        help_ja: "ペインを分割・最大化したときと、閉じたときの動きの長さです。0 にすると動きを付けません",
     },
     // ファイル
     Field {
@@ -152,14 +152,14 @@ const FIELDS: &[Field] = &[
         default_value: None,
         applies: Applies::Both,
         kind: Kind::Path,
-        default_en: "the Desktop, then the working directory",
-        default_ja: "デスクトップ、無ければ作業ディレクトリ",
+        default_en: "the Desktop, then the home directory (the window build: the home directory)",
+        default_ja: "デスクトップ、無ければホームディレクトリ（ウィンドウ版はホームディレクトリ）",
         category_en: "Files",
         category_ja: "ファイル",
         label_en: "Directory to open in",
         label_ja: "起動時に開く場所",
-        help_en: "used when cian is started with no path. ~ and $VAR expand",
-        help_ja: "パスを付けずに起動したときの場所です。~ と $VAR は展開されます",
+        help_en: "the directory both panes open in when cian is started with no path. ~ expands",
+        help_ja: "パスを指定せずに起動したときに、左右のペインで開く場所です。~ はホームディレクトリを表します",
     },
     Field {
         name: "shell",
@@ -182,8 +182,8 @@ const FIELDS: &[Field] = &[
         category_ja: "ファイル",
         label_en: "Default shell",
         label_ja: "デフォルトシェル",
-        help_en: "run in the shell panel. the name is looked up on PATH",
-        help_ja: "シェル枠で動かすものです。名前は PATH から探します",
+        help_en: "the shell the shell panel starts. the name is looked up on PATH",
+        help_ja: "シェルパネルで起動するシェルです。PATH にあるコマンドの名前で指定します",
     },
     Field {
         name: "read_cloud_files",
@@ -196,8 +196,8 @@ const FIELDS: &[Field] = &[
         category_ja: "ファイル",
         label_en: "Include cloud files",
         label_ja: "クラウドファイルを対象とするか",
-        help_en: "grep, :count, :hash and :dupes download the file to read it",
-        help_ja: "grep・:count・:hash・:dupes が、読むために実際にダウンロードします",
+        help_en: "on: grep, :count and :dupes download cloud-only files to read them. off: they skip those files",
+        help_ja: "入にすると、grep・:count・:dupes が、クラウドにだけあるファイルをダウンロードして読みます。切では対象から外します",
     },
     Field {
         name: "preview",
@@ -210,22 +210,22 @@ const FIELDS: &[Field] = &[
         category_ja: "ファイル",
         label_en: "Cursor-follow preview",
         label_ja: "カーソル追従プレビュー",
-        help_en: "the shell panel shows whatever the cursor is on",
-        help_ja: "シェル枠に、カーソルの下のファイルを出します",
+        help_en: "the shell panel shows whatever the cursor is on. :preview switches it too",
+        help_ja: "シェルパネルに、カーソル位置のファイルの内容を表示します。:preview でも切り替えられます",
     },
     Field {
         name: "preview_skip",
         default_value: None,
         applies: Applies::Both,
         kind: Kind::List,
-        default_en: "for example: vsix, tar",
-        default_ja: "例: vsix, tar",
+        default_en: "none added (for example: bak, dmp)",
+        default_ja: "追加なし（入力例: bak, dmp）",
         category_en: "Files",
         category_ja: "ファイル",
         label_en: "Extensions the preview leaves alone",
         label_ja: "プレビュー対象外拡張子",
         help_en: "added to the forty-odd kinds cian already leaves alone (vsix, iso, pdf). no dot, case ignored",
-        help_ja: "cian が初めから対象外にしている40種ほど（vsix・iso・pdf など）に足します。点は付けません。大文字小文字は問いません",
+        help_ja: "初めから対象外の約40種類（vsix・iso・pdf など）に追加します。先頭の点は不要で、大文字と小文字は区別しません",
     },
     // 編集
     Field {
@@ -239,8 +239,8 @@ const FIELDS: &[Field] = &[
         category_ja: "編集",
         label_en: "Editor keys",
         label_ja: "エディタのキー操作",
-        help_en: "notepad is for handing the same build to someone who has never used vi",
-        help_ja: "vim を使ったことがない人にも、そのまま渡せるようにするためのものです",
+        help_en: "choose notepad if you are not used to vim. arrows move, and letter keys type",
+        help_ja: "vim の操作に慣れていない場合は notepad を選択します。矢印キーで移動し、文字のキーで入力できます",
     },
     Field {
         name: "editor",
@@ -253,8 +253,8 @@ const FIELDS: &[Field] = &[
         category_ja: "編集",
         label_en: "External editor",
         label_ja: "外部エディタ",
-        help_en: "a command line, for example nvim or code -w",
-        help_ja: "コマンド行で書きます。たとえば nvim、code -w です",
+        help_en: "opened by E in the viewer and by :edit. a command line, for example nvim or code -w",
+        help_ja: "ビューアの E と :edit で開くエディタです。nvim や code -w のように、コマンドで指定します",
     },
     Field {
         name: "tab_width",
@@ -267,8 +267,8 @@ const FIELDS: &[Field] = &[
         category_ja: "編集",
         label_en: "Tab width",
         label_ja: "タブの桁数",
-        help_en: "4 or 8 is the recommendation for tab-separated data",
-        help_ja: "タブ区切りのデータは4または8を推奨",
+        help_en: "how many columns a tab takes. 4 or 8 is the recommendation for tab-separated data",
+        help_ja: "タブ文字を何桁の幅で表示するかの設定です。タブ区切りのデータでは4か8を推奨します",
     },
     // 転送
     Field {
@@ -276,14 +276,14 @@ const FIELDS: &[Field] = &[
         default_value: None,
         applies: Applies::Both,
         kind: Kind::Text,
-        default_en: "as fast as the link allows",
-        default_ja: "回線の速さのまま",
+        default_en: "no limit",
+        default_ja: "制限なし",
         category_en: "Transfers",
         category_ja: "転送",
         label_en: "Speed ceiling",
         label_ja: "転送速度の上限",
-        help_en: "2M, 500k, 1.5MB/s",
-        help_ja: "2M・500k・1.5MB/s のように書きます",
+        help_en: "how fast transfers to and from a server may go. written like 2M, 500k or 1.5MB/s",
+        help_ja: "サーバとの転送に使う速さの上限です。2M・500k・1.5MB/s のように入力します",
     },
     Field {
         name: "verify_transfers",
@@ -296,8 +296,8 @@ const FIELDS: &[Field] = &[
         category_ja: "転送",
         label_en: "Verify after transfer",
         label_ja: "転送後にベリファイ",
-        help_en: "reads the file back and compares checksums. needs SFTP, and doubles the reading",
-        help_ja: "送ったあと読み直してチェックサムを照合します。SFTP が要り、読む量は倍になります",
+        help_en: "reads the file back from the server and compares checksums. SFTP only, and it doubles the traffic",
+        help_ja: "転送したファイルをサーバから読み直し、チェックサムを照合します。SFTP の転送だけが対象で、通信量は約2倍になります",
     },
     // 通知
     Field {
@@ -311,8 +311,8 @@ const FIELDS: &[Field] = &[
         category_ja: "通知",
         label_en: "Tell me when a long job finishes",
         label_ja: "時間のかかる処理が終わったら通知する",
-        help_en: "a bell and a desktop notification, when cian is not the window in front",
-        help_ja: "ベルとデスクトップ通知です。cian が前面に無いときに鳴ります",
+        help_en: "a desktop notification when a copy, archive or transfer ends. the terminal build rings the bell too",
+        help_ja: "コピー・圧縮・転送などが終わったときに、デスクトップ通知を表示します。端末版はベルも鳴らします",
     },
     Field {
         name: "notify_min_secs",
@@ -325,8 +325,8 @@ const FIELDS: &[Field] = &[
         category_ja: "通知",
         label_en: "Notification threshold (seconds)",
         label_ja: "完了通知の閾値",
-        help_en: "notifies when a job runs longer than this",
-        help_ja: "対象秒数を超過した場合に通知します",
+        help_en: "notifies when a job took at least this many seconds",
+        help_ja: "処理にかかった時間が、入力した秒数以上の場合に通知します",
     },
     // 言葉
     Field {
@@ -337,11 +337,11 @@ const FIELDS: &[Field] = &[
         default_en: "ja",
         default_ja: "ja（日本語）",
         category_en: "Language",
-        category_ja: "言葉",
+        category_ja: "言語",
         label_en: "Interface language",
         label_ja: "共通言語設定",
         help_en: "sets the language of the interface",
-        help_ja: "画面の言語設定を変更します",
+        help_ja: "画面に表示する言語を変更します",
     },
     Field {
         name: "menu_lang",
@@ -349,13 +349,13 @@ const FIELDS: &[Field] = &[
         applies: Applies::Both,
         kind: Kind::Choice(&[("ja", "ja（日本語）"), ("en", "en（English）")]),
         default_en: "follows the interface language",
-        default_ja: "画面の言葉に従う",
+        default_ja: "共通言語設定に従う",
         category_en: "Language",
-        category_ja: "言葉",
+        category_ja: "言語",
         label_en: "Manual / help language",
         label_ja: "マニュアル / ヘルプ言語設定",
-        help_en: "changes the language of the manual and help only",
-        help_ja: "マニュアル / ヘルプの言語のみ変更します",
+        help_en: "changes the language of the key manual (?) and the right-click menu only",
+        help_ja: "キーのマニュアル（?）と右クリックメニューの言語だけを変更します",
     },
 ];
 
@@ -386,35 +386,35 @@ pub fn elsewhere() -> &'static [Elsewhere] {
             what_en: "Bookmarks",
             what_ja: "ブックマーク",
             how_en: "made from the s menu. cian writes this file itself",
-            how_ja: "s のメニューから作ります。このファイルは cian 自身が書きます",
+            how_ja: "s のメニューで追加・変更します。ファイルは cian が書き込みます",
         },
         Elsewhere {
             file: "macro.lua",
             what_en: "Macros",
             what_ja: "マクロ",
-            how_en: "written by hand. :macro runs them",
-            how_ja: "手で書きます。:macro で実行します",
+            how_en: "edit the file itself. :macro or @ runs them",
+            how_ja: "ファイルを直接編集します。:macro か @ で実行します",
         },
         Elsewhere {
             file: "count.lua",
             what_en: "What :count counts",
-            what_ja: ":count が数えるもの",
-            how_en: "written by hand",
-            how_ja: "手で書きます",
+            what_ja: ":count の集計対象",
+            how_en: "edit the file itself",
+            how_ja: "ファイルを直接編集します",
         },
         Elsewhere {
             file: "state.toml",
             what_en: "What cian remembers",
-            what_ja: "cian が覚えていること",
+            what_ja: "cian が保存する状態",
             how_en: "the theme picked with :theme, the window's own look. cian writes it",
-            how_ja: ":theme で選んだ配色や、ウィンドウの見た目です。cian 自身が書きます",
+            how_ja: ":theme で選んだ配色や、ウィンドウ版の見た目です。ファイルは cian が書き込みます",
         },
         Elsewhere {
             file: "init.lua",
             what_en: "Theme",
             what_ja: "配色",
             how_en: ":theme opens a gallery, and the choice is remembered",
-            how_ja: ":theme でギャラリーが開きます。選んだものは覚えます",
+            how_ja: ":theme で一覧から選択します。選んだ配色は、次回の起動でも適用されます",
         },
         Elsewhere {
             file: "init.lua",
@@ -498,55 +498,57 @@ pub fn config_reference_markdown() -> String {
 const HEADER: &str = r#"# 設定リファレンス（自動生成）
 
 **このファイルは `CIAN_UPDATE_DOCS=1 cargo test -p cian-lua config_reference` で
-生成されます。直接編集しないでください。** 項目の正本は
-`crates/cian-lua/src/settings_schema.rs` の `fields()` で、設定画面もそこから
-作られます。
+生成します。直接編集しないでください。** 項目を変更する場合は、
+`crates/cian-lua/src/settings_schema.rs` の `fields()` を編集します。設定画面も
+同じ `fields()` を表示します。
 
 ## 置き場所
 
+cian は、①があれば①を使います。①が無い場合は、②か③を使います。
+
 ```
-① exe の隣の cian/init.lua      ← 読み書きの両方でここが勝ちます
-② CIAN_CONFIG_DIR/init.lua      （環境変数で明示した場所）
-③ ~/.config/cian/init.lua       （既定。Windows も同じ場所です）
+① exe の隣の init.lua            （読み込みと書き込みの両方で優先されます）
+② CIAN_CONFIG_DIR/init.lua      （環境変数で場所を指定した場合）
+③ ~/.config/cian/init.lua       （②の指定が無い場合。Windows も同じ場所です）
 ```
 
-- **exe の隣のコピーが `~/.config/cian` より勝ちます。** USB で持ち運べる
-  ようにするための仕組みです。「設定を直したのに適用されない」は、ほとんど
-  この順番が原因です
-- **どこを読んでいるかは `:where` で分かります。** 読んだファイルと、書く
-  ときの行き先を両方表示します
-- 設定画面（ウィンドウ版の ⚙、端末版の `:settings`）は、**元のファイルを土台にして
-  触る行だけ差し替えます。** 書いていない項目や、手で書き足した行は残ります
+- **exe の隣の `init.lua` は、`~/.config/cian` の `init.lua` より優先されます。**
+  設定ごと USB メモリなどで持ち運べるようにするためです。設定を変更しても適用
+  されない場合は、exe の隣に別の `init.lua` が無いかを確認してください
+- **読み込んでいるファイルは `:where` で確認できます。** 読み込むファイルと、
+  書き込む先の両方が表示されます
+- 設定画面（ウィンドウ版の右クリックメニューの「設定…」か `:settings`）で保存すると、
+  **変更した項目の行だけが書き換わります。** ほかの項目や、手で書き足した行は残ります
+- 端末版には設定画面が無いため、`init.lua` を直接編集します
 
 ## 書き方の原則
 
-**変える項目だけを書いてください。** 既定値のまま書き写すと、将来その既定値が
-変わっても古い値に固定されます（設定画面も、既定値と同じものはファイルに
-書きません）。
+**変更する項目だけを書いてください。** 既定値と同じ値を書くと、cian の更新で
+既定値が変わっても、古い値のままになります。
 
 ```lua
 cian.set_option("tab_width", 8)
 cian.set_option("editor", "nvim")
 ```
 
-同梱の見本（`examples/init.lua`）は**全部コメントアウトされています。**
-設定するとは、多くの場合「行頭の `-- ` を外して値を書く」ことです。
+同梱の見本（`examples/init.lua`）は、**すべての設定がコメントになっています。**
+使う設定の行頭の `-- ` を削除し、値を書き換えると有効になります。
 
 ## 一覧
 "#;
 
 /// 生成した文書の後半である。
 const FOOTER: &str = r#"
-## ここに出てこない設定
+## この一覧に無い設定
 
-**キー割り当て・SSH の接続先・スニペット・配色は、この表に出てきません。**
-どれも1項目で1つの値が決まるものではなく、表（`cian.keymap{…}`、
-`cian.hosts{…}`、`cian.snippets{…}`、`cian.theme{…}`）で書くためです。
-設定画面にはそれぞれ専用の画面があり、読み書きは
-`settings_keymap.rs` ・ `settings_ssh.rs` ・ `settings_snips.rs` が担当します。
+**キー割り当て・SSH の接続先・スニペット・配色は、上の一覧にありません。**
+`cian.set_option` ではなく、専用の書き方（`cian.set_keymap(…)`・`cian.ssh{…}`・
+`cian.snippets{…}`・`cian.set_theme{…}`）で設定するためです。
+キー割り当て・SSH の接続先・スニペットは、設定画面でも変更できます。読み書きの処理は
+`settings_keymap.rs`・`settings_ssh.rs`・`settings_snips.rs` にあります。
 
-**AI の接続先も表に出てきません**（`cian.ai{…}`）。書き方は
-[README.ja.md](../README.ja.md) にあります。
+**AI の接続先も、上の一覧にありません。** `cian.ai{…}` で設定します。書き方は
+[README.ja.md](../README.ja.md) を参照してください。
 "#;
 
 // 文字列のエスケープは `settings_list::quote` だけを使う。自前の関数を別に持つと、
@@ -575,7 +577,7 @@ mod tests {
             }
         }
         in_struct.sort_unstable();
-        assert!(in_struct.len() >= 15, "読めていない: {in_struct:?}");
+        assert!(in_struct.len() >= 15, "Options の項目を読み取れていません: {in_struct:?}");
 
         let mut in_table: Vec<&str> = fields().iter().map(|f| f.name).collect();
         in_table.sort_unstable();
@@ -647,7 +649,7 @@ mod tests {
         let mut seen: Vec<&str> = Vec::new();
         for f in fields() {
             if seen.last() != Some(&f.category_ja) {
-                assert!(!seen.contains(&f.category_ja), "分類が飛んでいます: {}", f.category_ja);
+                assert!(!seen.contains(&f.category_ja), "同じ分類の項目が離れて並んでいます: {}", f.category_ja);
                 seen.push(f.category_ja);
             }
         }

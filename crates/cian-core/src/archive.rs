@@ -429,7 +429,7 @@ fn extract_zip(
             match password {
                 Some(pw) => zip.by_index_decrypt(i, pw.as_bytes()),
                 None => {
-                    report.note_error(format!("entry {}: encrypted — a password is required", i));
+                    report.note_error(format!("entry {}: encrypted; a password is required", i));
                     continue;
                 }
             }
@@ -587,7 +587,7 @@ pub fn zip_modify(
 
     let mut report = OpReport::default();
     if zip_needs_password(archive) {
-        report.note_error("password-protected zip — modifying is not supported".to_string());
+        report.note_error("password-protected zip; modifying is not supported".to_string());
         return report;
     }
 

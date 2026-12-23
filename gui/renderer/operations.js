@@ -6,7 +6,7 @@
 async function addToArchive(which, kind, rows, dest) {
     const zip = dest.archive.split(/[\\/]/).pop();
     if (kind === 'move') {
-        say(tr('zip takes copies only. move is not supported', 'zip へはコピー（追加）だけです。移動はできません'), true);
+        say(tr('zip takes copies only. move is not supported', 'zip へはコピー（追加）だけできます。移動はできません'), true);
         return;
     }
     if (!await confirm(tr(`Add ${rows.length} to ${zip}`, `${rows.length} 件を ${zip} に追加`),
@@ -52,7 +52,7 @@ async function operationBody(kind, pane, dest, rows) {
     }
     if (clash.length) {
         body = tr(`${clash.length} of them are already there (marked ↑)`,
-                  `うち ${clash.length} 件は既に向こうにあります（↑ 印）`) + '\n\n' + body;
+                  `うち ${clash.length} 件は同じ名前が既にあります（↑ 印）`) + '\n\n' + body;
     }
     return body;
 }
@@ -80,7 +80,7 @@ async function startOperation(which, kind, verb, rows, dest, answer) {
     if (!started) return;
     if (started.renamed !== undefined) {
         await reread();
-        say(tr(`moved ${started.renamed} on the server`, `サーバ上で ${started.renamed} 件を移しました`));
+        say(tr(`moved ${started.renamed} on the server`, `サーバ上で ${started.renamed} 件を移動しました`));
         return;
     }
     if (started.remote) {
@@ -131,7 +131,7 @@ async function operate(kind) {
             yes: tr(`${verb} (skipping same names)`, `${verb}（同名はスキップ）`),
             extras: [
                 { key: 'a', label: tr('overwrite', '上書き') },
-                ...(rows.length === 1 ? [{ key: 'r', label: tr('rename', '名前を変えて') }] : []),
+                ...(rows.length === 1 ? [{ key: 'r', label: tr('rename', '名前を変更') }] : []),
             ],
         });
     await startOperation(which, kind, verb, rows, dest, answer);
@@ -143,8 +143,8 @@ async function offerRetry(msg, verb) {
     const what = msg.elevate;
     const names = (what.paths || []).map((p) => p.split(/[\\/]/).pop());
     const kept = what.conflict === 'overwrite'
-        ? tr('Same names already there are overwritten.', '既にある同名は上書きします。')
-        : tr('Same names already there are skipped.', '既にある同名はスキップします。');
+        ? tr('Same names already there are overwritten', '同じ名前が既にある項目は上書きします')
+        : tr('Same names already there are skipped', '同じ名前が既にある項目はスキップします');
 
     // 1つ目の提案として、robocopy をバックアップモードで実行するかを訊く。
     const why = (msg.errors || []).join('  /  ');
@@ -155,7 +155,7 @@ async function offerRetry(msg, verb) {
                  '管理者の権限で robocopy を実行してやり直しますか？\n権限（ACL）は変更しません。\n')
             + kept
             + tr('\n\nIt runs outside cian, so there is no progress bar.',
-                 '\n\ncian の外で動くので進捗バーは出ません。'));
+                 '\n\ncian の外で実行するため、進捗バーは表示されません。'));
     if (!ok) { say(why, true); return; }
 
     say(tr('running robocopy with administrator privileges…', '管理者の権限で robocopy を実行しています…'));
@@ -171,9 +171,9 @@ async function offerRetry(msg, verb) {
 
     // 2つ目の提案として、管理者の権限で新しいプロセスを起動するかを訊く。robocopy が止まった理由は `ask` が既に表示している。
     if (!await confirm(
-        tr('robocopy could not either', 'robocopy でも通りませんでした'),
+        tr('robocopy could not either', 'robocopy でも失敗しました'),
         tr('Retry through an elevated process? Windows will ask for permission.\nThis is the answer when cian is not running as administrator.',
-           '昇格してやり直しますか？ Windows が確認を出します。\ncian を管理者として起動していないときは、こちらです。'))) {
+           '昇格してやり直しますか？ Windows が確認を出します。\ncian を管理者として起動していない場合は、昇格が必要です。'))) {
         return;
     }
     say(tr('waiting for the elevated copy…', '管理者権限のコピーを待っています…'));
@@ -190,7 +190,7 @@ async function offerRetry(msg, verb) {
 /// 進捗バーは、今動いている処理のものだからである。
 function beginOp(started, kind, verb) {
     if (started.queued) {
-        say(tr(`queued. ${started.queued} waiting (:queue lists them)`, `キューに追加。${started.queued} 件待ち（:queue で一覧）`));
+        say(tr(`queued. ${started.queued} waiting (:queue lists them)`, `キューに追加しました。${started.queued} 件待ちです（:queue で一覧）`));
         return;
     }
     running = {

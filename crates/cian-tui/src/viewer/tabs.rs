@@ -133,7 +133,7 @@ impl App {
             return;
         }
         if self.viewer_split.is_none() {
-            self.message = Some(tr(self.lang, "split first. Shift+F8 puts two files side by side", "先に分割してください。Shift+F8 で2つ並びます").into());
+            self.message = Some(tr(self.lang, "split first. Shift+F8 puts two files side by side", "先に分割してください。Shift+F8 で2つのファイルを並べます").into());
             return;
         }
         self.recompute_viewer_diff();
@@ -170,7 +170,7 @@ impl App {
     /// `]c` と `[c` で、フォーカスのある側の、違いのある次か前の行へ移動する。
     pub(crate) fn viewer_diff_step(&mut self, forward: bool) {
         let Some(d) = self.viewer_diff.as_deref() else {
-            self.message = Some(tr(self.lang, "no comparison. = starts one", "差分表示していません。= で開始").into());
+            self.message = Some(tr(self.lang, "no comparison. = starts one", "差分を表示していません。= で開始します").into());
             return;
         };
         let marks = d.mine.clone();

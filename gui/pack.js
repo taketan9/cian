@@ -28,8 +28,8 @@ const version = (() => {
 const SKIP_IN_GUI = new Set([
     'node_modules', 'package-lock.json',
     'drive.js', 'pack.js', 'vendor.js',       // ツール（開発のときだけ）
-    'run.bat', 'run.sh',                      // 同梱版には入口が既にある
-    'REQUESTS.ja.md', 'ROADMAP.ja.md',        // 読み物
+    'run.bat', 'run.sh',                      // 同梱版は cian の実行ファイルから起動する
+    'REQUESTS.ja.md', 'ROADMAP.ja.md',        // 開発者向けの文書
 ]);
 
 /// 上の階から持っていくものである。`[元, 先]`。
@@ -129,17 +129,17 @@ function checkEngine(platform) {
     console.error(`NG: エンジンが見つかりません: ${at}`);
     // `.zip` が隣に在る場合は、展開していないことを伝える。パスだけを疑わせないためである。
     if (fs.existsSync(`${at}.zip`)) {
-        console.error(`  ${path.basename(at)}.zip は在ります。まだ展開していませんか`);
-        console.error('  展開してできた .exe を渡してください。');
+        console.error(`  ${path.basename(at)}.zip があります。まだ展開していません`);
+        console.error('  展開してできた .exe を指定してください。');
         process.exit(1);
     }
-    console.error('  --engine に渡したパスを確かめてください。よくある原因:');
+    console.error('  --engine に指定したパスを確認してください。よくある原因:');
     // 日本語 Windows と OneDrive では、エクスプローラが「デスクトップ」と表示しても実体が `Desktop` の場合がある。
     // アドレスバーからコピーしたパスは表示名のため、エンジンが見つからない。
-    console.error('  ・エクスプローラの表示名と実体名が違う（デスクトップ / Desktop）');
-    console.error('  ・OneDrive の「オンラインのみ」で、実体がまだ降りていない');
-    console.error('  ・zip の中のパスをそのまま渡している（先に展開してください）');
-    console.error('  手元へ一度コピーしてから、相対の名前で渡すのがいちばん確かです。');
+    console.error('  ・エクスプローラの表示名と実際のフォルダ名が違う（デスクトップ / Desktop）');
+    console.error('  ・OneDrive の「オンラインのみ」のファイルで、まだダウンロードされていない');
+    console.error('  ・zip の中のパスを指定している（先に展開してください）');
+    console.error('  原因が分からない場合は、gui のあるフォルダへコピーし、相対パスで指定してください。');
     process.exit(1);
 }
 
@@ -194,15 +194,15 @@ function checkOut(target, appDir, platform) {
     if (!fs.existsSync(launcher)) bad.push(`${path.basename(launcher)} が無い`);
     // Windows では vim/ が在るかを検査する。無いと `:vim` が使えない cian が配られる。多くは git の作業ツリーから組み立てた場合である。
     if (platform === 'win32' && !fs.existsSync(path.join(target, 'vim'))) {
-        bad.push('vim/ が無い。python3 scripts/fetch-vim.py で落とすか、cian-src-win.zip から組み立てる');
+        bad.push('vim/ が無い。python3 scripts/fetch-vim.py でダウンロードするか、cian-src-win.zip から組み立てる');
     }
     // vim とエンジンの階層の差を検査する。エンジンは隣から上へ3階層までしか vim を探さない（`editor::beside`）。
     // 数え方を Rust から書き写さず、vim が `cian.exe` の隣、エンジンが vim の2階層下にあることを確かめる。
     if (platform === 'win32' && fs.existsSync(path.join(target, 'vim'))) {
         const rel = path.relative(target, appDir).split(path.sep).length;
         if (rel !== 2) {
-            bad.push(`エンジンが cian.exe の ${rel} 階下にいる（2 のはず）`
-                + '。editor::beside は上へ3階までしか探さないので、:vim が届かなくなる');
+            bad.push(`エンジンが cian.exe の ${rel} 階層下にある（正しくは 2）`
+                + '。editor::beside は上へ3階層までしか探さないため、:vim が vim を見つけられない');
         }
     }
     if (fs.existsSync(path.join(appDir, '..', 'default_app.asar'))) {
@@ -270,7 +270,7 @@ function burnIcon(target) {
     const ico = path.join(ROOT, 'cian.ico');
     const exe = path.join(target, `${NAME}.exe`);
     if (!(rcedit && rcedit !== true) || !fs.existsSync(exe)) {
-        console.log('  - exe のアイコンは Electron のまま（--rcedit <rcedit.exe> で焼ける）');
+        console.log('  - exe のアイコンは Electron のまま（--rcedit <rcedit.exe> で変更できる）');
         return;
     }
     if (!fs.existsSync(ico)) { console.log('  - cian.ico が無い'); return; }
@@ -283,7 +283,7 @@ function burnIcon(target) {
             '--set-file-version', version,
             '--set-product-version', version,
         ], { stdio: 'inherit' });
-        console.log('  + exe のアイコンと名前を焼いた（rcedit）');
+        console.log('  + exe のアイコンと名前を変更した（rcedit）');
     } catch (e) {
         console.error(`NG: rcedit に失敗: ${e.message}`);
         process.exit(1);
@@ -335,7 +335,7 @@ function signMac(target) {
         execFileSync('codesign', ['--force', '--deep', '--sign', '-', app], { stdio: 'ignore' });
         console.log('  + 署名した（ad-hoc）');
     } catch {
-        console.log('  - 署名できなかった（動きますが、初回に警告が出ることがあります）');
+        console.log('  - 署名できなかった（動作するが、初回に警告が出る場合がある）');
     }
 }
 
@@ -366,15 +366,15 @@ function installMac(target, to) {
             return out.includes(path.basename(to));
         } catch { return false; }
     };
-    if (inDock()) { console.log('  = Dock には既に居ます'); return; }
+    if (inDock()) { console.log('  = Dock には既にあります'); return; }
     execFileSync('defaults', ['write', 'com.apple.dock', 'persistent-apps', '-array-add',
         `<dict><key>tile-data</key><dict><key>file-data</key><dict>`
         + `<key>_CFURLString</key><string>${to}</string>`
         + `<key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>`]);
     execFileSync('killall', ['Dock']);
     execFileSync('/bin/sh', ['-c', 'sleep 3']);
-    console.log(inDock() ? '  + Dock に置きました'
-                         : '  - Dock に入りませんでした（Dock を並べ替えている最中だと消えます。もう一度）');
+    console.log(inDock() ? '  + Dock に追加しました'
+                         : '  - Dock に追加できませんでした（Dock の並べ替え中は反映されません。もう一度実行してください）');
 }
 
 function main() {
@@ -410,7 +410,7 @@ function main() {
             ? path.join(target, `${NAME}.app`, 'Contents', 'Resources', 'app')
             : path.join(target, 'resources', 'app');
         if (!fs.existsSync(path.dirname(appDir))) {
-            console.error(`NG: ${path.dirname(appDir)} がありません（先にフルで組んでください）`);
+            console.error(`NG: ${path.dirname(appDir)} がありません（先に --app-only を付けずに組み立ててください）`);
             process.exit(1);
         }
         layApp(appDir, platform);
@@ -422,7 +422,7 @@ function main() {
     const dist = findElectron(platform);
     if (!dist) {
         console.error(`NG: ${platform} の Electron が見つかりません。`);
-        console.error('  --electron <展開先> で渡すか、gui で npm install してください。');
+        console.error('  --electron <展開先> で指定するか、gui で npm install を実行してください。');
         process.exit(1);
     }
     console.log(`Electron: ${dist}`);
@@ -432,10 +432,10 @@ function main() {
         fs.rmSync(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     } catch (e) {
         if (e.code !== 'EBUSY' && e.code !== 'EPERM' && e.code !== 'ENOTEMPTY') throw e;
-        console.error(`NG: ${target} を消せません（${e.code}）。中のファイルを何かが開いています。`);
-        console.error('  ・前に組んだ cian.exe がまだ走っていませんか（cian-server.exe / cian-tui.exe も）');
-        console.error('  ・エクスプローラでその階を開いていませんか（プレビュー ウィンドウが掴みます）');
-        console.error('  ・その中を作業ディレクトリにしている端末はありませんか');
+        console.error(`NG: ${target} を消せません（${e.code}）。中のファイルをほかのプログラムが使っています。`);
+        console.error('  ・前に組み立てた cian.exe が動いていませんか（cian-server.exe / cian-tui.exe も）');
+        console.error('  ・エクスプローラでフォルダを開いていませんか（プレビュー ウィンドウがファイルを開きます）');
+        console.error('  ・フォルダの中を作業ディレクトリにしている端末はありませんか');
         process.exit(1);
     }
     const appDir = platform === 'darwin' ? packMac(target, dist) : packWindows(target, dist);

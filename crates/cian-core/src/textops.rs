@@ -240,10 +240,10 @@ mod tests {
 
         let zero = table(&src, "W_ZERO");
         let wide = table(&src, "W_WIDE");
-        // 表が縮んでいないかを確かめる。数を数える検査には下限を書く。
-        // 下限が無いと、表の範囲が減っても検査が通ってしまうためである。
-        assert!(zero.len() >= 390, "幅0の表が縮んでいる: {} 範囲", zero.len());
-        assert!(wide.len() >= 120, "幅2の表が縮んでいる: {} 範囲", wide.len());
+        // 表の範囲の数が、下限より少なくないことを確かめる。
+        // 表を途中までしか読めなかった場合を、幅の食い違いと区別するためである。
+        assert!(zero.len() >= 390, "幅0の表の範囲が少なすぎる: {} 件", zero.len());
+        assert!(wide.len() >= 120, "幅2の表の範囲が少なすぎる: {} 件", wide.len());
 
         let has = |t: &[(u32, u32)], c: u32| t.binary_search_by(|&(a, b)| {
             if c < a { std::cmp::Ordering::Greater }
@@ -519,7 +519,7 @@ fn pad_to(chars: &mut Vec<char>, col: usize) {
 pub fn block_delete(lines: &[String], b: Block) -> Vec<String> {
     edit_block(lines, b, |chars, from, to| {
         if from >= chars.len() {
-            return; // 矩形の中に、行の文字が無い
+            return; // 矩形まで届かない短い行のため、変えない
         }
         chars.drain(from..to.min(chars.len()));
     })

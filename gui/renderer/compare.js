@@ -13,7 +13,7 @@ async function okToFetch(r) {
     if (!r || !r.needs_ok) return false;
     return confirm(
         tr(`${r.name} is ${r.mb}MB on the server`, `${r.name} はサーバにある ${r.mb}MB のファイルです`),
-        tr('comparing copies it here first', '比べるには、まず手元へ複製します'));
+        tr('comparing copies it here first', '比較するために、手元へコピーします'));
 }
 
 // フォルダの比較の結果 r を一覧で出す。同じ場合は「同一です」を出す。
@@ -34,7 +34,7 @@ function showFolderComparison(r) {
             status: x.status,
         })),
         {
-            foot: tr('Enter takes both panes there   > to the right   < to the left   ] match the right   [ match the left   c copy   w save   Esc', 'Enter 両ペインをそこへ   > 右へ   < 左へ   ] 右を揃える   [ 左を揃える   c コピー   w 保存   Esc'),
+            foot: tr('Enter takes both panes there   > to the right   < to the left   ] match the right   [ match the left   c copy   w save   Esc', 'Enter 両ペインを移動   > 右へ   < 左へ   ] 右を揃える   [ 左を揃える   c コピー   w 保存   Esc'),
             pick: async (row) => {
                 closeReport();
                 const dir = (root) => `${root}/${row.rel}`.replace(/[\\/][^\\/]+$/, '');
@@ -61,7 +61,7 @@ function showFolderComparison(r) {
 function showFileComparisonList(r) {
     const glyph = { same: ' ', changed: '~', removed: '-', added: '+', skipped: '⋯' };
     const rows = r.rows.map((x) => {
-        if (x.kind === 'skipped') return { n: '⋯', label: tr(`：${x.lines} identical lines ──`, `：同じ ${x.lines} 行 ──`), sub: '' };
+        if (x.kind === 'skipped') return { n: '⋯', label: tr(`${x.lines} identical lines`, `同じ内容の ${x.lines} 行`), sub: '' };
         return {
             n: `${glyph[x.kind]} ${x.ln ?? ''}`.trim(),
             label: x.left ?? '',
@@ -70,7 +70,7 @@ function showFileComparisonList(r) {
     });
     const encNote = diffEnc ? `   [${ENC_NAME[diffEnc]}]` : '';
     show(tr('File comparison', 'ファイル比較'), `${r.left}   ↔   ${r.right}   ${r.summary}${encNote}`, rows, {
-        foot: tr('Enter side by side   / search   n/N next, prev   f unfold   e encoding   > to the right   < to the left   x AI   c copy   w save   Esc', 'Enter 並べて編集   / 検索   n/N 次・前   f 畳みを解く   e 文字コード   > 右へ   < 左へ   x AI   c コピー   w 保存   Esc'),
+        foot: tr('Enter side by side   / search   n/N next, prev   f unfold   e encoding   > to the right   < to the left   x AI   c copy   w save   Esc', 'Enter 並べて編集   / 検索   n/N 次・前   f 折りたたみを解除   e 文字コード   > 右へ   < 左へ   x AI   c コピー   w 保存   Esc'),
         pick: () => { closeReport(); cmdDiffEdit(); },
         act: {
             c: () => copyReport(`${r.left} ↔ ${r.right}`),
@@ -135,7 +135,7 @@ async function syncTree(roots, from, to) {
     // コピー元にだけある項目と、内容が違う項目だけを送る。コピー先にだけある項目は、コピーでは作れないため対象外にする。
     const going = rows.filter((x) => x.status === 'differ'
         || x.status === (from === 'left' ? 'left' : 'right'));
-    if (!going.length) { say(tr('nothing goes that way', 'その向きに送るものはありません')); return; }
+    if (!going.length) { say(tr('nothing goes that way', 'その向きにコピーするものはありません')); return; }
     closeReport();
     const ok = await confirm(
         tr(`Match ${going.length} ${from === 'left' ? 'left → right' : 'right → left'}`, `${going.length} 件を ${from === 'left' ? '左 → 右' : '右 → 左'} に揃えます`),

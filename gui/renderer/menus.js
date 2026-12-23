@@ -72,7 +72,7 @@ const TOGGLES = {
                     switches.cloud = r.cloud;
                     drawMenu();
                     say(switches.cloud
-                        ? tr('⚠ searches and checksums will now actually download cloud-only files', '⚠ 検索やチェックサムがクラウド上のファイルを実際に落とすようになります')
+                        ? tr('⚠ searches and checksums will now actually download cloud-only files', '⚠ 検索やチェックサムが、クラウド上のファイルをダウンロードします')
                         : tr('☁ cloud-only files are left alone', '☁ クラウド上のファイルは読みません'));
                 },
             },
@@ -169,7 +169,7 @@ function lineOpRows() {
     return [
         { label: tr("Sort the lines", '行をソート'), value: ':sort', run: () => textOp('sort') },
         { label: tr("Sort in reverse", '行を逆順ソート'), value: ':rsort', run: () => textOp('rsort') },
-        { label: tr("Drop duplicate lines", '重複行を落とす'), value: ':uniq', run: () => textOp('uniq') },
+        { label: tr("Drop duplicate lines", '重複行を削除'), value: ':uniq', run: () => textOp('uniq') },
         { label: tr("Replace\u2026", '置換…'), value: ':s/…/…/', run: () => cmdSubstitutePrompt() },
         { label: tr("Full-width ASCII \u2192 half-width", '全角ASCII → 半角'), value: ':han', run: () => textOp('han') },
         { label: tr("Half-width kana \u2192 full-width", '半角カナ → 全角'), value: ':zen', run: () => textOp('zen') },

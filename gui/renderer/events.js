@@ -108,7 +108,7 @@ window.cian.onEvent(async (msg) => {
             return;
 
         case 'finding':
-            if (finder.open) el.findFoot.textContent = tr(`${msg.found} so far…`, `${msg.found} 件を見ています…`);
+            if (finder.open) el.findFoot.textContent = tr(`${msg.found} so far…`, `${msg.found} 件見つかりました…`);
             return;
 
         case 'found':

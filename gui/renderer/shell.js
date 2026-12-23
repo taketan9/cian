@@ -57,14 +57,14 @@ async function cmdSnippets() {
         pick: async (row) => {
             closeReport();
             // init.lua で `confirm = true` を指定したコマンドは、シェルへ送る前に確認を出す。
-            if (row.confirm && !await confirm(tr(`ran ${row.label}`, `${row.label} を実行`), row.cmd)) {
+            if (row.confirm && !await confirm(tr(`Run ${row.label}`, `${row.label} を実行します`), row.cmd)) {
                 say(tr('stopped', 'やめました'));
                 return;
             }
             if (!term.on) await openShell();
             await ask('shellinput', { text: row.cmd + (row.enter ? '\n' : '') });
             setShellFocus(true);
-            say(row.enter ? tr(`ran ${row.label}`, `${row.label} を実行`) : tr(`${row.label} is at the prompt. Enter runs it`, `${row.label} を置きました。Enter で実行`));
+            say(row.enter ? tr(`ran ${row.label}`, `${row.label} を実行`) : tr(`${row.label} is at the prompt. Enter runs it`, `${row.label} を入力しました。Enter で実行`));
         },
     });
 }
@@ -304,7 +304,7 @@ function extendShellSelection(forward) {
     }
     // パネルは編集できる要素ではないため、`Selection.modify` で選択範囲を広げる。行の折り返しは `modify` が扱う。
     sel.modify('extend', forward ? 'forward' : 'backward', 'character');
-    say(tr('selecting. Ctrl+C copies, Esc clears', '選択中。Ctrl+C でコピー、Esc で解除'));
+    say(tr('selecting. Ctrl+C copies, Esc clears', '選択中です。Ctrl+C でコピー、Esc で解除できます'));
 }
 
 /// シェルの選択範囲をクリップボードへコピーする。
@@ -487,5 +487,5 @@ async function scrollShell(lines) {
     // 履歴を遡っている位置を、端末版と同じ表記で表示する。古い出力を見ていることを利用者が分かるようにするためである。
     const back = r.panes && r.panes.find((p) => p.focused);
     const at = back && back.screen ? back.screen.scrollback : 0;
-    say(at ? tr(`${at} lines back. typing returns to the end`, `${at} 行さかのぼり中。何か入力すると戻ります`) : tr('at the newest output', '最新の出力'));
+    say(at ? tr(`${at} lines back. typing returns to the end`, `${at} 行前の出力を表示中です。何か入力すると最新に戻ります`) : tr('at the newest output', '最新の出力'));
 }

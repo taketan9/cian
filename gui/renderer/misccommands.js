@@ -37,7 +37,7 @@ async function cmdRecent() {
     show(tr('Recently opened', '最近開いたファイル'), tr(`${recentFiles.length} files`, `${recentFiles.length} 件`),
         recentFiles.map((x) => ({ label: x.name, sub: x.path, path: x.path })),
         {
-            foot: tr('Enter go there   Esc close', 'Enter そこへ   Esc 閉じる'),
+            foot: tr('Enter go there   Esc close', 'Enter 移動   Esc 閉じる'),
             pick: (row) => { closeReport(); revealPath(row.path, false); },
         });
 }
@@ -50,7 +50,7 @@ async function cmdVersion() {
         ? new Date(w.built_at * 1000).toLocaleString('ja-JP',
             { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
         : tr('(unknown)', '(不明)');
-    show('cian', tr(`${w.version || '1.1.10'}. a window on cian-core`, `${w.version || '1.1.10'}. cian-core の上のウィンドウ版`), [
+    show('cian', tr(`${w.version || '1.1.10'}. a window on cian-core`, `${w.version || '1.1.10'}。cian-core を使うウィンドウ版`), [
         { label: tr('Built', 'ビルド日時'), sub: built + (w.commit ? `   ${w.commit}` : '') },
         { label: tr('Typeface', '書体'), sub: `${resolvedFace()}   ${FONT.at}px` },
         { label: tr('Config', '設定'), sub: w.config || tr('(none)', '(なし)') },
@@ -93,13 +93,13 @@ async function cmdState(arg = '') {
         { label: tr('Version', '版'), sub: `${r.version || '?'}   ${r.commit || ''}` },
         // 保存先の行は2行目に置く。利用者が送る行であり、長い一覧は末尾まで読まれないためである。
         {
-            label: tr('Saved to', '保存しました'),
+            label: tr('Saved to', '保存先'),
             sub: r.saved || tr('(could not be written)', '（書き出せませんでした）'),
         },
         { label: tr('Built', 'ビルド日時'), sub: built },
         // 前端の版は `process.versions` ではなく user agent から取る。画面のページは Node を持たないためである（gui/preload.js）。
         // 表示の不具合の原因を調べる際は、Chromium の版が要る。
-        { label: tr('Front end', '前面'), sub: (navigator.userAgent.match(/Electron\/[\d.]+|Chrome\/[\d.]+/g) || []).join('  ') || navigator.userAgent },
+        { label: tr('Front end', 'フロントエンド'), sub: (navigator.userAgent.match(/Electron\/[\d.]+|Chrome\/[\d.]+/g) || []).join('  ') || navigator.userAgent },
         { label: tr('Typeface', '書体'), sub: `${resolvedFace()}   ${FONT.at}px` },
         // 遅かった要求を表示する。エンジンは要求を1件ずつ処理するため、固まっている間に実行中の1件が原因を示す。
         // 診断ログを事前に開始していなくても、遅かった要求を読める。
@@ -117,7 +117,7 @@ async function cmdState(arg = '') {
         {
             label: tr('Portable', 'ポータブル'),
             sub: r.portable
-                ? tr('YES. files next to the .exe win over the user config', 'はい。exe の隣のファイルがユーザ設定に優先します')
+                ? tr('YES. files next to the .exe win over the user config', 'はい。exe の隣のファイルがユーザ設定より優先されます')
                 : tr('no', 'いいえ'),
         },
     ];
@@ -135,7 +135,7 @@ async function cmdState(arg = '') {
     if (r.home && r.userprofile && r.home !== r.userprofile) {
         rows.push({
             label: 'HOME / USERPROFILE',
-            sub: tr(`${r.home} / ${r.userprofile}. cian follows HOME`, `${r.home} / ${r.userprofile}。cian は HOME を見ます`),
+            sub: tr(`${r.home} / ${r.userprofile}. cian follows HOME`, `${r.home} / ${r.userprofile}。cian は HOME を使います`),
         });
     }
     // 2列目を省略せずに折り返す（`wrap`）。省略すると、パスの末尾の「(ありません)」が隠れ、ファイルの有無が読めないためである。
@@ -228,8 +228,8 @@ async function cmdScratch() {
     viewer.dirty = false;
     setStyle(style);
     el.vName.textContent = tr('Scratch', '下書き');
-    el.vAbout.textContent = tr('it exists nowhere until it is saved', '保存されるまでどこにもありません');
-    el.vFoot.textContent = tr('Ctrl+S saves it under a name   ·   Esc ×3 throws it away', 'Ctrl+S 名前を付けて保存   ·   Esc ×3 捨てる');
+    el.vAbout.textContent = tr('it exists nowhere until it is saved', 'まだファイルとして保存していません');
+    el.vFoot.textContent = tr('Ctrl+S saves it under a name   ·   Esc ×3 throws it away', 'Ctrl+S 名前を付けて保存   ·   Esc ×3 破棄');
     viewer.ed.focus();
 }
 
@@ -309,9 +309,9 @@ function showCommitDraft(msg) {
         say(tr('committed', 'コミットしました'));
     };
     show(tr('Commit message (a draft)', 'コミットメッセージ（案）'),
-        tr('Enter commits it as it stands   e edits it   Esc cancels', 'Enter でこのままコミット   e で直す   Esc 取消'),
+        tr('Enter commits it as it stands   e edits it   Esc cancels', 'Enter でこのままコミット   e で編集   Esc 取消'),
         msg.split('\n').map((t) => ({ label: t })), {
-            foot: tr('Enter commit   e edit   Esc cancel', 'Enter コミット   e 直す   Esc 取消'),
+            foot: tr('Enter commit   e edit   Esc cancel', 'Enter コミット   e 編集   Esc 取消'),
             act: {
                 e: async () => {
                     closeReport();

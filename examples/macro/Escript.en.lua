@@ -4,7 +4,7 @@
 --
 --  Where a layout macro (`panes = {...}`) builds the screen, a **script macro**
 --  automates *file operations* with `run = function(cx) ... end`. It appears in
---  the `@` / `:macros` / right-click launcher next to the layout macros.
+--  the `@` / `:macro` / right-click launcher next to the layout macros.
 --
 --  ★ Synchronous: statements run in order, on the spot, so you can branch on
 --    their results.

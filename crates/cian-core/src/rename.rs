@@ -37,7 +37,7 @@ pub fn parse(pattern: &str) -> Result<Plan> {
         let ci = flags.contains('i');
         for f in flags.chars() {
             if f != 'g' && f != 'i' {
-                bail!("知らないフラグです: '{}'（g と i だけ使えます）", f);
+                bail!("使えないフラグです: '{}'（使えるのは g と i です）", f);
             }
         }
         let pat = if ci { format!("(?i){}", parts[0]) } else { parts[0].clone() };

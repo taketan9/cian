@@ -8,8 +8,8 @@
 --  every text file and reports steps as non-blank, non-comment lines.
 --
 --  Where it goes (next to init.lua):
---    Linux / macOS : ~/.config/cian/count.lua
---    Windows       : %USERPROFILE%\.config\cian\count.lua
+--    macOS   : ~/.config/cian/count.lua
+--    Windows : %USERPROFILE%\.config\cian\count.lua
 --  Portable: a count.lua next to the cian executable wins over this.
 -- ============================================================================
 
@@ -25,6 +25,7 @@ return {
   count_comments = false,
 
   -- What starts a line comment. A line whose first non-space text begins with
-  -- one of these is a comment. (Block comments are not tracked.)
+  -- one of these is a comment. (Block comments are not tracked.) Omitted, the
+  -- default is this list plus %, ', <!-- and rem.
   comment_prefixes = { "//", "#", "--", ";", "*" },
 }

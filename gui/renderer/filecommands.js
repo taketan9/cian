@@ -53,7 +53,7 @@ async function cmdAttr() {
         { label: tr('Mode', 'モード'), sub: r.mode || tr('(none)', '(なし)') },
         { label: tr('Read-only', '読み取り専用'), sub: r.readonly ? tr('yes', 'はい') : tr('no', 'いいえ') },
         { label: tr('Owner', '所有者'), sub: r.owner || tr('(none)', '(なし)') },
-        { label: tr('Size', '大きさ'), sub: r.size === null ? '—' : tr(`${human(r.size)} (${r.size.toLocaleString()} bytes)`, `${human(r.size)}（${r.size.toLocaleString()} バイト）`) },
+        { label: tr('Size', 'サイズ'), sub: r.size === null ? '—' : tr(`${human(r.size)} (${r.size.toLocaleString()} bytes)`, `${human(r.size)}（${r.size.toLocaleString()} バイト）`) },
         { label: tr('Where', '場所'), sub: r.path },
     ];
     show(tr('Attributes', '属性'), r.name, rows, { foot: tr('Esc close', 'Esc 閉じる') });
@@ -91,7 +91,7 @@ async function cmdHash(kind) {
 
 async function cmdSearch(mode, needle) {
     if (!needle) return;
-    say(tr(`searching ${mode === 'content' ? 'inside' : 'by name'}…`, `${mode === 'content' ? '中を' : '名前を'}探しています…`));
+    say(tr(`searching ${mode === 'content' ? 'inside' : 'by name'}…`, `${mode === 'content' ? 'ファイルの中を' : '名前を'}検索しています…`));
     const r = await ask('search', { pane: state.focus, needle, mode });
     if (!r) return;
     const rows = r.hits.map((h) => ({
@@ -115,7 +115,7 @@ async function cmdSearch(mode, needle) {
         rows, {
             // 探索の途中は、検索の入力欄を開いたペインと同じく、シートを検索の色で表示する。
             mode: 'search',
-            foot: tr('Enter go there   p into a pane   r replace across   Esc close', 'Enter そこへ   p 一覧に読み込む   r 一括置換   Esc 閉じる'),
+            foot: tr('Enter go there   p into a pane   r replace across   Esc close', 'Enter 移動   p 一覧に読み込む   r 一括置換   Esc 閉じる'),
             pick: (row) => {
                 closeReport();
                 hits.at = rows.indexOf(row) - 1;
@@ -176,7 +176,7 @@ async function revealPath(path, isDir) {
 async function cmdBranch() {
     const which = state.focus;
     if (state[which].flat) { await leaveFlat(); return; }
-    say(tr('gathering everything below here…', 'この配下を集めています…'));
+    say(tr('gathering everything below here…', 'この配下のファイルを集めています…'));
     const r = await ask('branch', { pane: which });
     if (!r) return;
     state[which] = r.pane;
@@ -213,7 +213,7 @@ async function cmdHistory() {
         ...r.forward.map((p) => ({ n: '→', label: p })),
     ];
     show(tr('History', '履歴'), r.cwd, rows, {
-        foot: tr('Enter go there   a bookmark here   Esc close', 'Enter そこへ   a ここを登録   Esc 閉じる'),
+        foot: tr('Enter go there   a bookmark here   Esc close', 'Enter 移動   a ここを登録   Esc 閉じる'),
         pick: (row) => { closeReport(); revealPath(row.label, true); },
         act: {
             // `a` で、履歴で選んでいる行の場所をブックマークに追加する（端末版と同じキー）。

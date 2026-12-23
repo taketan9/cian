@@ -35,12 +35,12 @@ pub fn describe(path: &Path, since: &Stamp) -> String {
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string());
     match of(path) {
-        None => format!("{name} は消えています"),
+        None => format!("{name} が見つかりません"),
         Some(now) if now.len != since.len => {
             let (a, b) = (since.len, now.len);
-            format!("{name} は開いたあとで変わっています（{a} → {b} バイト）")
+            format!("{name} は開いた後に変更されています（{a} → {b} バイト）")
         }
-        Some(_) => format!("{name} は開いたあとで書き換えられています"),
+        Some(_) => format!("{name} は開いた後に書き換えられています"),
     }
 }
 
@@ -84,7 +84,7 @@ mod tests {
         let s = of(&p).unwrap();
         std::fs::remove_file(&p).unwrap();
         assert!(changed(&p, &s));
-        assert!(describe(&p, &s).contains("消えています"));
+        assert!(describe(&p, &s).contains("見つかりません"));
     }
 
     /// 同じ長さの書き換えでも、時刻が離れていれば変化として判定されることを確かめる。

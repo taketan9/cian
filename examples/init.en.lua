@@ -6,11 +6,12 @@
 --  turn that setting on. With nothing uncommented, cian runs on its defaults.
 --
 --  Where this file goes:
---    Linux / macOS : ~/.config/cian/init.lua
---    Windows       : %USERPROFILE%\.config\cian\init.lua
---                    (e.g. C:\Users\you\.config\cian\init.lua)
+--    macOS   : ~/.config/cian/init.lua
+--    Windows : %USERPROFILE%\.config\cian\init.lua
+--              (e.g. C:\Users\you\.config\cian\init.lua)
 --    Or set $CIAN_CONFIG_DIR to point somewhere else; cian reads
---    $CIAN_CONFIG_DIR/init.lua then.
+--    $CIAN_CONFIG_DIR/init.lua then. An init.lua next to the cian executable
+--    wins over all of these.
 --
 --  It is plain Lua 5.4, so you can use variables, functions and `if` around
 --  any of this (e.g. a different shell per machine). Mistakes are never fatal:
@@ -18,7 +19,7 @@
 --
 --  See the full key list any time with `?` in the app, `:man`, or `cian -man`.
 --
---  日本語版はこのファイルの日本語訳 examples/init.ja.lua にあります。
+--  日本語版は examples/init.lua です。
 --
 --  Keeping init.lua tidy: the SSH hosts and the key bindings can each move to
 --  their own file next to this one — ssh.lua and keymap.lua (see examples/).
@@ -67,18 +68,16 @@
 -- ----------------------------------------------------------------------------
 
 -- The directory both panes open in when cian is started with no path argument.
--- Defaults to the Desktop, then your home folder. Handy when launched from a
--- shortcut, where the working directory would otherwise be wherever the exe is.
+-- Unset, the terminal build opens the Desktop, then your home folder; the window
+-- build opens your home folder.
 -- cian.set_option("home", "C:\\Users\\you\\Desktop")   -- Windows
--- cian.set_option("home", "~/Desktop")                 -- Linux / macOS (~ and $VARS expand)
+-- cian.set_option("home", "~/Desktop")                 -- macOS (~ is your home folder)
 
--- Which shell runs in the embedded shell panel. Defaults to $SHELL / %COMSPEC%.
+-- Which shell runs in the embedded shell panel. Unset, that is Windows PowerShell
+-- on Windows and $SHELL on macOS.
 -- cian.set_option("shell", "powershell.exe")
 -- cian.set_option("shell", "pwsh.exe")     -- PowerShell 7
 -- cian.set_option("shell", "/bin/zsh")
-
--- Also put files on the SYSTEM clipboard when you copy with `y` (so they paste
--- in Explorer / Finder too). Default: true.
 
 -- After an SFTP upload/download, re-read the remote file and compare its
 -- checksum with the local one, warning on a mismatch. Default: false (it reads
@@ -96,18 +95,18 @@
 -- allows). Written like a speed: "2M", "500k", "1.5MB/s". `:limit 2M` and
 -- `:limit off` change it for the session.
 -- cian.set_option("transfer_limit", "2M")
+
 -- How many seconds a job must run before the finish notification fires.
 -- Default: 5, so quick operations stay silent.
 -- cian.set_option("notify_min_secs", 10)
 
--- Show dotfiles (names starting with ".") on startup. Toggle live with the
--- right-click menu. Default: true.
+-- Show dotfiles (names starting with ".") on startup. `:hidden` switches it while
+-- cian runs. Default: true.
 -- cian.set_option("show_hidden", true)
 
 -- Nerd Font glyphs — the file-type icons and the branch / disk symbols in the
--- status line. **Default false since 2026-09-11**: more terminals lack the
--- font than have it, and a terminal without it draws a column of tofu. Set
--- true where the font is installed. The window ships its own and ignores this.
+-- status line. Default: false, because a terminal without the font draws a
+-- column of boxes. Set true where the font is installed. The window ships its own and ignores this.
 -- cian.set_option("nerd_fonts", true)
 
 -- The typeface — **the window build only.** A terminal's face is the
@@ -164,8 +163,9 @@
 -- ----------------------------------------------------------------------------
 --  KEY BINDINGS  —  cian.set_keymap("key", "action")
 -- ----------------------------------------------------------------------------
--- `key` is one character. Binding a key to an action makes that key trigger it
--- in the file panes. This works two ways:
+-- `key` is one character ("x"), or one with modifiers ("alt+g", "ctrl+f").
+-- Binding a key to an action makes that key trigger it in the file panes. This
+-- works three ways:
 --
 --   * ADD a key:      cian.set_keymap("x", "delete")   -- x now deletes too
 --   * CHANGE a key:   binding a key that already has a default REPLACES the
@@ -175,14 +175,13 @@
 --
 -- The DEFAULT bindings are listed below, each as the line that would recreate
 -- it. They are commented out because they are already active — uncomment one
--- only to move it (change the "key") or turn it off ("none"). Structural keys
--- (arrows, Enter, Backspace, Tab, the F-keys, and Ctrl-/Shift- combos) are
--- built in and not remappable here; everything below is.
+-- only to move it (change the "key") or turn it off ("none"). The arrows, Enter,
+-- Backspace, Tab, Space and the F-keys are built in and not remappable here.
 --
 --   -- Movement
 --   cian.set_keymap("j", "cursor_down")
 --   cian.set_keymap("k", "cursor_up")
---   cian.set_keymap("g", "cursor_top")      -- (the `gg` chord; see note)
+--   cian.set_keymap("g", "cursor_top")      -- (the default is `gg`; see note)
 --   cian.set_keymap("G", "cursor_bottom")
 --   cian.set_keymap("D", "page_down")
 --   cian.set_keymap("U", "page_up")
@@ -190,7 +189,7 @@
 --   cian.set_keymap("-", "parent")          -- go up to the parent directory
 --
 --   -- Marking / selection
---   cian.set_keymap(" ", "mark_down")       -- space: toggle mark, move down
+--   cian.set_keymap(" ", "mark_down")       -- space: toggle mark, move down (cannot be changed)
 --   cian.set_keymap("v", "visual")          -- visual (range) select mode
 --   cian.set_keymap("V", "invert_marks")
 --
@@ -199,7 +198,6 @@
 --   cian.set_keymap("m", "move")            -- move to the OTHER pane
 --   cian.set_keymap("y", "paste")           -- paste the file clipboard (= Ctrl+V)
 --   -- Windows-style file clipboard is also on Ctrl+C / Ctrl+X / Ctrl+V.
---   -- (rebindable action names: copy, move, paste, cut, delete, …)
 --   cian.set_keymap("d", "delete")          -- to the trash
 --   cian.set_keymap("r", "rename")
 --   cian.set_keymap("a", "new_file")
@@ -248,10 +246,30 @@
 --   Panels   : new_tab  close_tab  history  shortcuts  ssh  view  menu
 --   Misc     : refresh  manual  command  quit  none  (none disables the key)
 --
--- Note: `cursor_top` is bound to the `gg` chord (press g twice), a vim-ism
--- that a single key cannot reproduce; naming it here is only so it appears in
--- the manual. `grep_recursive` (search file contents) has no default letter —
--- bind one if you want it, e.g. cian.set_keymap("G", "grep_recursive").
+-- Note: the default key for `cursor_top` is `gg` (press g twice). Uncommenting
+-- the line above makes a single g jump to the top. `grep_recursive` (search file
+-- contents) is on Ctrl+F and Ctrl+G; to put it on another key as well:
+-- cian.set_keymap("alt+g", "grep_recursive")
+
+
+-- ----------------------------------------------------------------------------
+--  SHAREPOINT FOLDERS (Windows)
+-- ----------------------------------------------------------------------------
+--  A SharePoint URL can be used as a path, in `z` and anywhere in this config.
+--  cian rewrites it to a path Windows can open over WebDAV:
+--
+--    https://jri.sharepoint.com/sites/Team/Shared Documents/notes
+--        ↓
+--    \\jri.sharepoint.com@SSL\DavWWWRoot\sites\Team\Shared Documents\notes
+--
+--  Copy the URL from the browser's address bar. A sharing link made with "Copy
+--  link" (`/:x:/s/…`) does not say where the folder is, so it cannot be used.
+--
+--  If it does not open, Windows is not signed in to SharePoint yet:
+--    1. open the folder in Edge
+--    2. reload that tab in Internet Explorer mode
+--    3. open the rewritten path in Explorer's address bar
+--  Signing out or restarting the PC means doing this again.
 
 
 -- ----------------------------------------------------------------------------
@@ -327,11 +345,10 @@
 -- ----------------------------------------------------------------------------
 --  AI  —  cian.ai { ... }   (optional; needs Python + Azure OpenAI access)
 -- ----------------------------------------------------------------------------
--- Enables cian's AI features (`:ai` chat, and later junk detection / structure
--- suggestions). cian talks to Azure OpenAI through a small bundled Python
--- helper using Windows broker (WAM) auth. If Python, the
--- packages, or sign-in are unavailable, the AI features stay silent — cian runs
--- exactly as before. Without this block, AI is off entirely.
+-- Enables cian's AI features (`:ai` to ask, `:aicmd` to draft a command, and so
+-- on). cian talks to the model through a small bundled Python helper. If Python,
+-- the packages, or sign-in are unavailable, only the AI features stop working.
+-- Without this block, AI is off entirely.
 --
 -- The helper needs these Python packages: `openai`, and for broker auth
 -- `azure-identity-broker` (and `pywin32` for the sign-in dialog's parent
@@ -346,7 +363,8 @@
 -- cian.ai {
 --   endpoint    = "https://your-apim.azure-api.net/llmaoai",  -- Azure OpenAI / APIM
 --   model       = "gpt-5-mini",
---   auth_mode   = "broker",    -- "broker" (Windows AAD), "apikey", or "mock" (offline echo)
+--   auth_mode   = "broker",    -- "broker" (Windows AAD), "apikey",
+--                              -- "cli" (the Claude CLI on this PC) or "mock" (offline echo)
 --   -- python   = "python",    -- interpreter to use (default: "python")
 --   -- api_version  = "2025-04-01-preview",
 --   -- api_key      = "...",   -- only for auth_mode = "apikey"

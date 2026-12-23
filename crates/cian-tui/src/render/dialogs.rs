@@ -356,7 +356,7 @@ fn fetch_diff_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
         vec![
             format!("{name} はサーバにある {mb:.1}MB のファイルです"),
             String::new(),
-            "比べるには、まず手元へ複製します".to_string(),
+            "比較するために、手元へコピーします".to_string(),
         ]
     } else {
         vec![
@@ -486,7 +486,7 @@ fn transfer_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     // 同名の件数を示す。スキップと上書きを選ぶ前に、同名があるかを知るためである。
     if !clashes.is_empty() {
         lines.push(if lang == Lang::Ja {
-            format!("うち {} 件は既に向こうにあります（↑ 印）", clashes.len())
+            format!("うち {} 件は同じ名前が既にあります（↑ 印）", clashes.len())
         } else {
             format!("{} of them are already there (marked ↑)", clashes.len())
         });
@@ -546,11 +546,11 @@ fn close_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     let what = match (target, lang) {
         (CloseTarget::ShellPane, Lang::Ja) => "このシェルペイン",
         (CloseTarget::ShellTab, Lang::Ja) => "このシェルタブ（分割ごと）",
-        (CloseTarget::ViewerFile, Lang::Ja) => "このファイル — 未保存の変更は失われます",
+        (CloseTarget::ViewerFile, Lang::Ja) => "このファイル（未保存の変更は失われます）",
         (CloseTarget::FileTab(_), Lang::Ja) => "このタブ",
         (CloseTarget::ShellPane, Lang::En) => "this shell pane",
         (CloseTarget::ShellTab, Lang::En) => "this shell tab, splits and all",
-        (CloseTarget::ViewerFile, Lang::En) => "this file — unsaved changes will be lost",
+        (CloseTarget::ViewerFile, Lang::En) => "this file (unsaved changes will be lost)",
         (CloseTarget::FileTab(_), Lang::En) => "this tab",
     };
     let head = if lang == Lang::Ja { format!("{}を閉じますか？", what) } else { format!("Close {}?", what) };
@@ -574,7 +574,7 @@ fn ai_shell_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
         tr(
             lang,
             " y/Enter = insert   r = not quite, try again   n/Esc = cancel ",
-            " y/Enter = 入力   r = 少し違う、やり直す   n/Esc = 取消 ",
+            " y/Enter = 入力   r = 作り直す   n/Esc = 取消 ",
         )
         .to_string(),
     ))
@@ -605,19 +605,19 @@ fn discard_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
 fn shortcut_delete_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     let Popup::ConfirmShortcutDelete { name, .. } = popup else { return None };
     let lines = vec![
-        tr(lang, "remove this bookmark?", "このお気に入りを削除しますか？").to_string(),
+        tr(lang, "remove this shortcut?", "このショートカットを削除しますか？").to_string(),
         String::new(),
         format!("  {name}"),
         String::new(),
         tr(
             lang,
-            "The place itself is untouched. Only the bookmark goes",
-            "場所そのものは消えません。お気に入りの登録だけを消します",
+            "The place itself is untouched. Only the shortcut goes",
+            "登録だけを削除します。登録先のファイルやディレクトリは残ります",
         )
         .to_string(),
     ];
     Some((
-        tr(lang, " remove bookmark ", " お気に入りの削除 ").to_string(),
+        tr(lang, " remove shortcut ", " ショートカットの削除 ").to_string(),
         lines,
         tr(
             lang,
@@ -782,18 +782,18 @@ fn retry_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     }
     // 問いでは、実行するプログラムの名前を示す。
     let (ask, note) = match (how, lang) {
-        (RetryHow::Backup, Lang::Ja) => ("管理者の権限で robocopy を実行してやり直しますか？", "  権限（ACL）は変更しません。"),
-        (RetryHow::Backup, Lang::En) => ("Retry by running robocopy with administrator privileges?", "  No permissions (ACLs) are changed."),
-        (RetryHow::Elevate, Lang::Ja) => ("robocopy でも通りませんでした。昇格してやり直しますか？", "  Windows が確認を出します。"),
-        (RetryHow::Elevate, Lang::En) => ("robocopy could not either. Retry through an elevated process?", "  Windows will ask for permission."),
+        (RetryHow::Backup, Lang::Ja) => ("管理者の権限で robocopy を実行してやり直しますか？", "  権限（ACL）は変更しません"),
+        (RetryHow::Backup, Lang::En) => ("Retry by running robocopy with administrator privileges?", "  No permissions (ACLs) are changed"),
+        (RetryHow::Elevate, Lang::Ja) => ("robocopy でも失敗しました。昇格してやり直しますか？", "  Windows が確認を出します"),
+        (RetryHow::Elevate, Lang::En) => ("robocopy could not either. Retry through an elevated process?", "  Windows will ask for permission"),
     };
     body.push(ask.into());
     body.push(note.into());
     body.push(match (conflict, lang) {
-        (Conflict::Skip, Lang::Ja) => "  既にある同名はスキップします。".into(),
-        (Conflict::Skip, Lang::En) => "  Same names already there are skipped.".to_string(),
-        (Conflict::Overwrite, Lang::Ja) => "  既にある同名は上書きします。".into(),
-        (Conflict::Overwrite, Lang::En) => "  Same names already there are overwritten.".to_string(),
+        (Conflict::Skip, Lang::Ja) => "  同じ名前が既にある項目はスキップします".into(),
+        (Conflict::Skip, Lang::En) => "  Same names already there are skipped".to_string(),
+        (Conflict::Overwrite, Lang::Ja) => "  同じ名前が既にある項目は上書きします".into(),
+        (Conflict::Overwrite, Lang::En) => "  Same names already there are overwritten".to_string(),
     });
     Some((
         tr(lang, " could not copy ", " できませんでした ").to_string(),

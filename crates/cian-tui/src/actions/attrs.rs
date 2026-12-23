@@ -266,23 +266,23 @@ impl App {
             }
             (n, Some(e)) if ok == 0 => {
                 if ja {
-                    format!("{what}: {n} 件すべて失敗 — {e}")
+                    format!("{what}: {n} 件すべて失敗しました: {e}")
                 } else {
-                    format!("{what}: all {n} failed — {e}")
+                    format!("{what}: all {n} failed: {e}")
                 }
             }
             (n, Some(e)) => {
                 if ja {
-                    format!("{what}: {ok} 件成功、{n} 件失敗 — {e}")
+                    format!("{what}: {ok} 件成功、{n} 件失敗: {e}")
                 } else {
-                    format!("{what} on {ok} item(s) — {n} failed: {e}")
+                    format!("{what} on {ok} item(s). {n} failed: {e}")
                 }
             }
             (n, None) => {
                 if ja {
                     format!("{what}: {ok} 件成功、{n} 件失敗")
                 } else {
-                    format!("{what} on {ok} item(s) — {n} failed")
+                    format!("{what} on {ok} item(s). {n} failed")
                 }
             }
         }
@@ -315,8 +315,8 @@ impl App {
             self.message = Some(
                 tr(
                     self.lang,
-                    "mirror: the other pane is not on this disk",
-                    "ミラー: 反対のペインはこのディスクではありません",
+                    "mirror: the other pane is not showing an ordinary folder",
+                    "ミラー: 反対のペインが通常のフォルダの表示ではないため、追随できません",
                 )
                 .into(),
             );
@@ -334,7 +334,7 @@ impl App {
  // 移動先が無い場合は通知する。通知しないと、ミラーが故障したように見える。
             cian_core::ops::MirrorStep::Missing(target) => {
                 self.message = Some(if self.lang == crate::theme::Lang::Ja {
-                    format!("ミラー: ありません {}", target.display())
+                    format!("ミラー: 反対のペインに移動先がありません: {}", target.display())
                 } else {
                     format!("mirror: no {}", target.display())
                 });
@@ -344,7 +344,7 @@ impl App {
                     tr(
                         self.lang,
                         "mirror: that was a jump, not a step. the other pane stayed",
-                        "ミラー: これは同じ動きにできない移動です。反対のペインはそのままです",
+                        "ミラー: 離れた場所への移動のため、反対のペインは動かしていません",
                     )
                     .into(),
                 );

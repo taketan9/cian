@@ -331,7 +331,7 @@ impl App {
         tr(
             self.lang,
             "copied. the system clipboard refused it, so p pastes it from here",
-            "コピーしました。システムのクリップボードには入りませんでしたが p で貼れます",
+            "コピーしました。システムのクリップボードには入りませんでしたが、p で貼り付けできます",
         )
         .into()
     }
@@ -451,7 +451,7 @@ fn backup_binary(path: &std::path::Path, lang: Lang) -> Result<(), String> {
     ));
     std::fs::copy(path, &bak).map(|_| ()).map_err(|e| {
         if lang == Lang::Ja {
-            format!("控えを作れないので保存しません: {e}")
+            format!("バックアップを作れないため、保存しません: {e}")
         } else {
             format!("backup failed, not saving: {e}")
         }

@@ -103,7 +103,7 @@ impl Session {
                 // Local → server.
                 (false, Some(dest)) => {
                     let Some(target) = dst_t else {
-                        anyhow::bail!("そのペインはサーバに繋がっていません")
+                        anyhow::bail!("反対のペインはサーバに接続していません")
                     };
                     // フォルダも送る。`plan_upload` が階層を辿り、転送の仕事がファイルより先にフォルダを作る。
                     jobs::Remote::Up {
@@ -115,7 +115,7 @@ impl Session {
                 // Server → local.
                 (true, None) => {
                     let Some(target) = src_t else {
-                        anyhow::bail!("このペインはサーバに繋がっていません")
+                        anyhow::bail!("このペインはサーバに接続していません")
                     };
                     jobs::Remote::Down {
                         target,
@@ -126,7 +126,7 @@ impl Session {
                 // サーバからサーバへ、cian の動く機械を経由して送る。
                 (true, Some(dest)) => {
                     let (Some(src), Some(dst)) = (src_t, dst_t) else {
-                        anyhow::bail!("どちらかのペインがサーバに繋がっていません")
+                        anyhow::bail!("左右のどちらかのペインがサーバに接続していません")
                     };
                     // 同じサーバの中の移動は、名前の変更で行う。手元を経由すると全部のバイトを往復させ、名前の変更の一度に終わる性質も失うためである。
                     let same = src.host == dst.host
@@ -176,10 +176,10 @@ impl Session {
         };
         if let Some((archive, sub)) = into {
             if cut {
-                anyhow::bail!("zip へはコピー（追加）だけです。移動はできません");
+                anyhow::bail!("zip へはコピー（追加）だけできます。移動はできません");
             }
             if !zip_writable(&archive) {
-                anyhow::bail!("これは書き換えられない形式です");
+                anyhow::bail!("この形式のアーカイブは書き換えられません");
             }
             // `copy` は書き込まず、確認のダイアログに出す内容だけを返す。書き込むのは `zipadd` である。
             return Ok(Some(serde_json::json!({
@@ -290,7 +290,7 @@ impl Session {
         // サーバの上では同じ操作を別の呼び出しで行う。`:chmod` をサーバでも使えるようにし、シェルに移らずに済むためである。
         if let Some(target) = self.remotes.get(&which).cloned() {
             let mode = u32::from_str_radix(spec.trim_start_matches("0o"), 8)
-                .map_err(|_| anyhow::anyhow!("8進で書いてください（例: 644）"))?;
+                .map_err(|_| anyhow::anyhow!("8進数で入力してください（例: 644）"))?;
             let paths = self.targets(&which)?;
             for p in &paths {
                 cian_scp::chmod(&target, &p.display().to_string(), mode)?;
@@ -429,10 +429,10 @@ impl Session {
                 // ウィンドウ版の画面は日本語で言う（エンジンのほかの断りと揃える）。
                 Err(e) => errors.push(match &e {
                     cian_core::ops::Refused::Exists(name) => {
-                        format!("{name} はすでにあります")
+                        format!("{name} は既にあります")
                     }
                     cian_core::ops::Refused::Duplicate(name) => {
-                        format!("{name} へ行く名前が2つあります")
+                        format!("{name} に変えるファイルが2つ以上あります")
                     }
                     cian_core::ops::Refused::Failed { .. } => e.to_string(),
                 }),
@@ -462,7 +462,7 @@ impl Session {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let paths: Vec<std::path::PathBuf> = paths_of(req);
         if paths.is_empty() {
-            anyhow::bail!("落とされたものがありません");
+            anyhow::bail!("ドロップされたファイルがありません");
         }
         let dest = self.pane_mut(&which)?.cwd.clone();
         let count = paths.len();
@@ -521,7 +521,7 @@ impl Session {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let dest = req.params["dest"].as_str().unwrap_or("").trim().to_string();
         if dest.is_empty() {
-            anyhow::bail!("行き先がありません");
+            anyhow::bail!("行き先を指定してください");
         }
         let dest = std::path::PathBuf::from(shellexpand(&dest));
         if !dest.is_dir() {
@@ -552,7 +552,7 @@ impl Session {
         let name = arg(req, "name");
         // 断る理由を分けて表示する。「正しくありません」では、空なのか区切り文字が入っているのかが分からず、利用者が直せないためである。
         if name.is_empty() {
-            anyhow::bail!("名前を入れてください");
+            anyhow::bail!("名前を入力してください");
         }
         if name.contains('/') || name.contains('\\') {
             anyhow::bail!("名前に区切り文字は使えません: {name}");
@@ -571,7 +571,7 @@ impl Session {
             // ディレクトリは、いったん元の名前でコピー先に置く。元の名前の場所が使われている場合は、上書きせずに断る。
             let landed = dest_dir.join(src.file_name().unwrap_or_default());
             if landed != target && landed.exists() {
-                anyhow::bail!("{} が既にあり、経由できません", landed.display());
+                anyhow::bail!("{} が既にあるため、名前を変えてコピーできません", landed.display());
             }
             cian_core::ops::copy_one(&src, &dest_dir, cian_core::ops::Conflict::Overwrite)?;
             if landed != target {
@@ -607,14 +607,14 @@ impl Session {
         let name = arg(req, "name");
         // 断る理由を分けて表示する。「正しくありません」では、空なのか区切り文字が入っているのかが分からず、利用者が直せないためである。
         if name.is_empty() {
-            anyhow::bail!("名前を入れてください");
+            anyhow::bail!("名前を入力してください");
         }
         if name.contains('/') || name.contains('\\') {
             anyhow::bail!("名前に区切り文字は使えません: {name}");
         }
         let at = self.pane_mut(&which)?.cwd.join(&name);
         if at.exists() {
-            anyhow::bail!("{name} はすでにあります");
+            anyhow::bail!("{name} は既にあります");
         }
         std::fs::write(&at, req.params["text"].as_str().unwrap_or(""))?;
         self.did(Undo::Created { path: at });
@@ -629,7 +629,7 @@ impl Session {
         let pattern = arg(req, "pattern");
         let keep = req.params["keep"].as_bool().unwrap_or(false);
         let re = regex::Regex::new(&pattern)
-            .map_err(|e| anyhow::anyhow!("正規表現が読めません: {e}"))?;
+            .map_err(|e| anyhow::anyhow!("正規表現として読めません: {e}"))?;
         let out: Vec<String> = lines
             .iter()
             .filter(|l| re.is_match(l) == keep)
@@ -758,7 +758,7 @@ impl Session {
         // 権限の失敗を「すでにあります」と表示すると、利用者は無い同名のファイルを探すためである。
         cian_core::ops::rename_in_place(&from, &to).map_err(|e| {
             if dest.symlink_metadata().is_ok() {
-                anyhow::anyhow!("{to} はすでにあります")
+                anyhow::anyhow!("{to} は既にあります")
             } else {
                 anyhow::anyhow!("{to} に変えられません: {}", e.root_cause())
             }

@@ -247,7 +247,7 @@ pub fn view_file(path: &Path) -> Result<View> {
     let binary = buf[..buf.len().min(SNIFF)].contains(&0);
     if binary {
         let lines = hex_dump(&buf);
-        let eol = Eol::Lf; // 16進ダンプは独自の改行コードを持たない
+        let eol = Eol::Lf; // 16進ダンプでは、改行コードを使わない
         return Ok(View {
             kind: ViewKind::Binary,
             lines,

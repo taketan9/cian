@@ -395,7 +395,7 @@ impl App {
                         self.message = Some(tr(
                             self.lang,
                             "remote pane. Enter/l open, - up, c copy, m move, A/a/r/d write, Esc close",
-                            "リモートペイン。Enter/l 開く, - 上, c コピー, m 移動, A/a/r/d 書込, Esc 閉じる",
+                            "リモートペイン。Enter/l 開く、- 上へ、c コピー、m 移動、A/a/r/d 書き込み、Esc 閉じる",
                         ).into());
                     }
                     Err(e) => {
@@ -593,7 +593,7 @@ impl App {
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
         if files.is_empty() {
-            self.message = Some(tr(self.lang, "nothing to move", "移動対象なし").into());
+            self.message = Some(tr(self.lang, "nothing to move", "移動する対象がありません").into());
             return;
         }
         let dst_dir = if o_remote {
@@ -637,7 +637,7 @@ impl App {
             let files: Vec<String> =
                 self.side_pane(active).target_paths().iter().map(|p| p.to_string_lossy().into_owned()).collect();
             if files.is_empty() {
-                self.message = Some(tr(self.lang, "nothing to copy", "コピー対象なし").into());
+                self.message = Some(tr(self.lang, "nothing to copy", "コピーする対象がありません").into());
                 return true;
             }
             let local_dir = self.side_pane(opp).cwd.clone();
@@ -651,7 +651,7 @@ impl App {
             // アップロード：手元のペインの対象を、リモートペインのディレクトリに送る。
             let locals: Vec<PathBuf> = self.side_pane(active).target_paths();
             if locals.is_empty() {
-                self.message = Some(tr(self.lang, "select something to upload", "アップロードするものを選択").into());
+                self.message = Some(tr(self.lang, "select something to upload", "アップロードするものを選んでください").into());
                 return true;
             }
             let rcwd = self.side_pane(opp).remote_view().map(|(_, p)| p.to_string());
@@ -674,7 +674,7 @@ impl App {
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
         if files.is_empty() {
-            self.message = Some(tr(self.lang, "nothing to copy", "コピー対象なし").into());
+            self.message = Some(tr(self.lang, "nothing to copy", "コピーする対象がありません").into());
             return true;
         }
         let dst_dir = self.side_pane(opp).remote_view().map(|(_, p)| p.to_string());
@@ -872,7 +872,7 @@ impl App {
             if e.is_dir {
                 self.message = Some(tr(self.lang,
                     "a folder on the server cannot be compared. copy it here first",
-                    "サーバのディレクトリは比べられません。先に手元へ落としてください").into());
+                    "サーバのディレクトリは比べられません。先に手元へコピーしてください").into());
                 return true;
             }
             if e.len > cian_core::grepedit::MAX_BYTES {

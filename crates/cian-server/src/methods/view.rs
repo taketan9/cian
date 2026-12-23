@@ -204,7 +204,7 @@ impl Session {
             "expandall" => t::expand_all_tabs(&lines, width),
             "unexpand" => t::unexpand_tabs(&lines, width),
             "reindent" => t::reindent(&lines, width),
-            other => anyhow::bail!("知らない操作: {other}"),
+            other => anyhow::bail!("対応していない操作です: {other}"),
         };
         Ok(serde_json::json!({ "lines": out }))
     }
@@ -292,7 +292,7 @@ impl Session {
         let (path, name, _) = self.selected(&which)?;
         let cfg = cian_lua::load();
         let Some(url) = cian_core::office::cloud_url(&path, &cian_core::office::SyncMap::from_pairs(&cfg.sharepoint)) else {
-            anyhow::bail!("{name} のクラウド側が分かりません（init.lua の cian.sync{{…}}）");
+            anyhow::bail!("{name} のクラウドのアドレスが分かりません（init.lua の cian.sharepoint{{…}} で設定できます）");
         };
         if req.method == "officelink" {
             let at = path.with_extension("url");
@@ -402,7 +402,7 @@ impl Session {
         let sub = cian_core::substitute::parse(spec).map_err(|e| anyhow::anyhow!(e))?;
         let hits = cian_core::substitute::find(&sub, &lines, None);
         if hits.is_empty() {
-            anyhow::bail!("見つかりません");
+            anyhow::bail!("置換する文字列が見つかりません");
         }
         let out = cian_core::substitute::apply(&lines, &hits);
         Ok(serde_json::json!({ "lines": out, "changed": hits.len() }))
@@ -414,7 +414,7 @@ impl Session {
         let (_, ln, ld) = self.selected("left")?;
         let (_, rn, rd) = self.selected("right")?;
         if ld || rd {
-            anyhow::bail!("ファイル同士でないと並べられません");
+            anyhow::bail!("並べて編集できるのは、ファイル同士の場合だけです");
         }
         // サーバのファイルは取得してから並べる。大きいファイルは先に訊くため、`needs_ok` を返してウィンドウ版に決めさせる（`here_or_fetched`）。
         let cap = Some(cian_core::grepedit::MAX_BYTES);
@@ -442,7 +442,7 @@ impl Session {
     // 比較の右側を保存する。
     pub(super) fn on_savepair(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let Some((path, original)) = self.pair.as_ref() else {
-            anyhow::bail!("並べているファイルがありません");
+            anyhow::bail!("並べて編集しているファイルがありません");
         };
         let lines: Vec<String> = lines_of(req).unwrap_or_default();
         let file = cian_core::grepedit::TextFile { lines, ..original.clone() };
@@ -475,7 +475,7 @@ impl Session {
             "insert" => t::block_insert(&lines, b, &text),
             "append" => t::block_append(&lines, b, &text),
             "replace" => t::block_replace(&lines, b, &text),
-            other => anyhow::bail!("知らない矩形操作: {other}"),
+            other => anyhow::bail!("対応していない矩形の操作です: {other}"),
         };
         Ok(serde_json::json!({ "lines": out }))
     }
@@ -541,7 +541,7 @@ impl Session {
     pub(super) fn on_saveas(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let to = std::path::PathBuf::from(arg(req, "path"));
         if to.as_os_str().is_empty() {
-            anyhow::bail!("保存場所が空です");
+            anyhow::bail!("保存先を入力してください");
         }
         if to.exists() {
             anyhow::bail!("{} は既にあります", to.display());

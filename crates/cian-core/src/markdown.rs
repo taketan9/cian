@@ -648,7 +648,7 @@ mod tests {
         assert!(out.contains("<span style=\"color:#d9822b\">だいだいの字</span>"), "{out}");
         assert!(out.contains("<span style=\"color:#0e93a8\">シアン</span>"), "{out}");
         assert!(!out.contains("e=&quot;color"), "span の途中から字が出ている: {out}");
-        assert!(out.contains("と、"), "間の字が食われた: {out}");
+        assert!(out.contains("と、"), "間の文字が消えている: {out}");
     }
 
     #[test]

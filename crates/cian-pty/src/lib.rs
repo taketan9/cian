@@ -259,7 +259,7 @@ impl PtySession {
             if let Ok(s) = Self::new(cwd, &candidate, rows, cols) {
                 return Ok((
                     s,
-                    Some(format!("{shell} が起動できないので {candidate} を使います（{first}）")),
+                    Some(format!("{shell} を起動できないため、{candidate} を使います（{first}）")),
                 ));
             }
         }

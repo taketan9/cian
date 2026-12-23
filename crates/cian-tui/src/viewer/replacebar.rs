@@ -31,7 +31,7 @@ impl App {
             None => {
                 self.message = Some(tr(self.lang,
                     "search with / first, then :r replaces what it found",
-                    "先に / で検索してから :r で置換").into());
+                    "先に / で検索してください。:r で、見つかった語を置換します").into());
             }
         }
     }
@@ -279,7 +279,7 @@ impl App {
         let path = if want.is_absolute() { want } else { base.join(want) };
         if path.is_dir() {
             self.message = Some(if self.lang == Lang::Ja {
-                format!("{} はフォルダです", path.display())
+                format!("{} はディレクトリです", path.display())
             } else {
                 format!("{} is a folder", path.display())
             });
@@ -358,7 +358,7 @@ impl App {
         let dir = std::env::temp_dir().join("cian-mermaid");
         if let Err(e) = std::fs::create_dir_all(&dir) {
             self.message = Some(if self.lang == Lang::Ja {
-                format!("作業用のフォルダを作成できません: {e}")
+                format!("作業用のディレクトリを作成できません: {e}")
             } else {
                 format!("cannot create temp dir: {e}")
             });

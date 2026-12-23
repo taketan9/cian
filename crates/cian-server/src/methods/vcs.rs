@@ -160,12 +160,12 @@ impl Session {
         let said = match what {
             "update" => {
                 cian_core::svn::update(&dir)?;
-                "svn update しました".to_string()
+                "svn update を実行しました".to_string()
             }
             "commit" => {
                 let msg = req.params["message"].as_str().unwrap_or("");
                 if msg.trim().is_empty() {
-                    anyhow::bail!("コミットメッセージがありません");
+                    anyhow::bail!("コミットメッセージを入力してください");
                 }
                 cian_core::svn::commit(&dir, &paths, msg)?;
                 format!("{} 件を svn commit しました", paths.len())
@@ -174,7 +174,7 @@ impl Session {
                 cian_core::svn::resolve(&dir, &paths)?;
                 format!("{} 件を解決済みにしました", paths.len())
             }
-            other => anyhow::bail!("知らない svn 操作: {other}"),
+            other => anyhow::bail!("対応していない svn の操作です: {other}"),
         };
         let pane = self.pane_mut(&which)?;
         pane.reload()?;
@@ -198,7 +198,7 @@ impl Session {
             cian_core::svn::blame(&dir, &path)
         };
         let Some(lines) = lines else {
-            anyhow::bail!("blame を取れませんでした");
+            anyhow::bail!("blame の情報を取得できませんでした");
         };
         Ok(serde_json::json!({
             "lines": lines.iter().map(|b| serde_json::json!({
@@ -216,7 +216,7 @@ impl Session {
             anyhow::bail!("git リポジトリではありません");
         };
         if diff.trim().is_empty() {
-            anyhow::bail!("ステージされていません。先に `git add`（:stage でも）");
+            anyhow::bail!("ステージした変更がありません。先に `git add` か :stage を実行してください");
         }
         let diff: String = diff.chars().take(12_000).collect();
         let system = cian_core::aiprompt::COMMIT;
@@ -229,7 +229,7 @@ impl Session {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let message = arg(req, "message");
         if message.is_empty() {
-            anyhow::bail!("コミットメッセージがありません");
+            anyhow::bail!("コミットメッセージを入力してください");
         }
         let dir = self.pane_cwd(&which);
         cian_core::git::commit(&dir, &message)?;

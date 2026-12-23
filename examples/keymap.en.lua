@@ -5,16 +5,17 @@
 -- as it would in init.lua — it just keeps init.lua focused on display / Git-SVN /
 -- AI.
 --
--- `key` is one character; bind it to an action name (see the full list in
+-- `key` is one character ("x"), or one with modifiers ("alt+g", "ctrl+f");
+-- bind it to an action name (see the full list in
 -- examples/init.lua, or `?` / `:man` in the app). Binding a key that already has
 -- a default REPLACES it; bind to "none" to disable a key.
 --
 --   cian.set_keymap("x", "delete")       -- x now deletes too
 --   cian.set_keymap("d", "rename")       -- make d rename instead of delete
 --   cian.set_keymap("d", "none")         -- disable d
---   cian.set_keymap("G", "grep_recursive")  -- grep has no default letter
+--   cian.set_keymap("G", "grep_recursive")  -- G greps instead of jumping to the end
 --
 -- The defaults (each shown as the line that would recreate it) are listed in
 -- examples/init.lua under KEY BINDINGS — copy one here only to move or disable
--- it. Structural keys (arrows, Enter, Tab, the F-keys, Ctrl/Shift combos) are
--- built in and not remappable.
+-- it. The arrows, Enter, Backspace, Tab, Space and the F-keys are built in and
+-- not remappable.

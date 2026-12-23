@@ -32,7 +32,7 @@ pub fn ssh_host_from_screen(screen: &str) -> Option<String> {
             let start = from + rel;
             from = start + 4;
             if start != 0 && !bytes[start - 1].is_ascii_whitespace() {
-                continue; // part of a longer word, e.g. "passh "
+                continue; // `passh ` のような長い語の一部のため、飛ばす
             }
             let toks: Vec<&str> = line[start + 4..].split_whitespace().collect();
             // `user@host` の形の語があれば接続先とする。
@@ -195,7 +195,7 @@ mod tests {
     /// 画面に行は見えたままコマンドが走らないため、利用者は原因を読み取れない。
     #[test]
     fn every_path_that_sends_a_command_uses_the_same_enter() {
-        assert_eq!(ENTER, b"\r".as_slice(), "走らせる改行は CR である");
+        assert_eq!(ENTER, b"\r".as_slice(), "コマンドを実行させる改行は CR である");
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let senders = [
             "crates/cian-tui/src/actions/shellrun.rs",
@@ -207,7 +207,7 @@ mod tests {
                 .unwrap_or_else(|e| panic!("{rel} を読めません: {e}"));
             assert!(
                 src.contains("shellwhere::ENTER"),
-                "{rel} がコマンドを送る改行を自分で持っています（`shellwhere::ENTER` を使ってください）"
+                "{rel} が `shellwhere::ENTER` を使っていません（コマンドを実行させる改行に使ってください）"
             );
         }
         // 送る処理は分けたフォルダのどのファイルにも移りうるため、誤った改行はフォルダごと探す。
@@ -224,7 +224,7 @@ mod tests {
         for path in files {
             let src = std::fs::read_to_string(&path).unwrap();
             for bad in ["format!(\"{line}\\n\")", "format!(\"{cmd}\\n\")", "cmd.push('\\n')"] {
-                assert!(!src.contains(bad), "{} に {bad} が戻っています", path.display());
+                assert!(!src.contains(bad), "{} に {bad} があります", path.display());
             }
         }
     }

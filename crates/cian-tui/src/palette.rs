@@ -35,9 +35,9 @@ enum FileBatch {
 #[rustfmt::skip]
 pub(crate) fn command_list() -> &'static [(&'static str, (&'static str, &'static str), bool)] {
     &[
-        ("ai",         ("AI: ask. `:ai commit / error / diff / log` sends what is on screen", "AI: 訊く。`:ai commit / error / diff / log` で画面のものを渡します"), true),
+        ("ai",         ("AI: ask. `:ai commit / error / diff / log` sends what is on screen", "AI: 質問する。`:ai commit / error / diff / log` で画面の内容を渡します"), true),
         ("aicmd",      ("AI: shell command from a description", "AI: 説明からコマンド"), true),
-        ("commit",     ("commit. git records it here, svn sends it to the server", "コミット。git は手元に、svn はサーバに届きます"), false),
+        ("commit",     ("commit. git records it here, svn sends it to the server", "コミット。git は手元に記録し、svn はサーバに送ります"), false),
         ("du",         ("disk usage: what's biggest here", "容量分析"), false),
         ("preview",    ("cursor preview in the shell panel", "カーソル追従プレビュー"), false),
         ("queue",      ("operation queue: running + waiting", "操作キュー（実行中と待機）"), false),
@@ -57,8 +57,8 @@ pub(crate) fn command_list() -> &'static [(&'static str, (&'static str, &'static
         ("attr",       ("permissions & owner", "権限・所有者"), false),
         ("chmod",      ("change the mode (octal)", "モード変更（8進）"), true),
         ("hidden",     ("show / hide dotfiles", "隠しファイル表示切替"), false),
-        ("mask",       ("a standing filter that follows you: :mask *.log", "付けたまま歩くフィルタ: :mask *.log"), true),
-        ("mirror",     ("the other pane makes the same move", "反対のペインが同じ動きをする"), false),
+        ("mask",       ("a standing filter that follows you: :mask *.log", "ディレクトリを移動しても残るフィルタ: :mask *.log"), true),
+        ("mirror",     ("the other pane makes the same move", "反対のペインも同じように移動"), false),
         ("theme",      ("theme gallery / set a theme", "テーマ選択"), true),
         ("sync",       ("synchronize input across shell panes", "シェルのシンクロ入力"), false),
         ("snip",       ("snippet launcher", "スニペット"), false),
@@ -71,14 +71,14 @@ pub(crate) fn command_list() -> &'static [(&'static str, (&'static str, &'static
         ("update",     ("svn update the working copy (svn only)", "svn update で作業コピーを更新（svn のみ）"), false),
         ("back",       ("this pane's directory history", "このペインの移動履歴"), false),
         ("jump",       ("fuzzy-jump to a recent directory", "最近のディレクトリへ移動"), false),
-        ("files",      ("live fuzzy file finder (this tree)", "ライブ・ファイル検索（このツリー）"), false),
+        ("files",      ("live fuzzy file finder (this tree)", "ファイル検索（このツリー、入力のたびに絞り込み）"), false),
         ("recent",     ("recently-opened files", "最近開いたファイル"), false),
         ("toggle",    ("UI toggles menu (T)", "トグル（T）"), false),
         ("cd",         ("go to a typed path", "パス入力で移動"), true),
         ("edit",       ("open in the external editor", "外部エディタで開く"), false),
         ("reload",     ("reload init.lua", "init.lua を再読込"), false),
         ("menu",       ("the right-click menu", "右クリックメニュー"), false),
-        ("log",        ("what this build is, where it reads from, what the terminal can do", "この版・設定の在り処・端末の素性（診断）"), true),
+        ("log",        ("what this build is, where it reads from, what the terminal can do", "この版・設定の場所・端末の機能（診断）"), true),
     ]
 }
 

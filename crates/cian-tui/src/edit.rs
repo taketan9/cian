@@ -114,7 +114,7 @@ impl App {
             }
         };
         if pairs.is_empty() {
-            self.message = Some(tr(self.lang, "no names changed", "変更はありません").into());
+            self.message = Some(tr(self.lang, "no names changed", "名前の変更はありません").into());
             return;
         }
         // 改名は、断る条件と巻き戻しも含めて `ops::rename_batch` に任せる。
@@ -136,7 +136,7 @@ impl App {
                     ),
                     Refused::Duplicate(name) => format!(
                         "{}: {name}",
-                        tr(self.lang, "two names go to the same one", "同じ名前へ行くものが2つあります")
+                        tr(self.lang, "two names go to the same one", "同じ名前に変わる項目が2つあります")
                     ),
                     Refused::Failed { .. } => why.to_string(),
                 };
@@ -262,30 +262,30 @@ pub(crate) fn tr_plan_error(lang: crate::Lang, e: &PlanError) -> String {
     match e {
         PlanError::CountMismatch { was, now } => {
             if ja {
-                format!("一括リネーム中止 — 行数が変わっています（{was} → {now}）。行の追加・削除はできません")
+                format!("一括リネームを中止しました。行数が変わっています（{was} → {now}）。行の追加・削除はできません")
             } else {
-                format!("bulk rename cancelled — line count changed ({was} → {now}); add or remove no lines")
+                format!("bulk rename cancelled. line count changed ({was} → {now}). add or remove no lines")
             }
         }
         PlanError::BadName(n) => {
             if ja {
-                format!("一括リネーム中止 — 無効な名前: {n:?}")
+                format!("一括リネームを中止しました。無効な名前です: {n:?}")
             } else {
-                format!("bulk rename cancelled — invalid name: {n:?}")
+                format!("bulk rename cancelled. invalid name: {n:?}")
             }
         }
         PlanError::HasSeparator(n) => {
             if ja {
-                format!("一括リネーム中止 — パス区切りは使えません: {n}")
+                format!("一括リネームを中止しました。名前にパスの区切りは使えません: {n}")
             } else {
-                format!("bulk rename cancelled — path separators not allowed: {n}")
+                format!("bulk rename cancelled. path separators not allowed: {n}")
             }
         }
         PlanError::Duplicate(n) => {
             if ja {
-                format!("一括リネーム中止 — 名前が重複しています: {n}")
+                format!("一括リネームを中止しました。名前が重複しています: {n}")
             } else {
-                format!("bulk rename cancelled — duplicate name: {n}")
+                format!("bulk rename cancelled. duplicate name: {n}")
             }
         }
     }

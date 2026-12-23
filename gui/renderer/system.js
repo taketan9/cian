@@ -29,7 +29,7 @@ async function cmdIme() {
     ime.want = null;
     ime.broken = false;
     say(ime.on
-        ? tr(`input method: on (now ${r.current || '?'}). it comes back only where text is typed`, `IME 連携: オン（いま ${r.current || '?'}）— 文字を打つ所だけ IME が戻ります`)
+        ? tr(`input method: on (now ${r.current || '?'}). it comes back only where text is typed`, `IME 連携: オン（いま ${r.current || '?'}）。文字を入力する欄だけ IME を元に戻します`)
         : tr('input method: off', 'IME 連携: オフ'));
     if (ime.on) syncIme();
 }

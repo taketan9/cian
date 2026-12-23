@@ -70,9 +70,9 @@ pub fn status(dir: &Path) -> Option<RepoStatus> {
 /// `svn status` の1列目の記号を、表示する印に変換する。
 fn code_to_mark(code: char) -> Option<GitMark> {
     match code {
-        'M' | '!' => Some(GitMark::Modified), // 変更あり、または作業コピーから消えている
+        'M' | '!' => Some(GitMark::Modified), // 変更がある。または、ファイルが作業コピーから消えている
         'A' | 'D' | 'R' => Some(GitMark::Staged), // scheduled add / delete / replace
-        'C' | '~' => Some(GitMark::Conflict), // 衝突している、または別の種類の物が置かれている
+        'C' | '~' => Some(GitMark::Conflict), // 衝突している。または、ファイルとディレクトリのように種類が変わっている
         '?' | 'I' => Some(GitMark::Untracked),
         _ => None,
     }

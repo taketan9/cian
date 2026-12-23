@@ -105,9 +105,9 @@ fn draw_shell_placeholder(f: &mut Frame, inner: Rect, shell: &ShellPane, lang: L
         } else {
             tr(
                 lang,
-                "shell pane — focus here (Shift+J / click / :shell) to start a shell. \
+                "shell panel. focus here (Shift+J / click / :shell) to start a shell. \
                  Esc returns to the files",
-                "シェルパネル。ここに焦点を移すと（Shift+J ／ クリック ／ :shell）\
+                "シェルパネル。ここにフォーカスを移すと（Shift+J ／ クリック ／ :shell）\
                  シェルが起動します。Esc でファイルへ戻ります",
             )
             .to_string()

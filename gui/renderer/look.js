@@ -424,7 +424,7 @@ function hintsNow() {
     }
     if (filter.on) {
         if (filter.mode === 'cmd') return [[tr('type', '入力'), tr('command', 'コマンド')], ['Enter', tr('run', '実行')], ['Esc', tr('cancel', '取消')], ['C', tr('from a list', '一覧から選ぶ')]];
-        if (filter.mode === 'find') return [[tr('type', '入力'), tr('narrow', 'フィルタ')], ['↑↓', tr('choose', '選ぶ')], ['Enter', tr('go there', 'そこへ')], ['Esc', tr('cancel', '取消')]];
+        if (filter.mode === 'find') return [[tr('type', '入力'), tr('narrow', 'フィルタ')], ['↑↓', tr('choose', '選ぶ')], ['Enter', tr('go there', '移動')], ['Esc', tr('cancel', '取消')]];
         return [[tr('type', '入力'), tr('narrow', 'フィルタ')], ['↑↓', tr('cursor', 'カーソル')], ['Enter', tr('keep', '適用')], ['Esc', tr('clear', '解除')], ['/', tr('search below', 'この下を探す')]];
     }
     const pane = state[state.focus];

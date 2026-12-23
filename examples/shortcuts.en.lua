@@ -5,11 +5,12 @@
 --  This file is managed from inside the app: press `s` to open the menu, then
 --  `a` to add a shortcut, `A` to add a folder, `r` to rename, `d` to delete.
 --  It is written back automatically, so hand-editing is optional — this example
---  just shows the shape, including nesting.
+--  just shows the shape, including nesting. Comments you add are lost when cian
+--  writes the file.
 --
 --  Where it goes (next to init.lua):
---    Linux / macOS : ~/.config/cian/shortcuts.lua
---    Windows       : %USERPROFILE%\.config\cian\shortcuts.lua
+--    macOS   : ~/.config/cian/shortcuts.lua
+--    Windows : %USERPROFILE%\.config\cian\shortcuts.lua
 --
 --  The file returns a list. Each entry is either:
 --    * a shortcut — has a `target` (a path, a URL, or an app/command), or

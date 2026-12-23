@@ -19,7 +19,7 @@ impl App {
         self.message = Some(tr(
             self.lang,
             "editing. type to insert, Ctrl+S save, Esc leave",
-            "編集中。入力で挿入, Ctrl+S 保存, Esc 終了",
+            "編集中。入力で挿入、Ctrl+S 保存、Esc 終了",
         ).into());
     }
 
@@ -122,7 +122,7 @@ impl App {
             self.message = Some(match kind {
                 crate::BlockEdit::Insert => tr(self.lang,
                     "type the text to insert down the left edge, Enter to apply",
-                    "左端に差し込む文字を入力、Enter で適用").into(),
+                    "左端に挿入する文字を入力、Enter で適用").into(),
                 crate::BlockEdit::Append => tr(self.lang,
                     "type the text to append at the right edge, Enter to apply",
                     "右端に追記する文字を入力、Enter で適用").into(),
@@ -257,7 +257,7 @@ impl App {
             *editing = false;
             *replacing = false;
         }
-        self.message = Some(tr(self.lang, "left edit mode", "編集モード終了").into());
+        self.message = Some(tr(self.lang, "left edit mode", "編集モードを終了しました").into());
     }
 
     /// 16進のエディタのキーを処理する。カーソルの桁を上書きし、挿入と削除は行わない。
@@ -272,7 +272,7 @@ impl App {
             if let Popup::Viewer { editing, .. } = &mut self.popup {
                 *editing = false;
             }
-            self.message = Some(tr(self.lang, "left hex edit", "hex編集終了").into());
+            self.message = Some(tr(self.lang, "left hex edit", "16進編集を終了しました").into());
             return Ok(());
         }
         let body_h = (self.viewer_rect.height as usize).max(1).saturating_sub(1).max(1);

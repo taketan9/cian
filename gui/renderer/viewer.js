@@ -522,7 +522,7 @@ const member = { on: false };
 const remoteMember = { on: false };
 
 async function openRemoteMember(which) {
-    say(tr('fetching…', '落としています…'));
+    say(tr('fetching…', 'ダウンロードしています…'));
     const r = await ask('remoteview', { pane: which });
     if (!r) return false;
     remoteMember.on = true;
@@ -547,7 +547,7 @@ async function openArchiveMember(which) {
     el.vName.textContent = tr(`${at.name} (inside the archive)`, `${at.name}（アーカイブの中）`);
     el.vFoot.textContent = member.writable
         ? tr('Ctrl+S writes it back into the archive   ·   Esc ×3 closes', 'Ctrl+S でアーカイブに書き戻す   ·   Esc ×3 閉じる')
-        : tr('read-only (writing back into a tar is not built yet)   ·   Esc ×3 closes', '読むだけ（tar への書き戻しはまだ）   ·   Esc ×3 閉じる');
+        : tr('read-only (writing back into a tar is not built yet)   ·   Esc ×3 closes', '読み取り専用（tar へは書き戻せません）   ·   Esc ×3 閉じる');
     return true;
 }
 
@@ -752,7 +752,7 @@ function drawViewFoot() {
     if (viewer.readOnly) {
         el.vFoot.textContent = hex.editing
             ? tr(`hex edit. 0-9 a-f overwrite   ·   offset ${hex.at.toString(16).padStart(8, '0')}`, `16進編集。0-9 a-f で上書き   ·   ${hex.at.toString(16).padStart(8, '0')} 番地`)
-              + tr(`${hex.half ? ' (waiting for the low digit)' : ''}   ·   Ctrl+S saves (keeping a .bak)   Esc back`, `${hex.half ? '（あと1けた）' : ''}   ·   Ctrl+S 保存（.bak を残します）   Esc 戻る`)
+              + tr(`${hex.half ? ' (waiting for the low digit)' : ''}   ·   Ctrl+S saves (keeping a .bak)   Esc back`, `${hex.half ? '（あと1桁）' : ''}   ·   Ctrl+S 保存（.bak を残します）   Esc 戻る`)
             : tr('hex. i edits   ·   Esc ×3 closes', '16進表示。i で編集   ·   Esc ×3 閉じる');
         return;
     }
@@ -786,7 +786,7 @@ async function saveFile() {
         return true;
     }
     if (member.on) {
-        if (!member.writable) { say(tr('writing back into a tar is not built yet', 'tar への書き戻しはまだです'), true); return false; }
+        if (!member.writable) { say(tr('writing back into a tar is not built yet', 'tar へは書き戻せません'), true); return false; }
         const r = await ask('archivesave', { lines: viewer.ed.getValue().split(/\r?\n/) });
         if (!r) return false;
         viewer.base = viewer.ed.getModel().getAlternativeVersionId();
@@ -811,7 +811,7 @@ async function saveFile() {
     // 内容のマージはしない。他人の変更の上に推測で書くと、他人の変更が失われるためである。
     if (r.conflict) {
         const pick = await confirm(tr('It changed while you had it open', '開いている間に、ファイルが変わりました'),
-            `${r.conflict}\n\n` + tr('Overwriting loses what they wrote.', '上書きすると、外で書き換えられた内容が消えます。'),
+            `${r.conflict}\n\n` + tr('Overwriting loses what they wrote.', '上書きすると、ほかで書き換えられた内容が失われます。'),
             {
                 yes: tr('look at the difference', '差分を見る'),
                 extras: [

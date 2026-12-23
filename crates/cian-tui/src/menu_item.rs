@@ -302,7 +302,7 @@ impl MenuItem {
             MenuItem::ViewerLineMenu => tr(lang, "Line operations ▸", "行の操作 ▸"),
             MenuItem::ViewerSort => tr(lang, "Sort the lines  (:sort)", "行をソート  (:sort)"),
             MenuItem::ViewerRsort => tr(lang, "Sort in reverse  (:rsort)", "行を逆順ソート  (:rsort)"),
-            MenuItem::ViewerUniq => tr(lang, "Drop duplicate lines  (:uniq)", "重複行を落とす  (:uniq)"),
+            MenuItem::ViewerUniq => tr(lang, "Drop duplicate lines  (:uniq)", "重複行を削除  (:uniq)"),
             MenuItem::ViewerSubstitute => tr(lang, "Replace…  (:s/old/new/g)", "置換…  (:s/古い/新しい/g)"),
             MenuItem::ViewerHan => tr(lang, "Full-width ASCII → half-width  (:han)", "全角ASCII → 半角  (:han)"),
             MenuItem::ViewerZen => tr(lang, "Half-width kana → full-width  (:zen)", "半角カナ → 全角  (:zen)"),

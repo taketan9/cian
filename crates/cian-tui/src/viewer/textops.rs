@@ -163,7 +163,7 @@ impl App {
             FilterScope::Selection => {
                 if visual.is_none() {
                     self.message = Some(
-                        tr(self.lang, "nothing is selected. v or V first", "選択がありません。先に v か V").into(),
+                        tr(self.lang, "nothing is selected. v or V first", "選択がありません。先に v か V で選択してください").into(),
                     );
                     return;
                 }
@@ -468,7 +468,7 @@ impl App {
                 tr(self.lang, "showing spaces, tabs and ideographic spaces",
                               "空白・TAB・全角スペースを表示").into()
             } else {
-                tr(self.lang, "hiding whitespace marks", "空白の表示をやめました").into()
+                tr(self.lang, "hiding whitespace marks", "空白・TAB・全角スペースを非表示").into()
             });
             return true;
         }
@@ -603,7 +603,7 @@ impl App {
         } else if before == after {
             format!("{verb}: {scope}")
         } else if self.lang == Lang::Ja {
-            format!("{verb}: {scope}. {} 行 → {} 行", before, after)
+            format!("{verb}: {scope}、{} 行 → {} 行", before, after)
         } else {
             format!("{verb}: {scope}. {before} lines → {after}")
         });
@@ -686,12 +686,12 @@ impl App {
         }
         let ja = self.lang == Lang::Ja;
         let head = if stopped {
-            if ja { "中断 — " } else { "stopped — " }
+            if ja { "中断。" } else { "stopped. " }
         } else {
             ""
         };
         self.message = Some(if ja {
-            format!("{head}{replaced} 件置換, {skipped} 件スキップ")
+            format!("{head}{replaced} 件置換、{skipped} 件スキップ")
         } else {
             format!("{head}replaced {replaced}, skipped {skipped}")
         });

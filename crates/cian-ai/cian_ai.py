@@ -21,7 +21,7 @@ def emit(obj):
 
 def build_client(req):
     """依頼の認証方式に合う、OpenAI 互換のクライアントを返す。
-    broker の経路は crmaine の _get_client と同じ作り方にしてある。"""
+    broker のクライアントは、crmaine の _get_client と同じ手順で作る。"""
     auth = req.get("auth_mode", "broker")
     endpoint = req.get("endpoint", "")
     api_version = req.get("api_version", "2025-04-01-preview")
@@ -30,7 +30,7 @@ def build_client(req):
 
     if auth == "broker":
         try:
-            import win32gui  # 無くてもよい。認証のダイアログに親ウィンドウを与えるために使う
+            import win32gui  # 無くてもよい。認証のダイアログの親ウィンドウを指定するために使う
             parent_hwnd = win32gui.GetForegroundWindow()
         except Exception:
             parent_hwnd = 0
@@ -95,10 +95,10 @@ def ask_cli(req, messages):
 
     exe = cli_exe()
     if exe is None:
-        raise RuntimeError("claude が見つかりません（Claude CLI を入れてください）")
+        raise RuntimeError("claude が見つかりません（Claude CLI をインストールしてください）")
     if req.get("images"):
         # ツールを止めた CLI は画像のファイルを開けないため、画像付きの依頼はエラーにする。
-        raise RuntimeError("cli では画像を渡せません（apikey か broker を使ってください）")
+        raise RuntimeError("認証方式が cli の場合は、画像を送れません（apikey か broker を使ってください）")
 
     system = "\n\n".join(m["content"] for m in messages if m.get("role") == "system")
     turns = [m for m in messages if m.get("role") in ("user", "assistant")]
@@ -245,7 +245,7 @@ def pkg_versions():
 
 def describe_error(e, req):
     """HTTP のエラーに、接続した URL・モデル（デプロイ名）・api-version を添えた文を返す。
-    Azure ではモデル名が URL のパスに入り、名前を誤ると 404 になる。動く設定と比べられるように添える。"""
+    Azure ではモデル名が URL のパスに入り、名前を誤ると 404 になる。利用者が、動作する設定と比べられるようにするためである。"""
     base = f"{type(e).__name__}: {e}"
     url = None
     # openai 1.0 以降のエラーは、httpx の応答と依頼を持っている。

@@ -9,13 +9,11 @@ rem comment then splits in the middle and its tail runs as a command:
 rem
 rem     '...I is not recognized as an internal or external command
 rem
-rem That is what a Japanese comment in here did on 2026-08-31. The messages
-rem below stay English so the file can never do it again; GUI.txt carries the
-rem Japanese, and a file that is only ever read cannot be mis-parsed.
+rem So comments and messages in this file stay in English. GUI.txt carries the
+rem Japanese: cmd.exe never runs that file, so it cannot be mis-parsed.
 rem
-rem What this does: find Electron, then hand it this folder. Looks in the
-rem usual places and, when it finds nothing, says every place it looked --
-rem failing silently is the worst of the options.
+rem What this does: find Electron, then hand it this folder. It looks in the
+rem usual places and, when it finds nothing, lists every place it looked.
 
 set "HERE=%~dp0"
 set "HERE=%HERE:~0,-1%"
@@ -147,10 +145,8 @@ if not exist "%HERE%\cian-server.exe" (
 rem `start` rather than running it here, so this console window goes away.
 rem
 rem Run in the foreground, cmd.exe stays open for as long as cian does, and
-rem that console is a second taskbar button next to the window -- which is
-rem half of the "two windows open" this was reported as. Everything that can
-rem be checked has been checked by now, so there is nothing left for the
-rem console to say.
+rem that console is a second taskbar button next to the window. Every check has
+rem been done by now, so the console has nothing left to show.
 rem
 rem The empty "" is the window title `start` insists on before the command;
 rem without it, a quoted path is read as the title and nothing is launched.

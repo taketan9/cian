@@ -15,7 +15,7 @@ impl Session {
     pub(super) fn on_ai(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let cfg = ai_config()?;
         if !cian_ai::available(&cfg) {
-            anyhow::bail!("AI を利用できません（python・パッケージ・サインインのいずれか）");
+            anyhow::bail!("AI を利用できません（python・パッケージ・サインインのいずれかに問題があります）");
         }
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
         let (system, user) = match req.params["what"].as_str().unwrap_or("") {
@@ -23,7 +23,7 @@ impl Session {
             "log" => {
                 let (path, name, is_dir) = self.selected(&which)?;
                 if is_dir {
-                    anyhow::bail!("ログファイルを選んでください");
+                    anyhow::bail!("ログファイルを選択してください");
                 }
                 // ログは末尾に意味があるため、末尾だけを読む。
                 let tail = read_tail(&path, 16_000);
@@ -40,7 +40,7 @@ impl Session {
                 req.params["system"].as_str().unwrap_or("Answer concisely.").to_string(),
                 req.params["text"].as_str().unwrap_or("").to_string(),
             ),
-            other => anyhow::bail!("知らない AI 依頼: {other}"),
+            other => anyhow::bail!("対応していない AI の操作です: {other}"),
         };
         // それまでの会話（古い順）と、貼り付けた画像である。端末版も同じ形で `cian_ai` に渡す。
         let images = pasted_images(&req.params["images"]);
@@ -54,7 +54,7 @@ impl Session {
     /// 依頼には、ペインの場所・一覧・印と、利用者が書いたやりたいこと `want` を入れる。
     fn ai_cmd_prompt(&mut self, which: &str, want: &str) -> anyhow::Result<(String, String)> {
         if want.trim().is_empty() {
-            anyhow::bail!("やりたいことを書いてください");
+            anyhow::bail!("やりたいことを入力してください");
         }
         // シェルが今どこにあるか（ssh の先・su の後）を、題名と画面から読む。読んだ場所は、AI へのプロンプトに貼るためである。
         let (title, screen) = match self.shell_now() {
@@ -137,13 +137,13 @@ impl Session {
             })),
             "load" => {
                 let at = req.params["at"].as_u64().unwrap_or(0) as usize;
-                let one = all.get(at).ok_or_else(|| anyhow::anyhow!("そんな会話はありません"))?;
+                let one = all.get(at).ok_or_else(|| anyhow::anyhow!("その会話は見つかりません"))?;
                 Ok(serde_json::to_value(one)?)
             }
             "delete" => {
                 let at = req.params["at"].as_u64().unwrap_or(0) as usize;
                 if at >= all.len() {
-                    anyhow::bail!("そんな会話はありません");
+                    anyhow::bail!("その会話は見つかりません");
                 }
                 all.remove(at);
                 cian_core::chatlog::save(
@@ -156,7 +156,7 @@ impl Session {
             "save" => {
                 let one: cian_core::chatlog::Stored =
                     serde_json::from_value(req.params["chat"].clone())
-                        .map_err(|e| anyhow::anyhow!("会話の形が読めません: {e}"))?;
+                        .map_err(|e| anyhow::anyhow!("会話の内容を読めません: {e}"))?;
                 cian_core::chatlog::remember(&mut all, one);
                 cian_core::chatlog::save(
                     cian_lua::config_write_path("ai_history.json").as_deref(),
@@ -164,7 +164,7 @@ impl Session {
                 );
                 Ok(serde_json::json!({ "kept": all.len() }))
             }
-            other => anyhow::bail!("知らない履歴の操作: {other}"),
+            other => anyhow::bail!("対応していない履歴の操作です: {other}"),
         }
     }
 
@@ -175,7 +175,7 @@ impl Session {
             anyhow::bail!("シェルが開いていません");
         };
         if text.trim().is_empty() {
-            anyhow::bail!("シェルにまだ何もありません");
+            anyhow::bail!("シェルにまだ何も表示されていません");
         }
         let body: String = text.chars().take(8_000).collect();
         let system = cian_core::aiprompt::shell_error(cian_core::aiprompt::os_name());

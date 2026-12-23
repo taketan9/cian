@@ -16,7 +16,7 @@ impl App {
         if self.op_job.is_some() {
             self.op_queue.push_back(queued);
             self.message = Some(if self.lang == Lang::Ja {
-                format!("キューに追加。{} 件待ち（:queue で一覧）", self.op_queue.len())
+                format!("キューに追加しました。{} 件待ちです（:queue で一覧）", self.op_queue.len())
             } else {
                 format!("queued. {} waiting (:queue to manage)", self.op_queue.len())
             });
@@ -212,7 +212,7 @@ impl App {
             self.message = Some(tr(
                 self.lang,
                 "⚠ abandoned. the stuck worker may linger until cian exits; continuing with the queue",
-                "⚠ 強制終了しました。応答しない処理はしばらく残る場合があります。キューは続けます",
+                "⚠ 強制終了しました。応答しない処理はしばらく残る場合があります。キューの次の操作へ進みます",
             ).into());
         }
         self.start_next_op();

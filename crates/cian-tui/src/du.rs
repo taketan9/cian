@@ -53,7 +53,7 @@ impl App {
             Err(std::sync::mpsc::TryRecvError::Empty) => false,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 self.du_job = None;
-                self.message = Some(tr(self.lang, "disk-usage analysis failed", "容量解析に失敗").into());
+                self.message = Some(tr(self.lang, "disk-usage analysis failed", "容量の解析に失敗しました").into());
                 true
             }
         }

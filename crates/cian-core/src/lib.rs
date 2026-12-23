@@ -1330,7 +1330,7 @@ mod log_destination_tests {
     #[test]
     fn a_filter_moves_bytes_through_a_shell_and_reports_a_refusal() {
         if cfg!(windows) {
-            return; // Windows には `sh` が無いため、Windows の経路は CI が確かめる
+            return; // Windows には `sh` が無いため、実行しない
         }
         let d = tempfile::tempdir().unwrap();
         let sh = vec!["/bin/sh".to_string()];

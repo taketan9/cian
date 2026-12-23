@@ -10,12 +10,12 @@ app=
 for a in "$@"; do
     case "$a" in
         --dock) dock=yes ;;
-        -*)     echo "知らない引数: $a" >&2; exit 2 ;;
+        -*)     echo "使えない引数です: ${a}（使い方: bundle-gui.sh [--dock] [出力先.app]）" >&2; exit 2 ;;
         *)      app=$a ;;
     esac
 done
 app=${app:-/Applications/cian.app}
-case "$app" in /*) ;; *) app=$(pwd)/$app ;; esac   # Dock も plist も絶対パスしか見ない
+case "$app" in /*) ;; *) app=$(pwd)/$app ;; esac   # Dock の設定には絶対パスを書く必要がある
 
 # Electron 本体を run.sh と同じ順で探す。順は環境変数、リポジトリの隣の配布版、
 # npm で入れたものである。
@@ -29,13 +29,13 @@ if [ -z "$electron" ]; then
     done
 fi
 [ -n "$electron" ] || {
-    echo "Electron が見つかりません: (cd gui && npm install)" >&2
+    echo "Electron が見つかりません。(cd gui && npm install) を実行してください" >&2
     exit 1
 }
 
 # 開いた直後に困るものを、.app を作る前に警告する。どちらも .app の欠陥ではないため止めない。
 [ -f "$root/gui/vendor/monaco/vs/loader.js" ] \
-    || echo "注意: gui/vendor がありません（エディタは開けません）: node gui/vendor.js" >&2
+    || echo "注意: gui/vendor が無いため、エディタを開けません。node gui/vendor.js を実行してください" >&2
 ls "$root"/target/*/cian-server >/dev/null 2>&1 \
     || echo "注意: cian-server がまだありません。初回の起動でビルドします（数分かかります）" >&2
 
@@ -47,7 +47,7 @@ work=$tmp/cian.app
 
 echo "Electron: $electron"
 cp -R "$electron" "$work"
-rm -rf "$work/Contents/_CodeSignature"   # 中身を変えたあとの古い署名は「壊れている」と読まれる
+rm -rf "$work/Contents/_CodeSignature"   # 中身を変えるため、Electron の署名を残すと「壊れている」と表示される
 
 # Electron の plist を土台に、名前とアイコンを cian のものに書き換える。
 # CFBundleVersion は Electron の実体の版を表すため、Electron の値のまま残す。
@@ -98,19 +98,19 @@ cat > "$work/Contents/Resources/app/package.json" <<JSON
 }
 JSON
 cat > "$work/Contents/Resources/app/main.js" <<JS
-// 本体はリポジトリの gui/main.js にある。\`__dirname\` は require が解決した先の
-// gui/ を指すため、index.html・preload.js・engine.js もコピーせずに読める。
+// リポジトリの gui/main.js を読み込む。gui/main.js の中の \`__dirname\` は gui/ を指すため、
+// index.html・preload.js・engine.js もコピーせずに使える。
 const fs = require('node:fs');
 const body = '$root/gui/main.js';
 
 if (fs.existsSync(body)) {
     require(body);
 } else {
-    // ウィンドウを出さずに終わると利用者に理由が分からないため、ダイアログで理由を出してから終わる。
+    // 何も表示せずに終わると利用者に理由が分からないため、ダイアログを表示してから終わる。
     const { app, dialog } = require('electron');
     app.whenReady().then(() => {
-        dialog.showErrorBox('cian', '本体が見つかりません:\n' + body
-            + '\n\nリポジトリを動かしたときは、packaging/macos/bundle-gui.sh を掛け直してください。');
+        dialog.showErrorBox('cian', 'cian の本体のファイルが見つかりません:\n' + body
+            + '\n\nリポジトリの場所を変えた場合は、packaging/macos/bundle-gui.sh をもう一度実行してください');
         app.quit();
     });
 }
@@ -119,7 +119,7 @@ JS
 # 作った .app が破損と判定されないよう、中身を全部置いたあとで ad-hoc 署名する。
 # 配布用の署名と公証ではないため、作った機械で動かす用途にだけ使える。
 codesign --force --deep --sign - "$work" >/dev/null 2>&1 \
-    || echo "注意: 署名できませんでした（動きますが、初回に警告が出ることがあります）" >&2
+    || echo "注意: 署名できませんでした。起動はできますが、初回に警告が表示される場合があります" >&2
 
 rm -rf "$app"
 mkdir -p "$(dirname "$app")"
@@ -130,7 +130,7 @@ rm -rf "$tmp"
 lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 [ -x "$lsregister" ] && "$lsregister" -f "$app" >/dev/null 2>&1
 
-echo "built $app  (cian $version)"
+echo "$app を作りました（cian ${version}）"
 
 # Dock に並べたあと、設定を読み直して入っているかを確かめる。`killall Dock` は
 # Dock がまだ書いていない並べ替えを消し、追加も消える場合があるためである。
@@ -141,15 +141,15 @@ if [ "$dock" = yes ]; then
             | grep -q "$(basename "$app")"
     }
     if in_dock; then
-        echo "Dock には既に居ます"
+        echo "Dock には既に追加されています"
     else
         defaults write com.apple.dock persistent-apps -array-add "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>$app</string><key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>"
         killall Dock
         sleep 3
         if in_dock; then
-            echo "Dock に置きました"
+            echo "Dock に追加しました"
         else
-            echo "Dock に置けませんでした（Dock が並びを書き戻した可能性）。もう一度掛けてください" >&2
+            echo "Dock に追加できませんでした。--dock を付けて、もう一度実行してください" >&2
             exit 1
         fi
     fi

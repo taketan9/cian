@@ -229,12 +229,12 @@ mod tests {
         std::fs::write(&exe, "#!/bin/sh\n").unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-        assert_eq!(beside(&app), Some(exe.clone()), "ウィンドウ版のエンジンから2階上");
-        assert_eq!(beside(&top), Some(exe), "端末版は隣で当たる");
-        // 4階上は見ない。登りすぎて他人のものを拾わないこと
+        assert_eq!(beside(&app), Some(exe.clone()), "ウィンドウ版のエンジンの2階層上で見つかる");
+        assert_eq!(beside(&top), Some(exe), "端末版は隣で見つかる");
+        // 4階層上は探さない。cian と関係の無い vim を使わないためである
         let deep = app.join("a").join("b");
         std::fs::create_dir_all(&deep).unwrap();
-        assert_eq!(beside(&deep), None, "3階までで止まる");
+        assert_eq!(beside(&deep), None, "探すのは3階層まで");
     }
     /// 指定したエディタが無い場合の代わりを確かめる。`nvim` は代わりを返さない。指定と違うエディタが開くためである。
     #[test]

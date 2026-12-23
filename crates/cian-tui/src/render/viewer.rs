@@ -804,8 +804,8 @@ fn viewer_footer(popup: &Popup, lang: Lang, pos: &str) -> String {
     };
     if *editing {
         return tr(lang,
-            " EDIT. type to insert   Ctrl+S save   Esc leave   Shift+Q discard ",
-            " 編集中。入力で挿入   Ctrl+S 保存   Esc 終了   Shift+Q 破棄 ").to_string();
+            " EDIT. type to insert   Ctrl+S save   Esc leave ",
+            " 編集中。入力で挿入   Ctrl+S 保存   Esc 終了 ").to_string();
     }
     if let Some(w) = sub_walk {
         let h = &w.hits[w.idx.min(w.hits.len().saturating_sub(1))];

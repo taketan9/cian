@@ -94,7 +94,7 @@ fn paint_frame<B: Backend>(terminal: &mut Terminal<B>, app: &mut App) -> Result<
                 tr(
                     app.lang,
                     "the terminal did not answer; painted again instead",
-                    "端末が応答しないので、消さずに塗り直しました",
+                    "端末が応答しないため、消さずに塗り直しました",
                 )
             ));
             repaint = true;

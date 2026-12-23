@@ -159,7 +159,7 @@ async function cmdDedup() {
             n: j === 0 ? `${i + 1}` : '', label: p, path: p, on: j !== 0,
         }));
     });
-    show(tr('Files with identical contents', '中身が同じファイル'), tr(`${r.groups.length} groups. the first of each is the one kept`, `${r.groups.length} 組。各組の1つ目は残す側`), rows, {
+    show(tr('Files with identical contents', '中身が同じファイル'), tr(`${r.groups.length} groups. the first of each is the one kept`, `${r.groups.length} 組。各組の1つ目は残します`), rows, {
         checks: true,
         foot: tr('Space off/on   a all   n none   Enter delete the chosen   Esc cancel', 'Space 外す／戻す   a 全部   n 全部外す   Enter 選んだ分を削除   Esc 取消'),
         pick: async (chosen) => {
@@ -225,12 +225,12 @@ async function cmdJump() {
             }
         }
     }
-    if (!rows.length) { say(tr('you have not been anywhere yet', 'まだどこにも行っていません')); return; }
+    if (!rows.length) { say(tr('you have not been anywhere yet', '移動の履歴がまだありません')); return; }
     show(tr('where to', '行き先'), tr(`${rows.length} (★ = bookmarked)`, `${rows.length} 件（★ = 登録済み）`), rows, {
         // 一覧を入力した文字で絞り込めるようにする。パスの一覧は、数文字を入力する方が矢印キーより速いためである。
         filter: true,
         hint: tr('type to narrow (part of a path)', 'フィルタ（パスの一部）'),
-        foot: tr('type to narrow   Enter go there   Esc close', 'フィルタ   Enter そこへ   Esc 閉じる'),
+        foot: tr('type to narrow   Enter go there   Esc close', 'フィルタ   Enter 移動   Esc 閉じる'),
         pick: (row) => { closeReport(); revealPath(row.target, true); },
     });
 }

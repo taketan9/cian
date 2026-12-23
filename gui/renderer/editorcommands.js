@@ -278,7 +278,7 @@ async function togglePreview2() {
         // ソースに戻る際は、図を囲みの下に表示したままにする。利用者が図を読みながらソースを編集できるようにするためである。
         const n = await drawDiagramZones();
         zones.on = !!n;
-        say(n ? tr(`back to the source. the ${n} diagram(s) stay on screen`, `ソースに戻りました。図 ${n} 件はそのまま出しています`) : tr('back to the source', 'ソースに戻りました'));
+        say(n ? tr(`back to the source. the ${n} diagram(s) stay on screen`, `ソースに戻りました。図 ${n} 件は表示したままです`) : tr('back to the source', 'ソースに戻りました'));
         return;
     }
     const r = await ask('markdown', { lines: viewer.ed.getValue().split(/\r?\n/) });
@@ -395,7 +395,7 @@ function showReplacePlan(spec, plan) {
                     if (!done) return;
                     await reread();
                     const bits = [tr(`replaced ${done.lines} lines in ${done.files} files`, `${done.files} ファイル ${done.lines} 行を置換`)];
-                    if (done.stale) bits.push(tr(`${done.stale} lines had changed and were left alone`, `${done.stale} 行は変わっていたので触りませんでした`));
+                    if (done.stale) bits.push(tr(`${done.stale} lines had changed and were left alone`, `${done.stale} 行は変更されていたため、置換しませんでした`));
                     say(bits.join('   '), done.errors.length > 0);
                 },
         });
@@ -408,7 +408,7 @@ async function cmdLineFilter(pattern, keep) {
     const r = await ask('grepdel', { lines, pattern, keep });
     if (!r) return;
     replaceAll(r.lines);
-    say(keep ? tr(`kept only the matching lines; dropped ${r.removed}`, `${r.removed} 行を落として、一致した行だけ残しました`) : tr(`deleted ${r.removed} lines`, `${r.removed} 行を削除しました`));
+    say(keep ? tr(`kept only the matching lines; dropped ${r.removed}`, `${r.removed} 行を削除し、一致した行だけ残しました`) : tr(`deleted ${r.removed} lines`, `${r.removed} 行を削除しました`));
 }
 
 /// `:combine` で、次の行を空白付きか空白無しで現在の行につなげる。

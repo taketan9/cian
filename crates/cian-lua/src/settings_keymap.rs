@@ -50,13 +50,13 @@ pub fn binds() -> &'static [Bind] {
         Bind { action: "select_all", label_en: "mark every file", label_ja: "すべてマーク" },
         Bind { action: "visual", label_en: "visual select", label_ja: "ビジュアル選択" },
         Bind { action: "command", label_en: "command mode (:q, :shell, :man)", label_ja: "コマンドモード（:q, :shell, :man）" },
-        Bind { action: "filter", label_en: "narrow the listing as you type", label_ja: "打ちながら一覧を絞り込む" },
+        Bind { action: "filter", label_en: "narrow the listing as you type", label_ja: "入力しながら一覧を絞り込む" },
         Bind { action: "find_recursive", label_en: "find files by name, below here", label_ja: "名前でファイルを再帰検索" },
         Bind { action: "grep_recursive", label_en: "grep inside files, below here", label_ja: "ファイルの中を再帰検索（grep）" },
         Bind { action: "sort", label_en: "the sort picker", label_ja: "並べ替えのピッカー" },
         Bind { action: "jump_path", label_en: "jump to a path you type", label_ja: "入力したパスへジャンプ" },
         Bind { action: "view", label_en: "view the file", label_ja: "ファイルを閲覧" },
-        Bind { action: "diff", label_en: "compare the two panes' files", label_ja: "両ペインのファイルを比較" },
+        Bind { action: "diff", label_en: "compare the two panes' files", label_ja: "左右のペインのファイルを比較" },
         Bind { action: "refresh", label_en: "read the listing again", label_ja: "一覧を読み直す" },
         Bind { action: "menu", label_en: "context menu for the entry (also :menu)", label_ja: "エントリのコンテキストメニュー（:menu でも）" },
         Bind { action: "ssh", label_en: "the SSH host picker", label_ja: "SSH ホストのピッカー" },
@@ -81,10 +81,10 @@ pub fn pick_target(keymap_has: bool, init_has: bool) -> &'static str {
 /// まだ `keymap.lua` が無いときの見出し。
 pub fn keymap_head() -> String {
     format!(
-        "-- keymap.lua — キー割当。cian は init.lua の直後に、同じ設定として読みます。\n\
+        "-- keymap.lua — キー割当の設定ファイルです。cian は init.lua に続けて読み込みます。\n\
          --\n\
-         -- ここに書いたキーが**先に**見られます。書かなかったキーは既定のまま動きます。\n\
-         -- 既定のキー一覧は cian の中で `?`。\n\
+         -- ここに書いたキーは、既定のキーより優先されます。書かなかったキーは既定のまま動作します。\n\
+         -- 既定のキーの一覧は、cian で `?` を押下すると表示されます。\n\
          \n\
          {}\n",
         crate::settings_edit::ADDED_HEAD,

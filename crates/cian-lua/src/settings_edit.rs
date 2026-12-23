@@ -551,7 +551,7 @@ cian.set_option(\"shell\", \"/bin/zsh\")
         let _ = std::fs::remove_file(&dir);
         let lua = format!("local f = io.open({:?}, \"w\") f:write(\"x\") f:close()", dir);
         assert_eq!(syntax_error(&lua), None, "読めるはず");
-        assert!(!dir.exists(), "走ってしまっています: {dir:?}");
+        assert!(!dir.exists(), "ファイルの中身が実行されています: {dir:?}");
     }
 
     /// 控えを取り、一時ファイル経由で置き換える。
@@ -567,7 +567,7 @@ cian.set_option(\"shell\", \"/bin/zsh\")
         assert_eq!(
             std::fs::read_to_string(path.with_extension("lua.bak")).unwrap(),
             "-- もとの中身\n",
-            "控えが要る",
+            "直前の内容が .bak に残る",
         );
         // 一時ファイルは残らない。
         assert!(!path.with_extension("lua.cian-tmp").exists());

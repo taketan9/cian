@@ -33,7 +33,7 @@ fi
 
 if [ -z "$found" ]; then
     echo "Electron が見つかりません。探した場所:" >&2
-    echo "  1. \$CIAN_ELECTRON  (いまの値: '${CIAN_ELECTRON:-}')" >&2
+    echo "  1. \$CIAN_ELECTRON  (今の値: '${CIAN_ELECTRON:-}')" >&2
     echo "  2. $here/../../electron-v*/" >&2
     echo "  3. $here/node_modules/electron/dist/" >&2
     exit 1

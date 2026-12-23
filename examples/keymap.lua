@@ -1,20 +1,18 @@
--- keymap.lua — キーバインド（init.lua から分離したもの）。
+-- keymap.lua — キーの割り当ての設定ファイルです。
 --
--- 任意。init.lua と同じディレクトリに置いてください。cian は init.lua の直後に
--- このファイルを「同じ設定」として読み込むので、ここに書いた
--- `cian.set_keymap(…)` は init.lua に書いたのと全く同じに適用されます — init.lua を
--- 表示 / Git・SVN / AI まわりに集中させておくための分割です。
+-- キーの割り当てを init.lua と分けて書く場合に使います。init.lua と同じ
+-- ディレクトリに置くと、cian が init.lua に続けて読み込みます。書き方と動作は、
+-- init.lua に書く場合と同じです。このファイルは無くても構いません。
 --
--- `key` は1文字。それをアクション名に割り当てます（一覧は examples/init.lua、
--- またはアプリ内で `?` / `:man`）。既に既定のあるキーに割り当てると、その既定を
--- 「置き換え」ます。"none" に割り当てるとそのキーを無効化します。
+-- キーは、1文字（"x"）か、修飾キーを付けた1文字（"alt+g"・"ctrl+f"）で書きます。
+-- 書いたキーは既定の動作より優先され、書かなかったキーは既定のまま動作します。
+-- 動作に "none" を指定すると、キーを押下しても何も起きなくなります。
 --
---   cian.set_keymap("x", "delete")          -- x でも削除できるように
---   cian.set_keymap("d", "rename")          -- d を削除ではなくリネームに
---   cian.set_keymap("d", "none")            -- d を無効化
---   cian.set_keymap("G", "grep_recursive")  -- grep には既定の文字がない
+--   cian.set_keymap("x", "delete")          -- x でも削除できるようにする
+--   cian.set_keymap("d", "rename")          -- d の動作を、削除から名前の変更に変える
+--   cian.set_keymap("d", "none")            -- d を無効にする
+--   cian.set_keymap("G", "grep_recursive")  -- G の動作を、末尾への移動から grep に変える
 --
--- 既定のバインド（それを再現する1行として掲載）は examples/init.lua の
--- KEY BINDINGS にあります — 移動または無効化したいときだけ、そこから1行を
--- ここへコピーしてください。構造キー（矢印・Enter・Tab・Fキー・Ctrl/Shift の
--- 組み合わせ）は組み込みで、再割り当てはできません。
+-- 既定のキーと、指定できる動作の名前は、examples/init.lua の「キーの割り当て」に
+-- あります。変更する行だけを、このファイルにコピーして書き換えてください。
+-- 矢印・Enter・Backspace・Tab・スペース・F キーの割り当ては変更できません。

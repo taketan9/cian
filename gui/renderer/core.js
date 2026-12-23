@@ -747,7 +747,7 @@ function drawProg() {
         : '';
     // 報告がしばらく無い場合は、止まっていることを表示する。表示しないと、止まった処理と終了したプログラムを区別できないためである。
     const still = prog.stalledAt && performance.now() - prog.stalledAt > 8000
-        ? tr(`   ⚠ nothing for ${Math.round((performance.now() - prog.stalledAt) / 1000)}s`, `   ⚠ ${Math.round((performance.now() - prog.stalledAt) / 1000)} 秒動いていません`)
+        ? tr(`   ⚠ nothing for ${Math.round((performance.now() - prog.stalledAt) / 1000)}s`, `   ⚠ ${Math.round((performance.now() - prog.stalledAt) / 1000)} 秒間、進捗がありません`)
         : '';
     el.pNum.textContent =
         tr(`${Math.round(Math.min(1, frac) * 100)}%   ${bytes}(${running.done} / ${running.total})   ·   ${elapsed}${still}`, `${Math.round(Math.min(1, frac) * 100)}%   ${bytes}(${running.done} / ${running.total} 件)   ·   ${elapsed}${still}`);

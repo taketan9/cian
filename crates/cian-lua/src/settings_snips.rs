@@ -199,7 +199,7 @@ two
         let row = snips_in(LONG)[0].clone();
         let out = set_snip_in(LONG, "hoge", Some(&row));
         assert!(out.contains("[["), "長括弧のまま書き戻す: {out}");
-        assert!(!out.contains("\\n"), "逃がし字に畳まない: {out}");
+        assert!(!out.contains("\\n"), "1行の文字列に変えない: {out}");
         let again = snips_in(&out);
         assert_eq!(again[0].cmd, row.cmd, "往復して同じ: {out}");
     }

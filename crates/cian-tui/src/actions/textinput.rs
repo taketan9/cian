@@ -335,7 +335,7 @@ impl App {
         let said = name.clone();
         self.shell.rename_active(name);
         self.message = Some(if said.is_empty() {
-            tr(self.lang, "the tab shows its number again", "番号に戻しました").into()
+            tr(self.lang, "the tab shows its number again", "タブの表示を番号に戻しました").into()
         } else {
             said
         });

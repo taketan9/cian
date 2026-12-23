@@ -513,7 +513,7 @@ let height = area.height.saturating_sub(2).clamp(10, 30);
 let rect = centered_rect(width, height, area);
 clear_popup(f, rect);
 let title = match (drafted, editing) {
-    (true, true) => tr(lang, " Draft commit message. editing ", " コミットメッセージ生成 — 編集中 "),
+    (true, true) => tr(lang, " Draft commit message. editing ", " コミットメッセージ生成。編集中 "),
     (true, false) => tr(lang, " Draft commit message ", " コミットメッセージ生成 "),
     (false, true) => tr(lang, " Commit message. editing ", " コミットメッセージ。編集中 "),
     (false, false) => tr(lang, " Commit message ", " コミットメッセージ "),

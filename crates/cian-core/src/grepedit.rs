@@ -36,7 +36,7 @@ pub fn read_text(path: &Path) -> Result<TextFile> {
         anyhow::bail!("{} MB を超えています", MAX_BYTES / (1024 * 1024));
     }
     if crate::cloud::skip_meta(&meta) {
-        anyhow::bail!("まだ手元にありません（クラウドの代替ファイルです）");
+        anyhow::bail!("まだダウンロードされていません（クラウドのファイルです）");
     }
     let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
     if bytes.iter().take(8000).any(|b| *b == 0) {

@@ -147,7 +147,7 @@ impl App {
         }
         // 共通の項目のうち、接続と転送である。
         items.push(MenuItem::Ssh);
-        items.push(MenuItem::RemotePane); // サーバーを操作中のペインで開く（`:sftp`）。
+        items.push(MenuItem::RemotePane); // サーバーをアクティブなペインで開く（`:sftp`）。
         if has_hosts {
             items.push(MenuItem::SendMenu); // 転送のグループ
         }

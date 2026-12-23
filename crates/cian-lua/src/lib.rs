@@ -1161,7 +1161,7 @@ pub fn state_get_in(text: &str, key: &str) -> Option<String> {
 /// 書けなかったことを呼び出し側に返すのは、「読めていない」と「書けていない」を見分けるためである。
 pub fn state_set(key: &str, value: &str) -> Result<PathBuf, String> {
     let Some(path) = config_write_path(STATE_FILE) else {
-        return Err("設定の保存場所が分かりません（HOME も USERPROFILE も無い）".into());
+        return Err("設定の保存場所が分かりません（環境変数の HOME と USERPROFILE がどちらもありません）".into());
     };
     if let Some(dir) = path.parent() {
         if let Err(e) = std::fs::create_dir_all(dir) {
@@ -1191,7 +1191,7 @@ pub fn state_set(key: &str, value: &str) -> Result<PathBuf, String> {
         }
     }
     let why = if held {
-        "（ほかのプログラムがこのファイルを掴んでいます。ウイルス対策や同期ソフトのことが多いです）"
+        "（ほかのプログラムがこのファイルを使用中です。多くの場合、ウイルス対策ソフトか同期ソフトが原因です）"
     } else {
         ""
     };
@@ -1236,14 +1236,14 @@ mod tests {
     fn the_state_file_is_left_alone_when_nothing_changed() {
         let dir = tempfile::tempdir().unwrap();
         std::env::set_var("CIAN_CONFIG_DIR", dir.path());
-        state_set("theme", "sumi").expect("一度目は書ける");
+        state_set("theme", "sumi").expect("1回目は書ける");
         let at = dir.path().join("state.toml");
         let mut perm = std::fs::metadata(&at).unwrap().permissions();
         perm.set_readonly(true);
         std::fs::set_permissions(&at, perm).unwrap();
 
-        assert!(state_set("theme", "sumi").is_ok(), "同じ値なら書きにいかない");
-        assert!(state_set("theme", "hakuji").is_err(), "違う値なら書けないと言う");
+        assert!(state_set("theme", "sumi").is_ok(), "同じ値なら書き込まない");
+        assert!(state_set("theme", "hakuji").is_err(), "違う値なら書けない理由を返す");
 
         let mut perm = std::fs::metadata(&at).unwrap().permissions();
         #[allow(clippy::permissions_set_readonly_false)]

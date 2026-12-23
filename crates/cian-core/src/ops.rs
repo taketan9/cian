@@ -252,7 +252,7 @@ pub fn rename_in_place(src: &Path, new_name: &str) -> Result<PathBuf> {
     // 行き先の名前が既にあれば断る。ただし、大文字小文字だけが違う同じファイルは通す。
     // `fs::rename` は問い合わせずに上書きし、別のファイルを元に戻せない形で消すためである。
     if dest.symlink_metadata().is_ok() && !same_file(src, &dest) {
-        anyhow::bail!("{} はすでにあります", dest.display());
+        anyhow::bail!("{} は既にあります", dest.display());
     }
     fs::rename(src, &dest)
         .with_context(|| format!("rename {} -> {}", src.display(), dest.display()))?;
@@ -339,7 +339,7 @@ pub fn strip_utf8_bom(path: &Path) -> Result<Option<bool>> {
 pub fn create_file(parent: &Path, name: &str) -> Result<PathBuf> {
     let p = parent.join(name);
     if p.exists() {
-        anyhow::bail!("すでにあります: {}", p.display());
+        anyhow::bail!("既にあります: {}", p.display());
     }
     fs::File::create(&p).with_context(|| format!("touch {}", p.display()))?;
     Ok(p)
@@ -348,7 +348,7 @@ pub fn create_file(parent: &Path, name: &str) -> Result<PathBuf> {
 pub fn create_dir(parent: &Path, name: &str) -> Result<PathBuf> {
     let p = parent.join(name);
     if p.exists() {
-        anyhow::bail!("すでにあります: {}", p.display());
+        anyhow::bail!("既にあります: {}", p.display());
     }
     fs::create_dir(&p).with_context(|| format!("mkdir {}", p.display()))?;
     Ok(p)
@@ -362,7 +362,7 @@ pub fn make_dir(parent: &Path, spec: &str, parents: bool) -> Result<PathBuf> {
         fs::create_dir_all(&p).with_context(|| format!("mkdir -p {}", p.display()))?;
     } else {
         if p.exists() {
-            anyhow::bail!("すでにあります: {}（無視するには -p を付けます）", p.display());
+            anyhow::bail!("既にあります: {}（無視するには -p を付けます）", p.display());
         }
         fs::create_dir(&p).with_context(|| format!("mkdir {}", p.display()))?;
     }
@@ -629,8 +629,8 @@ mod renaming {
         fs::set_permissions(&ro, fs::Permissions::from_mode(0o500)).unwrap();
 
         let err = rename_in_place(&ro.join("stay.txt"), "moved.txt").unwrap_err();
-        // 行き先は在らない。したがって「すでにあります」は誤りである。
-        assert!(!ro.join("moved.txt").exists(), "行き先が在ってはいけない");
+        // 変更後の名前のファイルは無いため、「既にあります」と断ると誤りになる。
+        assert!(!ro.join("moved.txt").exists(), "変更後の名前のファイルが作られている");
         let said = format!("{err:#}");
         assert!(
             !said.contains("already exists"),
@@ -680,7 +680,7 @@ mod renaming {
         let pairs = vec![("a.txt".to_string(), "keep.txt".to_string())];
         assert_eq!(rename_batch(d.path(), &pairs), Err(Refused::Exists("keep.txt".into())));
         assert_eq!(fs::read_to_string(d.path().join("keep.txt")).unwrap(), "通行人");
-        assert!(d.path().join("a.txt").exists(), "断ったのだから元のまま");
+        assert!(d.path().join("a.txt").exists(), "断った場合、元のファイルは変わらない");
     }
 
     /// 同じ名前へ行くものが2つあれば、始める前に止める。
@@ -694,6 +694,6 @@ mod renaming {
             ("b.txt".to_string(), "same.txt".to_string()),
         ];
         assert_eq!(rename_batch(d.path(), &pairs), Err(Refused::Duplicate("same.txt".into())));
-        assert!(d.path().join("a.txt").exists() && d.path().join("b.txt").exists(), "どちらも動かない");
+        assert!(d.path().join("a.txt").exists() && d.path().join("b.txt").exists(), "どちらの名前も変わらない");
     }
 }

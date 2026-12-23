@@ -60,9 +60,9 @@ pub fn ssh_files() -> (Option<PathBuf>, Option<PathBuf>) {
 /// 見出しは、ファイルの用途と、手で直してよいことを利用者に説明する。
 pub fn ssh_head() -> String {
     format!(
-        "-- ssh.lua — SSH ホスト。cian は init.lua の直後に、同じ設定として読みます。\n\
+        "-- ssh.lua — SSH ホストの設定ファイルです。cian は init.lua に続けて読み込みます。\n\
          --\n\
-         -- users の中に鍵やパスワードを書くときは、このファイルを chmod 600 に。\n\
+         -- パスワードを書く場合は、`chmod 600 ssh.lua` でほかの利用者が読めないようにしてください。\n\
          \n\
          {}\n",
         crate::settings_edit::ADDED_HEAD,
@@ -368,7 +368,7 @@ cian.ssh {
     fn a_fresh_ssh_lua_explains_itself() {
         let head = ssh_head();
         assert!(head.contains("ssh.lua"), "{head}");
-        assert!(head.contains("chmod 600"), "鍵を置く場所だと言う: {head}");
+        assert!(head.contains("chmod 600"), "権限の設定を案内する: {head}");
         // 見出しに「設定画面が書きます」が入っているため、ホストを足しても見出しは二度書かれない。
         assert!(head.contains(crate::settings_edit::ADDED_HEAD), "{head}");
         let row = HostRow { name: "web1".into(), host: "10.0.0.1".into(), ..Default::default() };

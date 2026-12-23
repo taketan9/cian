@@ -717,7 +717,7 @@ impl App {
             self.message = Some(tr(
                 self.lang,
                 "hex edit. 0-9a-f overwrites, Ctrl+S saves (.bak kept), Esc leaves",
-                "hex編集。0-9a-f で上書き、Ctrl+S 保存（.bak を残す）、Esc で終了",
+                "16進編集。0-9a-f で上書き、Ctrl+S 保存（.bak を残す）、Esc で終了",
             ).into());
         } else {
             self.entered_editing_message();

@@ -53,7 +53,7 @@ impl App {
             Err(std::sync::mpsc::TryRecvError::Empty) => false,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 self.count_job = None;
-                self.message = Some(tr(self.lang, "count failed", "カウントに失敗").into());
+                self.message = Some(tr(self.lang, "count failed", "カウントに失敗しました").into());
                 true
             }
         }
