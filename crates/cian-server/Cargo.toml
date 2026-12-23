@@ -36,3 +36,6 @@ anyhow     = { workspace = true }
 # The icon, stamped into the exe at link time. Windows-only and build-only.
 [target.'cfg(windows)'.build-dependencies]
 winresource = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3.27.0"

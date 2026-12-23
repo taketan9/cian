@@ -289,7 +289,7 @@ Bare text is literal, with nothing to escape; slashes make it a regex ([Rust `re
 | `x` | (files) ask the AI what changed |
 
 - **`:duplicate`** finds byte-identical files under this pane and offers them as a checklist; one per group is kept, the rest go through the normal delete confirm.
-- **`:renamepattern`** renames the marked files by a template (`report_{n3}.{ext}`) or a substitution (`s/IMG/photo/i`), with an `old → new` review. No AI, no network.
+- **`:renamepattern`** renames the marked files by a template (`report_{n3}.{ext}`) or a substitution (`s/IMG/photo/i`), with an `old → new` review. If any one of them fails, every name is put back. No AI, no network.
 - **`:renamelist`** opens the names in your editor, one per line. Save and quit and each changed line renames its file, swaps included — all-or-nothing, so a duplicate or a lost line cancels the batch rather than half-applying it. `:cq` cancels.
 
 ---

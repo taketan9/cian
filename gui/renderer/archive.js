@@ -28,10 +28,21 @@ async function cmdRenamePattern(pattern) {
                 const done = await ask('renameapply', { rows });
                 if (!done) return;
                 await reread();
-                if (done.errors.length) say(done.errors.join('  /  '), true);
-                else say(tr(`renamed ${done.renamed}`, `${done.renamed} 件の名前を変えました`));
+                tellRenamed(done);
             },
         });
+}
+
+/// 一括リネームの結果を表示する。元の名前に戻せないファイルがある場合は、今の名前の一覧を開く。
+/// 状態行の1行では、残ったファイルをすべて表示できないためである。
+function tellRenamed(done) {
+    if (!done.errors.length) { say(tr(`renamed ${done.renamed}`, `${done.renamed} 件の名前を変えました`)); return; }
+    say(done.errors.join('  /  '), true);
+    if (!done.stranded.length) return;
+    show(tr('Bulk rename failed', '一括リネームに失敗しました'),
+        tr(`${done.stranded.length} files could not be put back`, `${done.stranded.length} 件を元の名前に戻せませんでした`),
+        done.stranded.map((x) => ({ label: x.now, sub: tr(`was ${x.from}`, `元の名前: ${x.from}`) })),
+        { foot: tr('Esc close', 'Esc 閉じる') });
 }
 
 async function cmdCompress(kind, encrypted = false) {

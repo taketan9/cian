@@ -762,10 +762,11 @@ impl App {
         self.ai_request(AiPurpose::CommitMessage { dir, stat }, system, diff);
     }
 
-    /// チェックした名前の変更を実行し、一覧を読み直して結果を出す。
+    /// チェックした名前の変更を実行し、一覧を読み直して結果を出す。1件でも失敗した場合は、全件を元の名前に戻す。
+    /// 同じ名前のファイルが既にある項目と、ほかの項目と同じ名前になる項目は、上書きせずに飛ばす。
     pub(crate) fn apply_rename_plan(&mut self) {
-        let renames: Vec<(PathBuf, String)> = if let Popup::RenameReview { items, .. } = &self.popup {
-            items.iter().filter(|it| it.selected).map(|it| (it.path.clone(), it.new.clone())).collect()
+        let renames: Vec<(PathBuf, PathBuf)> = if let Popup::RenameReview { items, .. } = &self.popup {
+            items.iter().filter(|it| it.selected).map(|it| (it.path.clone(), it.path.with_file_name(&it.new))).collect()
         } else {
             return;
         };
@@ -775,20 +776,22 @@ impl App {
         }
         self.popup = Popup::None;
         let mut report = OpReport::default();
-        for (src, new) in &renames {
-            // 同じ名前のファイルがある場合は、上書きせずに飛ばす。
-            if src.parent().map(|p| p.join(new).exists()).unwrap_or(false) {
-                report.skipped += 1;
-                continue;
+        let mut taken = std::collections::HashSet::new();
+        let (go, skip): (Vec<_>, Vec<_>) =
+            renames.into_iter().partition(|(_, to)| !to.exists() && taken.insert(to.clone()));
+        report.skipped = skip.len();
+        match cian_core::ops::rename_batch_paths(&go) {
+            Ok(n) => {
+                report.ok = n;
+                self.reload_active();
+                self.flash(self.focused);
+                self.show_op_report(&report);
             }
-            match cian_core::ops::rename_in_place(src, new) {
-                Ok(_) => report.ok += 1,
-                Err(e) => report.note_error(format!("{}: {}", src.display(), e)),
+            Err(why) => {
+                self.reload_active();
+                self.say_rename_refused(&why);
             }
         }
-        self.reload_active();
-        self.flash(self.focused);
-        self.show_op_report(&report);
     }
 
     /// ペインのフォルダより下で、内容が同じファイルを別スレッドで探す。

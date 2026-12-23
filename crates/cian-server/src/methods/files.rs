@@ -39,6 +39,28 @@ pub(super) const METHODS: &[(&str, super::Handler)] = &[
     ("redo", Session::on_undo),
 ];
 
+/// 一括リネームが失敗した理由の文と、元の名前に戻せなかったファイルの一覧（元のパスと今の名前）を返す。
+fn rename_refused(why: cian_core::ops::Refused) -> (String, Vec<serde_json::Value>) {
+    use cian_core::ops::Refused;
+    match why {
+        Refused::Exists(name) => (format!("{name} は既にあります"), Vec::new()),
+        Refused::Duplicate(name) => (format!("{name} に変えるファイルが2つ以上あります"), Vec::new()),
+        Refused::Failed { name, why } => (
+            format!("一括リネームに失敗したため、すべて元の名前に戻しました（{name}: {why}）"),
+            Vec::new(),
+        ),
+        Refused::Stranded { name, why, left } => (
+            format!("一括リネームに失敗し、元の名前に戻せないファイルがあります（{name}: {why}）"),
+            left.iter()
+                .map(|(from, now)| serde_json::json!({
+                    "from": from.display().to_string(),
+                    "now": now.file_name().unwrap_or_default().to_string_lossy(),
+                }))
+                .collect(),
+        ),
+    }
+}
+
 impl Session {
     // コピー・移動・削除を始める。ファイルを変える前に、進捗の通知に付ける番号を返す。
     pub(super) fn on_copy(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
@@ -395,53 +417,35 @@ impl Session {
 
     pub(super) fn on_renameapply(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let rows = req.params["rows"].as_array().cloned().unwrap_or_default();
-        let mut done = 0usize;
-        let mut errors: Vec<String> = Vec::new();
-        // フォルダごとにまとめて、`ops::rename_batch` で名前を変える。仮の名前を経由するため、名前の入れ替え（a↔b）もできる。
-        // 1件ずつ `rename_in_place` を呼ぶと、`a → b` の時点で `b` が残っているため失敗する。
-        let mut by_dir: std::collections::BTreeMap<std::path::PathBuf, Vec<(String, String)>> =
-            Default::default();
+        let mut pairs: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
         for row in &rows {
             let (Some(path), Some(to)) = (row["path"].as_str(), row["to"].as_str()) else {
                 continue;
             };
             let from = std::path::PathBuf::from(path);
-            let (Some(dir), Some(name)) = (from.parent(), from.file_name()) else {
-                errors.push(format!("{}: 親フォルダがありません", from.display()));
-                continue;
-            };
-            by_dir
-                .entry(dir.to_path_buf())
-                .or_default()
-                .push((name.to_string_lossy().into_owned(), to.to_string()));
-        }
-        for (dir, pairs) in by_dir {
-            match cian_core::ops::rename_batch(&dir, &pairs) {
-                Ok(n) => {
-                    for (from, to) in &pairs {
-                        self.did(Undo::Rename {
-                            from: dir.join(from),
-                            to: dir.join(to),
-                        });
-                    }
-                    done += n;
-                }
-                // 理由は、エンジンのほかのエラーと同じく日本語で返す。
-                Err(e) => errors.push(match &e {
-                    cian_core::ops::Refused::Exists(name) => {
-                        format!("{name} は既にあります")
-                    }
-                    cian_core::ops::Refused::Duplicate(name) => {
-                        format!("{name} に変えるファイルが2つ以上あります")
-                    }
-                    cian_core::ops::Refused::Failed { .. } => e.to_string(),
-                }),
+            if from.parent().is_none() || from.file_name().is_none() {
+                anyhow::bail!("{}: 親フォルダがありません", from.display());
             }
+            let to = from.with_file_name(to);
+            pairs.push((from, to));
         }
+        // 全部のフォルダの分を1回で渡す。1件でも失敗した場合に、ほかのフォルダの分も元の名前に戻すためである。
+        let (done, errors, stranded) = match cian_core::ops::rename_batch_paths(&pairs) {
+            Ok(n) => {
+                for (from, to) in pairs {
+                    self.did(Undo::Rename { from, to });
+                }
+                (n, Vec::new(), Vec::new())
+            }
+            Err(e) => {
+                let (said, left) = rename_refused(e);
+                (0, vec![said], left)
+            }
+        };
         for which in ["left", "right"] {
             let _ = self.pane_mut(which).map(|p| p.reload());
         }
-        Ok(serde_json::json!({ "renamed": done, "errors": errors }))
+        Ok(serde_json::json!({ "renamed": done, "errors": errors, "stranded": stranded }))
     }
 
     // 内容が同じファイルを探す。名前ではなく内容で比べる。同じ写真のコピーは、名前が違うことが多いためである。
@@ -912,5 +916,36 @@ impl Session {
             anyhow::bail!("{first}");
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod rename_tests {
+    use super::*;
+
+    /// 2つのフォルダにまたがる一括リネームで1件が失敗した場合に、もう片方のフォルダの分も戻ることを確かめる。
+    /// 失敗すると、一部のフォルダのファイルだけ名前が変わったまま残る。
+    #[test]
+    fn a_failure_in_one_folder_puts_the_other_back() {
+        let d = tempfile::tempdir().unwrap();
+        for dir in ["one", "two"] {
+            std::fs::create_dir(d.path().join(dir)).unwrap();
+            std::fs::write(d.path().join(dir).join("a.txt"), dir).unwrap();
+        }
+        let (out, _rx) = Out::piped();
+        let mut s = Session::new(d.path().to_path_buf(), out).unwrap();
+        let row = |dir: &str, to: &str| {
+            serde_json::json!({ "path": d.path().join(dir).join("a.txt").display().to_string(), "to": to })
+        };
+        // 255 バイトを超える名前は OS が受け付けないため、2件目が実際に失敗する。
+        let rows = serde_json::json!({ "rows": [row("one", "b.txt"), row("two", &"x".repeat(300))] });
+        let req = Request { id: 1, method: "renameapply".into(), params: rows };
+        let r = s.on_renameapply(&req).unwrap();
+        assert_eq!(r["renamed"], 0);
+        assert_eq!(r["stranded"], serde_json::json!([]), "全件を戻せている");
+        assert!(r["errors"][0].as_str().unwrap().contains("すべて元の名前に戻しました"), "{r}");
+        for dir in ["one", "two"] {
+            assert_eq!(std::fs::read_to_string(d.path().join(dir).join("a.txt")).unwrap(), dir);
+        }
     }
 }

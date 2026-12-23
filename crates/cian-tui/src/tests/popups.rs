@@ -2097,6 +2097,42 @@ use super::*;
         assert!(said.starts_with("rename pattern: "), "and it says why: {said:?}");
     }
 
+    /// パターンの一括リネームが途中で失敗した場合に、変え終えた分も元の名前に戻し、理由を表示することを確かめる。
+    /// 失敗すると、一部のファイルだけ名前が変わったまま残る。
+    #[test]
+    fn a_failed_bulk_rename_puts_every_name_back() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().to_path_buf();
+        for n in ["a.txt", "b.txt"] {
+            std::fs::write(p.join(n), n).unwrap();
+        }
+        let mut app = App::new(p.clone(), p.clone(), en_config()).unwrap();
+        app.build_bulk_rename(&[p.join("a.txt"), p.join("b.txt")], "new_{n}.{ext}");
+        // 255 バイトを超える名前は OS が受け付けないため、2件目が実際に失敗する。
+        let Popup::RenameReview { items, .. } = &mut app.popup else { panic!("no review") };
+        items[1].new = "x".repeat(300);
+        app.apply_rename_plan();
+        for n in ["a.txt", "b.txt"] {
+            assert_eq!(std::fs::read_to_string(p.join(n)).unwrap(), n, "{n} is back");
+        }
+        assert_eq!(std::fs::read_dir(&p).unwrap().count(), 2, "nothing else is left behind");
+        let said = app.message.clone().unwrap_or_default();
+        assert!(said.contains("every name was put back"), "it says so: {said:?}");
+    }
+
+    /// 元の名前に戻せないファイルがある場合に、元のパスと今の名前を一覧で表示することを確かめる。
+    #[test]
+    fn a_rename_that_cannot_be_undone_lists_what_is_left() {
+        let (_d, mut app) = app_with(&["a.txt"]);
+        app.say_rename_refused(&cian_core::ops::Refused::Stranded {
+            name: "2.txt".into(),
+            why: "denied".into(),
+            left: vec![("/work/a.txt".into(), "/work/.cian-rename-7-0".into())],
+        });
+        let shown = render(&mut app, 120, 30).join("\n");
+        assert!(shown.contains("/work/a.txt") && shown.contains(".cian-rename-7-0"), "{shown}");
+    }
+
     /// `:` の入力欄で、カーソルの移動・実行の履歴・Tab の補完が使えることを確かめる。
     #[test]
     fn the_command_line_has_a_caret_a_history_and_a_tab() {

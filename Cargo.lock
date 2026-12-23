@@ -485,6 +485,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "tempfile",
  "vt100",
  "winresource",
 ]

@@ -267,8 +267,10 @@ pub enum Refused {
     Exists(String),
     /// 2つのファイルに、同じ新しい名前が指定されている。続けると、後の1件が前の1件を消す。
     Duplicate(String),
-    /// OS が名前の変更に失敗した。権限の不足や、ファイルシステムで使えない名前などである。
+    /// OS が名前の変更に失敗した。全件を元の名前に戻してある。
     Failed { name: String, why: String },
+    /// 名前の変更に失敗し、元の名前に戻せないファイルが残った。`left` は、元のパスと今のパスの組である。
+    Stranded { name: String, why: String, left: Vec<(PathBuf, PathBuf)> },
 }
 
 impl std::fmt::Display for Refused {
@@ -278,45 +280,96 @@ impl std::fmt::Display for Refused {
             Refused::Exists(name) => write!(f, "{name} already exists"),
             Refused::Duplicate(name) => write!(f, "two names go to {name}"),
             Refused::Failed { name, why } => write!(f, "{name}: {why}"),
+            Refused::Stranded { name, why, left } => {
+                write!(f, "{name}: {why} ({} not restored)", left.len())
+            }
         }
     }
 }
 
-/// 一括リネームを行う。全件を一時的な名前に変えてから、新しい名前に変える。`a` と `b` の名前を入れ替える指定も、処理できるようにするためである。
-/// 新しい名前が、対象ではない既存のファイルか、ほかの1件と重なる場合は、始める前に断る。
+/// 1つのフォルダの中で一括リネームを行う。`pairs` は、今の名前と新しい名前の組である。
 pub fn rename_batch(dir: &Path, pairs: &[(String, String)]) -> Result<usize, Refused> {
+    let paths: Vec<_> = pairs.iter().map(|(from, to)| (dir.join(from), dir.join(to))).collect();
+    rename_batch_paths(&paths)
+}
+
+/// 一括リネームを行う。1件でも失敗した場合は、変え終えた分も含めて全件を元の名前に戻す。
+/// 新しい名前が、対象ではない既存のファイルか、ほかの1件と重なる場合は、始める前に断る。
+pub fn rename_batch_paths(pairs: &[(PathBuf, PathBuf)]) -> Result<usize, Refused> {
     use std::collections::HashSet;
-    let moving_away: HashSet<&str> = pairs.iter().map(|(from, _)| from.as_str()).collect();
-    let mut seen: HashSet<&str> = HashSet::new();
+    let moving_away: HashSet<&Path> = pairs.iter().map(|(from, _)| from.as_path()).collect();
+    let mut seen: HashSet<&Path> = HashSet::new();
     for (_, to) in pairs {
-        if !seen.insert(to.as_str()) {
-            return Err(Refused::Duplicate(to.clone()));
+        if !seen.insert(to) {
+            return Err(Refused::Duplicate(name_of(to)));
         }
-        if dir.join(to).symlink_metadata().is_ok() && !moving_away.contains(to.as_str()) {
-            return Err(Refused::Exists(to.clone()));
+        if to.symlink_metadata().is_ok() && !moving_away.contains(to.as_path()) {
+            return Err(Refused::Exists(name_of(to)));
         }
     }
-    let mut staged: Vec<(PathBuf, PathBuf)> = Vec::new();
-    for (n, (from, _)) in pairs.iter().enumerate() {
-        let tmp = dir.join(format!(".cian-rename-{}-{}", std::process::id(), n));
-        if let Err(e) = fs::rename(dir.join(from), &tmp) {
-            for (orig, t) in &staged {
-                let _ = fs::rename(t, orig);
-            }
-            return Err(Refused::Failed { name: from.clone(), why: e.to_string() });
-        }
-        staged.push((dir.join(from), tmp));
+    rename_all_or_none(pairs, &mut rename_to_free_name)
+}
+
+fn name_of(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// 行き先の名前が空いている場合だけ、名前を変える。`fs::rename` は、既にあるファイルを問い合わせずに上書きするためである。
+fn rename_to_free_name(from: &Path, to: &Path) -> std::io::Result<()> {
+    if to.symlink_metadata().is_ok() {
+        return Err(std::io::ErrorKind::AlreadyExists.into());
     }
-    let mut done = 0usize;
-    for ((orig, tmp), (_, to)) in staged.iter().zip(pairs) {
-        if let Err(e) = fs::rename(tmp, dir.join(to)) {
-            // 新しい名前に変えられなかった1件を、元の名前に戻す。後に続く項目は、一時的な名前のまま残る。
-            let _ = fs::rename(tmp, orig);
-            return Err(Refused::Failed { name: to.clone(), why: e.to_string() });
+    fs::rename(from, to)
+}
+
+/// 全件を一時的な名前に変えてから、新しい名前に変える。`a` と `b` の入れ替えも処理できるようにするためである。
+/// `rename` は1件の名前を変える処理である。試験が、狙った1件だけを失敗させるために渡す。
+fn rename_all_or_none(
+    pairs: &[(PathBuf, PathBuf)],
+    rename: &mut dyn FnMut(&Path, &Path) -> std::io::Result<()>,
+) -> Result<usize, Refused> {
+    let staged: Vec<PathBuf> = pairs
+        .iter()
+        .enumerate()
+        .map(|(n, (from, _))| from.with_file_name(format!(".cian-rename-{}-{n}", std::process::id())))
+        .collect();
+    // 各ファイルが今ある場所である。失敗した場合に、元に戻す対象を決めるために使う。
+    let mut now: Vec<PathBuf> = pairs.iter().map(|(from, _)| from.clone()).collect();
+    let mut failed = None;
+    let to_staged = pairs.iter().zip(&staged).enumerate().map(|(i, (p, tmp))| (i, tmp, &p.0));
+    let to_new = pairs.iter().enumerate().map(|(i, p)| (i, &p.1, &p.1));
+    for (i, dest, named) in to_staged.chain(to_new) {
+        if let Err(e) = rename(&now[i], dest) {
+            failed = Some((name_of(named), e.to_string()));
+            break;
         }
-        done += 1;
+        now[i] = dest.clone();
     }
-    Ok(done)
+    let Some((name, why)) = failed else { return Ok(pairs.len()) };
+
+    // 新しい名前に変え終えた分を、先に一時的な名前へ戻す。
+    // 入れ替えの途中では、変え終えたファイルが、ほかのファイルの元の名前を使っているためである。
+    for (i, (_, to)) in pairs.iter().enumerate() {
+        if now[i] == *to && rename(&now[i], &staged[i]).is_ok() {
+            now[i] = staged[i].clone();
+        }
+    }
+    for (i, (from, _)) in pairs.iter().enumerate() {
+        if now[i] != *from && rename(&now[i], from).is_ok() {
+            now[i] = from.clone();
+        }
+    }
+    let left: Vec<_> = pairs
+        .iter()
+        .zip(now)
+        .filter(|((from, _), at)| from != at)
+        .map(|((from, _), at)| (from.clone(), at))
+        .collect();
+    if left.is_empty() {
+        Err(Refused::Failed { name, why })
+    } else {
+        Err(Refused::Stranded { name, why, left })
+    }
 }
 
 /// `path` の先頭の UTF-8 の BOM を、隣の一時ファイルと rename で外す。
@@ -705,5 +758,104 @@ mod renaming {
         ];
         assert_eq!(rename_batch(d.path(), &pairs), Err(Refused::Duplicate("same.txt".into())));
         assert!(d.path().join("a.txt").exists() && d.path().join("b.txt").exists(), "どちらの名前も変わらない");
+    }
+
+    /// a.txt・b.txt・c.txt を、それぞれの名前を中身にして置き、`rows` のとおりに変える組を作る。
+    fn three_files(rows: &[(&str, &str)]) -> (tempfile::TempDir, Vec<(PathBuf, PathBuf)>) {
+        let d = tempfile::tempdir().unwrap();
+        for n in ["a.txt", "b.txt", "c.txt"] {
+            fs::write(d.path().join(n), n).unwrap();
+        }
+        let pairs = rows.iter().map(|(f, t)| (d.path().join(f), d.path().join(t))).collect();
+        (d, pairs)
+    }
+
+    /// フォルダの中の、名前と中身の一覧を返す。
+    fn contents(d: &tempfile::TempDir) -> Vec<(String, String)> {
+        let mut all: Vec<_> = fs::read_dir(d.path())
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .map(|p| (name_of(&p), fs::read_to_string(&p).unwrap()))
+            .collect();
+        all.sort();
+        all
+    }
+
+    fn untouched() -> Vec<(String, String)> {
+        ["a.txt", "b.txt", "c.txt"].map(|n| (n.to_string(), n.to_string())).to_vec()
+    }
+
+    /// 新しい名前へ変える段の1件目・途中・最後で失敗しても、全件が元の名前と中身に戻ることを確かめる。
+    /// 255 バイトを超える名前は、どの OS のファイルシステムも受け付けないため、実際に失敗する。
+    #[test]
+    fn a_batch_that_fails_puts_every_file_back() {
+        let long = "x".repeat(300);
+        for bad in 0..3 {
+            let mut names = ["1.txt", "2.txt", "3.txt"];
+            names[bad] = &long;
+            let rows = [("a.txt", names[0]), ("b.txt", names[1]), ("c.txt", names[2])];
+            let (d, pairs) = three_files(&rows);
+            let r = rename_batch_paths(&pairs);
+            assert!(matches!(&r, Err(Refused::Failed { name, .. }) if *name == long), "{bad}: {r:?}");
+            assert_eq!(contents(&d), untouched(), "{bad} 件目の失敗で、元に戻っていない");
+        }
+    }
+
+    /// 名前を順に入れ替える途中で失敗しても、中身の組み合わせが元に戻ることを確かめる。
+    #[test]
+    fn a_swap_that_fails_puts_every_file_back() {
+        let long = "x".repeat(300);
+        let (d, pairs) = three_files(&[("a.txt", "b.txt"), ("b.txt", "a.txt"), ("c.txt", &long)]);
+        assert!(matches!(rename_batch_paths(&pairs), Err(Refused::Failed { .. })));
+        assert_eq!(contents(&d), untouched());
+    }
+
+    /// 一時的な名前へ変える段で失敗した場合も、変え終えた分が元に戻ることを確かめる。
+    #[test]
+    fn a_batch_with_a_missing_file_puts_the_rest_back() {
+        let (d, pairs) = three_files(&[("a.txt", "1.txt"), ("gone.txt", "2.txt"), ("c.txt", "3.txt")]);
+        assert!(matches!(rename_batch_paths(&pairs), Err(Refused::Failed { name, .. }) if name == "gone.txt"));
+        assert_eq!(contents(&d), untouched());
+    }
+
+    /// 元に戻す処理も失敗した場合に、残ったファイルの元のパスと今のパスを返すことを確かめる。
+    /// 元の名前が別のファイルに使われた場合も、別のファイルを上書きしない。
+    #[test]
+    fn a_failed_restore_names_what_is_left_and_overwrites_nothing() {
+        let (d, pairs) = three_files(&[("a.txt", "1.txt"), ("b.txt", "2.txt"), ("c.txt", "3.txt")]);
+        let taken = d.path().join("a.txt");
+        let r = rename_all_or_none(&pairs, &mut |from, to| {
+            if to.ends_with("2.txt") {
+                // 名前を変える間に、ほかのプログラムが a.txt を作った場合と同じ状態にする。
+                fs::write(&taken, "ほかのファイル").unwrap();
+                return Err(std::io::Error::other("stopped here"));
+            }
+            rename_to_free_name(from, to)
+        });
+        let Err(Refused::Stranded { name, left, .. }) = r else { panic!("{r:?}") };
+        assert_eq!(name, "2.txt");
+        assert_eq!(left.len(), 1, "戻せないのは a.txt だけである: {left:?}");
+        assert_eq!(left[0].0, taken);
+        assert_eq!(fs::read_to_string(&left[0].1).unwrap(), "a.txt", "今のパスに、元の中身がある");
+        assert_eq!(fs::read_to_string(&taken).unwrap(), "ほかのファイル", "上書きしていない");
+        assert_eq!(fs::read_to_string(d.path().join("b.txt")).unwrap(), "b.txt");
+        assert_eq!(fs::read_to_string(d.path().join("c.txt")).unwrap(), "c.txt");
+    }
+
+    /// 確かめた後に行き先の名前が使われた場合も、上書きせずに全件を戻すことを確かめる。
+    #[test]
+    fn a_name_taken_midway_is_not_overwritten() {
+        let (d, pairs) = three_files(&[("a.txt", "1.txt"), ("b.txt", "2.txt"), ("c.txt", "3.txt")]);
+        let late = d.path().join("2.txt");
+        let r = rename_all_or_none(&pairs, &mut |from, to| {
+            if to.ends_with("1.txt") {
+                fs::write(&late, "後から来た").unwrap();
+            }
+            rename_to_free_name(from, to)
+        });
+        assert!(matches!(r, Err(Refused::Failed { name, .. }) if name == "2.txt"));
+        let mut want = untouched();
+        want.insert(0, ("2.txt".into(), "後から来た".into()));
+        assert_eq!(contents(&d), want);
     }
 }

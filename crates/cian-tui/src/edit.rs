@@ -127,29 +127,50 @@ impl App {
                     format!("renamed {} file(s)", done)
                 });
             }
-            Err(why) => {
-                use cian_core::ops::Refused;
-                let said = match &why {
-                    Refused::Exists(name) => format!(
-                        "{}: {name}",
-                        tr(self.lang, "a name already exists", "既に存在する名前があります")
-                    ),
-                    Refused::Duplicate(name) => format!(
-                        "{}: {name}",
-                        tr(self.lang, "two names go to the same one", "同じ名前に変わる項目が2つあります")
-                    ),
-                    Refused::Failed { .. } => why.to_string(),
-                };
-                self.message = Some(format!(
-                    "{}. {said}",
-                    tr(self.lang, "bulk rename cancelled", "一括リネームを中止しました")
-                ));
-            }
+            Err(why) => self.say_rename_refused(&why),
         }
         if let Some(p) = self.active_pane_mut() {
             p.clear_marks();
         }
         self.reload_both();
+    }
+
+    /// 一括リネームが失敗した理由を表示する。元の名前に戻せないファイルがある場合は、今の名前の一覧を開く。
+    /// 状態行は1行で、残ったファイルをすべて表示できないためである。
+    pub(crate) fn say_rename_refused(&mut self, why: &cian_core::ops::Refused) {
+        use cian_core::ops::Refused;
+        let said = match why {
+            Refused::Exists(name) => format!(
+                "{}: {name}",
+                tr(self.lang, "a name already exists", "既に存在する名前があります")
+            ),
+            Refused::Duplicate(name) => format!(
+                "{}: {name}",
+                tr(self.lang, "two names go to the same one", "同じ名前に変わる項目が2つあります")
+            ),
+            Refused::Failed { .. } => {
+                format!("{}: {why}", tr(self.lang, "every name was put back", "すべて元の名前に戻しました"))
+            }
+            Refused::Stranded { name, why, left } => {
+                let mut lines = vec![
+                    tr(self.lang, "bulk rename failed, and these files could not be put back:",
+                        "一括リネームに失敗し、次のファイルを元の名前に戻せませんでした").to_string(),
+                    String::new(),
+                ];
+                for (from, now) in left {
+                    let here = now.file_name().unwrap_or_default().to_string_lossy();
+                    lines.push(format!("{}  →  {here}", from.display()));
+                }
+                lines.push(String::new());
+                lines.push(format!("{}: {name}: {why}", tr(self.lang, "cause", "失敗した理由")));
+                self.open_popup(crate::Popup::Notice { lines });
+                return;
+            }
+        };
+        self.message = Some(format!(
+            "{}. {said}",
+            tr(self.lang, "bulk rename cancelled", "一括リネームを中止しました")
+        ));
     }
 
     /// カーソルの下のファイルを新しいシェルのタブで編集する。`forced` は `:vim` などが指定するエディタである。

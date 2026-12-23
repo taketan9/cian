@@ -1107,8 +1107,7 @@ async function applyRenameList() {
     const done = await ask('renameapply', { rows: changing });
     if (!done) return false;
     await reread();
-    if (done.errors.length) say(done.errors.join('  /  '), true);
-    else say(tr(`renamed ${done.renamed}`, `${done.renamed} 件の名前を変えました`));
+    tellRenamed(done);
     return true;
 }
 
