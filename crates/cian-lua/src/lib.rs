@@ -129,30 +129,53 @@ impl SshUser {
             None => std::path::PathBuf::from(raw),
         })
     }
-
-    /// 送るパスワードを返す。`password_cmd` が設定されていれば実行して求める。
-    pub fn secret(&self) -> Option<String> {
-        if let Some(p) = &self.password {
-            return Some(p.clone());
-        }
-        run_password_cmd(self.password_cmd.as_ref()?).ok()
-    }
 }
 
 /// `password_cmd` を待つ時間の上限（秒）である。パスワード管理ツールが指紋の入力を求める時間を見込み、長めにしてある。
 pub const PASSWORD_CMD_SECONDS: u64 = 60;
 
+/// `password_cmd` からパスワードを取得できなかった理由である。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PasswordCmdError {
+    /// 時間の上限（秒）までに終わらなかった。
+    TimedOut(u64),
+    /// 0 以外の終了コードで終わった。
+    Exit(i32),
+    /// 起動できなかったか、結果を受け取れなかった。
+    NotRun(String),
+}
+
+impl PasswordCmdError {
+    /// 画面に出す文を返す。利用者が、`init.lua` のどの設定を直せばよいか分かるように、設定の名前から始める。
+    pub fn text(&self, ja: bool) -> String {
+        match (self, ja) {
+            (Self::TimedOut(secs), true) => format!("password_cmd が {secs} 秒以内に終わりませんでした"),
+            (Self::TimedOut(secs), false) => format!("password_cmd did not finish within {secs} seconds"),
+            (Self::Exit(code), true) => format!("password_cmd が終了コード {code} で終わりました"),
+            (Self::Exit(code), false) => format!("password_cmd exited with code {code}"),
+            (Self::NotRun(e), true) => format!("password_cmd を実行できません: {e}"),
+            (Self::NotRun(e), false) => format!("password_cmd could not run: {e}"),
+        }
+    }
+}
+
 /// `password_cmd` を実行し、出力したパスワードか、失敗した理由を返す。待つ時間は [`PASSWORD_CMD_SECONDS`] までである。
-/// 上限が無いと、応答しないコマンドで端末版もウィンドウ版も止まるためである。
-pub fn run_password_cmd(cmd: &str) -> Result<String, String> {
-    let run = cian_core::proc::shell(cmd);
-    match cian_core::proc::output_within(run, PASSWORD_CMD_SECONDS) {
+/// 上限が無いと、応答しないコマンドで接続の処理が終わらないためである。画面を止めないよう、別スレッドで呼び出す。
+pub fn run_password_cmd(cmd: &str) -> Result<String, PasswordCmdError> {
+    password_within(cmd, PASSWORD_CMD_SECONDS)
+}
+
+fn password_within(cmd: &str, secs: u64) -> Result<String, PasswordCmdError> {
+    match cian_core::proc::output_within(cian_core::proc::shell(cmd), secs) {
         Ok(out) if out.status.success() => {
             Ok(String::from_utf8_lossy(&out.stdout).trim_end_matches(['\r', '\n']).to_string())
         }
         // コマンドが出したエラーの文は表示しない。パスワードそのものを含むことがあるためである。
-        Ok(out) => Err(format!("終了コード {} で終わりました", out.status.code().unwrap_or(-1))),
-        Err(e) => Err(e.to_string()),
+        Ok(out) => Err(PasswordCmdError::Exit(out.status.code().unwrap_or(-1))),
+        Err(e) => Err(match e.downcast_ref::<cian_core::proc::TooSlow>() {
+            Some(slow) => PasswordCmdError::TimedOut(slow.0),
+            None => PasswordCmdError::NotRun(e.to_string()),
+        }),
     }
 }
 
@@ -1295,6 +1318,21 @@ mod tests {
         std::fs::write(dir.path().join("init.lua"), "cian.font{ face = \"   \" }\n").unwrap();
         let cfg = load_from(&dir.path().join("init.lua"));
         assert_eq!(cfg.font.expect("cian.font ran").face, None);
+    }
+
+    /// `password_cmd` の結果と、取得できなかった理由を確かめる。理由が違うと、利用者が直す設定を取り違える。
+    #[test]
+    fn a_password_command_says_why_it_failed() {
+        if cfg!(windows) {
+            return;
+        }
+        assert_eq!(password_within("printf 'from-store\n'", 30).as_deref(), Ok("from-store"));
+        let slow = password_within("sleep 20", 1).unwrap_err();
+        assert_eq!(slow, PasswordCmdError::TimedOut(1));
+        assert!(slow.text(true).contains("1 秒以内") && slow.text(false).contains("within 1 seconds"));
+        let failed = password_within("echo hunter2 >&2; exit 3", 30).unwrap_err();
+        assert_eq!(failed, PasswordCmdError::Exit(3));
+        assert!(!failed.text(true).contains("hunter2"), "コマンドの出力を表示している");
     }
 
     /// README に書いた `cian.sharepoint` の例が、そのまま動くことを確かめる。

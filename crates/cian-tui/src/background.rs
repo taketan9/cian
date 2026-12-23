@@ -109,6 +109,10 @@ impl App {
             self.flush_pending_shell_input();
             redraw = true;
         }
+        // `password_cmd` で取得したパスワードが届いたら、接続を続ける。
+        if !self.secret_waits.is_empty() {
+            redraw |= self.poll_secret_waits();
+        }
         // ssh がパスワードを尋ねる時点は決まっていないため、入力を求める表示を待ってから送る。
         if self.pending_auth.is_some() {
             redraw |= self.poll_pending_auth();

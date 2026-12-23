@@ -990,9 +990,8 @@ fn connect_in_background(
             // `cian_lua` を通して実行する。端末版と同じ関数を使い、時間の上限も同じにするためである。
             Secret::FromCommand(cmd) => match cian_lua::run_password_cmd(&cmd) {
                 Ok(p) => p,
-                // 失敗の理由に `password_cmd` の名前を付ける。利用者が、`init.lua` のどの設定を直せばよいか分かるようにするためである。
                 Err(why) => {
-                    fail(format!("password_cmd が {why}"));
+                    fail(why.text(true));
                     return;
                 }
             },

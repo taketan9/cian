@@ -1,6 +1,7 @@
 //! SSH と SFTP / SCP の操作を `App` に足す。設定のホストの検索と選択、転送の開始、シェルの接続である。
 //! パスワードの入力を求められたかの監視も行う。
 use super::*;
+use crate::secret_wait::SecretGoal;
 
 /// サーバー側の変更1件。[`App::remote_mut_spawn`] が別スレッドで実行する。
 pub(crate) enum RemoteMut {
@@ -102,37 +103,41 @@ impl App {
     pub(crate) fn scp_after_pick(&mut self, host_idx: usize, user: &str) {
         let Some(h) = self.config.ssh_hosts.get(host_idx) else { return };
         let Some(u) = h.users.iter().find(|u| u.name == user) else { return };
+        if u.password.is_none() && u.password_cmd.is_none() && u.key_path().is_none() {
+            // 2つの事柄をダッシュでつながず、2文に分ける（`tr()` の doc コメントの決まり）。
+            self.message = Some(if self.lang == Lang::Ja {
+                format!(
+                    "{}@{} のパスワードも鍵も設定されていません。転送するには init.lua に設定してください",
+                    u.name, h.name
+                )
+            } else {
+                format!(
+                    "no password or key set for {}@{}. a transfer needs one in init.lua",
+                    u.name, h.name
+                )
+            });
+            // 準備中の転送を取り消す。取り消さないと、次の `:ssh` が転送として扱われる。
+            self.scp_dir = None;
+            return;
+        }
         // 鍵があればパスワードが無くても転送できる。`cian_scp::connect` は鍵を先に試すためである。
         // 空の文字列は、鍵が通らない場合に使うパスワードが無いことを表す。
-        let password = match u.secret() {
-            Some(p) => p,
-            None if u.key_path().is_some() => String::new(),
-            None => {
-                // 2つの事柄をダッシュでつながず、2文に分ける（`tr()` の doc コメントの決まり）。
-                self.message = Some(if self.lang == Lang::Ja {
-                    format!(
-                        "{}@{} のパスワードも鍵も設定されていません。転送するには init.lua に設定してください",
-                        u.name, h.name
-                    )
-                } else {
-                    format!(
-                        "no password or key set for {}@{}. a transfer needs one in init.lua",
-                        u.name, h.name
-                    )
-                });
-                return;
-            }
-        };
         let target = cian_scp::Target {
             host: h.host.clone(),
             port: h.port.unwrap_or(22),
             user: u.name.clone(),
-            password,
+            password: u.password.clone().unwrap_or_default(),
             key: u.key_path(),
             key_pass: u.key_pass.clone(),
             host_keys: host_key_store(),
         };
         let label = format!("{}@{}", u.name, h.name);
+        if let (None, Some(cmd)) = (&u.password, u.password_cmd.clone()) {
+            let Some(dir) = self.scp_dir.take() else { return };
+            let goal = SecretGoal::Scp { target: Box::new(target), dir, from: self.focused };
+            self.wait_for_secret(cmd, label, goal);
+            return;
+        }
         self.scp_dispatch(target, label);
     }
 
@@ -213,7 +218,7 @@ impl App {
         if password.is_empty() {
             self.message = Some(format!("→ {label}"));
         } else {
-            self.pending_auth = Some(PendingAuth { secret: password, deadline: Instant::now() + AUTH_WINDOW });
+            self.pending_auth = Some(PendingAuth { secret: password, deadline: Instant::now() + AUTH_WINDOW, at: None });
             self.message = Some(if self.lang == Lang::Ja {
                 format!("→ {label}（パスワードの入力を求められたら送信します）")
             } else {
@@ -1403,13 +1408,17 @@ impl App {
         let Some(u) = h.users.iter().find(|u| u.name == user) else { return };
         let cmd = cian_core::auth::ssh_command(&u.name, &h.host, h.port);
         let label = format!("{}@{}", u.name, h.name);
-        // パスワードはコマンドを送る前に取得する。遅い `password_cmd` を待つ間に、入力を求める表示を見逃すためである。
-        let secret = u.secret();
+        let (secret, secret_cmd) = (u.password.clone(), u.password_cmd.clone());
         self.run_in_shell(cmd);
+        // `ssh` を先に始め、パスワードは後から届ける。`ssh` は入力を待ち続け、監視は画面に出ている表示を調べるため、間に合う。
+        if let (None, Some(secret_cmd)) = (&secret, secret_cmd) {
+            self.wait_for_secret(secret_cmd, label, SecretGoal::Shell { at: None });
+            return;
+        }
         match secret {
             Some(s) => {
                 self.pending_auth =
-                    Some(PendingAuth { secret: s, deadline: Instant::now() + AUTH_WINDOW });
+                    Some(PendingAuth { secret: s, deadline: Instant::now() + AUTH_WINDOW, at: None });
                 self.message = Some(if self.lang == Lang::Ja {
                     format!("→ {}（パスワードの入力を求められたら送信します）", label)
                 } else {
@@ -1431,6 +1440,10 @@ impl App {
         }
         // コマンドがシェルに届くまでは、画面を調べない。
         if self.pending_shell_input.is_some() {
+            return false;
+        }
+        // 別のシェルを選んでいる間は送らない。
+        if auth.at.as_ref().is_some_and(|at| !self.is_active_shell(at)) {
             return false;
         }
         let asking = match self.shell.active_session() {

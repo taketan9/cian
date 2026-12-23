@@ -49,6 +49,7 @@ mod markdown;
 mod viewer;
 mod vim;
 mod ssh;
+mod secret_wait;
 mod gitui;
 mod commands;
 mod actions;
@@ -898,6 +899,9 @@ struct PendingAuth {
     secret: String,
     /// 保持する期限。鍵での接続・拒否・別の質問（ホスト鍵の確認や MFA）では、期限が来ると消す。
     deadline: Instant,
+    /// 送り先のシェル。`None` は、選択中のシェルに送る。
+    /// 待つ間に利用者が選んだ別のシェルへ、パスワードを送らないために使う。
+    at: Option<secret_wait::ShellId>,
 }
 
 /// パスワードがログやパニックの文に出ないように、`Debug` を手で書く。
@@ -1974,6 +1978,8 @@ pub struct App {
     pending_shortcut_target: Option<String>,
     /// ssh が求めるのを待っているパスワード（[`PendingAuth`] を参照）。
     pending_auth: Option<PendingAuth>,
+    /// `password_cmd` の結果を待っている接続。
+    secret_waits: Vec<secret_wait::SecretWait>,
     /// 別スレッドで実行中のコピー・移動・削除。
     op_job: Option<OpJob>,
     /// 実行中の操作が終わるのを待っている操作。古い順に並べる。

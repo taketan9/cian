@@ -239,6 +239,117 @@ use super::*;
         assert!(!format!("{:?}", app.pending_auth).contains("hunter2"), "secret leaked via Debug");
     }
 
+    /// db1 のパスワードを `password_cmd` で取得する設定にする。接続先は、すぐに拒否される手元のポートにする。
+    fn app_with_password_cmd(cmd: &str) -> (tempfile::TempDir, App) {
+        let (d, mut app) = app_with_ssh();
+        let db1 = &mut app.config.ssh_hosts[1];
+        (db1.host, db1.port) = ("127.0.0.1".into(), Some(1));
+        (db1.users[0].password, db1.users[0].password_cmd) = (None, Some(cmd.into()));
+        (d, app)
+    }
+
+    fn wait_out_the_secrets(app: &mut App) {
+        let start = Instant::now();
+        while !app.secret_waits.is_empty() && start.elapsed() < Duration::from_secs(20) {
+            app.poll_secret_waits();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// `password_cmd` を待つ間も画面が止まらず、失敗した場合は理由を表示することを確かめる。
+    #[test]
+    fn a_transfer_waits_for_the_password_command_off_the_screen() {
+        if cfg!(windows) {
+            return;
+        }
+        let (_d, mut app) = app_with_password_cmd("sleep 2; exit 3");
+        let start = Instant::now();
+        app.start_scp(ScpDir::BrowsePane);
+        app.popup = Popup::None;
+        app.scp_after_pick(1, "postgres");
+        assert!(start.elapsed() < Duration::from_secs(1), "コマンドが終わるまで画面が止まる");
+        assert!(app.message.as_deref().unwrap_or("").contains("waiting for password_cmd"), "{:?}", app.message);
+        wait_out_the_secrets(&mut app);
+        let said = app.message.clone().unwrap_or_default();
+        assert!(said.contains("password_cmd exited with code 3"), "{said}");
+        assert!(app.scp_dir.is_none(), "次の `:ssh` が転送として扱われる");
+        // 時間の上限で止まった場合も、設定が無いとは表示しない。
+        for (lang, want) in [(Lang::En, "within 60 seconds"), (Lang::Ja, "60 秒以内に終わりませんでした")] {
+            app.lang = lang;
+            app.start_scp(ScpDir::BrowsePane);
+            app.popup = Popup::None;
+            app.scp_after_pick(1, "postgres");
+            let (tx, rx) = std::sync::mpsc::channel();
+            tx.send(Err(cian_lua::PasswordCmdError::TimedOut(cian_lua::PASSWORD_CMD_SECONDS))).unwrap();
+            app.secret_waits[0].rx = rx;
+            wait_out_the_secrets(&mut app);
+            let said = app.message.clone().unwrap_or_default();
+            assert!(said.contains(want) && said.contains("postgres@db1"), "{said}");
+        }
+    }
+
+    /// 届いたパスワードで接続することと、入力中の画面を閉じるまで接続を始めないことを確かめる。
+    /// 入力中に始めると、サーバーの一覧が開き、入力した内容が失われる。
+    #[test]
+    fn a_password_that_arrives_late_does_not_take_over_the_screen() {
+        if cfg!(windows) {
+            return;
+        }
+        let (_d, mut app) = app_with_password_cmd("printf from-store");
+        app.active_pane_mut().unwrap().cursor = 1;
+        app.start_scp(ScpDir::Upload);
+        app.popup = Popup::None;
+        app.scp_after_pick(1, "postgres");
+        app.start_find_prompt();
+        std::thread::sleep(Duration::from_millis(500));
+        app.poll_secret_waits();
+        assert!(matches!(app.popup, Popup::TextInput { .. }), "入力欄が閉じている: {:?}", app.popup);
+        app.popup = Popup::None;
+        wait_out_the_secrets(&mut app);
+        assert!(matches!(app.popup, Popup::RemoteBrowser { .. }), "{:?}", app.popup);
+        assert_eq!(app.scp_pending.as_ref().expect("a pending transfer").target.password, "from-store");
+    }
+
+    /// 後から届いたパスワードを、`ssh` を始めたシェルにだけ送ることを確かめる。
+    /// 失敗すると、待つ間に選んだ別のシェルのパスワードの入力欄に、違うサーバーのパスワードが届く。
+    #[test]
+    fn a_late_password_goes_only_to_the_shell_that_asked() {
+        if cfg!(windows) {
+            return;
+        }
+        let (_d, mut app) = app_with_password_cmd("printf from-store");
+        app.config.ssh_hosts[1].host = "unused.invalid".into();
+        app.ssh_connect(1, "postgres");
+        assert!(app.pending_shell_input.is_some() && app.pending_auth.is_none());
+        wait_out_the_secrets(&mut app);
+        let auth = app.pending_auth.take().expect("届いたパスワードを預かっていない");
+        assert_eq!(auth.secret, "from-store");
+        // 本物のシェルに、パスワードの入力を求める表示を出す。
+        app.pending_shell_input = None;
+        let start = Instant::now();
+        while app.shell.active_session().is_none() && start.elapsed() < Duration::from_secs(10) {
+            app.shell.poll_pending();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let s = app.shell.active_session_mut().expect("シェルが起動しない");
+        s.write_input(b"printf '\\033[2J\\033[Hpass''word: '; read x\r");
+        let here = Arc::downgrade(s.parser());
+        let arm = |at| Some(PendingAuth { secret: "x".into(), deadline: Instant::now() + Duration::from_secs(20), at });
+        app.pending_auth = arm(Some(here));
+        let start = Instant::now();
+        while !app.poll_pending_auth() && start.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(app.pending_auth.is_none(), "始めたシェルに送っていない");
+        app.shell.active_session_mut().unwrap().write_input(b"\rprintf '\\033[2J\\033[Hpass''word: '; read x\r");
+        app.pending_auth = arm(None);
+        app.pending_auth.as_mut().unwrap().at = Some(std::sync::Weak::new());
+        std::thread::sleep(Duration::from_secs(1));
+        assert!(!app.poll_pending_auth(), "別のシェルに送っている");
+        app.pending_auth.as_mut().unwrap().at = None;
+        assert!(app.poll_pending_auth(), "入力を求める表示が出ておらず、試験になっていない");
+    }
+
     #[test]
     fn a_user_without_a_secret_does_not_arm_it() {
         let (_d, mut app) = app_with_ssh();
@@ -254,6 +365,7 @@ use super::*;
         app.pending_auth = Some(PendingAuth {
             secret: "hunter2".into(),
             deadline: Instant::now() - Duration::from_secs(1),
+            at: None,
         });
         app.pending_shell_input = None;
         assert!(!app.poll_pending_auth());

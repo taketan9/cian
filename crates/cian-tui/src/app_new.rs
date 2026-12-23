@@ -199,6 +199,7 @@ impl App {
             pending_shell_input: None,
             pending_shortcut_target: None,
             pending_auth: None,
+            secret_waits: Vec::new(),
             op_job: None,
             op_queue: std::collections::VecDeque::new(),
             op_bar_hidden: false,

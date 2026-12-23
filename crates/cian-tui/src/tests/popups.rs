@@ -1325,19 +1325,6 @@ use super::*;
     }
 
     #[test]
-    fn a_secret_can_come_from_a_command_instead_of_the_file() {
-        let u = cian_lua::SshUser {
-            name: "deploy".into(),
-            password: None,
-            password_cmd: Some("printf 'from-store'".into()),
-            key: None,
-            key_pass: None,
-        };
-        assert!(u.has_secret());
-        assert_eq!(u.secret().as_deref(), Some("from-store"));
-    }
-
-    #[test]
     fn z_prompts_for_a_path_seeded_with_the_current_directory() {
         let (_d, mut app) = app_with(&["a.txt"]);
         let here = app.active_pane().unwrap().cwd.clone();

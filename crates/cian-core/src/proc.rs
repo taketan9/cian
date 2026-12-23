@@ -157,16 +157,24 @@ pub fn output_within(mut cmd: Command, secs: u64) -> Result<std::process::Output
         // 読み終わりを上限なしで待つと、時間の上限を過ぎても戻らない。
         return match read.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
             Ok((stdout, stderr)) => Ok(std::process::Output { status, stdout, stderr }),
-            Err(_) => Err(too_slow(secs)),
+            Err(_) => Err(TooSlow(secs).into()),
         };
     }
     stop_tree(&mut child);
-    Err(too_slow(secs))
+    Err(TooSlow(secs).into())
 }
 
-fn too_slow(secs: u64) -> anyhow::Error {
-    anyhow::anyhow!("{secs} 秒以内に終わりませんでした")
+/// [`output_within`] が時間の上限で止めたことを表す。呼び出し側が、ほかの失敗と見分けるために使う。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TooSlow(pub u64);
+
+impl std::fmt::Display for TooSlow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} 秒以内に終わりませんでした", self.0)
+    }
 }
+
+impl std::error::Error for TooSlow {}
 
 /// `child` と、`child` が起動したコマンドのすべてを止める。
 /// シェルだけを止めると、シェルが起動したコマンドが残り、動き続けるためである。
