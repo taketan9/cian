@@ -56,6 +56,7 @@ crmaine は、cian の資材を取得して組み込んでいます。**資材�
 
 | 版 | 変わったこと |
 |---|---|
+| v3.5.6 | `cian-src-win.zip` の `gui/` に、`startfolder.js` を追加した。`gui/main.js` が読み込むため、必ず一緒に取り込む。`gui/` をすべてコピーして取り込む場合は、変更は不要 |
 | v3.5.4 | `cian-src-win.zip` の `gui/` に、`renderer/` フォルダを追加した。画面のソースを分割したためで、`gui/renderer.js` も残っている。`gui/` をすべてコピーして取り込む場合は、変更は不要 |
 | v3.4.3 | `cian-src-win.zip` に `vim/` を追加した（10MB → 18MB） |
 | v3.3.9 | 画面だけの zip（`cian-gui-win-x64.zip`）を廃止した。画面は `cian-src-win.zip` の `gui/` にある。エンジンと端末版は、zip にしていない `.exe` を廃止し、`.exe.zip` だけにした |
