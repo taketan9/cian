@@ -20,8 +20,8 @@ impl App {
             .active_title()
             .and_then(|t| host_from_title(&t))
             .unwrap_or_else(|| "shell".to_string());
-        let prompt = format!("directory for the log  (file: <time>_{}.log):", host);
-        self.open_popup(text_input("session log — folder", &prompt, seed, InputKind::LogDir));
+        let prompt = trf!(self.lang, "directory for the log  (file: <time>_{}.log):", "ログを保存するディレクトリ  (ファイル: <日時>_{}.log):", host);
+        self.open_popup(text_input(tr(self.lang, "session log: directory", "シェルの記録：保存先"), &prompt, seed, InputKind::LogDir));
     }
 
     /// `:shellname` で、シェルのタブに用途の名前を付ける。番号だけでは、開かないと中身を見分けられないためである。
@@ -34,7 +34,7 @@ impl App {
         let at = self.shell.active_tab_index();
         let seed = self.shell.tab_name(at).unwrap_or("").to_string();
         self.open_popup(text_input(
-            "shell tab name",
+            tr(self.lang, "shell tab name", "シェルタブの名前"),
             tr(self.lang, "what this tab is for  (empty puts the number back):",
                "このタブの用途  (空にすると番号に戻ります):"),
             seed,

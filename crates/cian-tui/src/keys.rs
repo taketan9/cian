@@ -446,8 +446,11 @@ impl App {
                         let name =
                             src.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                         self.open_popup(text_input(
-                            match op { PendingOp::Move => "move as", PendingOp::Copy => "copy as" },
-                            "new name in the destination:",
+                            match op {
+                                PendingOp::Move => tr(self.lang, "move as", "名前を付けて移動"),
+                                PendingOp::Copy => tr(self.lang, "copy as", "名前を付けてコピー"),
+                            },
+                            tr(self.lang, "new name in the destination:", "送り先での名前:"),
                             name,
                             InputKind::TransferAs { op, src, dest_dir: dest },
                         ));
@@ -1113,7 +1116,7 @@ impl App {
                         .as_ref()
                         .map(|j| match j.mode {
                             cian_core::search::Mode::Content => format!("grep: {}", j.query),
-                            cian_core::search::Mode::Name => format!("find: {}", j.query),
+                            cian_core::search::Mode::Name => trf!(self.lang, "find: {}", "検索: {}", j.query),
                         })
                         .unwrap_or_else(|| tr(self.lang, "results", "検索結果").to_string());
                     self.popup = Popup::None;
@@ -1199,8 +1202,8 @@ impl App {
                         return Ok(());
                     };
                     self.open_popup(text_input(
-                "destination",
-                "copy/move to which directory:",
+                tr(self.lang, "destination", "送り先"),
+                tr(self.lang, "copy/move to which directory:", "コピー／移動の送り先のディレクトリ:"),
                 self
                             .opposite_pane_cwd()
                             .map(|p| p.display().to_string())

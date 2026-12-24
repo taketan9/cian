@@ -14,10 +14,18 @@ impl App {
     /// `:where` と `:log` の両方が使う。
     pub(crate) fn config_report_lines(&self) -> Vec<String> {
         let mut lines: Vec<String> = Vec::new();
+        // 値の列をそろえるため、見出しの幅を決める。
+        let head = |en, ja| pad_to(tr(self.lang, en, ja), 16);
         let portable = cian_lua::is_portable();
-        lines.push(format!(
+        lines.push(trf!(
+            self.lang,
             "portable mode: {}",
-            if portable { "YES — files next to the .exe win over ~/.config/cian" } else { "no" }
+            "ポータブルモード: {}",
+            if portable {
+                tr(self.lang, "yes. files next to the .exe win over ~/.config/cian", "はい（実行ファイルの隣の設定を、~/.config/cian より優先します）")
+            } else {
+                tr(self.lang, "no", "いいえ")
+            }
         ));
         lines.push(String::new());
         // 設定ファイルごとに、読み込むパスと状態を並べる。
@@ -28,16 +36,16 @@ impl App {
                     // shortcuts.lua は、読めるかまで確かめる。手で書き間違えた場合、ほかの画面には理由が出ないためである。
                     let st = if name == "shortcuts.lua" {
                         match cian_lua::shortcuts::load(p) {
-                            Ok(n) => format!("loaded, {} entr{}", n.len(), if n.len() == 1 { "y" } else { "ies" }),
-                            Err(e) => format!("PARSE ERROR: {}", e),
+                            Ok(n) => trf!(self.lang, "loaded, entries: {}", "読み込みました（{} 件）", n.len()),
+                            Err(e) => trf!(self.lang, "PARSE ERROR: {}", "読み込めません: {}", e),
                         }
                     } else {
-                        "present".into()
+                        tr(self.lang, "present", "あり").into()
                     };
                     (p.display().to_string(), st)
                 }
-                Some(p) => (p.display().to_string(), "not present".into()),
-                None => ("(unresolved)".into(), String::new()),
+                Some(p) => (p.display().to_string(), tr(self.lang, "not present", "なし").into()),
+                None => (tr(self.lang, "(unresolved)", "（場所が決まりません）").into(), String::new()),
             };
             lines.push(format!("{} {}", pad_to(&format!("{}:", name), 14), path_str));
             if !status.is_empty() {
@@ -50,20 +58,26 @@ impl App {
         match cian_core::log::destination() {
             Some(p) => {
                 let asked = std::env::var("CIAN_LOG").unwrap_or_default();
-                lines.push(format!("log:             {}", p.display()));
+                lines.push(format!("{} {}", head("log:", "ログ:"), p.display()));
                 if !asked.is_empty() && std::path::Path::new(&asked) != p.as_path() {
-                    lines.push(format!("               → asked for {asked}, which could not be written"));
+                    lines.push(trf!(self.lang, "               → asked for {asked}, which could not be written", "               → 指定した {asked} には書き込めません"));
                 }
             }
-            None => lines.push("log:             off (`:log on` starts one, CIAN_LOG=<file> from startup)".into()),
+            None => lines.push(format!(
+                "{} {}",
+                head("log:", "ログ:"),
+                tr(self.lang, "off (`:log on` starts one, CIAN_LOG=<file> from startup)", "オフ（`:log on` で開始、起動時からは CIAN_LOG=<ファイル>）")
+            )),
         }
         lines.push(String::new());
         lines.push(format!(
-            "exe dir:         {}",
+            "{} {}",
+            head("exe dir:", "実行ファイル:"),
             cian_lua::exe_dir().map(|p| p.display().to_string()).unwrap_or_else(|| "?".into())
         ));
         lines.push(format!(
-            "user config dir: {}",
+            "{} {}",
+            head("user config dir:", "利用者の設定:"),
             cian_lua::user_config_dir().map(|p| p.display().to_string()).unwrap_or_else(|| "?".into())
         ));
         // Git Bash や MSYS が HOME を設定していると、`~/.config` の場所が変わるため、両方の値を表示する。
@@ -76,7 +90,7 @@ impl App {
             lines.push(format!("USERPROFILE=    {}", up));
         }
         if !home.is_empty() && !up.is_empty() && home != up {
-            lines.push("note: HOME differs from USERPROFILE — cian uses HOME for ~/.config/cian.".into());
+            lines.push(tr(self.lang, "note: HOME differs from USERPROFILE. cian uses HOME for ~/.config/cian", "注意: HOME と USERPROFILE が違います。cian は ~/.config/cian の場所に HOME を使います").into());
         }
         lines
     }
@@ -114,7 +128,7 @@ impl App {
         // 方式が無い場合は半角ブロックで描く。方式があるのに画像が出ない場合は、端末の側で描けていない。
         lines.push(format!(
             "{} {}",
-            pad_to("images:", 16),
+            pad_to(tr(self.lang, "images:", "画像:"), 16),
             match self.gfx_picker.as_ref() {
                 Some(p) => format!("{:?}", p.protocol_type()),
                 None => tr(self.lang, "half-blocks (no protocol offered)", "半角ブロック（プロトコルなし）")
@@ -124,8 +138,8 @@ impl App {
         // キーボードの方式と IME の状態は、「ショートカットが動かない」と言われた場合の手がかりである。
         lines.push(format!(
             "{} {}",
-            pad_to("keyboard:", 16),
-            if self.kbd_enhanced { "enhanced" } else { "legacy" }
+            pad_to(tr(self.lang, "keyboard:", "キーボード:"), 16),
+            if self.kbd_enhanced { tr(self.lang, "enhanced", "拡張方式") } else { tr(self.lang, "legacy", "従来方式") }
         ));
         lines.push(format!(
             "{} {}",

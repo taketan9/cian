@@ -43,9 +43,6 @@ WAIVED = {
     'format!("{:08x}  {:<49}|{}|", index * 16, hex, ascii)',      # 16進ダンプ
     # `{:<w$}` のうち、桁を揃える文字列が固定の英字の行である。mermaid の図の見出しに使う。
     'format!("{:<w$}", " mermaid flow ", w = width),',
-    # 差分で省いた行数を表示する行である。中身は英字と数字と `⋯` で、`unicode-width` は `⋯` を1桁と数えるため、
-    # 文字数と桁数が一致する。
-    'format!("{:^w$}", format!("⋯ {} identical lines", lines), w = inner.width as usize),',
 }
 
 RUST_SUSPECT = re.compile(

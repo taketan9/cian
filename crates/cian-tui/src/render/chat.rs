@@ -293,11 +293,7 @@ pub(super) fn draw_ai_chat(f: &mut Frame, area: Rect, app: &mut App) {
 
     f.render_widget(Paragraph::new(shown), app.ai_rect);
     if attach_rows > 0 {
-        let label = match lang {
-            Lang::Ja => format!("画像 {attach_n} 枚"),
-            Lang::En if attach_n == 1 => "1 image".to_string(),
-            Lang::En => format!("{attach_n} images"),
-        };
+        let label = trf!(lang, "images: {attach_n}", "画像 {attach_n} 枚");
         f.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 format!("▣ {label}"),
@@ -376,7 +372,7 @@ pub(super) fn draw_op_queue(f: &mut Frame, area: Rect, app: &mut App) {
             let c = if stalled { Color::Rgb(235, 200, 100) } else { Color::Rgb(130, 205, 150) };
             lines.push(Line::from(vec![
                 Span::styled(if cursor == 0 { "▶ " } else { "  " }, Style::default().fg(text_tone(theme().accent, theme().popup_bg))),
-                Span::styled(format!("{} {} ", job.label, pct), Style::default().fg(body_c).add_modifier(Modifier::BOLD)),
+                Span::styled(format!("{} {} ", crate::theme::tr_op_label(lang, job.label), pct), Style::default().fg(body_c).add_modifier(Modifier::BOLD)),
                 Span::styled(state, Style::default().fg(c)),
             ]));
         }

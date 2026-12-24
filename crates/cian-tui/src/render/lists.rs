@@ -49,7 +49,7 @@ pub(super) fn draw_scrolling_text(
     let pos = match (offset * 100).checked_div(max_scroll) {
         Some(pct) => format!(" {}% ", pct),
         // すべての行が収まり、送る必要が無い。
-        None => " all ".to_string(),
+        None => tr(lang, " all ", " 全体 ").to_string(),
     };
     // ダイアログの背景色を指定する。
     // `Clear` だけでは端末の背景色が見え、明るいテーマで暗い枠になるためである。
@@ -144,11 +144,11 @@ pub(super) fn footer_row(inner: Rect) -> Rect {
 }
 
 /// 絞り込みのできる一覧の先頭の行を返す。入力した文字と、一致が無い場合の「(no match)」である。
-pub(super) fn filter_head(filter: &str, empty: bool) -> Vec<Line<'static>> {
+pub(super) fn filter_head(filter: &str, empty: bool, lang: Lang) -> Vec<Line<'static>> {
     let mut lines = vec![Line::from(Span::styled(format!("/{filter}_"), accent_on_popup()))];
     if empty {
         lines.push(Line::from(Span::styled(
-            "  (no match)",
+            tr(lang, "  (no match)", "  （一致なし）"),
             Style::default().fg(muted_on(theme().popup_bg)),
         )));
     }
@@ -162,6 +162,12 @@ pub(super) fn row_style(selected: bool) -> Style {
     } else {
         Style::default().fg(readable_on(theme().popup_bg))
     }
+}
+
+/// 絞り込みのできる一覧の本文と、下端のキーの説明を描く。
+fn draw_filter_list(f: &mut Frame, inner: Rect, lines: Vec<Line>, hint: &'static str) {
+    f.render_widget(Paragraph::new(lines), body_rows(inner));
+    f.render_widget(Paragraph::new(hint).style(accent_bar()), footer_row(inner));
 }
 
 pub(super) fn draw_ssh_hosts(
@@ -187,14 +193,14 @@ pub(super) fn draw_ssh_hosts(
     let footer = tr(lang, " Enter=select  F2=type by hand  Esc ", " Enter=選択  F2=手入力  Esc ");
     let inner = popup_frame(f, area, w, h, tr(lang, " ssh host ", " SSH ホスト "), footer);
 
-    let mut lines = filter_head(filter, matches.is_empty());
+    let mut lines = filter_head(filter, matches.is_empty(), lang);
     for (i, hst) in matches.iter().enumerate() {
         let sel = i == *cursor;
         let style = row_style(sel);
         let users = if hst.users.len() == 1 {
             hst.users[0].name.clone()
         } else {
-            format!("{} users", hst.users.len())
+            trf!(lang, "{} users", "ユーザー {} 人", hst.users.len())
         };
         lines.push(Line::from(vec![
             Span::styled(format!("{}{}", if sel { "▸ " } else { "  " }, pad_to(&hst.name, 16)), style),
@@ -206,16 +212,7 @@ pub(super) fn draw_ssh_hosts(
         // 先頭の行は絞り込みの入力のため、`i` 番目のホストは1行下にある。
         push_row_zone(zones, inner, inner.y + 1 + i as u16, i);
     }
-    let body_area = body_rows(inner);
-    f.render_widget(Paragraph::new(lines), body_area);
-    let footer_area =
-        footer_row(inner);
-    f.render_widget(
-        Paragraph::new(tr(lang, " type to filter  ↑↓ select  Enter next  Esc cancel ", " フィルタ  ↑↓ 選択  Enter 次へ  Esc 取消 ")).style(
-            accent_bar(),
-        ),
-        footer_area,
-    );
+    draw_filter_list(f, inner, lines, tr(lang, " type to filter  ↑↓ select  Enter next  Esc cancel ", " フィルタ  ↑↓ 選択  Enter 次へ  Esc 取消 "));
 }
 
 pub(super) fn draw_snippets(
@@ -240,7 +237,7 @@ pub(super) fn draw_snippets(
     let h = (matches.len() as u16 + 5).min(area.height.saturating_sub(2)).max(6);
     let inner = popup_frame(f, area, w, h, tr(lang, " snippets → shell ", " スニペット → シェル "), "");
 
-    let mut lines = filter_head(filter, matches.is_empty());
+    let mut lines = filter_head(filter, matches.is_empty(), lang);
     for (i, s) in matches.iter().enumerate() {
         let sel = i == *cursor;
         let style = row_style(sel);
@@ -256,24 +253,15 @@ pub(super) fn draw_snippets(
         ]));
         push_row_zone(zones, inner, inner.y + 1 + i as u16, i);
     }
-    let body_area = body_rows(inner);
-    f.render_widget(Paragraph::new(lines), body_area);
-    let footer_area =
-        footer_row(inner);
-    f.render_widget(
-        Paragraph::new(tr(lang, " type to filter  ↑↓ select  Enter send  Esc cancel ", " フィルタ  ↑↓ 選択  Enter 送信  Esc 取消 ")).style(
-            accent_bar(),
-        ),
-        footer_area,
-    );
+    draw_filter_list(f, inner, lines, tr(lang, " type to filter  ↑↓ select  Enter send  Esc cancel ", " フィルタ  ↑↓ 選択  Enter 送信  Esc 取消 "));
 }
 
 /// リモートの一覧の見出しと、下の案内の文を作る。アップロードとダウンロードで文が変わる。
 fn remote_browser_heads(uploading: bool, label: &str, cwd: &str, lang: Lang) -> (String, &'static str) {
     let title = if uploading {
-        format!(" upload → {}  :  {} ", label, cwd)
+        trf!(lang, " upload → {}  :  {} ", " アップロード → {}  :  {} ", label, cwd)
     } else {
-        format!(" download ← {}  :  {} ", label, cwd)
+        trf!(lang, " download ← {}  :  {} ", " ダウンロード ← {}  :  {} ", label, cwd)
     };
     let footer = if uploading {
         tr(
@@ -319,7 +307,7 @@ pub(super) fn draw_remote_browser(
     *scroll = clamp_list_scroll(*scroll, *cursor, view_h, entries.len());
     let mut lines: Vec<Line> = Vec::new();
     if entries.is_empty() {
-        lines.push(Line::from(Span::styled("  (empty)", Style::default().fg(muted_on(theme().popup_bg)))));
+        lines.push(Line::from(Span::styled(tr(lang, "  (empty)", "  （空）"), Style::default().fg(muted_on(theme().popup_bg)))));
     }
     // 項目が画面に収まらない場合は、スクロールバーで全体の量と今の位置を示す。
     if entries.len() > view_h {
@@ -378,7 +366,7 @@ pub(super) fn draw_local_dest(
     let opts_len = 4usize;
     let w = 56u16.min(area.width);
     let h = (opts_len as u16 + 4).min(area.height);
-    let inner = popup_frame(f, area, w, h, format!(" download {} file(s) to… ", files.len()), "");
+    let inner = popup_frame(f, area, w, h, trf!(lang, " download {} file(s) to… ", " {} 件のダウンロード先 ", files.len()), "");
     // 名前だけを並べる。保存先のディレクトリは、行を選んだときに決める。
     let labels = [
         tr(lang, "Left pane", "左ペイン"),
@@ -485,12 +473,12 @@ fn draw_popup_scrollbar(f: &mut Frame, inner: Rect, max: usize, scroll: usize) {
 }
 
 /// 一括置換の確認で、カーソルの行の置き換える前の文と、読めなかったファイルを下に表示する。
-fn draw_grep_replace_notes(f: &mut Frame, inner: Rect, plan: &ReplacePlan, note: u16, dim: Color) {
+fn draw_grep_replace_notes(f: &mut Frame, inner: Rect, plan: &ReplacePlan, note: u16, dim: Color, lang: Lang) {
     // カーソルの行は、置き換える前の文も表示する。
     if let Some(c) = plan.changes.get(plan.cursor) {
         f.render_widget(
             Paragraph::new(Line::from(vec![
-                Span::styled(" now ", Style::default().fg(dim)),
+                Span::styled(tr(lang, " now ", " 今 "), Style::default().fg(dim)),
                 Span::styled(
                     truncate(&crate::util::plain(&c.before), inner.width.saturating_sub(5) as usize),
                     Style::default().fg(text_tone(theme().file.archive, theme().popup_bg)),
@@ -513,7 +501,7 @@ fn draw_grep_replace_notes(f: &mut Frame, inner: Rect, plan: &ReplacePlan, note:
         let more = if plan.skipped.len() > 2 { format!(" +{}", plan.skipped.len() - 2) } else { String::new() };
         f.render_widget(
             Paragraph::new(truncate(
-                &format!(" {} not read: {why}{more}", plan.skipped.len()),
+                &trf!(lang, " {} not read: {why}{more}", " {} 件を読めません: {why}{more}", plan.skipped.len()),
                 inner.width as usize,
             ))
             .style(Style::default().fg(text_tone(theme().file.code, theme().popup_bg))),
@@ -523,26 +511,26 @@ fn draw_grep_replace_notes(f: &mut Frame, inner: Rect, plan: &ReplacePlan, note:
 }
 
 /// 検索の結果の見出しを作る。検索の種類・語・場所と、見つかった件数を表示する。
-fn find_title(find: Option<(&str, &str, Option<cian_core::search::Outcome>, cian_core::search::Mode)>, hits: usize) -> String {
+fn find_title(find: Option<(&str, &str, Option<cian_core::search::Outcome>, cian_core::search::Mode)>, hits: usize, lang: Lang) -> String {
     match find {
         Some((query, root, done, mode)) => {
             let verb = match mode {
-                cian_core::search::Mode::Name => "find",
+                cian_core::search::Mode::Name => tr(lang, "find", "検索"),
                 cian_core::search::Mode::Content => "grep",
             };
             let state = match done {
-                None => "searching…".to_string(),
-                Some(cian_core::search::Outcome::Complete) => format!("{} found", hits),
+                None => tr(lang, "searching…", "検索中…").to_string(),
+                Some(cian_core::search::Outcome::Complete) => trf!(lang, "{} found", "{} 件", hits),
                 Some(cian_core::search::Outcome::Cancelled) => {
-                    format!("{} found (stopped)", hits)
+                    trf!(lang, "{} found (stopped)", "{} 件（中止しました）", hits)
                 }
                 Some(cian_core::search::Outcome::Truncated) => {
-                    format!("{} found (too many, stopped)", hits)
+                    trf!(lang, "{} found (too many, stopped)", "{} 件（多いため打ち切りました）", hits)
                 }
             };
-            format!(" {} \"{}\" in {} — {} ", verb, query, root, state)
+            trf!(lang, " {} \"{}\" in {} — {} ", " {} \"{}\"  {}  —  {} ", verb, query, root, state)
         }
-        None => " find ".to_string(),
+        None => tr(lang, " find ", " 検索 ").to_string(),
     }
 }
 
@@ -581,8 +569,10 @@ pub(super) fn draw_grep_replace(
         }
         seen.len()
     };
-    let title = format!(
+    let title = trf!(
+        lang,
         " replace  {}  —  {}/{} line(s) in {} file(s) ",
+        " 置換  {}  —  {}/{} 行（{} 件のファイル） ",
         plan.what,
         picked,
         plan.changes.len(),
@@ -634,7 +624,7 @@ pub(super) fn draw_grep_replace(
         );
     }
 
-    draw_grep_replace_notes(f, inner, plan, note, dim);
+    draw_grep_replace_notes(f, inner, plan, note, dim, lang);
 
     f.render_widget(
         Paragraph::new(tr(
@@ -659,7 +649,7 @@ pub(super) fn draw_find_results(
     let Popup::FindResults { hits, cursor, scroll } = popup else { return };
     let w = 96u16.min(area.width.saturating_sub(2));
     let h = area.height.saturating_sub(4).max(8);
-    let title = find_title(find, hits.len());
+    let title = find_title(find, hits.len(), lang);
     let inner = popup_frame_in(
         f,
         area,
@@ -676,7 +666,7 @@ pub(super) fn draw_find_results(
 
     if hits.is_empty() {
         f.render_widget(
-            Paragraph::new("(nothing yet)").style(Style::default().fg(muted_on(theme().popup_bg))),
+            Paragraph::new(tr(lang, "(nothing yet)", "（まだありません）")).style(Style::default().fg(muted_on(theme().popup_bg))),
             Rect::new(inner.x, inner.y, inner.width, 1),
         );
     }
@@ -787,7 +777,7 @@ pub(super) fn draw_shortcuts(
             let target_style = base.fg(muted_on(row_bg(sel)));
             // フォルダには、行き先の代わりに `▸` と中の件数を出す。
             let (icon, tail) = if sc.is_group() {
-                ("▸".to_string(), format!("{} items", sc.children.as_ref().map(|c| c.len()).unwrap_or(0)))
+                ("▸".to_string(), trf!(lang, "{} items", "{} 件", sc.children.as_ref().map(|c| c.len()).unwrap_or(0)))
             } else {
                 (shortcut_icon(sc.target_str()).to_string(), truncate_middle(sc.target_str(), target_w))
             };

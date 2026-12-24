@@ -59,8 +59,8 @@ impl App {
     ) {
         if cian_core::archive::zip_needs_password(&archive) {
             self.open_popup(text_input(
-                "encrypted zip",
-                "password:",
+                tr(self.lang, "encrypted zip", "暗号化された zip"),
+                tr(self.lang, "password:", "パスワード:"),
                 String::new(),
                 InputKind::ExtractPassword { archive, members, dest, strip },
             ));
@@ -90,11 +90,11 @@ impl App {
         let show = !p.show_hidden;
         p.set_show_hidden(show);
         self.message = Some(
-            tr(
-                self.lang,
-                if show { "showing dotfiles" } else { "hiding dotfiles" },
-                if show { "隠しファイルを表示します" } else { "隠しファイルを表示しません" },
-            )
+            if show {
+                tr(self.lang, "showing dotfiles", "隠しファイルを表示します")
+            } else {
+                tr(self.lang, "hiding dotfiles", "隠しファイルを表示しません")
+            }
             .to_string(),
         );
     }
@@ -122,7 +122,7 @@ impl App {
                     } else {
                         format!("{:>10}", cian_core::human_size(a.size.unwrap_or(0)))
                     };
-                    let owner = a.owner.as_ref().map(|o| format!("  owner {}", o)).unwrap_or_default();
+                    let owner = a.owner.as_ref().map(|o| trf!(self.lang, "  owner {}", "  所有者 {}", o)).unwrap_or_default();
                     // ファイルの種類も並べて表示し、1つのコマンドで権限と中身の種類が分かるようにする。
                     let kind = if a.is_dir {
                         String::new()

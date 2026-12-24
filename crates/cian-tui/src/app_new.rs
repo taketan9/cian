@@ -83,11 +83,7 @@ impl App {
             ime_warned: false,
             notepad_typing: false,
             // 設定が無い場合は Vim 式にする。cian のエディタの操作は vi を基本にしているためである。
-            edit_style: config
-                .options
-                .edit_style
-                .as_deref()
-                .and_then(EditStyle::from_name)
+            edit_style: config.options.edit_style.as_deref().and_then(EditStyle::from_name)
                 .unwrap_or(EditStyle::Vim),
             viewer_frame: Rect::new(0, 0, 0, 0),
             viewer_rect: Rect::new(0, 0, 0, 0),

@@ -366,19 +366,11 @@ fn simple_dialog_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
 fn fetch_diff_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     let Popup::ConfirmFetchDiff { name, mb } = popup else { return None };
     let title = tr(lang, " fetch ", " 取り寄せ ").to_string();
-    let lines = if lang == Lang::Ja {
-        vec![
-            format!("{name} はサーバにある {mb:.1}MB のファイルです"),
-            String::new(),
-            "比較するために、手元へコピーします".to_string(),
-        ]
-    } else {
-        vec![
-            format!("{name} is {mb:.1}MB on the server"),
-            String::new(),
-            "comparing copies it here first".to_string(),
-        ]
-    };
+    let lines = vec![
+        trf!(lang, "{name} is {mb:.1}MB on the server", "{name} はサーバにある {mb:.1}MB のファイルです"),
+        String::new(),
+        tr(lang, "comparing copies it here first", "比較するために、手元へコピーします").to_string(),
+    ];
     let foot = tr(lang, " y/Enter=fetch  n/Esc=cancel ", " y/Enter=取り寄せる  n/Esc=取消 ");
     Some((title, lines, foot.to_string()))
 }
@@ -557,15 +549,13 @@ fn text_input_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
 fn close_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     let Popup::ConfirmClose { target } = popup else { return None };
     // 閉じる対象の名前を示し、未保存の変更が失われる場合は書き添える。
-    let what = match (target, lang) {
-        (CloseTarget::ShellPane, Lang::Ja) => "このシェルペイン",
-        (CloseTarget::ShellTab, Lang::Ja) => "このシェルタブ（分割ごと）",
-        (CloseTarget::ViewerFile, Lang::Ja) => "このファイル（未保存の変更は失われます）",
-        (CloseTarget::FileTab(_), Lang::Ja) => "このタブ",
-        (CloseTarget::ShellPane, Lang::En) => "this shell pane",
-        (CloseTarget::ShellTab, Lang::En) => "this shell tab, splits and all",
-        (CloseTarget::ViewerFile, Lang::En) => "this file (unsaved changes will be lost)",
-        (CloseTarget::FileTab(_), Lang::En) => "this tab",
+    let what = match target {
+        CloseTarget::ShellPane => tr(lang, "this shell pane", "このシェルペイン"),
+        CloseTarget::ShellTab => tr(lang, "this shell tab, splits and all", "このシェルタブ（分割ごと）"),
+        CloseTarget::ViewerFile => {
+            tr(lang, "this file (unsaved changes will be lost)", "このファイル（未保存の変更は失われます）")
+        }
+        CloseTarget::FileTab(_) => tr(lang, "this tab", "このタブ"),
     };
     let head = if lang == Lang::Ja { format!("{}を閉じますか？", what) } else { format!("Close {}?", what) };
     Some((
@@ -673,14 +663,9 @@ fn diff_copy_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
 /// ディレクトリを一方向に同期するかを確認する文を返す。
 fn dir_sync_text(popup: &Popup, lang: Lang) -> Option<DialogText> {
     let Popup::ConfirmDirSync { to_right, ops, extra, .. } = popup else { return None };
-    let arrow = if *to_right { "left → right" } else { "right → left" };
-    let arrow_ja = if *to_right { "左 → 右" } else { "右 → 左" };
+    let arrow = if *to_right { tr(lang, "left → right", "左 → 右") } else { tr(lang, "right → left", "右 → 左") };
     let n = ops.len();
-    let head = if lang == Lang::Ja {
-        format!("ディレクトリを一方向に同期（{}）", arrow_ja)
-    } else {
-        format!("one-way folder sync ({})", arrow)
-    };
+    let head = trf!(lang, "one-way folder sync ({})", "ディレクトリを一方向に同期（{}）", arrow);
     let mut lines = vec![
         head,
         String::new(),

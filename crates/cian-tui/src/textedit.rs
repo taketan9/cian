@@ -62,13 +62,13 @@ pub(super) fn delete_at(buffer: &mut String, cursor: &mut usize) {
 
 /// chmod の入力欄を読む。空欄は変更なしの `(None, None)`、8進数の権限は `(Some(mode), None)` を返す。
 /// 読めない値は `(None, Some(error))` を返す。
-pub(super) fn parse_chmod(s: &str) -> (Option<u32>, Option<String>) {
+pub(super) fn parse_chmod(s: &str, lang: Lang) -> (Option<u32>, Option<String>) {
     let t = s.trim();
     if t.is_empty() {
         return (None, None);
     }
     match u32::from_str_radix(t, 8) {
         Ok(m) if m <= 0o7777 => (Some(m), None),
-        _ => (None, Some(format!("invalid chmod {:?} — use an octal mode like 777", t))),
+        _ => (None, Some(trf!(lang, "invalid chmod {:?}. use an octal mode like 777", "権限の値ではありません: {:?}。777 のような8進数で入力してください", t))),
     }
 }

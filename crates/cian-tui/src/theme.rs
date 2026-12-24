@@ -306,6 +306,17 @@ pub(crate) fn tr(lang: Lang, en: &'static str, ja: &'static str) -> &'static str
     }
 }
 
+/// 値を埋め込む文言から、`lang` の言語のほうを作る。書き方の決まりは [`tr`] と同じである。
+macro_rules! trf {
+    ($lang:expr, $en:literal, $ja:literal $(, $arg:expr)* $(,)?) => {
+        match $lang {
+            $crate::theme::Lang::En => format!($en $(, $arg)*),
+            $crate::theme::Lang::Ja => format!($ja $(, $arg)*),
+        }
+    };
+}
+pub(crate) use trf;
+
 /// 進み具合に出す処理の名前（`start_op` の最初の引数）を、画面の言語に直す。
 /// 表に無い名前は、ディレクトリのパスなどのため、変えずに返す。
 pub(crate) fn tr_op_label(lang: Lang, label: &str) -> String {
@@ -320,6 +331,15 @@ pub(crate) fn tr_op_label(lang: Lang, label: &str) -> String {
         "hashing" => "チェックサム計算中",
         "elevating" => "管理者権限で実行中",
         "comparing" => "比較中",
+        "comparing folders" => "ディレクトリを比較中",
+        "extracting" => "展開中",
+        "syncing" => "同期中",
+        "deleting" => "削除中",
+        "zipping" => "zip を作成中",
+        "zip" => "zip を更新中",
+        "tarring" => "tar を作成中",
+        "tarring gz" => "tar.gz を作成中",
+        "backup mode" => "管理者の権限で再試行中",
         other => return other.to_string(),
     }
     .to_string()
@@ -549,13 +569,15 @@ pub(crate) fn theme_name_of(t: &ResolvedTheme) -> Option<&'static str> {
 
 /// Lua の配色の設定から、描画に使う配色を作る。
 /// 読めない色は既定の色のままにし、利用者に見せる誤りの文を2つ目の値で返す。
-pub(crate) fn resolve_theme(t: &cian_lua::Theme) -> (ResolvedTheme, Vec<String>) {
+pub(crate) fn resolve_theme(t: &cian_lua::Theme, lang: Lang) -> (ResolvedTheme, Vec<String>) {
     let mut errors = Vec::new();
     // 名前で選んだ配色があれば土台にし、無ければ既定の暗い配色を土台にする。
     let mut c = match &t.preset {
         Some(name) => theme_preset(name).unwrap_or_else(|| {
-            errors.push(format!(
+            errors.push(trf!(
+                lang,
                 "theme.preset: unknown preset {:?} (try \"solarized-light\")",
+                "theme.preset: {:?} という配色はありません（例: \"solarized-light\"）",
                 name
             ));
             ResolvedTheme::default()
@@ -566,7 +588,7 @@ pub(crate) fn resolve_theme(t: &cian_lua::Theme) -> (ResolvedTheme, Vec<String>)
         if let Some(s) = spec {
             match parse_color(s) {
                 Some(col) => *slot = col,
-                None => errors.push(format!("theme.{}: invalid color {:?}", label, s)),
+                None => errors.push(trf!(lang, "theme.{}: invalid color {:?}", "theme.{}: 色を読み取れません: {:?}", label, s)),
             }
         }
     };
@@ -580,8 +602,8 @@ pub(crate) fn resolve_theme(t: &cian_lua::Theme) -> (ResolvedTheme, Vec<String>)
 
 /// 配色・枠線・Nerd Font の設定を、プロセス全体の変数に入れる。描画を始める前に1回だけ呼ぶ。
 /// 動作を止めない設定の誤りを返し、呼び出し元が画面に出す。
-pub(crate) fn install(theme: &cian_lua::Theme, borders: Option<&str>, nerd: bool) -> Vec<String> {
-    let (resolved, errs) = resolve_theme(theme);
+pub(crate) fn install(theme: &cian_lua::Theme, borders: Option<&str>, nerd: bool, lang: Lang) -> Vec<String> {
+    let (resolved, errs) = resolve_theme(theme, lang);
     set_theme(resolved);
     let _ = BORDERS.set(resolve_border_type(borders));
     let _ = NERD.set(nerd);

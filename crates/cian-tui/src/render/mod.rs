@@ -374,7 +374,7 @@ fn draw_frame(f: &mut Frame, app: &mut App) {
     }
     // AI の確認を待つ間は、起動中の表示を出す。入力は妨げず、ポップアップが開くと消える。
     if matches!(app.popup, Popup::None) && app.is_starting_up() {
-        draw_startup_splash(f, area, app.startup_at.elapsed().as_millis());
+        draw_startup_splash(f, area, app.startup_at.elapsed().as_millis(), app.lang);
     }
 }
 
@@ -454,8 +454,8 @@ fn draw_bottom_rows(f: &mut Frame, bottom_area: Rect, app: &mut App, b: &BottomR
                 draw_prompt_line(
                     f,
                     cmd_area,
-                    &format!("filter /{}_", app.filter_buffer),
-                    &format!("{}/{} match  Enter=keep  Esc=clear", matched, total),
+                    &trf!(app.lang, "filter /{}_", "フィルタ /{}_", app.filter_buffer),
+                    &trf!(app.lang, "{}/{} match  Enter=keep  Esc=clear", "{}/{} 件一致  Enter=維持  Esc=解除", matched, total),
                 );
             } else {
                 draw_command_line(f, cmd_area, &app.command_buffer, app.command_cursor);
@@ -747,7 +747,7 @@ pub(crate) fn spinner_frame(elapsed_ms: u128) -> &'static str {
     SPIN[((elapsed_ms / 120) % SPIN.len() as u128) as usize]
 }
 
-fn draw_startup_splash(f: &mut Frame, area: Rect, elapsed_ms: u128) {
+fn draw_startup_splash(f: &mut Frame, area: Rect, elapsed_ms: u128, lang: Lang) {
     let frame = spinner_frame(elapsed_ms);
     let w = 34u16.min(area.width);
     let h = 5u16.min(area.height);
@@ -770,10 +770,10 @@ fn draw_startup_splash(f: &mut Frame, area: Rect, elapsed_ms: u128) {
                 "cian",
                 accent_on_popup(),
             ),
-            Span::styled("  starting up…", Style::default().fg(readable_on(theme().popup_bg))),
+            Span::styled(tr(lang, "  starting up…", "  起動中…"), Style::default().fg(readable_on(theme().popup_bg))),
         ]),
         Line::from(Span::styled(
-            "  checking AI helper (crmaine)…",
+            tr(lang, "  checking AI helper (crmaine)…", "  AI（crmaine）を確認中…"),
             Style::default().fg(muted_on(theme().popup_bg)).add_modifier(Modifier::ITALIC),
         )),
     ];

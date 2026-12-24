@@ -5,7 +5,7 @@ use super::*;
     #[test]
     fn the_solarized_light_preset_paints_a_light_base() {
         let t = cian_lua::Theme { preset: Some("solarized-light".into()), ..Default::default() };
-        let (c, errors) = resolve_theme(&t);
+        let (c, errors) = resolve_theme(&t, Lang::En);
         assert!(errors.is_empty(), "{:?}", errors);
         assert_eq!(c.base_bg, Some(Color::Rgb(0xfd, 0xf6, 0xe3)), "base3 background");
         assert_eq!(c.accent, Color::Rgb(0x26, 0x8b, 0xd2), "solarized blue accent");
@@ -14,7 +14,7 @@ use super::*;
 
     #[test]
     fn the_default_theme_keeps_the_dark_look() {
-        let (c, errors) = resolve_theme(&cian_lua::Theme::default());
+        let (c, errors) = resolve_theme(&cian_lua::Theme::default(), Lang::En);
         assert!(errors.is_empty());
         assert_eq!(c.base_bg, None, "no painted background — the terminal shows through");
         assert_eq!(c.accent, Color::Cyan);
@@ -23,7 +23,7 @@ use super::*;
     #[test]
     fn an_unknown_preset_reports_and_falls_back_to_dark() {
         let t = cian_lua::Theme { preset: Some("nope".into()), ..Default::default() };
-        let (c, errors) = resolve_theme(&t);
+        let (c, errors) = resolve_theme(&t, Lang::En);
         assert!(errors.iter().any(|e| e.contains("unknown preset")), "{:?}", errors);
         assert_eq!(c.base_bg, None);
     }

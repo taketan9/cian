@@ -136,7 +136,7 @@ impl App {
             }
         }
         self.message = Some(if close {
-            format!("{n} fold(s) closed")
+            trf!(self.lang, "{n} fold(s) closed", "折りたたみを {n} 個閉じました")
         } else {
             tr(self.lang, "all folds open", "折りたたみを全部展開").into()
         });
@@ -194,7 +194,7 @@ impl App {
         if done.code != 0 {
             // 行は変えず、コマンドが出したエラーの1行目を状態行に出す。
             let why = if done.err.is_empty() {
-                format!("exit {}", done.code)
+                trf!(self.lang, "exit {}", "終了コード {}", done.code)
             } else {
                 done.err.lines().next().unwrap_or_default().to_string()
             };

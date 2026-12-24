@@ -82,7 +82,7 @@ impl App {
                 "saved into {}: {m}",
                 a.file_name().map(|s| s.to_string_lossy()).unwrap_or_default()
             ),
-            None => format!("saved: {}", path.display()),
+            None => trf!(self.lang, "saved: {}", "保存しました: {}", path.display()),
         });
         if let Some(t) = self.active_file_tabs_mut() {
             let _ = t.active_mut().reload();

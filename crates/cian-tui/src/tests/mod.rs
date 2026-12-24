@@ -473,3 +473,4 @@ mod popups;
 mod files;
 mod search;
 mod panes;
+mod wording;

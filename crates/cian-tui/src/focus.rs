@@ -137,18 +137,10 @@ impl App {
             other.active_mut().jump_to(target.clone())?;
         }
         // アクティブなペインは変えない。
-        self.message = Some(if self.lang == Lang::Ja {
-            format!(
-                "{}: 反対のペイン → {}",
-                if new_tab { "新しいタブ" } else { "開きました" },
-                target.display()
-            )
+        self.message = Some(if new_tab {
+            trf!(self.lang, "new tab in other pane → {}", "新しいタブ: 反対のペイン → {}", target.display())
         } else {
-            format!(
-                "{} other pane → {}",
-                if new_tab { "new tab in" } else { "opened in" },
-                target.display()
-            )
+            trf!(self.lang, "opened in other pane → {}", "開きました: 反対のペイン → {}", target.display())
         });
         Ok(())
     }

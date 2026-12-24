@@ -458,11 +458,12 @@ impl App {
     /// 端末から届いたキーをそのまま表示するかを切り替える。
     fn cmd_key_probe(&mut self) {
         self.key_probe = !self.key_probe;
-        let mode = if self.kbd_enhanced { "enhanced" } else { "legacy" };
+        let mode = if self.kbd_enhanced { tr(self.lang, "enhanced", "拡張方式") } else { tr(self.lang, "legacy", "従来方式") };
         self.message = Some(if self.key_probe {
-            format!(
-                "{} [keyboard: {mode}]",
-                tr(self.lang, "showing every key as cian receives it. :key again to stop", "受け取ったキーをそのまま表示します。もう一度 :key で止まります"),
+            trf!(
+                self.lang,
+                "showing every key as cian receives it. :key again to stop [keyboard: {mode}]",
+                "受け取ったキーをそのまま表示します。もう一度 :key で止まります [キーボード: {mode}]"
             )
         } else {
             tr(self.lang, "key report off", "キーの表示を止めました").to_string()
@@ -567,7 +568,7 @@ impl App {
         if let Some(cb) = self.clipboard.as_mut() {
             let _ = cb.set_text(path.clone());
         }
-        self.message = Some(format!("{}  (copied)", path));
+        self.message = Some(trf!(self.lang, "{}  (copied)", "{}  （コピーしました）", path));
     }
 
     /// `:mark <glob>` と `:unmark <glob>` の処理で、名前が一致する項目にマークを付けるか外す。
@@ -588,12 +589,11 @@ impl App {
                 }
             }
         }
-        self.message = Some(format!(
-            "{} {} entr{}",
-            if mark { "marked" } else { "unmarked" },
-            n,
-            if n == 1 { "y" } else { "ies" }
-        ));
+        self.message = Some(if mark {
+            trf!(self.lang, "marked: {}", "{} 件をマークしました", n)
+        } else {
+            trf!(self.lang, "unmarked: {}", "{} 件のマークを外しました", n)
+        });
     }
 
     /// `cd <path>` の処理で、入力欄のダイアログを出さずにディレクトリへ移る。
@@ -691,7 +691,7 @@ impl App {
         if n > 0 {
             self.reload_active();
             if self.message.is_none() {
-                self.message = Some(format!("touch: {}", n));
+                self.message = Some(trf!(self.lang, "touch: {}", "touch: {} 件", n));
             }
         }
     }
@@ -775,7 +775,13 @@ impl App {
             self.message = Some(tr(self.lang, "nothing selected", "選択されていません").into());
             return;
         }
-        let mut lines = vec![format!("{:>9} {:>9} {:>11}  name", "lines", "words", "bytes"), String::new()];
+        let mut lines = vec![[
+            pad_left(tr(self.lang, "lines", "行"), 9),
+            pad_left(tr(self.lang, "words", "単語"), 9),
+            pad_left(tr(self.lang, "bytes", "バイト"), 11),
+            format!(" {}", tr(self.lang, "name", "名前")),
+        ]
+        .join(" "), String::new()];
         let mut tot = cian_core::inspect::Counts::default();
         let mut shown = 0;
         for path in paths.iter().take(30) {
@@ -793,7 +799,7 @@ impl App {
         }
         if shown > 1 {
             lines.push(String::new());
-            lines.push(format!("{:>9} {:>9} {:>11}  total", tot.lines, tot.words, tot.bytes));
+            lines.push(trf!(self.lang, "{:>9} {:>9} {:>11}  total", "{:>9} {:>9} {:>11}  合計", tot.lines, tot.words, tot.bytes));
         }
         self.open_popup(Popup::Notice { lines });
     }
@@ -843,11 +849,11 @@ impl App {
         match cian_core::inspect::disk_space(&cwd) {
             Ok(s) => {
                 let lines = vec![
-                    format!("filesystem holding  {}", cwd.display()),
+                    trf!(self.lang, "filesystem holding  {}", "対象のディスク  {}", cwd.display()),
                     String::new(),
-                    format!("total      {}", unit.format(s.total)),
-                    format!("used       {}   ({}%)", unit.format(s.used()), s.percent_used()),
-                    format!("available  {}", unit.format(s.available)),
+                    trf!(self.lang, "total      {}", "全体      {}", unit.format(s.total)),
+                    trf!(self.lang, "used       {}   ({}%)", "使用      {}   ({}%)", unit.format(s.used()), s.percent_used()),
+                    trf!(self.lang, "available  {}", "空き      {}", unit.format(s.available)),
                 ];
                 self.open_popup(Popup::Notice { lines });
             }
@@ -886,8 +892,8 @@ impl App {
         if encrypt {
             // 伏せ字の入力欄でパスワードを受け取り、確定した時点で zip を作る。
             self.open_popup(text_input(
-                "zip password",
-                "password (AES-256; Explorer cannot open — use 7-Zip):",
+                tr(self.lang, "zip password", "zip のパスワード"),
+                tr(self.lang, "password (AES-256; open with 7-Zip, not Explorer):", "パスワード（AES-256。エクスプローラーでは開けないため、7-Zip で開きます）:"),
                 String::new(),
                 InputKind::ZipPassword { dest, sources },
             ));
@@ -908,11 +914,11 @@ impl App {
     pub(crate) fn cmd_tar(&mut self, args: &[&str], gz: bool) {
         let Some(name) = args.iter().copied().find(|a| !a.starts_with('-')) else {
             self.message = Some(
-                tr(
-                    self.lang,
-                    if gz { "usage: :targz <name>" } else { "usage: :tar <name>" },
-                    if gz { "使い方: :targz <名前>" } else { "使い方: :tar <名前>" },
-                )
+                if gz {
+                    tr(self.lang, "usage: :targz <name>", "使い方: :targz <名前>")
+                } else {
+                    tr(self.lang, "usage: :tar <name>", "使い方: :tar <名前>")
+                }
                 .to_string(),
             );
             return;
@@ -970,8 +976,8 @@ impl App {
             CompressKind::TarGz => ".tar.gz",
         };
         self.open_popup(text_input(
-            "compress",
-            format!("archive name (adds {}):", ext),
+            tr(self.lang, "compress", "圧縮"),
+            trf!(self.lang, "archive name (adds {}):", "アーカイブの名前（{} を付けます）:", ext),
             default,
             InputKind::CompressName { kind, sources },
         ));

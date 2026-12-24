@@ -14,10 +14,14 @@ impl App {
 
     /// `path` のグループに足す、新しいショートカットの名前を尋ねる。`group` が true ならフォルダを作り、行き先は尋ねない。
     pub(crate) fn start_shortcut_add(&mut self, path: Vec<usize>, group: bool) {
-        let title = if group { "new folder — name" } else { "new shortcut — name" };
+        let title = if group {
+            tr(self.lang, "new folder: name", "新規フォルダ：名前")
+        } else {
+            tr(self.lang, "new shortcut: name", "新規ショートカット：名前")
+        };
         self.open_popup(text_input(
             title,
-            "name:",
+            tr(self.lang, "name:", "名前:"),
             String::new(),
             InputKind::ShortcutName { path, edit_idx: None, group },
         ));
@@ -27,8 +31,8 @@ impl App {
         let Some(s) = sc_level(&self.shortcuts.entries, &path).get(idx).cloned() else { return };
         let group = s.is_group();
         self.open_popup(text_input(
-            "edit shortcut — name",
-            "name:",
+            tr(self.lang, "edit shortcut: name", "ショートカットの編集：名前"),
+            tr(self.lang, "name:", "名前:"),
             s.name,
             InputKind::ShortcutName { path, edit_idx: Some(idx), group },
         ));

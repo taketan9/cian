@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use cian_core::archive::Member;
 
-use crate::{theme::Lang, tr, App, Pane};
+use crate::{theme::{trf, Lang}, tr, App, Pane};
 
 // 書庫の一覧を作る関数は cian-core に置く。ウィンドウ版と同じ書庫で違う一覧を出さないためである。
 use cian_core::archive::{archive_rows, members_under};
@@ -190,8 +190,10 @@ impl App {
             &mut ctl,
         );
         match report.errors.first() {
-            Some(e) => Some(format!(
-                "{}: not written back — {e} (the edit is still in {})",
+            Some(e) => Some(trf!(
+                self.lang,
+                "{}: not written back: {e}. the edit is still in {}",
+                "{} に書き戻せません: {e}。編集した内容は {} に残っています",
                 archive.file_name().map(|s| s.to_string_lossy()).unwrap_or_default(),
                 temp.display(),
             )),
@@ -355,8 +357,8 @@ impl App {
             return;
         }
         self.popup = crate::text_input(
-            "rename in zip",
-            "new name:",
+            tr(self.lang, "rename in zip", "zip の中のリネーム"),
+            tr(self.lang, "new name:", "新しい名前:"),
             e.name.clone(),
             crate::InputKind::RenameZipMember {
                 archive,

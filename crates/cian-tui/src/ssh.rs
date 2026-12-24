@@ -168,8 +168,8 @@ impl App {
     pub(crate) fn start_manual_ssh(&mut self) {
         let for_scp = self.scp_dir.is_some();
         self.open_popup(text_input(
-            "manual connection — server",
-            "user@host  (e.g. root@10.0.1.5, or deploy@web1:2222):",
+            tr(self.lang, "manual connection: server", "接続先を入力：サーバー"),
+            tr(self.lang, "user@host  (e.g. root@10.0.1.5, or deploy@web1:2222):", "user@host  (例: root@10.0.1.5、deploy@web1:2222):"),
             String::new(),
             InputKind::ManualSshTarget { for_scp },
         ));
@@ -178,8 +178,8 @@ impl App {
     /// 手入力の2段目として、`user@host:port` のパスワードを訊く。
     pub(crate) fn manual_ssh_password(&mut self, user: String, host: String, port: u16, for_scp: bool) {
         self.open_popup(text_input(
-            "manual connection — password",
-            format!("password for {user}@{host} (blank = none):"),
+            tr(self.lang, "manual connection: password", "接続先を入力：パスワード"),
+            trf!(self.lang, "password for {user}@{host} (blank = none):", "{user}@{host} のパスワード (空欄 = なし):"),
             String::new(),
             InputKind::ManualSshPass { user, host, port, for_scp },
         ));
@@ -620,13 +620,15 @@ impl App {
     /// サーバー側の変更を別スレッドで実行する。[`App::poll_remote_mut`] が結果を受け取り、一覧を取り直す。
     pub(crate) fn remote_mut_spawn(&mut self, side: FocusedPane, op: RemoteMut) {
         let Some((target, _)) = self.remote_targets[Self::side_idx(side)].clone() else { return };
+        let lang = self.lang;
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
+            let said = |en, ja| move |_| tr(lang, en, ja);
             let res: Result<&str, String> = match op {
-                RemoteMut::Mkdir(p) => cian_scp::make_dir(&target, &p).map(|_| "created folder").map_err(|e| e.to_string()),
-                RemoteMut::Touch(p) => cian_scp::make_file(&target, &p).map(|_| "created file").map_err(|e| e.to_string()),
-                RemoteMut::Rename { from, to } => cian_scp::rename(&target, &from, &to).map(|_| "renamed").map_err(|e| e.to_string()),
-                RemoteMut::Remove { path, is_dir } => cian_scp::remove(&target, &path, is_dir).map(|_| "deleted").map_err(|e| e.to_string()),
+                RemoteMut::Mkdir(p) => cian_scp::make_dir(&target, &p).map(said("created folder", "ディレクトリを作成しました")).map_err(|e| e.to_string()),
+                RemoteMut::Touch(p) => cian_scp::make_file(&target, &p).map(said("created file", "ファイルを作成しました")).map_err(|e| e.to_string()),
+                RemoteMut::Rename { from, to } => cian_scp::rename(&target, &from, &to).map(said("renamed", "リネームしました")).map_err(|e| e.to_string()),
+                RemoteMut::Remove { path, is_dir } => cian_scp::remove(&target, &path, is_dir).map(said("deleted", "削除しました")).map_err(|e| e.to_string()),
             };
             let _ = tx.send(res.map(str::to_string));
         });
@@ -789,6 +791,7 @@ impl App {
         dst_dir: String,
     ) {
         let limit = self.transfer_limit;
+        let lang = self.lang;
         self.start_op("copying", move |ctl| {
             let mut report = OpReport::default();
             let cancel = ctl.cancel;
@@ -817,7 +820,7 @@ impl App {
                     cian_scp::download(&src, remote, &tmp, &mut sctl)
                 };
                 if let Err(e) = dl {
-                    report.note_error(format!("{fname}: download: {e}"));
+                    report.note_error(trf!(lang, "{fname}: download: {e}", "{fname}: ダウンロードに失敗しました: {e}"));
                     let _ = std::fs::remove_file(&tmp);
                     continue;
                 }
@@ -839,12 +842,12 @@ impl App {
                 };
                 match up {
                     Ok(_) => report.ok += 1,
-                    Err(e) => report.note_error(format!("{fname}: upload: {e}")),
+                    Err(e) => report.note_error(trf!(lang, "{fname}: upload: {e}", "{fname}: アップロードに失敗しました: {e}")),
                 }
                 let _ = std::fs::remove_file(&tmp);
             }
             let _ = std::fs::remove_dir_all(&tmp_dir);
-            report.note = Some("relayed via this machine".to_string());
+            report.note = Some(tr(lang, "relayed via this machine", "この PC を経由して転送").to_string());
             report
         });
     }
@@ -867,6 +870,7 @@ impl App {
         });
         let RemoteMovePlan { files, src_target, dst_target, dst_dir } = plan;
         let limit = self.transfer_limit;
+        let lang = self.lang;
         self.start_op("moving", move |ctl| {
             let mut report = OpReport::default();
             let cancel = ctl.cancel;
@@ -890,13 +894,13 @@ impl App {
                             let mut sctl = cian_scp::Ctl { cancel, on_progress: &mut fwd, limit_bps: limit };
                             cian_scp::download(s, src, &tmp, &mut sctl)
                         };
-                        let r = dl.map_err(|e| format!("download: {e}")).and_then(|_| {
+                        let r = dl.map_err(|e| trf!(lang, "download: {e}", "ダウンロードに失敗しました: {e}")).and_then(|_| {
                             let dst_path = join_remote(&dst_dir, &fname);
                             let mut fwd = |done: u64, tot: u64| {
                                 (ctl.on_progress)(&cian_core::progress::Progress { bytes_done: done, bytes_total: tot, files_done: i, files_total: total, current: format!("↑ {fname}") });
                             };
                             let mut sctl = cian_scp::Ctl { cancel, on_progress: &mut fwd, limit_bps: limit };
-                            cian_scp::upload(d, &tmp, &dst_path, None, &mut sctl).map(|_| ()).map_err(|e| format!("upload: {e}"))
+                            cian_scp::upload(d, &tmp, &dst_path, None, &mut sctl).map(|_| ()).map_err(|e| trf!(lang, "upload: {e}", "アップロードに失敗しました: {e}"))
                         });
                         let _ = std::fs::remove_file(&tmp);
                         r
@@ -919,7 +923,7 @@ impl App {
                         let mut sctl = cian_scp::Ctl { cancel, on_progress: &mut fwd, limit_bps: limit };
                         cian_scp::upload(d, std::path::Path::new(src), &dst_path, None, &mut sctl).map(|_| ()).map_err(|e| e.to_string())
                     }
-                    (None, None) => Err("both ends local".into()),
+                    (None, None) => Err(tr(lang, "both ends local", "送り元と送り先の両方が手元にあります").into()),
                 };
                 // コピーに成功した場合だけ元を削除する。失敗したまま削除すると、ファイルが失われる。
                 match moved {
@@ -930,7 +934,7 @@ impl App {
                         };
                         match del {
                             Ok(()) => report.ok += 1,
-                            Err(e) => report.note_error(format!("{fname}: copied but source not removed: {e}")),
+                            Err(e) => report.note_error(trf!(lang, "{fname}: copied but source not removed: {e}", "{fname}: コピーしましたが、元を削除できません: {e}")),
                         }
                     }
                     Err(e) => report.note_error(format!("{fname}: {e}")),
@@ -1125,6 +1129,7 @@ impl App {
             return; // サーバー側の操作は同時に1つだけ実行する
         }
         let local = local.to_path_buf();
+        let lang = self.lang;
         let (tx, rx) = std::sync::mpsc::channel();
         let limit = self.transfer_limit;
         std::thread::spawn(move || {
@@ -1132,7 +1137,7 @@ impl App {
             let mut prog = |_: u64, _: u64| {};
             let mut sctl = cian_scp::Ctl { cancel: &cancel, on_progress: &mut prog, limit_bps: limit };
             let r = cian_scp::upload(&target, &local, &remote, None, &mut sctl)
-                .map(|_| "uploaded your edit to the server")
+                .map(|_| tr(lang, "uploaded your edit to the server", "編集した内容をサーバーへ送信しました"))
                 .map_err(|e| e.to_string());
             let _ = tx.send(r.map(str::to_string));
         });
@@ -1205,8 +1210,8 @@ impl App {
             .map(|m| format!("{m:o}"))
             .unwrap_or_else(|| "777".to_string());
         self.open_popup(text_input(
-            format!("upload chmod — {}/{}", idx + 1, n),
-            format!("mode for {fname} (octal e.g. 777; blank = keep server default):"),
+            trf!(self.lang, "upload chmod: {}/{}", "アップロードの権限：{}/{}", idx + 1, n),
+            trf!(self.lang, "mode for {fname} (octal e.g. 777; blank = keep server default):", "{fname} の権限 (8進数。例: 777。空欄 = サーバーの既定):"),
             seed,
             InputKind::UploadChmod { remote, idx },
         ));
@@ -1224,8 +1229,9 @@ impl App {
         let modes = std::mem::take(&mut self.scp_upload_modes);
         let verify = self.verify_runtime.or(self.config.options.verify_transfers).unwrap_or(false);
         self.popup = Popup::None;
-        self.message = Some(format!("uploading {} …", label));
+        self.message = Some(trf!(self.lang, "uploading {} …", "{} へアップロードしています…", label));
         let limit = self.transfer_limit;
+        let lang = self.lang;
         self.start_op("uploading", move |ctl| {
             let mut report = OpReport::default();
             let cancel = ctl.cancel;
@@ -1271,13 +1277,13 @@ impl App {
                 match cian_scp::upload(&target, local, &dest, mode, &mut sctl) {
                     Ok(via) => {
                         report.ok += 1;
-                        report.note = Some(format!("via {}", via.label()));
+                        report.note = Some(trf!(lang, "via {}", "{} で転送", via.label()));
                         // SFTP で送った場合だけ検証する。SCP で送ったファイルは、読み直してチェックサムを取れない。
                         if verify && via == cian_scp::Transport::Sftp {
-                            if let Err(e) = verify_transfer(&target, &dest, local, cancel) {
+                            if let Err(e) = verify_transfer(&target, &dest, local, cancel, lang) {
                                 report.note_error(format!("{}: {}", fname, e));
                             } else {
-                                report.note = Some(format!("via {} ✓ verified", via.label()));
+                                report.note = Some(trf!(lang, "via {} ✓ verified", "{} で転送 ✓ 検証済み", via.label()));
                             }
                         }
                     }
@@ -1312,8 +1318,8 @@ impl App {
             }
             None => {
                 self.open_popup(text_input(
-                    "download to",
-                    "local directory:",
+                    tr(self.lang, "download to", "ダウンロード先"),
+                    tr(self.lang, "local directory:", "手元のディレクトリ:"),
                     self.active_pane().map(|p| p.cwd.display().to_string()).unwrap_or_default(),
                     InputKind::LocalDestPath { files },
                 ));
@@ -1329,8 +1335,8 @@ impl App {
             return;
         }
         self.open_popup(text_input(
-            "download — chmod",
-            "mode for downloaded files (octal, e.g. 644; blank = keep):",
+            tr(self.lang, "download: chmod", "ダウンロードの権限"),
+            tr(self.lang, "mode for downloaded files (octal, e.g. 644; blank = keep):", "ダウンロードしたファイルの権限 (8進数。例: 644。空欄 = 変えない):"),
             String::new(),
             InputKind::DownloadChmod { files, dir },
         ));
@@ -1356,6 +1362,7 @@ impl App {
             format!("downloading {} file(s) from {} …", files.len(), label)
         });
         let limit = self.transfer_limit;
+        let lang = self.lang;
         self.start_op("downloading", move |ctl| {
             let mut report = OpReport::default();
             let cancel = ctl.cancel;
@@ -1382,15 +1389,15 @@ impl App {
                         // 権限を付けられなくても取得は成功として数え、権限の失敗の理由を結果に出す。
                         report.ok += 1;
                         if let Err(e) = chmod_local(&dest, mode) {
-                            report.note_error(format!("{}: downloaded, but chmod failed: {}", fname, e));
+                            report.note_error(trf!(lang, "{}: downloaded, but chmod failed: {}", "{}: ダウンロードしましたが、権限を変えられません: {}", fname, e));
                         }
-                        report.note = Some(format!("via {}", via.label()));
+                        report.note = Some(trf!(lang, "via {}", "{} で転送", via.label()));
                         // 手元のファイルがサーバーのファイルと同じかを確かめる。SCP は読み直せないため、SFTP の場合だけ行う。
                         if verify && via == cian_scp::Transport::Sftp {
-                            if let Err(e) = verify_transfer(&target, remote, &dest, cancel) {
+                            if let Err(e) = verify_transfer(&target, remote, &dest, cancel, lang) {
                                 report.note_error(format!("{}: {}", fname, e));
                             } else {
-                                report.note = Some(format!("via {} ✓ verified", via.label()));
+                                report.note = Some(trf!(lang, "via {} ✓ verified", "{} で転送 ✓ 検証済み", via.label()));
                             }
                         }
                     }
@@ -1483,24 +1490,31 @@ fn verify_transfer(
     remote_path: &str,
     local_path: &std::path::Path,
     cancel: &std::sync::atomic::AtomicBool,
+    lang: Lang,
 ) -> std::result::Result<(), String> {
     use cian_core::attrs::{hash_file, HashKind, Hasher};
     let kind = HashKind::Sha256;
     let local = match hash_file(local_path, kind, cancel) {
         Ok(Some(h)) => h,
-        Ok(None) => return Err("verify cancelled".into()),
-        Err(e) => return Err(format!("verify: reading the local file failed: {}", e)),
+        Ok(None) => return Err(tr(lang, "verify cancelled", "検証を中止しました").into()),
+        Err(e) => return Err(trf!(lang, "verify: reading the local file failed: {}", "検証: 手元のファイルを読めません: {}", e)),
     };
     let mut hasher = Hasher::new(kind);
     if let Err(e) = cian_scp::remote_read(target, remote_path, cancel, &mut |b| hasher.update(b)) {
-        return Err(format!("verify unavailable: {}", e));
+        return Err(trf!(lang, "verify unavailable: {}", "検証できません: {}", e));
     }
     let remote = hasher.finish();
     if remote == local {
         Ok(())
     } else {
         let short = |s: &str| s.chars().take(12).collect::<String>();
-        Err(format!("CHECKSUM MISMATCH — local {}… ≠ remote {}…", short(&local), short(&remote)))
+        Err(trf!(
+            lang,
+            "CHECKSUM MISMATCH: local {}… ≠ remote {}…",
+            "チェックサムが一致しません: 手元 {}… ≠ サーバー {}…",
+            short(&local),
+            short(&remote)
+        ))
     }
 }
 

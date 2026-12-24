@@ -302,7 +302,7 @@ impl App {
         }
         // 入力の欄に送り先を書く。`:commit` は git と svn で同じ名前のため、書かないと利用者がサーバーへの送信に気づかずに確定する。
         self.open_popup(text_input(
-            "svn commit",
+            tr(self.lang, "svn commit", "svn のコミット"),
             if self.lang == crate::theme::Lang::Ja {
                 "メッセージ（コミットするとサーバに届きます）:"
             } else {

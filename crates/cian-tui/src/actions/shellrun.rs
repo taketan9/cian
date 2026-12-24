@@ -71,16 +71,14 @@ impl App {
         }
         let n = lines.len();
         self.run_in_shell(lines.join("\r"));
-        self.message = Some(if self.lang == Lang::Ja {
-            if skipped > 0 {
-                format!("each: {n} 件のコマンドを送信し、{skipped} 件を飛ばしました")
-            } else {
-                format!("each: {n} 件のコマンドを送信しました")
-            }
-        } else if skipped > 0 {
-            format!("each: sent {n} command(s), skipped {skipped}")
+        self.message = Some(if skipped > 0 {
+            trf!(
+                self.lang,
+                "each: sent {n} command(s), skipped {skipped}",
+                "each: {n} 件のコマンドを送信し、{skipped} 件を飛ばしました"
+            )
         } else {
-            format!("each: sent {n} command(s)")
+            trf!(self.lang, "each: sent {n} command(s)", "each: {n} 件のコマンドを送信しました")
         });
     }
 
@@ -192,13 +190,13 @@ impl App {
     pub(crate) fn dest_choices(&self) -> Vec<(String, PathBuf)> {
         let mut out = Vec::new();
         if let Some(other) = self.opposite_pane_cwd() {
-            out.push(("other pane".to_string(), other));
+            out.push((tr(self.lang, "other pane", "反対のペイン").to_string(), other));
         }
         for p in &self.dest_history {
             if out.iter().any(|(_, q)| q == p) {
                 continue;
             }
-            out.push(("recent".to_string(), p.clone()));
+            out.push((tr(self.lang, "recent", "最近").to_string(), p.clone()));
         }
         out
     }

@@ -128,8 +128,8 @@ impl App {
         let Some(p) = self.active_pane() else { return };
         let Some(e) = p.selected() else { return };
         self.open_popup(text_input(
-                "rename",
-                "new name:",
+                tr(self.lang, "rename", "リネーム"),
+                tr(self.lang, "new name:", "新しい名前:"),
                 e.name.clone(),
                 InputKind::Rename { original: e.path.clone() },
             ));
@@ -144,8 +144,8 @@ impl App {
             return;
         }
         self.open_popup(text_input(
-            "bulk rename",
-            "pattern:  {name}_{n3}.{ext}   or   s/regex/replacement/gi",
+            tr(self.lang, "bulk rename", "一括リネーム"),
+            tr(self.lang, "pattern:  {name}_{n3}.{ext}   or   s/regex/replacement/gi", "パターン:  {name}_{n3}.{ext}   または   s/正規表現/置き換える文字/gi"),
             String::new(),
             InputKind::BulkRenamePattern { targets },
         ));
@@ -191,8 +191,8 @@ impl App {
     pub(crate) fn start_new_file(&mut self) {
         let Some(p) = self.active_pane() else { return };
         self.open_popup(text_input(
-                "new file",
-                "name:",
+                tr(self.lang, "new file", "新規ファイル"),
+                tr(self.lang, "name:", "名前:"),
                 String::new(),
                 InputKind::NewFile { parent: p.cwd.clone() },
             ));
@@ -201,8 +201,8 @@ impl App {
     pub(crate) fn start_new_dir(&mut self) {
         let Some(p) = self.active_pane() else { return };
         self.open_popup(text_input(
-                "new directory",
-                "name:",
+                tr(self.lang, "new directory", "新規ディレクトリ"),
+                tr(self.lang, "name:", "名前:"),
                 String::new(),
                 InputKind::NewDir { parent: p.cwd.clone() },
             ));

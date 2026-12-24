@@ -309,9 +309,15 @@ impl App {
             let n = report.ok;
             // `hashing` は `errors` にハッシュ値を入れるため、失敗の数として数えない。
             let summary = if label == "hashing" || report.errors.is_empty() {
-                format!("{label} finished — {n} item(s)")
+                trf!(self.lang, "{} finished. {n} item(s)", "{}: 完了しました（{n} 件）", crate::theme::tr_op_label(self.lang, label))
             } else {
-                format!("{label} finished with {} problem(s)", report.errors.len())
+                trf!(
+                    self.lang,
+                    "{} finished with {} problem(s)",
+                    "{}: 終わりました（問題 {} 件）",
+                    crate::theme::tr_op_label(self.lang, label),
+                    report.errors.len()
+                )
             };
             self.notify_task_done(elapsed, &summary);
         }
@@ -353,7 +359,7 @@ impl App {
         }
         if let Popup::Notice { lines } = &mut self.popup {
             lines.push(String::new());
-            lines.push("→ copied to the clipboard".to_string());
+            lines.push(tr(self.lang, "→ copied to the clipboard", "→ クリップボードにコピーしました").to_string());
         }
     }
 
@@ -422,25 +428,25 @@ impl App {
         let msg = match action {
             UndoAction::Rename { from, to } => {
                 if !to.exists() {
-                    format!("cannot undo rename: {} is gone", to.display())
+                    trf!(self.lang, "cannot undo rename: {} is gone", "名前を戻せません: {} がありません", to.display())
                 } else if from.exists() {
-                    format!("cannot undo rename: {} already exists", from.display())
+                    trf!(self.lang, "cannot undo rename: {} already exists", "名前を戻せません: {} は既にあります", from.display())
                 } else {
                     match std::fs::rename(&to, &from) {
-                        Ok(()) => format!("undo: renamed back to {}", from.display()),
-                        Err(e) => format!("undo failed: {}", e),
+                        Ok(()) => trf!(self.lang, "undo: renamed back to {}", "取り消し: 名前を {} に戻しました", from.display()),
+                        Err(e) => trf!(self.lang, "undo failed: {}", "取り消しに失敗しました: {}", e),
                     }
                 }
             }
             UndoAction::Created { path } => {
                 use cian_core::ops::NotUndone;
                 match cian_core::ops::undo_create(&path) {
-                    Ok(()) => format!("undo: {} moved to the trash", path.display()),
-                    Err(NotUndone::Refused(e)) => format!("undo failed: {e}"),
+                    Ok(()) => trf!(self.lang, "undo: {} moved to the trash", "取り消し: {} をゴミ箱へ移しました", path.display()),
+                    Err(NotUndone::Refused(e)) => trf!(self.lang, "undo failed: {e}", "取り消しに失敗しました: {e}"),
                     Err(NotUndone::Trash(e)) => {
                         // ファイルは残っているため、もう一度取り消せるように記録へ戻す。
                         self.undo_stack.push(UndoAction::Created { path });
-                        format!("undo failed: {e:#}")
+                        trf!(self.lang, "undo failed: {e:#}", "取り消しに失敗しました: {e:#}")
                     }
                 }
             }
@@ -460,9 +466,9 @@ impl App {
                     }
                 }
                 if fail == 0 {
-                    format!("undo: moved {} back", ok)
+                    trf!(self.lang, "undo: moved {} back", "取り消し: {} 件を元の場所へ戻しました", ok)
                 } else {
-                    format!("undo: moved {} back, {} could not be undone", ok, fail)
+                    trf!(self.lang, "undo: moved {} back, {} could not be undone", "取り消し: {} 件を元の場所へ戻しました。{} 件は戻せません", ok, fail)
                 }
             }
             UndoAction::Copied { srcs, dest, paths } => {
@@ -470,7 +476,7 @@ impl App {
                 let here: Vec<_> = paths.into_iter().filter(|p| p.exists()).collect();
                 let r = cian_core::ops::delete_many(&here, cian_core::ops::DeleteMode::Trash);
                 if r.errors.is_empty() {
-                    format!("undo: {} copied to the trash", r.ok)
+                    trf!(self.lang, "undo: {} copied to the trash", "取り消し: コピーした {} 件をゴミ箱へ移しました", r.ok)
                 } else {
                     // ゴミ箱へ移せなかったファイルを、取り消しの記録へ戻す。
                     // 戻さないと、利用者が権限を直した後に、もう一度取り消すことができない。
@@ -481,7 +487,7 @@ impl App {
                         self.redo_stack.pop();
                         self.undo_stack.push(UndoAction::Copied { srcs, dest, paths: left });
                     }
-                    format!("undo: {} to the trash, {n} left — {}", r.ok, r.errors[0])
+                    trf!(self.lang, "undo: {} to the trash, {n} left. {}", "取り消し: {} 件をゴミ箱へ移しました。{n} 件は移せません: {}", r.ok, r.errors[0])
                 }
             }
         };
@@ -500,8 +506,8 @@ impl App {
         self.undo_stack.push(action.clone());
         let msg = match action {
             UndoAction::Rename { from, to } => match std::fs::rename(&from, &to) {
-                Ok(()) => format!("redo: renamed to {}", to.display()),
-                Err(e) => format!("redo failed: {e}"),
+                Ok(()) => trf!(self.lang, "redo: renamed to {}", "やり直し: 名前を {} に変えました", to.display()),
+                Err(e) => trf!(self.lang, "redo failed: {e}", "やり直しに失敗しました: {e}"),
             },
             UndoAction::Moved { pairs } => {
                 let (mut ok, mut fail) = (0usize, 0usize);
@@ -516,9 +522,9 @@ impl App {
                     }
                 }
                 if fail == 0 {
-                    format!("redo: moved {ok} again")
+                    trf!(self.lang, "redo: moved {ok} again", "やり直し: {ok} 件を移動しました")
                 } else {
-                    format!("redo: moved {ok} again, {fail} could not be redone")
+                    trf!(self.lang, "redo: moved {ok} again, {fail} could not be redone", "やり直し: {ok} 件を移動しました。{fail} 件は移動できません")
                 }
             }
             UndoAction::Copied { srcs, dest, .. } => {
@@ -536,9 +542,9 @@ impl App {
                     *paths = made;
                 }
                 if fail == 0 {
-                    format!("redo: copied {ok} again")
+                    trf!(self.lang, "redo: copied {ok} again", "やり直し: {ok} 件をコピーしました")
                 } else {
-                    format!("redo: copied {ok} again, {fail} could not be redone")
+                    trf!(self.lang, "redo: copied {ok} again, {fail} could not be redone", "やり直し: {ok} 件をコピーしました。{fail} 件はコピーできません")
                 }
             }
             // 作成はやり直しの記録に入らないため、実行されない（`undo_last` を参照）。
@@ -623,12 +629,13 @@ impl App {
             .map(|src| cian_core::elevate::CopyItem { src, dest_dir: dest.clone() })
             .collect();
         self.message = Some(tr(self.lang, "waiting for the administrator prompt…", "管理者の確認を待っています…").into());
+        let lang = self.lang;
         self.start_op("elevating", move |_ctl| {
             let mut report = OpReport::default();
             match cian_core::elevate::elevated_copy(&items, move_after) {
                 Ok(()) => {
                     report.ok = n;
-                    report.note = Some("as administrator".into());
+                    report.note = Some(tr(lang, "as administrator", "管理者の権限で実行").into());
                 }
                 Err(e) => report.note_error(e.to_string()),
             }
@@ -650,30 +657,35 @@ impl App {
 
     pub(crate) fn show_op_report(&mut self, report: &OpReport) {
         if !report.errors.is_empty() {
-            let mut lines = vec![format!(
-                "{} ok · {} skipped · {} errors", report.ok, report.skipped, report.errors.len()
+            let mut lines = vec![trf!(
+                self.lang,
+                "{} ok · {} skipped · {} errors",
+                "成功 {} 件 · スキップ {} 件 · エラー {} 件",
+                report.ok,
+                report.skipped,
+                report.errors.len()
             )];
             // OS のエラーの文だけでは対処が分からないため、利用者が次に行う操作を書き足す。
             if report.permission_denied {
                 lines.push(String::new());
-                lines.push("Permission denied — this location's ACL does not grant you access.".into());
+                lines.push(tr(self.lang, "permission denied. this location's ACL does not grant you access", "権限がありません。この場所のアクセス権に、利用者が含まれていません").into());
                 if cfg!(windows) {
                     // 「管理者として実行」は勧めない。管理者で起動していても、共有フォルダのアクセス権に名前が無ければ拒否される。
                     // 管理者が持つバックアップの権限なら読み書きできるため、やり直しの `b` を案内する。
-                    lines.push("Retry with `b` (backup mode) to read and write past it".into());
-                    lines.push("as administrator, without changing any permissions.".into());
+                    lines.push(tr(self.lang, "retry with `b` (backup mode) to read and write past it", "`b` を押下すると、管理者の権限で読み書きしてやり直します").into());
+                    lines.push(tr(self.lang, "as administrator, without changing any permissions", "アクセス権は変えません").into());
                 } else {
-                    lines.push("Copy to a folder you can write to, or fix its permissions.".into());
+                    lines.push(tr(self.lang, "copy to a folder you can write to, or fix its permissions", "書き込めるディレクトリへコピーするか、アクセス権を直してください").into());
                 }
                 lines.push(String::new());
             }
             lines.extend(report.errors.iter().take(8).cloned());
             if report.errors.len() > 8 {
-                lines.push(format!("... and {} more", report.errors.len() - 8));
+                lines.push(crate::theme::tr_count(self.lang, report.errors.len() - 8));
             }
             self.open_popup(Popup::Notice { lines });
         } else {
-            let mut msg = format!("done — {} ok · {} skipped", report.ok, report.skipped);
+            let mut msg = trf!(self.lang, "done. {} ok · {} skipped", "完了しました。成功 {} 件 · スキップ {} 件", report.ok, report.skipped);
             if let Some(note) = &report.note {
                 msg.push_str(&format!(" ({})", note));
             }

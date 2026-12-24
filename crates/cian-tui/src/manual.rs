@@ -6,6 +6,55 @@ use crate::*;
 /// 最長のキーに合わせると、利用者が `init.lua` でキーを変えるたびに列の位置が動く。
 pub(super) const MANUAL_KEY_COLS: usize = 19;
 
+/// キーの列に書いた操作の場面と物の名前の、日本語である。キーの名前だけの列は、どちらの言語でも同じに書く。
+const KEY_LABELS_JA: &[(&str, &str)] = &[
+    ("  Enter on a zip", "  zip で Enter"),
+    ("  ☁ column", "  ☁ の列"),
+    ("  i on a binary", "  バイナリで i"),
+    ("  edit in viewer", "  ビューアで編集"),
+    ("  : in viewer", "  ビューアで :"),
+    ("      the bytes", "      バイト"),
+    ("  = in a split", "  分割中の ="),
+    ("  ? in viewer", "  ビューアで ?"),
+    ("  right-click / S-Enter", "  右クリック / S-Enter"),
+    ("  outline", "  見出し"),
+    ("  folding", "  折りたたみ"),
+    ("  V then I / A", "  V の後に I / A"),
+    ("  normal mode", "  ノーマルモード"),
+    ("  in viewer", "  ビューアの中"),
+    ("  from a grep hit", "  grep の結果から"),
+    ("  patterns", "  パターン"),
+    ("  p in results", "  検索結果で p"),
+    ("  r in results", "  検索結果で r"),
+    ("right-click", "右クリック"),
+    ("  host key", "  ホスト鍵"),
+    ("drag a border", "境界をドラッグ"),
+    ("double-click", "ダブルクリック"),
+    (FILER_DRAG_KEY, "ファイルをドロップ"),
+    ("drag an entry", "項目をドラッグ"),
+    ("click a tab", "タブをクリック"),
+    ("  editing a member", "  zip の中を編集"),
+    ("  keys, spelled as words", "  キーと同じコマンド"),
+    ("  the viewer's verbs", "  ビューアのコマンド"),
+    ("the : line", ": の入力欄"),
+    ("wheel / Shift+PgUp / Shift+↑", "ホイール / Shift+PgUp / Shift+↑"),
+    ("drag", "ドラッグ"),
+    ("in one: $ then A", "$ の後に A"),
+    ("V then I  A", "V の後に I  A"),
+    ("in notepad style", "notepad のキー操作"),
+    ("Enter (in a listing)", "一覧で Enter"),
+    ("F3 (in a listing)", "一覧で F3"),
+    ("a long line", "長い行"),
+];
+
+/// キーの列に書く文を返す。
+pub(super) fn key_label(keys: &'static str, lang: Lang) -> &'static str {
+    match KEY_LABELS_JA.iter().find(|(en, _)| *en == keys) {
+        Some((_, ja)) if lang == Lang::Ja => ja,
+        _ => keys,
+    }
+}
+
 /// キー一覧の1行を作る。キーの後に、`MANUAL_KEY_COLS + 3` 桁の位置から説明を置く。
 /// 列より長いキーは1行を使い、説明を次の行に置く。同じ行に続けると、説明の列がずれるためである。
 pub(super) fn manual_row(keys: &str, desc: &str, out: &mut Vec<String>) {
@@ -526,7 +575,7 @@ pub(crate) fn viewer_manual_lines(lang: Lang) -> Vec<String> {
             Lang::Ja => ja.to_string(),
         });
         for (keys, e, j) in *rows {
-            manual_row(keys, if lang == Lang::Ja { j } else { e }, &mut out);
+            manual_row(key_label(keys, lang), if lang == Lang::Ja { j } else { e }, &mut out);
         }
     }
     // 最後の2行も `manual_row` で作る。手で空白を入れると、説明の列がほかの行とずれる。
@@ -558,7 +607,7 @@ pub fn manual_lines(keymap: &HashMap<(char, KeyModifiers), Action>, lang: Lang) 
         out.push(String::new());
         out.push(title.to_string());
         for e in entries {
-            let mut keys = e.keys.to_string();
+            let mut keys = key_label(e.keys, lang).to_string();
             if let Some(action) = e.action {
                 // 利用者が割り当てたキーを書き足す。並びが毎回変わらないように、名前の順に並べる。
                 let mut extra: Vec<String> = keymap

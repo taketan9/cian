@@ -216,10 +216,10 @@ fn viewer_head(view: &cian_core::viewer::View, preview: bool, lang: Lang) -> Str
     }
     let kind = match view.kind {
         cian_core::viewer::ViewKind::Text => view.encoding.label(),
-        cian_core::viewer::ViewKind::Binary => "binary",
+        cian_core::viewer::ViewKind::Binary => tr(lang, "binary", "バイナリ"),
     };
     let size = cian_core::human_size(view.total_bytes);
-    let cut = if view.truncated { "  (first 4M shown)" } else { "" };
+    let cut = if view.truncated { tr(lang, "  (first 4M shown)", "  （先頭の 4M だけを表示）") } else { "" };
     // BOM は本文に見えないため、題に表示する。
     let bom_mark = if view.bom {
         match view.encoding {

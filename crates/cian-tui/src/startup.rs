@@ -86,17 +86,25 @@ pub(super) fn wants_terminal_advice(windows: bool, modern: bool) -> bool {
 
 /// 古い Windows コンソールで起動した場合に、起動時に1回だけ出す案内を返す。
 /// 書体と色は端末側が決めるため cian では変えられず、Nerd Font のアイコンが四角になる。
-pub(super) fn terminal_advice() -> Vec<String> {
-    vec![
-        "This looks like the legacy Windows console.".to_string(),
-        "cian works, but file-type icons need a Nerd Font, which that console".to_string(),
-        "cannot use. For the intended look, start it from Windows Terminal:".to_string(),
-        String::new(),
-        "    wt cian-tui".to_string(),
-        String::new(),
-        "or from WezTerm — or run cian.exe, which brings its own font and its".to_string(),
-        "own window. (This notice only appears in the legacy console.)".to_string(),
+pub(super) fn terminal_advice(lang: Lang) -> Vec<String> {
+    [
+        tr(lang, "this is the legacy Windows console", "古い Windows コンソールで起動しています"),
+        tr(
+            lang,
+            "cian works, but this console cannot show the file-type icons. start it from Windows Terminal:",
+            "cian は動作しますが、ファイルの種類のアイコンは表示できません。Windows Terminal から起動してください:",
+        ),
+        "",
+        "    wt cian-tui",
+        "",
+        tr(
+            lang,
+            "WezTerm works too, and cian.exe opens its own window with its own font",
+            "WezTerm でも表示できます。cian.exe は、同梱の書体を使うウィンドウで開きます",
+        ),
     ]
+    .map(str::to_string)
+    .to_vec()
 }
 
 /// パニックの前に端末を元の状態へ戻すフックを入れる。
@@ -193,7 +201,7 @@ fn queue_startup_macro(app: &mut App, startup: StartupMacro) {
                     format!("{}: no macro found in file", path.display())
                 })
             }
-            Err(e) => app.message = Some(format!("macro {}: {}", path.display(), e)),
+            Err(e) => app.message = Some(trf!(app.lang, "macro {}: {}", "マクロ {}: {}", path.display(), e)),
         },
     }
 }
@@ -207,6 +215,7 @@ pub(super) fn prepare_app(
 ) -> Result<App> {
     // 利用者の設定を読む。読み込みは失敗を返さず、問題は後でまとめて表示する。
     let config = cian_lua::load();
+    let lang = Lang::from_opt(config.options.lang.as_deref());
 
     // パスの指定が無い場合だけ、前回の終了時のフォルダを開く。指定したパスは前回のフォルダより優先する。
     let session = if left.is_none() && right.is_none() {
@@ -233,6 +242,7 @@ pub(super) fn prepare_app(
  // `nerd_fonts` の既定は false である。Nerd Font が無い端末で有効にすると、アイコンの桁に四角が並ぶ。
  // ウィンドウ版は書体を同梱しているため、`nerd_fonts` を読まない。
         config.options.nerd_fonts.unwrap_or(false),
+        lang,
     );
     // 前回 `:theme` で選んだ配色は、再起動の後も使えるよう `init.lua` より優先する。
     // 名前が不明な場合は無視し、`init.lua` の配色を使う。
@@ -247,12 +257,12 @@ pub(super) fn prepare_app(
     startup_errors.extend(theme_errors);
     for (c, name) in &config.keymaps {
         if action_from_name(name).is_none() {
-            startup_errors.push(format!("keymap: unknown action {:?} (key '{}')", name, c));
+            startup_errors.push(trf!(lang, "keymap: unknown action {:?} (key '{}')", "keymap: {:?} という操作はありません（キー '{}'）", name, c));
         }
     }
 
     if wants_terminal_advice(cfg!(windows), theme::modern_terminal()) {
-        startup_errors.extend(terminal_advice());
+        startup_errors.extend(terminal_advice(lang));
     }
 
     let mut app = App::new(left, right, config)?;
@@ -269,11 +279,11 @@ pub(super) fn prepare_app(
         app.focus(FocusedPane::Right);
     }
     if !startup_errors.is_empty() {
-        let mut lines = vec!["config loaded with issues:".to_string(), String::new()];
+        let mut lines = vec![tr(lang, "config loaded with issues:", "設定を読み込みました。次の問題があります:").to_string(), String::new()];
         let total = startup_errors.len();
         lines.extend(startup_errors.into_iter().take(10));
         if total > 10 {
-            lines.push(format!("... and {} more", total - 10));
+            lines.push(theme::tr_count(lang, total - 10));
         }
         app.popup = Popup::Notice { lines };
     }

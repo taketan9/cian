@@ -7,6 +7,7 @@ impl App {
     /// 枠線の種類は起動時に1回だけ決まるため、変わった場合は再起動が要ることを表示する。
     pub(crate) fn reload_config(&mut self) {
         let config = cian_lua::load();
+        let lang = self.lang;
 
         // タブの幅を反映してから、利用者のキーの割り当てを作り直す。操作の名前は起動時と同じように検査する。
         if let Some(w) = config.options.tab_width {
@@ -16,14 +17,14 @@ impl App {
         let mut problems: Vec<String> = config.errors.clone();
         for (spec, name) in &config.keymaps {
             let Some(k) = crate::theme::parse_key_spec(spec) else {
-                problems.push(format!("keymap: cannot read the key {spec:?}"));
+                problems.push(trf!(lang, "keymap: cannot read the key {spec:?}", "keymap: キーを読み取れません: {spec:?}"));
                 continue;
             };
             match action_from_name(name) {
                 Some(a) => {
                     keymap.insert(k, a);
                 }
-                None => problems.push(format!("keymap: unknown action {name:?} (key {spec:?})")),
+                None => problems.push(trf!(lang, "keymap: unknown action {name:?} (key {spec:?})", "keymap: {name:?} という操作はありません（キー {spec:?}）")),
             }
         }
         self.keymap = keymap;
@@ -61,7 +62,7 @@ impl App {
 
         // 配色は動作中に変えられるため、すぐに反映する。
         // 枠線は画面全体の文字を決める値で、起動時に1回だけ設定するため、変更には再起動が要る。
-        let (resolved, theme_errors) = resolve_theme(&config.theme);
+        let (resolved, theme_errors) = resolve_theme(&config.theme, lang);
         problems.extend(theme_errors);
         let wear = resolved;
         set_theme(wear);
@@ -76,11 +77,11 @@ impl App {
         self.spawn_ai_probe();
 
         if !problems.is_empty() {
-            let mut lines = vec!["reloaded with issues:".to_string(), String::new()];
+            let mut lines = vec![tr(lang, "reloaded with issues:", "設定を再読み込みしました。次の問題があります:").to_string(), String::new()];
             let total = problems.len();
             lines.extend(problems.into_iter().take(10));
             if total > 10 {
-                lines.push(format!("... and {} more", total - 10));
+                lines.push(crate::theme::tr_count(lang, total - 10));
             }
             self.open_popup(Popup::Notice { lines });
         } else if borders_changed {

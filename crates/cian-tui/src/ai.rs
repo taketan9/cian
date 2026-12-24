@@ -242,7 +242,7 @@ impl App {
         self.start_ai_chat_as(
             ChatMode::Ai,
             ChatSkin::simple(tr(self.lang, "Summarize this file", "このファイルを要約")),
-            vec![ChatMsg::you_sending(format!("Summarise {}", name), body.clone())],
+            vec![ChatMsg::you_sending(trf!(self.lang, "Summarise {}", "{} を要約", name), body.clone())],
             true,
         );
         self.ai_request(AiPurpose::Chat, system, body);
@@ -277,7 +277,7 @@ impl App {
         self.start_ai_chat_as(
             ChatMode::Ai,
             ChatSkin::simple(tr(self.lang, "Explain the last error", "直近のエラーを説明")),
-            vec![ChatMsg::you_sending("Explain the last error", body.clone())],
+            vec![ChatMsg::you_sending(tr(self.lang, "Explain the last error", "直近のエラーを説明"), body.clone())],
             true,
         );
         self.ai_request(AiPurpose::Chat, system, body);
@@ -307,7 +307,7 @@ impl App {
         self.start_ai_chat_as(
             ChatMode::Ai,
             ChatSkin::simple(tr(self.lang, "Explain this diff", "この差分を説明")),
-            vec![ChatMsg::you_sending("Explain this diff", body.clone())],
+            vec![ChatMsg::you_sending(tr(self.lang, "Explain this diff", "この差分を説明"), body.clone())],
             true,
         );
         self.ai_request(AiPurpose::Chat, system, body);
@@ -341,7 +341,7 @@ impl App {
         self.start_ai_chat_as(
             ChatMode::Ai,
             ChatSkin::simple(tr(self.lang, "Triage this log", "このログを診断")),
-            vec![ChatMsg::you_sending(format!("Triage the log: {}", name), tail.clone())],
+            vec![ChatMsg::you_sending(trf!(self.lang, "Triage the log: {}", "ログを診断: {}", name), tail.clone())],
             true,
         );
         self.ai_request(AiPurpose::Chat, system, tail);
@@ -899,7 +899,7 @@ impl App {
         match cian_core::git::commit(&dir, &message) {
             Ok(()) => {
                 let subject = message.lines().next().unwrap_or("").to_string();
-                self.message = Some(format!("✔ committed: {}", truncate(&subject, 60)));
+                self.message = Some(trf!(self.lang, "✔ committed: {}", "✔ コミットしました: {}", truncate(&subject, 60)));
                 // ステージが空になったため、git の印を取り直す。
                 self.invalidate_git();
             }
@@ -1013,7 +1013,7 @@ impl App {
         let result = match job.rx.try_recv() {
             Ok(r) => r,
             Err(std::sync::mpsc::TryRecvError::Empty) => return false,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("AI worker died".to_string()),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err(tr(self.lang, "the AI worker stopped without an answer", "AI の処理が、答えを返さずに終わりました").to_string()),
         };
         let purpose = self.ai_job.take().map(|j| j.purpose).unwrap_or(AiPurpose::Chat);
         match purpose {
@@ -1023,7 +1023,7 @@ impl App {
                     *scroll = usize::MAX;
                     match result {
                         Ok(text) => log.push(ChatMsg::ai(text)),
-                        Err(e) => log.push(ChatMsg::ai(format!("[error] {}", e))),
+                        Err(e) => log.push(ChatMsg::ai(trf!(self.lang, "[error] {}", "[エラー] {}", e))),
                     }
                 }
             }

@@ -89,7 +89,7 @@ impl App {
             lines.push(String::new());
             lines.push(tr(lang, "by extension:", "拡張子別:").to_string());
             for (ext, c) in r.by_ext.iter().take(20) {
-                let name = if ext.is_empty() { "(none)" } else { ext.as_str() };
+                let name = if ext.is_empty() { tr(lang, "(none)", "（なし）") } else { ext.as_str() };
                 lines.push(format!(
                     "  {}{:>6} {}{:>9} {}",
                     pad_to(name, 10),
@@ -100,7 +100,7 @@ impl App {
                 ));
             }
             if r.by_ext.len() > 20 {
-                lines.push(format!("  … +{} more", r.by_ext.len() - 20));
+                lines.push(crate::theme::trf!(lang, "  … +{} more", "  … 他 {} 種類", r.by_ext.len() - 20));
             }
         }
         if r.truncated {

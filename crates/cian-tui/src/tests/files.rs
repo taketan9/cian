@@ -9,7 +9,7 @@ use super::*;
             accent: Some("#ff0000".into()),
             ..Default::default()
         };
-        let (c, errors) = resolve_theme(&t);
+        let (c, errors) = resolve_theme(&t, Lang::En);
         assert!(errors.is_empty());
         assert_eq!(c.accent, Color::Rgb(255, 0, 0), "override wins");
         assert_eq!(c.base_bg, Some(Color::Rgb(0xfd, 0xf6, 0xe3)), "rest stays solarized");
@@ -375,11 +375,11 @@ use super::*;
     #[test]
     fn chmod_field_parses_octal() {
         use crate::parse_chmod;
-        assert_eq!(parse_chmod("777"), (Some(0o777), None));
-        assert_eq!(parse_chmod(" 644 "), (Some(0o644), None));
-        assert_eq!(parse_chmod(""), (None, None)); // blank = keep
-        assert!(parse_chmod("999").1.is_some(), "8/9 are not octal");
-        assert!(parse_chmod("rwx").1.is_some(), "symbolic not accepted");
+        assert_eq!(parse_chmod("777", Lang::En), (Some(0o777), None));
+        assert_eq!(parse_chmod(" 644 ", Lang::En), (Some(0o644), None));
+        assert_eq!(parse_chmod("", Lang::En), (None, None)); // blank = keep
+        assert!(parse_chmod("999", Lang::En).1.is_some(), "8/9 are not octal");
+        assert!(parse_chmod("rwx", Lang::En).1.is_some(), "symbolic not accepted");
     }
 
     #[test]

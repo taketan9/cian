@@ -76,6 +76,7 @@ pub(crate) fn message_color(msg: &str) -> Color {
     const BAD: Color = Color::Rgb(235, 110, 110);
     if msg.starts_with('✔') || msg.starts_with("saved") || msg.starts_with("copied")
         || msg.starts_with("renamed") || msg.starts_with("created")
+        || ["保存しました", "リネームしました", "作成しました"].iter().any(|s| msg.starts_with(s))
     {
         return GOOD;
     }
@@ -87,7 +88,7 @@ pub(crate) fn message_color(msg: &str) -> Color {
     let lower = msg.to_lowercase();
     if lower.contains("fail") || lower.contains("error") || lower.contains("cannot")
         || lower.contains("not found") || lower.contains("denied")
-        || msg.contains("できません") || msg.contains("失敗") || msg.contains("ありません")
+        || msg.contains("できません") || msg.contains("失敗") || msg.contains("ありません") || msg.contains("戻せません")
     {
         return BAD;
     }
@@ -483,8 +484,10 @@ fn push_place_chips(app: &App, spans: &mut Vec<Span<'static>>) {
         } else {
             Color::Rgb(130, 175, 210)
         };
-        let label = format!(
+        let label = trf!(
+            app.lang,
             "{}{} free / {}",
+            "{}空き {} / {}",
             if nerd_fonts() { "\u{f0a0} " } else { "" },
             cian_core::disk::human_size(u.free),
             cian_core::disk::human_size(u.total),
@@ -500,6 +503,7 @@ fn push_place_chips(app: &App, spans: &mut Vec<Span<'static>>) {
 /// 実行中のファイル操作の項目を足す。進捗の表示を隠した後も、作業の状態が分かるようにする。
 fn push_job_chip(app: &App, spans: &mut Vec<Span<'static>>) {
     let Some(job) = &app.op_job else { return };
+    let label = crate::theme::tr_op_label(app.lang, job.label);
     spans.push(status_sep());
     let p = &job.latest;
     let pct = if let Some(f) = (p.bytes_done * 100).checked_div(p.bytes_total) {
@@ -517,7 +521,7 @@ fn push_job_chip(app: &App, spans: &mut Vec<Span<'static>>) {
     if app.op_stalled() {
         let secs = job.last_progress.elapsed().as_secs();
         spans.push(status_chip(
-            format!("⚠ {}{} — stalled {}s{}", job.label, pct, secs, queued),
+            trf!(app.lang, "⚠ {}{} · stalled {}s{}", "⚠ {}{} · 停滞 {}秒{}", label, pct, secs, queued),
             Color::Rgb(235, 200, 100),
         ));
     } else {
@@ -527,7 +531,7 @@ fn push_job_chip(app: &App, spans: &mut Vec<Span<'static>>) {
             None => String::new(),
         };
         spans.push(status_chip(
-            format!("↻ {}{}{}{}", job.label, pct, queued, capped),
+            format!("↻ {}{}{}{}", label, pct, queued, capped),
             theme().accent,
         ));
     }
@@ -631,15 +635,17 @@ pub(super) fn draw_progress_bar(
     }
 
     let counts = if p.bytes_total > 0 {
-        format!(
+        trf!(
+            lang,
             "{} / {}   ({} of {} files)",
+            "{} / {}   （{} / {} ファイル）",
             cian_core::human_size(p.bytes_done),
             cian_core::human_size(p.bytes_total),
             p.files_done,
             p.files_total
         )
     } else {
-        format!("{} of {} files", p.files_done, p.files_total)
+        trf!(lang, "{} of {} files", "{} / {} ファイル", p.files_done, p.files_total)
     };
     // 経過時間を表示し、遅いドライブの処理を停止と見分けられるようにする。
     let secs = started.elapsed().as_secs();

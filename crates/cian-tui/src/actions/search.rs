@@ -6,8 +6,8 @@ impl App {
     // ------- 階層を下る検索 -------
     pub(crate) fn start_find_prompt(&mut self) {
         self.open_popup(text_input(
-                "find (recursive)",
-                "name contains   (Ctrl+V paste, Ctrl+A select all):",
+                tr(self.lang, "find (recursive)", "ファイル検索（下の階層も含む）"),
+                tr(self.lang, "name contains   (Ctrl+V paste, Ctrl+A select all):", "名前に含まれる文字   (Ctrl+V 貼り付け、Ctrl+A 全選択):"),
                 String::new(),
                 InputKind::FindRecursive,
             ));
@@ -146,8 +146,8 @@ impl App {
 
     pub(crate) fn start_grep_prompt(&mut self) {
         self.open_popup(text_input(
-                "grep (recursive)",
-                "text inside files   (Ctrl+V paste, Ctrl+A select all):",
+                tr(self.lang, "grep (recursive)", "grep（下の階層も含む）"),
+                tr(self.lang, "text inside files   (Ctrl+V paste, Ctrl+A select all):", "ファイルの中の文字   (Ctrl+V 貼り付け、Ctrl+A 全選択):"),
                 String::new(),
                 InputKind::GrepRecursive,
             ));
@@ -178,8 +178,8 @@ impl App {
         }
         self.stop_find();
         self.open_popup(text_input(
-            format!("replace in {} file(s)", paths.len()),
-            format!("replace {pattern:?} with   (blank = delete it):"),
+            trf!(self.lang, "replace in {} file(s)", "{} 件のファイルで置換", paths.len()),
+            trf!(self.lang, "replace {pattern:?} with   (blank = delete it):", "{pattern:?} を置き換える文字   (空欄 = 削除):"),
             String::new(),
             InputKind::GrepReplaceWith { paths, pattern },
         ));
@@ -239,17 +239,25 @@ impl App {
             return Ok(());
         }
         let report = cian_core::grepedit::apply(&plan.changes);
-        let mut msg = format!("replaced {} line(s) in {} file(s)", report.lines, report.files);
+        let mut msg = trf!(
+            self.lang,
+            "replaced {} line(s) in {} file(s)",
+            "{} 行を置換しました（{} 件のファイル）",
+            report.lines,
+            report.files
+        );
         if report.stale > 0 {
-            msg.push_str(&format!(
-                " — {} line(s) skipped: the file changed since the preview",
+            msg.push_str(&trf!(
+                self.lang,
+                ". {} line(s) skipped: the file changed since the preview",
+                "。確認の後にファイルが変わったため、{} 行を飛ばしました",
                 report.stale
             ));
         }
         if let Some(first) = report.errors.first() {
-            msg.push_str(&format!(" — {first}"));
+            msg.push_str(&trf!(self.lang, ". {first}", "。{first}"));
             if report.errors.len() > 1 {
-                msg.push_str(&format!(" (+{} more)", report.errors.len() - 1));
+                msg.push_str(&trf!(self.lang, " (+{} more)", "（他 {} 件）", report.errors.len() - 1));
             }
         }
         self.message = Some(msg);
@@ -460,8 +468,8 @@ impl App {
         // 今のディレクトリを初めから入れておく。近くへ移ることが多く、入力の形式の見本にもなるためである。
         let here = self.active_pane().map(|p| p.cwd.display().to_string()).unwrap_or_default();
         self.open_popup(text_input(
-                "go to path",
-                "directory to enter, or file to open:",
+                tr(self.lang, "go to path", "パスへ移動"),
+                tr(self.lang, "directory to enter, or file to open:", "移動するディレクトリか、開くファイル:"),
                 here,
                 InputKind::JumpPath,
             ));

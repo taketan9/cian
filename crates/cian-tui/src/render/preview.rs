@@ -60,7 +60,7 @@ pub(super) fn draw_image(f: &mut Frame, area: Rect, app: &mut App) {
 
     if let Some(e) = err {
         f.render_widget(
-            Paragraph::new(format!("cannot show image: {}", e)).style(Style::default().fg(text_tone(theme().file.archive, surface()))),
+            Paragraph::new(trf!(app.lang, "cannot show image: {}", "画像を表示できません: {}", e)).style(Style::default().fg(text_tone(theme().file.archive, surface()))),
             inner,
         );
     } else {
@@ -140,7 +140,7 @@ fn preview_block(lang: Lang, title_name: &str) -> Block<'static> {
         .border_style(Style::default().fg(theme().border))
         .title(Line::from(vec![
             Span::styled(
-                " ⌥ preview ",
+                tr(lang, " ⌥ preview ", " ⌥ プレビュー "),
                 Style::default()
                     .fg(text_tone(theme().accent, surface()))
                     .add_modifier(Modifier::BOLD),

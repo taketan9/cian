@@ -20,7 +20,7 @@ pub(super) fn draw_dir_compare(
                 Status::Differ => m += 1,
             }
         }
-        let cut = if *truncated { "  (stopped at 5000)" } else { "" };
+        let cut = if *truncated { tr(lang, "  (stopped at 5000)", "  （5000 件で打ち切り）") } else { "" };
         format!("~{} +{} -{}{}", m, a, d, cut)
     };
     let title = format!(" {}  ↔  {}   —   {} ", left, right, counts);
@@ -87,15 +87,17 @@ struct DiffCells {
     add: Style,
     chg: Style,
     chg_hot: Style,
+    lang: Lang,
 }
 
 impl DiffCells {
-    fn new(width: u16) -> Self {
+    fn new(width: u16, lang: Lang) -> Self {
         // 左右を同じ幅の2列にし、間に印を置く。どちらのファイルも上から下へ読めるようにするためである。
         let gutter = 5usize;
         let col = (width as usize).saturating_sub(3 + gutter * 2) / 2;
         let bg = theme().popup_bg;
         DiffCells {
+            lang,
             gutter,
             col,
             num: Style::default().fg(dim_text(bg)),
@@ -161,14 +163,15 @@ impl DiffCells {
     }
 
     /// 差分の1行を、左の欄・印・右の欄の順に組む。
-    fn row(&self, r: &cian_core::diff::Row, inner: Rect) -> Line<'static> {
+    fn row(&self, r: &cian_core::diff::Row) -> Line<'static> {
         use cian_core::diff::Row;
         let (num, dim, del, add, chg) = (self.num, self.dim, self.del, self.add, self.chg);
         match r {
             Row::Skipped { lines } => Line::from(Span::styled(
-                format!("{:^w$}", format!("⋯ {} identical lines", lines), w = inner.width as usize),
+                trf!(self.lang, "⋯ {} identical lines", "⋯ 同じ行 {} 行", lines),
                 Style::default().fg(dim_text(theme().popup_bg)),
-            )),
+            ))
+            .centered(),
             Row::Same { left: l, right: rr } => {
                 let mut s = self.cell(Some(l), dim);
                 s.push(Span::styled(" │ ", num));
@@ -228,7 +231,7 @@ pub(super) fn draw_diff(
     let rows: &[Row] = if *fold { folded } else { &result.rows };
     let max_scroll = rows.len().saturating_sub(body_h);
     *scroll = (*scroll).min(max_scroll);
-    let cells = DiffCells::new(inner.width);
+    let cells = DiffCells::new(inner.width, lang);
 
     // 検索の語を含む行は、背景を塗って示す。
     let needle = find.as_ref().map(|s| s.to_lowercase());
@@ -238,7 +241,7 @@ pub(super) fn draw_diff(
         .skip(*scroll)
         .take(body_h)
         .map(|r| {
-            let line = cells.row(r, inner);
+            let line = cells.row(r);
             if diff_row_matches(r, needle.as_deref()) { line.style(search_bg) } else { line }
         })
         .collect();
@@ -247,14 +250,14 @@ pub(super) fn draw_diff(
     let body = if result.binary {
         vec![Line::from(Span::styled(
             if result.identical {
-                "  These are binary files, and they are byte-for-byte the same."
+                tr(lang, "  these are binary files, and they are byte-for-byte the same", "  バイナリファイルです。内容は同じです")
             } else {
-                "  These are binary files, and their contents differ."
+                tr(lang, "  these are binary files, and their contents differ", "  バイナリファイルです。内容が違います")
             },
             cells.dim,
         ))]
     } else if result.identical {
-        vec![Line::from(Span::styled("  The two files are identical.", cells.add))]
+        vec![Line::from(Span::styled(tr(lang, "  the two files are identical", "  2つのファイルは同じ内容です"), cells.add))]
     } else {
         body
     };
@@ -264,7 +267,7 @@ pub(super) fn draw_diff(
         Rect::new(inner.x, inner.y, inner.width, body_h as u16),
     );
     let pos = match max_scroll {
-        0 => "all".to_string(),
+        0 => tr(lang, "all", "全体").to_string(),
         m => format!("{}%", *scroll * 100 / m),
     };
     let fold_word = if *fold { tr(lang, "show all", "全表示") } else { tr(lang, "fold", "畳む") };
@@ -302,7 +305,7 @@ pub(super) fn draw_archive(
     let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let total: u64 = members.iter().map(|m| m.size).sum();
     let title =
-        format!(" {}  —  {} entries, {} unpacked ", name, members.len(), cian_core::human_size(total));
+        trf!(lang, " {}  —  {} entries, {} unpacked ", " {}  —  {} 件、展開後 {} ", name, members.len(), cian_core::human_size(total));
     let inner = popup_frame(f, area, w, h, title, "");
 
     let body_h = inner.height.saturating_sub(1) as usize;

@@ -99,9 +99,9 @@ fn draw_shell_placeholder(f: &mut Frame, inner: Rect, shell: &ShellPane, lang: L
     if shell.tabs.get(shell.active).is_none() {
         let body = if let Some(err) = &shell.error {
             // 試したコマンドも表示する。起動しない原因は、多くの場合コマンドの名前にあるためである。
-            format!("shell failed to start: {}\n  tried: {}", err, shell.shell_cmd)
+            trf!(lang, "shell failed to start: {}\n  tried: {}", "シェルを起動できません: {}\n  実行したコマンド: {}", err, shell.shell_cmd)
         } else if shell.is_starting() {
-            "starting shell…".to_string()
+            tr(lang, "starting shell…", "シェルを起動しています…").to_string()
         } else {
             tr(
                 lang,
@@ -146,7 +146,7 @@ fn draw_shell_placeholder(f: &mut Frame, inner: Rect, shell: &ShellPane, lang: L
 }
 
 /// Shift+F12 で拡大したペインだけを、パネルいっぱいに描く。隠したペインの数を右上に表示する。
-fn draw_zoomed_leaf(f: &mut Frame, area: Rect, inner: Rect, shell: &mut ShellPane, focused: bool) {
+fn draw_zoomed_leaf(f: &mut Frame, area: Rect, inner: Rect, shell: &mut ShellPane, focused: bool, lang: Lang) {
     let active = shell.active;
     let leaf = shell.tabs[active].active;
     if let Some(tab) = shell.tabs.get_mut(active) {
@@ -165,7 +165,7 @@ fn draw_zoomed_leaf(f: &mut Frame, area: Rect, inner: Rect, shell: &mut ShellPan
     }
     let (pos, total) = shell.active_pane_position();
     if total > 1 {
-        let badge = format!(" ▣ pane {}/{}  ({} hidden) ", pos, total, total - 1);
+        let badge = trf!(lang, " ▣ pane {}/{}  ({} hidden) ", " ▣ ペイン {}/{}  （{} 個は非表示） ", pos, total, total - 1);
         let bw = width(&badge) as u16;
         if bw < inner.width {
             let at = Rect::new(inner.x + inner.width - bw, inner.y, bw, 1);
@@ -223,7 +223,7 @@ pub(super) fn draw_shell(
     }
     // 拡大を切り替えるアニメーションの間は、分割を背景として描くため拡大しない。
     if shell.zoom_pane && !ov.show_splits {
-        draw_zoomed_leaf(f, area, inner, shell, focused);
+        draw_zoomed_leaf(f, area, inner, shell, focused, lang);
         if let Some(bg) = theme().base_bg {
             tint_shell_base(f, inner, bg, theme().file.plain);
         }

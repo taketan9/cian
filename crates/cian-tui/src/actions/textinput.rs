@@ -23,21 +23,21 @@ impl App {
             InputKind::Rename { original } => match ops::rename_in_place(original, &name) {
                 Ok(p) => {
                     self.record_undo(UndoAction::Rename { from: original.clone(), to: p.clone() });
-                    Ok(format!("renamed: {}", p.display()))
+                    Ok(trf!(self.lang, "renamed: {}", "リネームしました: {}", p.display()))
                 }
                 Err(e) => Err(e),
             },
             InputKind::NewFile { parent } => match ops::create_file(parent, &name) {
                 Ok(p) => {
                     self.record_undo(UndoAction::Created { path: p.clone() });
-                    Ok(format!("created: {}", p.display()))
+                    Ok(trf!(self.lang, "created: {}", "作成しました: {}", p.display()))
                 }
                 Err(e) => Err(e),
             },
             InputKind::NewDir { parent } => match ops::create_dir(parent, &name) {
                 Ok(p) => {
                     self.record_undo(UndoAction::Created { path: p.clone() });
-                    Ok(format!("mkdir: {}", p.display()))
+                    Ok(trf!(self.lang, "mkdir: {}", "ディレクトリを作成しました: {}", p.display()))
                 }
                 Err(e) => Err(e),
             },
@@ -108,7 +108,7 @@ impl App {
                 self.manual_ssh_finish(user.clone(), host.clone(), *port, name.clone(), *for_scp);
             }
             InputKind::UploadChmod { remote, idx } => {
-                let (mode, err) = parse_chmod(&name);
+                let (mode, err) = parse_chmod(&name, self.lang);
                 if let Some(e) = err {
                     // 読めない値は、アップロード全体を止めずに同じファイルについて訊き直す。
                     self.message = Some(e);
@@ -119,7 +119,7 @@ impl App {
                 self.prompt_upload_chmod(remote.clone(), *idx + 1);
             }
             InputKind::DownloadChmod { files, dir } => {
-                let (mode, err) = parse_chmod(&name);
+                let (mode, err) = parse_chmod(&name, self.lang);
                 if let Some(e) = err {
                     self.message = Some(e);
                     return;
@@ -227,8 +227,8 @@ impl App {
             // 暗号化の zip は、パスワードの入力欄が作成を始める。
             CompressKind::ZipEnc => {
                 self.open_popup(text_input(
-                    "zip password",
-                    "password (AES-256; open with 7-Zip, not Explorer):",
+                    tr(self.lang, "zip password", "zip のパスワード"),
+                    tr(self.lang, "password (AES-256; open with 7-Zip, not Explorer):", "パスワード（AES-256。エクスプローラーでは開けないため、7-Zip で開きます）:"),
                     String::new(),
                     InputKind::ZipPassword { dest, sources: sources.clone() },
                 ));
@@ -377,8 +377,8 @@ impl App {
                     .filter(|t| !t.is_empty())
                     .unwrap_or(here);
                 self.open_popup(text_input(
-                    "shortcut — target",
-                    "URL / path / app   (Ctrl+V paste, Ctrl+A select all):",
+                    tr(self.lang, "shortcut: target", "ショートカット：対象"),
+                    tr(self.lang, "URL / path / app   (Ctrl+V paste, Ctrl+A select all):", "URL / パス / アプリ   (Ctrl+V 貼り付け、Ctrl+A 全選択):"),
                     prev_target,
                     InputKind::ShortcutTarget { path: path.clone(), edit_idx: *edit_idx, name },
                 ));

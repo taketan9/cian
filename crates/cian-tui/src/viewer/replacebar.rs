@@ -243,20 +243,20 @@ impl App {
         self.sync_edit_style();
         self.full_clear = true;
         self.message = Some(
-            tr(
-                self.lang,
-                // メモ帳の方式では、開いた時点で文字を入力できる。`i` を案内すると誤った説明になるため、文を分ける。
-                if self.notepad_keys() {
-                    "empty file. type away, Ctrl+S to save it somewhere"
-                } else {
-                    "empty file. i to type, :w <name> to save it somewhere"
-                },
-                if self.notepad_keys() {
-                    "空のファイル。そのまま入力、Ctrl+S で保存"
-                } else {
-                    "空のファイル。i で入力、:w <名前> で保存"
-                },
-            )
+            // メモ帳の方式では、開いた時点で文字を入力できる。`i` を案内すると誤った説明になるため、文を分ける。
+            if self.notepad_keys() {
+                tr(
+                    self.lang,
+                    "empty file. type away, Ctrl+S to save it somewhere",
+                    "空のファイル。そのまま入力、Ctrl+S で保存",
+                )
+            } else {
+                tr(
+                    self.lang,
+                    "empty file. i to type, :w <name> to save it somewhere",
+                    "空のファイル。i で入力、:w <名前> で保存",
+                )
+            }
             .into(),
         );
         // 一覧から開いたファイルと同じように、フォーカスのあったペインの中に開く。
@@ -386,7 +386,7 @@ impl App {
         }
         match os_open(&page) {
             Ok(()) => {
-                let how = if local.is_some() { "offline" } else { "via CDN" };
+                let how = if local.is_some() { tr(self.lang, "offline", "オフライン") } else { tr(self.lang, "via CDN", "CDN 経由") };
                 self.message = Some(if self.lang == crate::theme::Lang::Ja {
             format!("mermaid を {} 件ブラウザで開きました（{how}）", blocks.len())
         } else {
