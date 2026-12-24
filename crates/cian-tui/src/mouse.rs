@@ -830,7 +830,7 @@ impl App {
                 self.shell.ensure(&cwd);
                 match self.shell.active_session_mut() {
                     Some(s) => s.write_input(text.as_bytes()),
-                    None => self.pending_shell_input = Some(text),
+                    None => self.queue_shell_input(text),
                 }
                 self.message = Some(if self.lang == Lang::Ja {
                     format!("{} 件のパスをシェルへ渡しました", drag.paths.len())

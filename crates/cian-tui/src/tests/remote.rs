@@ -310,50 +310,139 @@ use super::*;
         assert_eq!(app.scp_pending.as_ref().expect("a pending transfer").target.password, "from-store");
     }
 
-    /// 後から届いたパスワードを、`ssh` を始めたシェルにだけ送ることを確かめる。
-    /// 失敗すると、待つ間に選んだ別のシェルのパスワードの入力欄に、違うサーバーのパスワードが届く。
+    /// シェルの代わりに動かすスクリプトである。1行を受け取ってから、パスワードの入力を1回求め、受け取った字を表示する。
+    /// 利用者のシェルは、設定の読み込みの時間が決まらないため使わない。
+    const ASK_AFTER_A_LINE: &str = "read line; printf 'password: '; read got; echo \"got=$got\"; sleep 30\n";
+    /// 起動した直後から、パスワードの入力を求め続けるスクリプトである。
+    const ASK_AT_ONCE: &str = "while :; do printf 'password: '; read got; echo \"got=$got\"; done\n";
+
+    fn fake_shell(dir: &std::path::Path, name: &str, script: &str) -> cian_pty::PtySession {
+        let path = dir.join(name);
+        std::fs::write(&path, script).unwrap();
+        cian_pty::PtySession::new(dir, &format!("/bin/sh {}", path.display()), 24, 80).unwrap()
+    }
+
+    fn shell_text(app: &App, tab: usize) -> String {
+        let session = app.shell.tabs[tab].active_pane().unwrap();
+        let parser = session.parser().lock().unwrap();
+        parser.screen().contents()
+    }
+
+    /// `done` が true を返すまで、裏の処理を進める。20秒で終わらない場合は false を返す。
+    fn tick_until(app: &mut App, done: impl Fn(&App) -> bool) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(20) {
+            app.shell.poll_pending();
+            if app.pending_shell_input.is_some() {
+                app.flush_pending_shell_input();
+            }
+            app.poll_secret_waits();
+            app.poll_pending_auth();
+            if done(app) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
+    /// 接続の直後に別のシェルを選んでも、パスワードを、接続を始めたシェルにだけ送ることを確かめる。
+    /// 失敗すると、別のシェルに出ている入力欄に、違うサーバーのパスワードが届く。
     #[test]
-    fn a_late_password_goes_only_to_the_shell_that_asked() {
+    fn a_password_never_goes_to_the_shell_chosen_after_connecting() {
         if cfg!(windows) {
             return;
         }
-        let (d, mut app) = app_with_password_cmd("printf from-store");
-        app.config.ssh_hosts[1].host = "unused.invalid".into();
+        type Connect = fn(&mut App);
+        let ways: [(&str, Connect); 3] = [
+            ("init.lua の password", |app| app.ssh_connect(1, "postgres")),
+            ("手入力", |app| app.manual_ssh_finish("u".into(), "unused.invalid".into(), 22, "hunter2".into(), false)),
+            ("password_cmd", |app| {
+                app.config.ssh_hosts[1].users[0].password = None;
+                app.config.ssh_hosts[1].users[0].password_cmd = Some("printf hunter2".into());
+                app.ssh_connect(1, "postgres");
+            }),
+        ];
+        for (way, connect) in ways {
+            let (d, mut app) = app_with_ssh();
+            app.shell.tabs = vec![
+                ShellTab::new(fake_shell(d.path(), "mine.sh", ASK_AFTER_A_LINE)),
+                ShellTab::new(fake_shell(d.path(), "other.sh", ASK_AT_ONCE)),
+            ];
+            assert!(tick_until(&mut app, |a| shell_text(a, 1).contains("password:")), "{way}");
+            app.shell.active = 0;
+            connect(&mut app);
+            app.shell.select(1);
+            assert!(tick_until(&mut app, |a| shell_text(a, 0).contains("got=hunter2")
+                || shell_text(a, 1).contains("got=")), "{way}: どちらにも届かない");
+            assert!(!shell_text(&app, 1).contains("got="), "{way}: 別のシェルに送っている");
+        }
+    }
+
+    /// シェルの起動を待つ間に、別のタブが先にできた場合も、`ssh` とパスワードを、始めたシェルに送ることを確かめる。
+    #[test]
+    fn a_queued_command_waits_for_its_own_shell() {
+        if cfg!(windows) {
+            return;
+        }
+        let (d, mut app) = app_with_ssh();
+        let (mine, rx) = std::sync::mpsc::channel();
+        app.shell.pending.push(PendingSpawn { rx, kind: PendingKind::FirstTab });
         app.ssh_connect(1, "postgres");
-        assert!(app.pending_shell_input.is_some() && app.pending_auth.is_none());
-        wait_out_the_secrets(&mut app);
-        let auth = app.pending_auth.take().expect("届いたパスワードを預かっていない");
-        assert_eq!(auth.secret, "from-store");
-        // 本物の端末に、パスワードの入力を求める表示を2回出す。利用者のシェルは、設定の読み込みの時間が決まらないため使わない。
-        app.pending_shell_input = None;
-        let ask = d.path().join("ask.sh");
-        std::fs::write(&ask, "for i in 1 2; do printf 'password: '; read x; done\nsleep 30\n").unwrap();
-        let sh = format!("/bin/sh {}", ask.display());
-        app.shell.tabs = vec![ShellTab::new(cian_pty::PtySession::new(d.path(), &sh, 24, 80).unwrap())];
+        assert!(app.pending_shell_input.is_some() && app.shell.tabs.is_empty());
+        let (other, rx) = std::sync::mpsc::channel();
+        app.shell.pending.push(PendingSpawn { rx, kind: PendingKind::NewTab });
+        other.send(Ok((fake_shell(d.path(), "other.sh", ASK_AT_ONCE), None))).unwrap();
+        assert!(tick_until(&mut app, |a| a.shell.tabs.len() == 1 && shell_text(a, 0).contains("password:")));
+        assert!(!shell_text(&app, 0).contains("got="), "別のタブにコマンドを送っている");
+        mine.send(Ok((fake_shell(d.path(), "mine.sh", ASK_AFTER_A_LINE), None))).unwrap();
+        assert!(tick_until(&mut app, |a| a.shell.tabs.len() == 2 && shell_text(a, 1).contains("got=hunter2")));
+        assert!(!shell_text(&app, 0).contains("got="), "別のタブにパスワードを送っている");
+    }
+
+    /// 同じシェルで次の接続を始めた場合に、前の接続のパスワードを送らないことを確かめる。
+    /// 前の接続が鍵で済むと、パスワードが使われずに残っているためである。
+    #[test]
+    fn the_next_connection_never_gets_the_last_ones_password() {
+        if cfg!(windows) {
+            return;
+        }
+        let (d, mut app) = app_with_ssh();
+        app.shell.tabs = vec![ShellTab::new(fake_shell(
+            d.path(), "both.sh", "read first; echo keyed; read line; printf 'password: '; read got; echo \"got=$got\"; sleep 30\n",
+        ))];
         app.shell.active = 0;
-        let here = Arc::downgrade(app.shell.active_session().unwrap().parser());
-        let arm = |at| Some(PendingAuth { secret: "x".into(), deadline: Instant::now() + Duration::from_secs(60), at });
-        let sent = |app: &mut App| {
-            let start = Instant::now();
-            while !app.poll_pending_auth() && start.elapsed() < Duration::from_secs(20) {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            app.pending_auth.is_none()
-        };
-        app.pending_auth = arm(Some(here));
-        assert!(sent(&mut app), "始めたシェルに送っていない");
-        // 2回目の表示が出るまで待ち、別のシェルが始めた接続のパスワードを送らないことを確かめる。
-        let asked = |app: &App| {
-            app.shell.active_session().unwrap().parser().lock().unwrap().screen().contents().matches("password:").count()
-        };
-        let start = Instant::now();
-        while asked(&app) < 2 && start.elapsed() < Duration::from_secs(20) {
+        app.ssh_connect(1, "postgres");
+        assert!(tick_until(&mut app, |a| shell_text(a, 0).contains("keyed")));
+        app.ssh_connect(0, "root");
+        assert!(tick_until(&mut app, |a| shell_text(a, 0).contains("password:")));
+        for _ in 0..30 {
+            app.poll_pending_auth();
             std::thread::sleep(Duration::from_millis(10));
         }
-        app.pending_auth = arm(Some(std::sync::Weak::new()));
-        assert!(!app.poll_pending_auth() && app.pending_auth.is_some(), "別のシェルに送っている");
-        app.pending_auth = arm(None);
-        assert!(sent(&mut app), "入力を求める表示が出ておらず、試験になっていない");
+        assert!(!shell_text(&app, 0).contains("got="), "前の接続のパスワードを送っている");
+        assert!(app.pending_auth.is_none());
+    }
+
+    /// 選択中のシェルが、別の接続のパスワードを待っている場合に、何も入力しないことを確かめる。
+    /// 入力すると、`ssh` のコマンドと、次の接続のパスワードが、待っている側のサーバーに届く。
+    #[test]
+    fn connecting_types_nothing_into_a_waiting_password_prompt() {
+        if cfg!(windows) {
+            return;
+        }
+        let (d, mut app) = app_with_ssh();
+        app.shell.tabs = vec![ShellTab::new(fake_shell(d.path(), "other.sh", ASK_AT_ONCE))];
+        app.shell.active = 0;
+        assert!(tick_until(&mut app, |a| shell_text(a, 0).contains("password:")));
+        app.ssh_connect(1, "postgres");
+        for _ in 0..50 {
+            app.poll_pending_auth();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!shell_text(&app, 0).contains("got="), "{}", shell_text(&app, 0));
+        assert!(app.pending_auth.is_none());
+        assert!(app.message.as_deref().unwrap_or("").contains("waiting for a password"), "{:?}", app.message);
     }
 
     #[test]

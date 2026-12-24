@@ -1,6 +1,7 @@
 //! SSH と SFTP / SCP の操作を `App` に足す。設定のホストの検索と選択、転送の開始、シェルの接続である。
 //! パスワードの入力を求められたかの監視も行う。
 use super::*;
+use crate::secret_wait::asks_for_password;
 use crate::secret_wait::SecretGoal;
 
 /// サーバー側の変更1件。[`App::remote_mut_spawn`] が別スレッドで実行する。
@@ -214,11 +215,11 @@ impl App {
             cmd.push_str(&format!(" -p {port}"));
         }
         self.popup = Popup::None;
-        self.run_in_shell(cmd);
+        let Ok(at) = self.ssh_in_shell(cmd) else { return };
         if password.is_empty() {
             self.message = Some(format!("→ {label}"));
         } else {
-            self.pending_auth = Some(PendingAuth { secret: password, deadline: Instant::now() + AUTH_WINDOW, at: None });
+            self.pending_auth = Some(PendingAuth { secret: password, deadline: Instant::now() + AUTH_WINDOW, at });
             self.message = Some(if self.lang == Lang::Ja {
                 format!("→ {label}（パスワードの入力を求められたら送信します）")
             } else {
@@ -1416,16 +1417,16 @@ impl App {
         let cmd = cian_core::auth::ssh_command(&u.name, &h.host, h.port);
         let label = format!("{}@{}", u.name, h.name);
         let (secret, secret_cmd) = (u.password.clone(), u.password_cmd.clone());
-        self.run_in_shell(cmd);
+        let Ok(at) = self.ssh_in_shell(cmd) else { return };
         // `ssh` を先に始め、パスワードは後から届ける。`ssh` は入力を待ち続け、監視は画面に出ている表示を調べるため、間に合う。
         if let (None, Some(secret_cmd)) = (&secret, secret_cmd) {
-            self.wait_for_secret(secret_cmd, label, SecretGoal::Shell { at: None });
+            self.wait_for_secret(secret_cmd, label, SecretGoal::Shell { at });
             return;
         }
         match secret {
             Some(s) => {
                 self.pending_auth =
-                    Some(PendingAuth { secret: s, deadline: Instant::now() + AUTH_WINDOW, at: None });
+                    Some(PendingAuth { secret: s, deadline: Instant::now() + AUTH_WINDOW, at });
                 self.message = Some(if self.lang == Lang::Ja {
                     format!("→ {}（パスワードの入力を求められたら送信します）", label)
                 } else {
@@ -1439,37 +1440,28 @@ impl App {
     /// ssh がパスワードを求めている場合に、預かったパスワードを送る。描き直しが要る場合は true を返す。
     /// パスワードは PTY にだけ書き、ログにも画面のメッセージにも出さない。
     pub(crate) fn poll_pending_auth(&mut self) -> bool {
-        let Some(auth) = &self.pending_auth else { return false };
+        let Some(auth) = &mut self.pending_auth else { return false };
         if Instant::now() > auth.deadline {
             // 期限が過ぎた場合は送るのをやめる。鍵での接続、接続の拒否、判定できない表示が当てはまる。
             self.pending_auth = None;
             return false;
         }
-        // コマンドがシェルに届くまでは、画面を調べない。
-        if self.pending_shell_input.is_some() {
+        // `ssh` がシェルに届くまでは、送り先が決まっていないため送らない。
+        let Some(at) = &auth.at else { return false };
+        // 選択中のシェルではなく、`ssh` を入力したシェルの画面を調べて送る。
+        let Some(session) = self.shell.session_by_id(at) else {
+            // `ssh` を入力したシェルが閉じられた場合は、パスワードを送る相手がいない。
+            self.pending_auth = None;
             return false;
-        }
-        // 別のシェルを選んでいる間は送らない。
-        if auth.at.as_ref().is_some_and(|at| !self.is_active_shell(at)) {
-            return false;
-        }
-        let asking = match self.shell.active_session() {
-            Some(s) => match s.parser().lock() {
-                Ok(p) => cian_core::auth::looks_like_password_prompt(&p.screen().contents()),
-                Err(_) => false,
-            },
-            None => false,
         };
-        if !asking {
+        if !asks_for_password(session) {
             return false;
         }
-        let Some(auth) = self.pending_auth.take() else { return false };
-        if let Some(s) = self.shell.active_session_mut() {
-            // Enter と同じ復帰文字（CR）で送る。パスワードの入力は、改行（`\n`）だけでは終わらない場合がある。
-            let mut bytes = auth.secret.into_bytes();
-            bytes.push(b'\r');
-            s.write_input(&bytes);
-        }
+        // Enter と同じ復帰文字（CR）で送る。パスワードの入力は、改行（`\n`）だけでは終わらない場合がある。
+        let mut bytes = std::mem::take(&mut auth.secret).into_bytes();
+        bytes.push(b'\r');
+        session.write_input(&bytes);
+        self.pending_auth = None;
         true
     }
 }

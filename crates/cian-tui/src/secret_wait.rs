@@ -25,6 +25,11 @@ pub(crate) enum SecretGoal {
 /// シェルのペインを見分ける値である。タブの番号は、ほかのタブを閉じると変わるため使わない。
 pub(crate) type ShellId = std::sync::Weak<std::sync::Mutex<cian_pty::ShellParser>>;
 
+/// シェルの画面が、パスワードの入力を求めているかを返す。
+pub(crate) fn asks_for_password(session: &PtySession) -> bool {
+    session.parser().lock().is_ok_and(|p| cian_core::auth::looks_like_password_prompt(&p.screen().contents()))
+}
+
 impl App {
     /// `cmd` を別スレッドで実行し、結果を [`App::poll_secret_waits`] に渡す。
     pub(crate) fn wait_for_secret(&mut self, cmd: String, label: String, goal: SecretGoal) {
@@ -48,13 +53,7 @@ impl App {
     /// 届いたパスワードで接続を続け、取得できなかった場合は理由を表示する。描き直しが要る場合は true を返す。
     pub(crate) fn poll_secret_waits(&mut self) -> bool {
         let mut redraw = false;
-        for mut wait in std::mem::take(&mut self.secret_waits) {
-            if let SecretGoal::Shell { at: at @ None } = &mut wait.goal {
-                // `ssh` がシェルに届いた時点で、送り先のシェルが決まる。
-                if self.pending_shell_input.is_none() {
-                    *at = self.active_shell_id();
-                }
-            }
+        for wait in std::mem::take(&mut self.secret_waits) {
             // 接続を続けると画面が変わるため、利用者が入力欄やファイルを開いている間は、閉じるまで待つ。
             if matches!(wait.goal, SecretGoal::Scp { .. }) && self.is_busy_on_screen() {
                 self.secret_waits.push(wait);
@@ -77,13 +76,48 @@ impl App {
         redraw
     }
 
-    fn active_shell_id(&self) -> Option<ShellId> {
-        self.shell.active_session().map(|s| Arc::downgrade(s.parser()))
+    /// `ssh` のコマンドをシェルに入力し、パスワードの送り先になるシェルを返す（起動を待つ場合は `None`）。
+    /// シェルが別のパスワードを待っている場合は、入力した文字が待っている側のサーバーに届くため、何も入力せずに `Err` を返す。
+    pub(crate) fn ssh_in_shell(&mut self, cmd: String) -> Result<Option<ShellId>, ()> {
+        if self.shell.active_session().is_some_and(asks_for_password) {
+            self.message = Some(tr(
+                self.lang,
+                "not connected: this shell is waiting for a password. answer it, or connect from another shell",
+                "接続していません。このシェルはパスワードの入力を待っています。先に入力するか、別のシェルで接続してください",
+            ).into());
+            return Err(());
+        }
+        let at = self.shell.active_id();
+        self.forget_shell_secrets(at.as_ref());
+        self.run_in_shell(cmd);
+        Ok(at)
     }
 
-    /// 選択中のシェルが `at` かを返す。
-    pub(crate) fn is_active_shell(&self, at: &ShellId) -> bool {
-        self.active_shell_id().is_some_and(|now| now.ptr_eq(at))
+    /// `at` のシェルに送る予定のパスワードを消す。`None` は、まだシェルに届いていない接続の分である。
+    /// 前の接続が鍵で済むとパスワードが残り、次の接続の入力欄に送られるためである。
+    pub(crate) fn forget_shell_secrets(&mut self, at: Option<&ShellId>) {
+        let same = |to: &Option<ShellId>| match (to, at) {
+            (Some(a), Some(b)) => a.ptr_eq(b),
+            (None, None) => true,
+            _ => false,
+        };
+        if self.pending_auth.as_ref().is_some_and(|a| same(&a.at)) {
+            self.pending_auth = None;
+        }
+        self.secret_waits.retain(|w| !matches!(&w.goal, SecretGoal::Shell { at } if same(at)));
+    }
+
+    /// 起動を待っていた `ssh` が届いたシェルを、パスワードの送り先に決める。
+    pub(crate) fn bind_shell_secrets(&mut self, id: Option<ShellId>) {
+        let waiting = self.secret_waits.iter_mut().filter_map(|w| match &mut w.goal {
+            SecretGoal::Shell { at } => Some(at),
+            SecretGoal::Scp { .. } => None,
+        });
+        for at in self.pending_auth.iter_mut().map(|a| &mut a.at).chain(waiting) {
+            if at.is_none() {
+                at.clone_from(&id);
+            }
+        }
     }
 
     /// ポップアップか入力の行を使っているかを返す。パネルとして置いたエディタは、ほかのペインを使えるため含めない。

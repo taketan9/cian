@@ -175,6 +175,8 @@ pub struct ShellPane {
     /// 別スレッドで起動中のシェル。[`ShellPane::poll_pending`] が毎回の処理で結果を受け取る。
     /// 起動の手順は [`ShellPane::spawn_async`] を参照。
     pending: Vec<PendingSpawn>,
+    /// タブが1つも無いときに起動した、最初のシェル。起動を待っていたコマンドの送り先になる。
+    first: Option<secret_wait::ShellId>,
     /// 作った直後の分割を `(タブ, 分割のノード)` で示す。
     /// 新しいペインが広がる動きを描くために使い、読んだ側が取り出して空にする。
     just_split: Option<(usize, usize)>,
@@ -899,8 +901,8 @@ struct PendingAuth {
     secret: String,
     /// 保持する期限。鍵での接続・拒否・別の質問（ホスト鍵の確認や MFA）では、期限が来ると消す。
     deadline: Instant,
-    /// 送り先のシェル。`None` は、選択中のシェルに送る。
-    /// 待つ間に利用者が選んだ別のシェルへ、パスワードを送らないために使う。
+    /// 送り先になる、`ssh` を入力したシェル。`None` は `ssh` がまだシェルに届いていないことを示し、届くまで送らない。
+    /// 選択中のシェルに送ると、利用者が切り替えた別のシェルに、違うサーバーのパスワードが届くためである。
     at: Option<secret_wait::ShellId>,
 }
 

@@ -115,6 +115,18 @@ impl Shell {
         Handle { session: Arc::clone(&self.session) }
     }
 
+    /// 新しい `ssh` を入力する前に呼び、前の接続で使わなかったパスワードを消す。残すと、次のサーバーの入力欄に送られるためである。
+    /// シェルが別の接続のパスワードを待っている場合はエラーを返す。続けると、コマンドと次のパスワードが、待っている側に届くためである。
+    pub fn begin_ssh(&self) -> anyhow::Result<()> {
+        if self.contents().is_some_and(|c| cian_core::auth::looks_like_password_prompt(&c)) {
+            anyhow::bail!("接続していません。このシェルはパスワードの入力を待っています。先に入力するか、別のシェルで接続してください");
+        }
+        if let Ok(mut slot) = self.auth.lock() {
+            *slot = None;
+        }
+        Ok(())
+    }
+
     /// シェルが次にパスワードを求めたときに、自動で入力するパスワードを設定する。`AUTH_WINDOW` を過ぎると、使われなくても消す。
     /// 鍵でログインするとパスワードを求められず、残しておくと、後で別の画面に入力してしまう危険があるためである。
     pub fn arm_auth(&self, secret: String) {
@@ -552,5 +564,57 @@ mod close_tests {
         // フォーカスの番号のタブが無い場合は `None` を返す。
         assert_eq!(tab_for_close(&tabs, None, 7), None);
         assert_eq!(tab_for_close(&[], None, 0), None);
+    }
+}
+
+#[cfg(test)]
+mod password_tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    fn fake_shell(dir: &std::path::Path, script: &str) -> Shell {
+        let path = dir.join("fake.sh");
+        std::fs::write(&path, script).unwrap();
+        Shell::start(1, dir, 24, 80, &format!("/bin/sh {}", path.display()), Out::piped().0).unwrap()
+    }
+
+    fn shows(sh: &Shell, text: &str) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(20) {
+            if sh.contents().is_some_and(|c| c.contains(text)) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
+    /// 前の接続で使わなかったパスワードを、同じシェルの次の接続に送らないことを確かめる。
+    #[test]
+    fn the_next_connection_never_gets_the_last_ones_password() {
+        if cfg!(windows) {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let sh = fake_shell(dir.path(), "echo ready; read line; printf 'password: '; read got; echo \"got=$got\"; sleep 30\n");
+        assert!(shows(&sh, "ready"));
+        sh.arm_auth("hunter2".into());
+        sh.begin_ssh().unwrap();
+        sh.write(b"ssh b\r");
+        assert!(shows(&sh, "password:"));
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!sh.contents().unwrap().contains("got="), "前の接続のパスワードを送っている");
+    }
+
+    /// 別の接続のパスワードを待っているシェルでは、接続を始めないことを確かめる。
+    #[test]
+    fn a_waiting_password_prompt_refuses_a_new_connection() {
+        if cfg!(windows) {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let sh = fake_shell(dir.path(), "printf 'password: '; read got; sleep 30\n");
+        assert!(shows(&sh, "password:"));
+        assert!(sh.begin_ssh().unwrap_err().to_string().contains("パスワードの入力を待っています"));
     }
 }

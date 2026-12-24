@@ -2,6 +2,7 @@
 //! シェルの非同期の起動、分割、フォーカスの移動、背景色、全画面のプログラムの判定を扱う。
 
 use super::*;
+use crate::secret_wait::ShellId;
 
 impl PaneTabs {
     pub fn single(p: Pane) -> Self {
@@ -243,6 +244,7 @@ impl ShellPane {
             error: None,
             note: None,
             pending: Vec::new(),
+            first: None,
             just_split: None,
             pending_tab_cmd: None,
             broadcast: false,
@@ -386,6 +388,19 @@ impl ShellPane {
         self.tabs.get_mut(self.active).and_then(|t| t.active_pane_mut())
     }
 
+    /// 選択中のシェルを見分ける値を返す。
+    pub(crate) fn active_id(&self) -> Option<ShellId> {
+        self.active_session().map(|s| Arc::downgrade(s.parser()))
+    }
+
+    /// `id` のシェルを、選択中かどうかに関係なく、すべてのタブのペインから探して返す。閉じている場合は None を返す。
+    pub(crate) fn session_by_id(&mut self, id: &ShellId) -> Option<&mut PtySession> {
+        self.tabs.iter_mut().flat_map(|t| t.nodes.iter_mut().flatten()).find_map(|n| match n {
+            Node::Leaf { session, .. } if Arc::as_ptr(session.parser()) == id.as_ptr() => Some(session),
+            _ => None,
+        })
+    }
+
     /// すべてのタブのシェルを、終わりを待たずに終了させる。cian を閉じるときに呼ぶ。
     /// 破棄の処理に任せると、Windows では終わらないシェルを待ち続けるためである（[`cian_pty::PtySession::kill_now`]）。
     pub(crate) fn kill_all(&mut self) {
@@ -444,6 +459,7 @@ impl ShellPane {
     /// タブが1つも無い場合に、最初のシェルの起動を始める。シェルに初めてフォーカスが移ったときに呼ぶ。
     pub(crate) fn ensure(&mut self, cwd: &Path) {
         if self.tabs.is_empty() && !self.is_pending(PendingKind::FirstTab) {
+            self.first = None;
             self.spawn_async(cwd, PendingKind::FirstTab);
         }
     }
@@ -485,6 +501,7 @@ impl ShellPane {
     pub(crate) fn install(&mut self, session: PtySession, kind: PendingKind) {
         match kind {
             PendingKind::FirstTab => {
+                self.first = Some(Arc::downgrade(session.parser()));
                 self.tabs.push(ShellTab::new(session));
                 self.active = self.tabs.len() - 1;
             }

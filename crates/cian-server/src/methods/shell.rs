@@ -415,6 +415,9 @@ impl Session {
             .ok_or_else(|| anyhow::anyhow!("そのユーザーはありません"))?;
         let line = cian_core::auth::ssh_command(&u.name, &h.host, h.port);
         let label = format!("{}@{}", u.name, h.name);
+        if let Some(sh) = self.shell_now() {
+            sh.begin_ssh()?;
+        }
         // パスワードは `ssh` を実行する前に用意する。後から用意すると、`password_cmd` が遅い場合に、入力の要求に間に合わないためである。
         let secret = match (&u.password, &u.password_cmd) {
             (Some(p), _) => Some(p.clone()),

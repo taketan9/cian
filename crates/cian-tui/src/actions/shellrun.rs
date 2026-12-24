@@ -11,7 +11,7 @@ impl App {
         self.focus(FocusedPane::Shell);
         match self.shell.active_session_mut() {
             Some(s) => s.write_input(cmd.as_bytes()),
-            None => self.pending_shell_input = Some(cmd.to_string()),
+            None => self.queue_shell_input(cmd.to_string()),
         }
         self.message = Some(tr(self.lang, "command at prompt. review and press Enter", "プロンプトに入れました。内容を確認して Enter を押下してください").into());
     }
@@ -39,7 +39,7 @@ impl App {
                 s.write_input(cmd.as_bytes());
             }
             // シェルが起動の途中の場合は保留し、`poll_pending` の後の `flush_pending_shell_input` が送る。
-            None => self.pending_shell_input = Some(cmd),
+            None => self.queue_shell_input(cmd),
         }
     }
 
@@ -133,13 +133,31 @@ impl App {
         }
     }
 
-    /// シェルが起動するまで保留していたコマンドを送る。
+    /// シェルが起動するまで、送る文字を保留する。
+    /// 保留は1件だけで、前の `ssh` を置き換えた場合は、前の接続のパスワードも送らない。
+    pub(crate) fn queue_shell_input(&mut self, text: String) {
+        self.forget_shell_secrets(None);
+        self.pending_shell_input = Some(text);
+    }
+
+    /// 保留していた文字を、起動を待っていた最初のシェルに送り、同じシェルをパスワードの送り先に決める。
+    /// 選択中のシェルに送ると、起動を待つ間に開いた別のタブ（エディタなど）に入力されるためである。
     pub(crate) fn flush_pending_shell_input(&mut self) {
-        let Some(cmd) = self.pending_shell_input.take() else { return };
-        match self.shell.active_session_mut() {
-            Some(s) => s.write_input(cmd.as_bytes()),
-            // シェルの起動がまだ終わっていないため、保留に戻して次の周期で送り直す。
-            None => self.pending_shell_input = Some(cmd),
+        if self.shell.is_pending(PendingKind::FirstTab) {
+            return;
+        }
+        let Some(text) = self.pending_shell_input.take() else { return };
+        let first = self.shell.first.clone();
+        match first.as_ref().and_then(|id| self.shell.session_by_id(id)) {
+            Some(s) => {
+                s.write_input(text.as_bytes());
+                self.bind_shell_secrets(first);
+            }
+            None => {
+                self.forget_shell_secrets(None);
+                let why = tr(self.lang, "the shell did not start, so nothing was sent to it", "シェルが起動しなかったため、入力を送っていません");
+                self.message = Some(why.into());
+            }
         }
     }
 
