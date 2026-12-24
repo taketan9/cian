@@ -35,7 +35,7 @@ impl App {
             .map(|e| e.path.clone())
             .ok_or_else(|| tr(self.lang, "select a document first", "先にドキュメントを選んでください").to_string())?;
         let doc = cian_core::office::classify(&path).ok_or_else(|| {
-            tr(self.lang, "not an Office document", "Office のドキュメントではありません").to_string()
+            tr(self.lang, "not an Office document", "Office の文書ではありません").to_string()
         })?;
         let maps = self.sync_maps();
         if maps.is_empty() {
@@ -91,11 +91,9 @@ impl App {
             }
         };
         let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let dest = self
-            .opposite_pane_cwd()
-            .or_else(|| path.parent().map(|p| p.to_path_buf()))
-            .unwrap_or_default();
-        match cian_core::office::create_url_shortcut(&dest, &stem, &url) {
+        // ウィンドウ版と同じく、文書と同じ場所に作る。
+        let dest = path.parent().unwrap_or(&path);
+        match cian_core::office::create_url_shortcut(dest, &stem, &url) {
             Ok(made) => {
                 self.message = Some(format!("{}", made.display()));
                 self.reload_both();

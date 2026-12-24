@@ -306,7 +306,7 @@ fn manual_commands() -> ManualSection {
             entry(":redraw", None, "repaint the screen from nothing, after a stray control character scrambles it", "画面を一から描き直す（制御文字で表示が乱れたとき）"),
             entry("  editing a member", None, "F3 inside a zip, edit, then save with Ctrl+S or :w, and it goes back into the zip", "zip 内で F3 → 編集 → Ctrl+S か :w で zip に書き戻す"),
             entry(":office", None, "open a synced Office file's cloud copy in the desktop app (also right-click ▸ OS)", "同期された Office 文書のクラウド側をアプリで開く（右クリック ▸ OS からも）"),
-            entry(":officelink", None, "write a .url shortcut to the cloud copy. the thing to paste into a mail", "クラウド側への .url ショートカットを作成（メールに貼り付ける場合に使います）"),
+            entry(":officelink", None, "write a .url shortcut to the cloud copy, beside the document. the thing to paste into a mail", "クラウド側への .url ショートカットを、文書と同じ場所に作成（メールに貼り付ける場合に使います）"),
             entry("Ctrl+A, :markall", None, "mark everything here. in the viewer, select the whole file", "一覧のすべてをマーク。ビューアではファイル全体を選択"),
             entry(":key", None, "report every keystroke as cian receives it, and which keyboard mode is in use", "受け取ったキーをそのまま表示（キーボードのモードも表示）"),
             entry("  set_keymap", None, "init.lua: cian.set_keymap(\"alt+g\", \"grep_recursive\"). modifiers allowed", "init.lua: cian.set_keymap(\"alt+g\", \"grep_recursive\")。修飾キーも指定できます"),

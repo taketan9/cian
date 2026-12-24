@@ -2048,6 +2048,27 @@ use super::*;
         assert!(app.message.as_deref().unwrap_or("").ends_with("plan-1.url"), "{:?}", app.message);
     }
 
+    /// `:officelink` が、反対のペインではなく文書と同じ場所に作り、Office の文書以外では作らないことを確かめる。
+    #[test]
+    fn an_office_link_is_written_beside_the_document() {
+        let (here, other, mut app) = app_two_dirs(&["plan.docx", "note.txt", "old.url"], &[]);
+        let library = app.active_pane().unwrap().cwd.display().to_string();
+        app.config.sharepoint = vec![(library, "https://example.invalid/lib".into())];
+        let mut link = |name: &str| {
+            let pane = app.active_pane_mut().unwrap();
+            pane.cursor = pane.entries.iter().position(|e| e.name == name).unwrap();
+            app.write_office_link();
+            app.message.clone().unwrap_or_default()
+        };
+        for name in ["note.txt", "old.url"] {
+            assert_eq!(link(name), "not an Office document");
+        }
+        assert!(link("plan.docx").ends_with("plan.url"));
+        assert!(here.path().join("plan.url").is_file(), "文書と同じ場所に作っていない");
+        assert_eq!(std::fs::read_dir(here.path()).unwrap().count(), 4);
+        assert_eq!(std::fs::read_dir(other.path()).unwrap().count(), 0, "反対のペインに作っている");
+    }
+
     #[test]
     fn menu_lang_overrides_lang_for_menu_and_manual() {
         let d = tempfile::tempdir().unwrap();

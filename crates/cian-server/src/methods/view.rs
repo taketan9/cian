@@ -289,7 +289,11 @@ impl Session {
     // 同期フォルダにある Office の文書の、クラウド側のファイルを扱う。`:office` はアプリで開き、`:officelink` は .url のショートカットを作る。
     pub(super) fn on_office(&mut self, req: &Request) -> anyhow::Result<serde_json::Value> {
         let which = req.params["pane"].as_str().unwrap_or("left").to_string();
-        let (path, name, _) = self.selected(&which)?;
+        let (path, name, is_dir) = self.selected(&which)?;
+        // ショートカットの対象を、端末版と同じく Office の文書だけにする。
+        if req.method == "officelink" && (is_dir || cian_core::office::classify(&path).is_none()) {
+            anyhow::bail!("{name} は Office の文書ではないため、ショートカットを作りません");
+        }
         let cfg = cian_lua::load();
         let Some(url) = cian_core::office::cloud_url(&path, &cian_core::office::SyncMap::from_pairs(&cfg.sharepoint)) else {
             anyhow::bail!("{name} のクラウドのアドレスが分かりません（init.lua の cian.sharepoint{{…}} で設定できます）");
@@ -658,5 +662,29 @@ mod office_link_tests {
         assert!(d.path().join("plan-1.url").is_file());
         s.on_undo(&Request { id: 1, method: "undo".into(), params: serde_json::json!({}) }).unwrap();
         assert!(old.is_file() && !d.path().join("plan-1.url").exists());
+    }
+
+    /// Office の文書以外では、ショートカットを作らずに理由を返すことを確かめる。
+    #[test]
+    fn an_office_link_is_only_for_office_documents() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("dir.docx")).unwrap();
+        for name in ["note.txt", "other.url", "plan.docx"] {
+            std::fs::write(d.path().join(name), "x").unwrap();
+        }
+        let mut s = Session::new(d.path().to_path_buf(), Out::piped().0).unwrap();
+        let mut ask = |name: &str| {
+            let pane = s.pane_mut("left").unwrap();
+            pane.cursor = pane.entries.iter().position(|e| e.name == name).unwrap();
+            let req = Request { id: 1, method: "officelink".into(), params: serde_json::json!({ "pane": "left" }) };
+            s.on_office(&req).unwrap_err().to_string()
+        };
+        for name in ["note.txt", "other.url", "dir.docx"] {
+            let said = ask(name);
+            assert!(said.contains(name) && said.contains("Office の文書ではない"), "{said}");
+        }
+        // 文書の場合は次の段へ進み、同期したライブラリの外にあることを理由に止まる。
+        assert!(ask("plan.docx").contains("クラウドのアドレスが分かりません"));
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 4, "ショートカットを作っている");
     }
 }
