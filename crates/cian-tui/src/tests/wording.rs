@@ -74,8 +74,9 @@ use super::*;
 
     /// `src` にある、日本語と組になっていない英語の文を返す。
     fn untranslated(src: &str) -> Vec<String> {
-        let src = src.split("\n#[cfg(test)]\nmod ").next().unwrap();
-        let (lits, code) = literals(src);
+        // Windows で取り出したソースは改行が CRLF のため、LF にそろえてから試験の部分を切り離す。
+        let src = src.replace("\r\n", "\n");
+        let (lits, code) = literals(src.split("\n#[cfg(test)]\nmod ").next().unwrap());
         let code: String = code.into_iter().collect();
         let chars: Vec<char> = code.chars().collect();
         // 画面に出ない文（ログ・パニック）の呼び出しの範囲を求める。
