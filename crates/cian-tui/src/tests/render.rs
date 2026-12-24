@@ -639,6 +639,8 @@ use super::*;
                 .collect()
         }
         let (d, mut app) = app_with(&["a.txt", "a-very-long-name-indeed.txt", "とても長い名前のファイル.txt"]);
+        // 起動の表示は時刻で変わるため、2回の描画で違う字になる。表示の時間を過ぎた状態にする。
+        app.startup_at = std::time::Instant::now() - std::time::Duration::from_secs(30);
         // 選択中の行は背景の色があり、空白も送られるため、誤りが出ない。変える名前の行を選ばないようにする。
         let pane = app.active_pane_mut().unwrap();
         pane.cursor = pane.entries.iter().position(|e| e.name == "a.txt").unwrap();
