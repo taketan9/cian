@@ -1193,6 +1193,16 @@ function roundWideAndZoom(sand) {
         ['F12', 'ズームを解く'], ['wait:700', ''],
         ['must:!el.work.dataset.zoom && getComputedStyle(el.shell).display !== \'none\' && getComputedStyle(el.panes).display !== \'none\'', 'F12 をもう一度入力すると、両方が表示される'],
 
+        // 一覧で選んだ項目がシェルへフォーカスを移しても、選択の Enter をシェルに入力しないことを確かめる。
+        // 入力すると、パスワードを待っているシェルに、空のパスワードが送られる。
+        ['read:(()=>{const real=ask;window.__SENT=[];window.__UNSPY=()=>{ask=real;};ask=(m,p)=>{if(m==="shellinput")window.__SENT.push(p.text);return real(m,p);};show("t","",[{label:"a"}],{pick:()=>{closeReport();setShellFocus(true);}});return "一覧を開きました";})()', ''],
+        ['Enter', '一覧で選び、シェルへ移る'], ['wait:500', ''],
+        ['must:term.focused && window.__SENT.length === 0', '選択の Enter をシェルに入力しない'],
+        ['Enter', 'シェルに Enter を入力する'], ['wait:500', ''],
+        ['must:window.__SENT.length === 1', 'シェルへ移った後の Enter は、シェルに入力する'],
+        ['read:(()=>{window.__UNSPY();return "戻しました";})()', ''],
+        ['Escape', 'ファイルの一覧へ戻る'], ['wait:600', ''],
+
         // 上書きの確認に表示する件数と、↑ の付いた行の数が一致することを確かめる。`to/` には `from/` と同じ名前のファイルがある。
         ['Tab', '右へ'],
         ['z', 'パスで移動'], ['wait:600', ''], [`type:${sand}/to`, ''], ['Enter', 'to へ'], ['wait:800', ''],

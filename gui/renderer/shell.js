@@ -332,6 +332,8 @@ async function shellPaste() {
 document.addEventListener('keydown', (e) => {
     if (!el.ask.hidden) return;
     if (!term.on || !term.focused) return;
+    // 一覧やメニューが処理したキーは送らない。選んだ項目がシェルへフォーカスを移すと、選択の Enter がシェルにも入力されるためである。
+    if (e.defaultPrevented) return;
     // Ctrl+C / X / V は制御文字ではなくクリップボードの操作にする（利用者の依頼）。中断は右クリックと Shift+Enter のメニューに置く。
     // 対象は C・X・V の3つだけである。流れた出力は切り取れないため、Ctrl+X はコピーとして扱う。
     if (e.ctrlKey && !e.altKey && !e.metaKey && /^[cxvCXV]$/.test(e.key)) {
