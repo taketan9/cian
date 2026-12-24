@@ -317,37 +317,43 @@ use super::*;
         if cfg!(windows) {
             return;
         }
-        let (_d, mut app) = app_with_password_cmd("printf from-store");
+        let (d, mut app) = app_with_password_cmd("printf from-store");
         app.config.ssh_hosts[1].host = "unused.invalid".into();
         app.ssh_connect(1, "postgres");
         assert!(app.pending_shell_input.is_some() && app.pending_auth.is_none());
         wait_out_the_secrets(&mut app);
         let auth = app.pending_auth.take().expect("届いたパスワードを預かっていない");
         assert_eq!(auth.secret, "from-store");
-        // 本物のシェルに、パスワードの入力を求める表示を出す。
+        // 本物の端末に、パスワードの入力を求める表示を2回出す。利用者のシェルは、設定の読み込みの時間が決まらないため使わない。
         app.pending_shell_input = None;
-        let start = Instant::now();
-        while app.shell.active_session().is_none() && start.elapsed() < Duration::from_secs(10) {
-            app.shell.poll_pending();
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let s = app.shell.active_session_mut().expect("シェルが起動しない");
-        s.write_input(b"printf '\\033[2J\\033[Hpass''word: '; read x\r");
-        let here = Arc::downgrade(s.parser());
-        let arm = |at| Some(PendingAuth { secret: "x".into(), deadline: Instant::now() + Duration::from_secs(20), at });
+        let ask = d.path().join("ask.sh");
+        std::fs::write(&ask, "for i in 1 2; do printf 'password: '; read x; done\nsleep 30\n").unwrap();
+        let sh = format!("/bin/sh {}", ask.display());
+        app.shell.tabs = vec![ShellTab::new(cian_pty::PtySession::new(d.path(), &sh, 24, 80).unwrap())];
+        app.shell.active = 0;
+        let here = Arc::downgrade(app.shell.active_session().unwrap().parser());
+        let arm = |at| Some(PendingAuth { secret: "x".into(), deadline: Instant::now() + Duration::from_secs(60), at });
+        let sent = |app: &mut App| {
+            let start = Instant::now();
+            while !app.poll_pending_auth() && start.elapsed() < Duration::from_secs(20) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            app.pending_auth.is_none()
+        };
         app.pending_auth = arm(Some(here));
+        assert!(sent(&mut app), "始めたシェルに送っていない");
+        // 2回目の表示が出るまで待ち、別のシェルが始めた接続のパスワードを送らないことを確かめる。
+        let asked = |app: &App| {
+            app.shell.active_session().unwrap().parser().lock().unwrap().screen().contents().matches("password:").count()
+        };
         let start = Instant::now();
-        while !app.poll_pending_auth() && start.elapsed() < Duration::from_secs(10) {
+        while asked(&app) < 2 && start.elapsed() < Duration::from_secs(20) {
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert!(app.pending_auth.is_none(), "始めたシェルに送っていない");
-        app.shell.active_session_mut().unwrap().write_input(b"\rprintf '\\033[2J\\033[Hpass''word: '; read x\r");
+        app.pending_auth = arm(Some(std::sync::Weak::new()));
+        assert!(!app.poll_pending_auth() && app.pending_auth.is_some(), "別のシェルに送っている");
         app.pending_auth = arm(None);
-        app.pending_auth.as_mut().unwrap().at = Some(std::sync::Weak::new());
-        std::thread::sleep(Duration::from_secs(1));
-        assert!(!app.poll_pending_auth(), "別のシェルに送っている");
-        app.pending_auth.as_mut().unwrap().at = None;
-        assert!(app.poll_pending_auth(), "入力を求める表示が出ておらず、試験になっていない");
+        assert!(sent(&mut app), "入力を求める表示が出ておらず、試験になっていない");
     }
 
     #[test]
